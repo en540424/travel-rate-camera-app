@@ -581,19 +581,24 @@ index 0000000..20381b3
 +  equal(removed > 0, true);
 +});
 diff --git a/src/components/proplus-shape-screens-render.test.mjs b/src/components/proplus-shape-screens-render.test.mjs
-index 0c701bb..077c5d8 100644
+index 0c701bb..3c62a03 100644
 --- a/src/components/proplus-shape-screens-render.test.mjs
 +++ b/src/components/proplus-shape-screens-render.test.mjs
-@@ -394,7 +394,8 @@ test('履歴とカレンダーは、カードの説明だけをその hook の
+@@ -394,8 +394,13 @@ test('履歴とカレンダーは、カードの説明だけをその hook の
      ok(text.includes(`const proPlusBodyKey = useProPlusShortcutBodyKey('${key}');`), path);
      ok(text.includes('body={t(proPlusBodyKey)}'), path);
      // ほかの行は直す前と同じ
--    const changed = /from '@\/hooks\/use-proplus'|ProPlusShortcutBodyKey|proPlusBodyKey|body=\{t\(/;
 +    // H-X69（記録を消した後の写真の片付け）で替わった行も除く
-+    const changed = /from '@\/hooks\/use-proplus'|ProPlusShortcutBodyKey|proPlusBodyKey|body=\{t\(|[Dd]iscardUnsavedPhoto|deleteStoredPhotoFile/;
-     deepEqual(text.split('\n').filter((l) => !changed.test(l)), source(path, true).split('\n').filter((l) => !changed.test(l)), path);
+     const changed = /from '@\/hooks\/use-proplus'|ProPlusShortcutBodyKey|proPlusBodyKey|body=\{t\(/;
+-    deepEqual(text.split('\n').filter((l) => !changed.test(l)), source(path, true).split('\n').filter((l) => !changed.test(l)), path);
++    const calendar = path === 'app/(tabs)/calendar/index.tsx';
++    const HX69_NEW = ["import { useDiscardUnsavedPhoto } from '@/hooks/use-discard-unsaved-photo';", '  const discardUnsavedPhoto = useDiscardUnsavedPhoto(); // 写真は、どの記録も使っていない時だけ消す（H-X69）', '              try { await discardUnsavedPhoto(item.image_uri); } catch {}'];
++    const HX69_OLD = ["import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';", '              try { await deleteStoredPhotoFile(item.image_uri); } catch {}'];
++    const rest = (src, hx69) => src.split('\n').filter((l) => !changed.test(l) && !(calendar && hx69.includes(l)));
++    deepEqual(rest(text, HX69_NEW), rest(source(path, true), HX69_OLD), path);
    }
  });
+ 
 diff --git a/src/components/trip-delete-records-render.test.mjs b/src/components/trip-delete-records-render.test.mjs
 index 4be7b22..a1deeaf 100644
 --- a/src/components/trip-delete-records-render.test.mjs
