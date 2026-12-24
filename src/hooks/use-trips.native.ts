@@ -17,6 +17,7 @@ import { assertAutoRateForNewTrip, assertTripV8Columns, type AutoRateValue } fro
 import { createDbTripOps, type TripStoreDeps } from '@/db/queries/trip-write-flow';
 import { assertNewTripHome } from '@/db/queries/trips-core';
 import { useIsPro } from '@/hooks/use-purchases';
+import { requestNotificationSync } from '@/lib/proplus/notification-signal';
 import { activateNextTrip } from '@/lib/hard-delete/active-after-removal-core';
 import { useSettingsStore } from '@/stores/settings-store';
 import { useTripStore } from '@/stores/trip-store';
@@ -96,6 +97,7 @@ export function useTrips() {
 
   async function removeTrip(id: number): Promise<void> {
     await archiveTrip(db, id);
+    requestNotificationSync(); // 終了した旅行のリマインダーは鳴らさない（W-16b）
     if (activeTrip?.id === id) {
       const remaining = await loadTrips();
       // 付け替えは旅行の完全削除（`lib/hard-delete`）と同じ関数
@@ -201,6 +203,7 @@ export function useTrips() {
   async function restoreTrip(id: number): Promise<{ blocked: boolean }> {
     if (!canRestoreTrip(isPro)) return { blocked: true };
     await restoreTripInDb(db, id);
+    requestNotificationSync(); // 再開した旅行の予約を戻す（W-16b）
     return { blocked: false };
   }
 

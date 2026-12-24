@@ -215,8 +215,8 @@ export class ProPlusHookTimeoutError extends Error {
   }
 }
 
-/** 返らない口で列を止めない。時間切れの後に口が返っても・投げても、結果は使わない */
-function withTimeLimit<T>(run: () => Promise<T>, ms: number): Promise<T> {
+/** 返らない口で列を止めない。時間切れの後に口が返っても・投げても、結果は使わない（通知の予約も使う） */
+export function withTimeLimit<T>(run: () => Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const limit = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new ProPlusHookTimeoutError()), ms);

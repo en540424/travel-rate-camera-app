@@ -1530,6 +1530,64 @@ export type ProPlusStateV2 = {
 - 限界：失効の後にアプリを一度も開かないと、既に予約した分（最長14日）は鳴る。端末の通知の許可が無い時は予約しない（画面に案内）。Watch への通知は iPhone の通知の転送に任せる
 - 通知の文：リマインダーの `title` と予定の名前。翻訳の内容は入れない
 
+#### 5-4 の追記：W-16b の JS の側（2026-12-24。ネイティブの部品はまだ入れていない）
+
+- 置き場：`lib/proplus/notification-scheduler.ts`（実行と OS の口の型 `NotificationPort`）・`notification-bridge.ts`（部品の有無）・`notification-adapter.ts`（口の実体。**今は null**）・`notification-signal.ts`・`hooks/use-notification-sync.ts`（契機）・`components/proplus/notification-permission-notice.tsx`（許可の案内）
+- 番号は `proplus-reminder:<reminderId>`。同期は1本の列。流す前に OS の一覧と対応表を照らす
+- 削除：1件ずつの取り消しの失敗は、全部の取り消しの口が在れば握って続ける。全部の取り消しが失敗・時間切れなら削除は未完了。全部の取り消しの後は、消す前のデータから予約し直さない
+- 未確認：閉じた状態から押して開く時の遷移（expo-router の `router.push` は待ち行列に入り、navigator の用意の前に流れると黙って捨てられる作り。実機で確かめる）
+- 限界：全部の取り消しが返らないままなら、アプリを開き直すまで新しい予約をしない
+- **通知の題はリマインダーの題・本文は予定の名前で、ロック画面にも出る**（隠すかは Human の判断待ち）
+
+**部品を入れる時（H-X04）にする事**：`package.json` に `expo-notifications` を足し、`notification-adapter.ts` を次の形に置き換える（試験 `use-notification-sync.test.mjs` が、依存と実体の片方だけを落とす）。API の名前と native の module の名前 `ExpoNotificationScheduler`（`notification-bridge.ts`）は、入れる版の文書とソースで確かめる（未確認）。
+
+```ts
+import * as Notifications from 'expo-notifications';
+import { Platform } from 'react-native';
+import type { NotificationPermission, NotificationPort } from './notification-scheduler';
+
+const CHANNEL = 'reminders'; // Android。チャンネルの表示名・重要度は未決
+
+export function createNotificationPort(): NotificationPort | null {
+  // 前面でも出す（指定しないと、開いている間は出ない）
+  Notifications.setNotificationHandler({ handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }) });
+  const permission = (p: { granted: boolean; canAskAgain: boolean }): NotificationPermission => (p.granted ? 'granted' : p.canAskAgain ? 'undetermined' : 'denied');
+  const channel = () => (Platform.OS === 'android'
+    ? Notifications.setNotificationChannelAsync(CHANNEL, { name: CHANNEL, importance: Notifications.AndroidImportance.DEFAULT })
+    : Promise.resolve(null));
+  return {
+    schedule: async (n) => {
+      await channel();
+      await Notifications.scheduleNotificationAsync({
+        identifier: n.id, content: { title: n.title, body: n.body },
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: n.date, channelId: CHANNEL },
+      });
+    },
+    cancel: (id) => Notifications.cancelScheduledNotificationAsync(id),
+    cancelAll: async () => {
+      await Notifications.cancelAllScheduledNotificationsAsync();
+      await Notifications.dismissAllNotificationsAsync();
+    },
+    listIds: async () => (await Notifications.getAllScheduledNotificationsAsync()).map((n) => n.identifier),
+    getPermission: async () => permission(await Notifications.getPermissionsAsync()),
+    requestPermission: async () => {
+      await channel(); // Android 13 以降は、チャンネルが無いと確認の窓が出ない
+      return permission(await Notifications.requestPermissionsAsync());
+    },
+    addTapListener: (cb) => {
+      // 先に登録してから、閉じた状態から開いた時の分を1回だけ渡す（読んだら消す）
+      const sub = Notifications.addNotificationResponseReceivedListener((r) => cb(r.notification.request.identifier));
+      const last = Notifications.getLastNotificationResponse();
+      if (last) {
+        Notifications.clearLastNotificationResponse();
+        cb(last.notification.request.identifier);
+      }
+      return () => sub.remove();
+    },
+  };
+}
+```
+
 ### 5-5. ウィジェット・Watch とのデータの共有（PP-12〜PP-16）
 
 ネイティブの target・App Group・Watch のアプリは H-X04（Mac・Xcode・EAS・実機）の後。**ここではアプリ側のデータの規則だけを決め、純粋関数とテストまでを先に作る。**

@@ -1046,6 +1046,8 @@ export const SEARCH_IMPORT_ALLOW = {
     'react-native': ['ScrollView', 'View'],
     '@/config/proplus-limits': ['PROPLUS_LIMITS'],
     '@/components/proplus/no-trip-guide': ['NoTripGuide'],
+    // 通知の許可の案内（W-16b。部品が無い Build では何も描かない）
+    '@/components/proplus/notification-permission-notice': ['NotificationPermissionNotice'],
     '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'joinSubParts', 'Notice', 'pp', 'Row'],
     '@/components/themed-text': ['ThemedText'],
     '@/components/ui/EmptyState': ['EmptyState'],
