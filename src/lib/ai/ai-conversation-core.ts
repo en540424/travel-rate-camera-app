@@ -114,6 +114,8 @@ export type ConversationIssue =
   | 'disabled' | 'language_pair' | 'no_language_available' | 'mic_denied' | 'audio_unavailable' | 'recognition_network'
   /** 接続できない（通信の断か、中継が接続の前に断ったかは端末から区別できない） */
   | 'cannot_connect'
+  /** 中継が同意の版を断った（端末では同意済み＝アプリが古い）。端末の中の同意の検査には付けない */
+  | 'update_required'
   /** マイクの許可の答えを待ったまま時間切れ */
   | 'permission_timeout'
   /** 終了の途中で、最後の訳が来ないまま期限 */
@@ -481,7 +483,7 @@ function onServer(d: Draft, m: ConversationServerMessage): void {
         return;
       }
       if (code === 'resume_rejected' && s.link === 'reconnecting' && s.resumeUnanswered) return finish(d, 'resume_lost', { code });
-      finish(d, 'error', { code, issue: code === 'busy' ? 'busy_wait' : undefined });
+      finish(d, 'error', { code, issue: code === 'busy' ? 'busy_wait' : code === 'consent_required' ? 'update_required' : undefined });
     }
   }
 }

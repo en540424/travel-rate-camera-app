@@ -13,7 +13,7 @@ export default function PurchaseRestoreScreen() {
   // Hooksは早期returnより前に呼ぶ（SHOW_PRO=falseでも呼び出し順を変えない）
   const { isRestoring, restore } = usePurchases();
 
-  // 初回MVPはPro未実装。ルート直接アクセスでも購入復元画面へ進めないようガードする（P0-02）
+  // SHOW_PRO が false の間は、ルート直接アクセスでも購入復元画面へ進めないようガードする（P0-02）
   if (!SHOW_PRO) {
     return <Redirect href="/(tabs)/settings" />;
   }

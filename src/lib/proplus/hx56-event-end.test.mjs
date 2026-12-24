@@ -498,3 +498,20 @@ test('日ごとのまとめは複数日に広げない（「すべて」と重�
   assert.deepEqual(list.map((e) => e.id), ['e1']);
   assert.deepEqual(T.findOverlaps(list), []);
 });
+
+test('時刻帯の整形器は時刻帯ごとに 1 回だけ作る（相談の振り分けは同じ予定を何度も直す。作り直しが重い）', async () => {
+  const E = await import('./trip-events-core.ts');
+  const real = Intl.DateTimeFormat;
+  let made = 0;
+  Intl.DateTimeFormat = function counted(...args) { made += 1; return new real(...args); };
+  try {
+    const got = [];
+    for (let i = 0; i < 50; i += 1) got.push(E.localToDate('2027-01-05T10:00', 'Asia/Kathmandu').toISOString(), E.isValidTimeZone('Asia/Kathmandu'));
+    assert.equal(made, 1);
+    assert.deepEqual([...new Set(got)], ['2027-01-05T04:15:00.000Z', true]);
+    // 読めない時刻帯は覚えない（今までどおり false）
+    assert.deepEqual([E.isValidTimeZone('Bad/Zone'), E.isValidTimeZone('Bad/Zone'), E.isValidTimeZone('')], [false, false, false]);
+  } finally {
+    Intl.DateTimeFormat = real;
+  }
+});

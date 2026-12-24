@@ -16,7 +16,10 @@ import { exchangeOutcome, proofBody, proofUnavailableCode, reexchangeAllowed, to
 import type { StoreKitProof } from '../../../modules/storekit-proof';
 import type { AiErrorCode } from './ai-translation-core';
 
+/** 1 回の交換の全体の上限（証拠の取り出しと通信の合計） */
 const TIMEOUT_MS = 20_000;
+/** 証拠の取り出しの上限。会話のつなぎ直しの上限（6 秒）より長くする（そちらは先に通信の失敗で打ち切って送り直す） */
+const PROOF_TIMEOUT_MS = 10_000;
 
 let cached: { appUserId: string; token: GatewayToken } | null = null;
 let inflight: { appUserId: string; promise: Promise<TokenResult> } | null = null;
@@ -26,7 +29,9 @@ let savedSeq = 0;
 
 export type TokenResult = { ok: true; token: string } | { ok: false; code: AiErrorCode };
 
-async function proofOf(): Promise<{ ok: true; proof: StoreKitProof } | { ok: false; code: AiErrorCode }> {
+type ProofResult = { ok: true; proof: StoreKitProof } | { ok: false; code: AiErrorCode };
+
+async function readProof(): Promise<ProofResult> {
   if (Platform.OS !== 'ios') return { ok: false, code: proofUnavailableCode('unsupported') };
   try {
     const { currentEntitlementProofs } = await import('../../../modules/storekit-proof');
@@ -37,14 +42,30 @@ async function proofOf(): Promise<{ ok: true; proof: StoreKitProof } | { ok: fal
   }
 }
 
+/**
+ * 端末の証拠。返って来なければ `unknown`（もう一度押せば直り得る。契約が無いとは言わない・自動では送り直さない）。
+ * 遅れて届いた証拠は使わない（通信しないので、後の交換を上書きしない）
+ */
+async function proofOf(): Promise<ProofResult> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<ProofResult>((resolve) => {
+    t = setTimeout(() => resolve({ ok: false, code: proofUnavailableCode('error') }), PROOF_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([readProof(), late]);
+  } finally {
+    clearTimeout(t);
+  }
+}
+
 /** `resume`：会話のつなぎ直し。本文を読めない 5xx を一時的な失敗にする */
 async function exchange(base: string, appUserId: string, resume = false): Promise<TokenResult> {
   const seq = ++exchangeSeq;
-  const proof = await proofOf();
-  if (!proof.ok) return proof;
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
+    const proof = await proofOf();
+    if (!proof.ok) return proof;
     const res = await fetch(`${base}/v1/auth/session`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-app-user-id': appUserId },

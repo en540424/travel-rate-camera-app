@@ -86,10 +86,25 @@ export function parseLocal(s: string, allDay: boolean): Parts | null {
   return { y, mo, d, h, mi };
 }
 
+/** 時刻帯ごとの整形器。作るのが重いので 1 回だけ作る（時刻帯を名指しするので、端末の時刻帯が変わっても答えは同じ） */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+/** 読めない時刻帯は投げる（覚えない） */
+function formatterOf(tz: string): Intl.DateTimeFormat {
+  let f = formatters.get(tz);
+  if (f === undefined) {
+    f = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    });
+    formatters.set(tz, f);
+  }
+  return f;
+}
+
 export function isValidTimeZone(tz: string): boolean {
   if (!tz) return false;
   try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    formatterOf(tz);
     return true;
   } catch {
     return false;
@@ -98,11 +113,8 @@ export function isValidTimeZone(tz: string): boolean {
 
 /** あるUTC時刻における、そのタイムゾーンの壁時計（分単位）をUTCのミリ秒として表したもの。 */
 function wallClockMs(utcMs: number, tz: string): number {
-  const f = new Intl.DateTimeFormat('en-US', {
-    timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
-  });
   const p: Record<string, number> = {};
-  for (const part of f.formatToParts(new Date(utcMs))) if (part.type !== 'literal') p[part.type] = Number(part.value);
+  for (const part of formatterOf(tz).formatToParts(new Date(utcMs))) if (part.type !== 'literal') p[part.type] = Number(part.value);
   return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
 }
 

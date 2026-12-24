@@ -84,7 +84,8 @@ export default function AiTranslateScreen() {
   // 結果は、訳した時の向き・言語・原文と一緒に持つ（訳した後に向きや欄を変えても、表示と読み上げが結果と食い違わない）
   const [result, setResult] = useState<{ text: string; source: string; direction: AiDirection; partner: string; pair?: AiPair } | null>(null);
   // 'region_uncounted'＝届いたか分からない送信の後に地域で断られた（前の送信が数えられたかもしれないので、回数に触れない文を出す）
-  const [error, setError] = useState<AiErrorCode | 'region_uncounted' | null>(null);
+  // 'update_required'＝中継が同意の版を断った（端末では同意済み）。端末の未同意の 'consent_required' と分ける
+  const [error, setError] = useState<AiErrorCode | 'region_uncounted' | 'update_required' | null>(null);
   const [busy, setBusy] = useState(false);
   // 送信中の印（押した瞬間に判定する。state の busy は再描画を待つので、すばやい2回押しで2回送らないように ref で止める）
   const inFlightRef = useRef(false);
@@ -258,6 +259,8 @@ export default function AiTranslateScreen() {
         if (!shouldRetryText(r.code, attempt)) {
           setError(r.code);
           if (uncounted) setError('region_uncounted');
+          // 端末はいつも今のアプリの同意の版を送る。中継が断るのは版が古い時だけなので、アプリの更新を案内する
+          if (r.code === 'consent_required') setError('update_required');
           // 停止・予算・未設定の後は、テキストを提供できるかを取り直す（停止の切り替えの後もボタンが前のまま残らない。N-5）
           if (shouldRecheckService(r.code)) refreshQuota();
           break;
@@ -318,6 +321,7 @@ export default function AiTranslateScreen() {
   }
 
   const err = error === 'region_uncounted' ? { message: t('aiTranslate.text.regionUnavailable'), recovery: 'use_device_translation' as const }
+    : error === 'update_required' ? { message: t('apple.newerVersion'), recovery: 'use_device_translation' as const }
     : error ? describeAiError(error, t) : null;
   const shownQuota = voiceUnknown || !hasVoice ? { ...quota, voiceRemainingMs: null } : quota;
   const quotaLine = conversationQuotaLine(shownQuota, link, t);

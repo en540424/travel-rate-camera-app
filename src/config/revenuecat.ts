@@ -11,7 +11,7 @@ export const REVENUECAT_ENTITLEMENT_ID = 'pro';
 // RevenueCat Dashboardには未作成で、Pro+の価格・商品構成・機能は未承認（調査H-2・H-3）。
 // どの商品にも紐付いていないため、このIDが有効になるCustomerInfoは現時点で存在せず、判定結果は従来と同一。
 // Dashboardへ登録する名前が変わる場合はここだけを直す（判定は`lib/plan-tier.ts`経由で参照される）。
-// Pro+の商品ID（暫定）は下に置く。購入画面の対象は現時点でProの2商品のみ（Pro+の購入画面は未実装）。
+// Pro+の商品ID（暫定）は下に置く。Proの購入画面の対象はProの2商品だけ（Pro+の購入は `app/proplus/plans.tsx`）。
 export const REVENUECAT_PRO_PLUS_ENTITLEMENT_ID = 'pro_plus';
 
 // RevenueCat Dashboard側のOffering識別子

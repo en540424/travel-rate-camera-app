@@ -387,8 +387,8 @@ test('GX-07 G3：予定の画面の配線（部品は useT・日付の見出し�
   ok(!core.includes("from '@/i18n/") && !core.includes('useT(') && !core.includes('getT('), '処理部は useT・getT を呼ばない（型の import だけ）');
   ok(core.includes("import type { MessageKey, TypedTranslator } from '@/i18n';"));
   // 判定・計算用の Intl は表示の言語ではないので en-US のまま
-  ok(core.includes("new Intl.DateTimeFormat('en-US', { timeZone: tz })"));
-  ok(core.includes("const f = new Intl.DateTimeFormat('en-US', {"));
+  // 整形器は時刻帯ごとに 1 つ（作る所は 1 か所）
+  ok(core.split('new Intl.DateTimeFormat(').length === 2 && core.includes("f = new Intl.DateTimeFormat('en-US', {"));
   // 検証は clock.t で呼ぶ
   const store = src('../lib/proplus/proplus-store-core.ts');
   ok(store.includes('validateEventInput(input, clock.t, trip)'));

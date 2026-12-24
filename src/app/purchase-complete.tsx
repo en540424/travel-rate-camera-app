@@ -21,7 +21,7 @@ export default function PurchaseCompleteScreen() {
   function toMain() { router.dismissAll(); router.navigate('/'); }
   function toSettings() { router.dismissAll(); router.navigate('/settings'); }
 
-  // 初回MVPはPro未実装。ルート直接アクセスでも購入完了画面へ進めないようガードする（P0-02）
+  // SHOW_PRO が false の間は、ルート直接アクセスでも購入完了画面へ進めないようガードする（P0-02）
   if (!SHOW_PRO) {
     return <Redirect href="/(tabs)/settings" />;
   }

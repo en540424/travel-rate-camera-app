@@ -35,18 +35,40 @@ function setup(ctx) {
   return log;
 }
 
-test('A-1 上限なし：同時の要求は 1 本の交換を共有し、固まっている間は返らない（今までどおり）', async (ctx) => {
+test('A-1 上限なし：同時の要求は 1 本の交換を共有し、証拠が返らなければ 10 秒で「もう一度」で直り得る失敗にする', async (ctx) => {
   const log = setup(ctx);
   const M = await import('./ai-auth-client.ts?a1');
   const one = await settled(M.getGatewayToken('https://r', 'u'));
   const two = await settled(M.getGatewayToken('https://r', 'u'));
-  ctx.mock.timers.tick(60_000);
+  ctx.mock.timers.tick(9_999);
   await flush();
   assert.deepEqual([log.proofs, one(), two()], [1, undefined, undefined]);
+  ctx.mock.timers.tick(1);
+  await flush();
+  await flush();
+  // 契約が無いとは言わない（not_entitled ではない）。送っていない
+  assert.deepEqual([one(), two(), log.fetches], [{ ok: false, code: 'unknown' }, { ok: false, code: 'unknown' }, 0]);
+  // 止まった 1 回が次の回を止めない。遅れて届いた証拠では交換しない
+  const next = await settled(M.getGatewayToken('https://r', 'u'));
+  assert.deepEqual([next().token, log.proofs], ['tok-1', 2]);
+  log.release[0]([{ jws: 'old' }]);
+  await flush();
+  await flush();
+  assert.equal(log.fetches, 1);
+  assert.equal((await M.getGatewayToken('https://r', 'u')).token, 'tok-1');
+});
+
+test('A-9 上限の前に返った証拠は使う：共有している 2 本は同じトークンを受け、通信は 1 回', async (ctx) => {
+  const log = setup(ctx);
+  const M = await import('./ai-auth-client.ts?a9');
+  const one = await settled(M.getGatewayToken('https://r', 'u'));
+  const two = await settled(M.getGatewayToken('https://r', 'u'));
+  ctx.mock.timers.tick(5_000);
   log.release[0]([{ jws: 'j' }]);
   await flush();
   await flush();
-  assert.deepEqual([one().token, two().token, log.fetches], ['tok-1', 'tok-1', 1]);
+  await flush();
+  assert.deepEqual([one().token, two().token, log.proofs, log.fetches], ['tok-1', 'tok-1', 1, 1]);
 });
 
 test('A-2 上限あり：固まった交換を引き継がず、上限で通信の失敗にする。次の試しは自分の交換で取れる', async (ctx) => {
@@ -145,4 +167,22 @@ test('A-7 後から始めた交換が失敗しても、先に始めた良い答�
   assert.equal(first().token, 'good');
   assert.equal((await M.getGatewayToken('https://r', 'u')).token, 'good');
   assert.equal(fetches, 2);
+});
+
+test('A-8 証拠と通信は合わせて 20 秒：証拠に 9 秒かかれば、通信は残りの 11 秒で打ち切る', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  globalThis.__proofs = () => new Promise((resolve) => setTimeout(() => resolve([{ jws: 'j' }]), 9_000));
+  globalThis.fetch = (_url, init) => new Promise((_resolve, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+  const M = await import('./ai-auth-client.ts?a8');
+  const got = await settled(M.getGatewayToken('https://r', 'u'));
+  ctx.mock.timers.tick(9_000);
+  await flush();
+  await flush();
+  ctx.mock.timers.tick(10_999);
+  await flush();
+  assert.equal(got(), undefined);
+  ctx.mock.timers.tick(1);
+  await flush();
+  await flush();
+  assert.deepEqual(got(), { ok: false, code: 'offline' });
 });

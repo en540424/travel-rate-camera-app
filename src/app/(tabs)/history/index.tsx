@@ -217,7 +217,7 @@ export default function HistoryScreen() {
         </View>
       </View>
 
-      {/* 初回MVPはPro未実装・保存上限も表示しないためSHOW_PROで非表示（P0-01/P0-03） */}
+      {/* 保存上限のPro導線。SHOW_PRO が false の間は出さない（P0-01/P0-03） */}
       {SHOW_PRO && isLimited && (
         <TouchableOpacity style={styles.proBanner} onPress={() => router.push('/pro')} accessibilityRole="button">
           <ThemedText style={styles.proBannerText}>
