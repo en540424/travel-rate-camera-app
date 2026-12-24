@@ -31,7 +31,7 @@ export default function PurchaseRestoreScreen() {
     if (outcome.hasEntitlement) {
       // Pro+かは、復元後のCustomerInfoのEntitlementから決める（`hasEntitlement`はPro・Pro+のどちらでもtrue）
       const restoredProPlus = getPlanTier(outcome.customerInfo) === 'pro_plus';
-      Alert.alert(t('purchaseRestore.alert.restored.title'), t(restoredProPlus ? 'proplus.result.success.title' : 'purchaseRestore.alert.restored.body'), [{ text: t('common.ok'), onPress: () => router.back() }]);
+      Alert.alert(t('purchaseRestore.alert.restored.title'), t(restoredProPlus ? 'purchaseRestore.alert.restored.bodyProPlus' : 'purchaseRestore.alert.restored.body'), [{ text: t('common.ok'), onPress: () => router.back() }]);
     } else {
       Alert.alert(
         t('purchaseRestore.alert.notFound.title'),

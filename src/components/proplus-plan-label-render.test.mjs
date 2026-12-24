@@ -26,9 +26,12 @@ const planTierModule = load('lib/plan-tier.ts', {
   '@/lib/plan-tier-core': tierCore,
 });
 const historyDate = load('utils/history-date-core.ts');
+const purchaseCore = load('lib/proplus/proplus-purchase-core.ts');
+const revenuecat = load('config/revenuecat.ts');
+const changeCore = load('lib/plan-change-core.ts');
 
 /** 契約の組。`override` は開発の Build のプランの切り替え */
-const account = (tier, period = null, extra = {}) => ({ tier, period, override: null, loading: false, initialized: true, error: null, ...extra });
+const account = (tier, period = null, extra = {}) => ({ tier, period, override: null, closed: false, loading: false, initialized: true, error: null, ...extra });
 const FREE_AND_PRO = [account('free'), ...PERIODS.map((p) => account('pro', p))];
 const PRO_PLUS = PERIODS.map((p) => account('pro_plus', p));
 const STATES = [{}, { loading: true }, { initialized: false }, { error: 'x' }];
@@ -75,8 +78,10 @@ function world(a, lang, old) {
     // 切り替えを反映するフック。使っていれば下の試験が落ちる
     useHasTier: (required) => tierCore.isTierAtLeast(a.override ?? a.tier, required),
   };
+  const titles = [];
+  const Stack = { Screen: ({ options }) => (titles.push(options.title), null) };
   const stubs = {
-    'expo-router': { router, Redirect: () => null },
+    'expo-router': { router, Redirect: () => null, Stack },
     'react-native': rn,
     '@/components/themed-text': {
       ThemedText: ({ style, children }) => {
@@ -88,7 +93,9 @@ function world(a, lang, old) {
     '@/components/domain/DevPlanSection': { DevPlanNotice: () => null },
     '@/components/proplus/plan-compare': { ProPlusPlanCallout: () => h('text', null, 'CALLOUT'), compareRowLabel: (_, label) => label },
     '@/config/external-links': { EXTERNAL_LINKS: {} },
-    '@/config/feature-flags': { SHOW_PRO: true },
+    // closed＝公開の設定で Pro+ の画面が閉じている版
+    '@/config/feature-flags': { SHOW_PRO: true, SHOW_PRO_PLUS: !a.closed, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false },
+    '@/lib/proplus/proplus-purchase-core': purchaseCore,
     '@/config/limits': { FREE_LIMITS: { saves: 10, trips: 1 } },
     '@/hooks/use-purchases': hooks,
     '@/i18n': { useT: () => t },
@@ -97,7 +104,7 @@ function world(a, lang, old) {
     '@/utils/history-date-core': historyDate,
   };
   const part = (path) => load(path, stubs, old ? before(path) : undefined);
-  return { t, presses, pushed, alerts, styles, part };
+  return { t, presses, pushed, alerts, styles, titles, part };
 }
 
 /** 描いた文・様式・押せる物（読み上げ・行き先） */
@@ -126,7 +133,7 @@ const proScreen = async (a, lang = 'ja', old = false) => {
     return [label, w.pushed.slice(at)];
   });
   await r.unmount();
-  return { text, styles: w.styles, presses };
+  return { text, styles: w.styles, presses, titles: w.titles };
 };
 async function restoreAlert(a, lang = 'ja', old = false) {
   const w = world(a, lang, old);
@@ -217,9 +224,12 @@ test('Pro の画面：Pro+ は題・札・中身の文・期間が Pro+ で、Pr
       if (plan) ok(parts.includes(plan), `${where}: ${out.text}`);
       else ok(!out.text.includes(t('pro.contract.plan', { plan: '' })), where);
       ok(!parts.includes('CALLOUT'), where);
+      deepEqual(out.titles, [t('nav.proPlus')], where);
+      equal(t('nav.proPlus'), `${t('app.name')} Pro+`, where);
       const pro = await proScreen({ ...a, tier: 'pro' }, lang);
       ok(segments(pro.text).includes('CALLOUT'), where);
       deepEqual(out.presses, pro.presses, where);
+      deepEqual(pro.titles, [], where);
       deepEqual(out.styles, pro.styles, where);
     }
   }
@@ -230,11 +240,13 @@ test('復元の知らせ：結果が Pro+ の時だけ「Pro+が有効になり�
     const a = PRO_PLUS[0];
     const { t } = world(a, lang);
     deepEqual(await restoreAlert(a, lang), [
-      { title: t('purchaseRestore.alert.restored.title'), body: t('proplus.result.success.title'), buttons: [t('common.ok')] },
+      { title: t('purchaseRestore.alert.restored.title'), body: t('purchaseRestore.alert.restored.bodyProPlus'), buttons: [t('common.ok')] },
     ], lang);
-    ok(t('proplus.result.success.title').includes('Pro+'), lang);
+    // Pro の文と同じ結び（句点の有る言語は句点、th は無し）
+    const mark = t('purchaseRestore.alert.restored.body').match(/[。.]$/)?.[0] ?? '';
+    equal(t('purchaseRestore.alert.restored.bodyProPlus'), t('proplus.result.success.title') + mark, lang);
   }
-  equal(createTranslator(DICTIONARIES, 'ja')('proplus.result.success.title'), 'Pro+が有効になりました');
+  equal(createTranslator(DICTIONARIES, 'ja')('purchaseRestore.alert.restored.bodyProPlus'), 'Pro+が有効になりました。');
   // 復元の知らせは本物の CustomerInfo で分ける（開発の Build の切り替えでは変えない）
   const dev = account('pro', 'monthly', { override: 'pro_plus' });
   deepEqual(await restoreAlert(dev), await restoreAlert(dev, 'ja', true));
@@ -243,13 +255,18 @@ test('復元の知らせ：結果が Pro+ の時だけ「Pro+が有効になり�
 test('比較の画面：本物の契約が Pro+ の人には Pro+ との違いを出さない。無料と Pro は直す前と同じ', async () => {
   const features = (a, lang, old) => draw(a, lang, 'app/pro-features.tsx', (m) => m.default, old);
   for (const lang of LANGS) {
-    for (const a of FREE_AND_PRO) deepEqual(await features(a, lang), await features(a, lang, true), `${lang} ${a.tier}`);
+    const toCurrentPlan = (out) => ({ ...out, presses: out.presses.map((p) => (p.to[0] === '/purchase-confirm' ? { ...p, to: ['/pro'] } : p)) });
+    for (const a of FREE_AND_PRO) {
+      const old = await features(a, lang, true);
+      deepEqual(await features(a, lang), a.tier === 'free' ? old : toCurrentPlan(old), `${lang} ${a.tier}`);
+    }
     for (const a of PRO_PLUS) {
       const out = await features(a, lang);
       const old = await features(a, lang, true);
       deepEqual(segments(out.text), segments(old.text).filter((x) => x !== 'CALLOUT'), lang);
       ok(segments(old.text).includes('CALLOUT'), lang);
-      deepEqual(out.presses, old.presses, lang);
+      deepEqual(out.presses, toCurrentPlan(old).presses, lang);
+      ok(!out.presses.some((p) => p.to[0] === '/purchase-confirm'), lang);
     }
   }
 });
@@ -267,5 +284,174 @@ test('開発の Build の切り替えは反映しない：どれを選んでも�
         deepEqual(await features(dev), await features(a), where);
       }
     }
+  }
+});
+
+test('公開の設定で Pro+ の画面が閉じている版：題・札・読み上げは Pro+ のまま、中身の文は Pro の文（使えない機能を書かない）', async () => {
+  for (const lang of LANGS) {
+    for (const period of PERIODS) {
+      const a = account('pro_plus', period, { closed: true });
+      const { t } = world(a, lang);
+      const suffix = period === 'monthly' ? 'Monthly' : period === 'annual' ? 'Annual' : '';
+      const body = t(`currentPlan.pro.body${suffix}`);
+      const title = t('currentPlan.proPlus.title');
+      const c = await card(a, lang);
+      deepEqual(segments(c.text).slice(2, 5), ['PRO+', title, body], lang);
+      equal(c.presses[0].label, t('currentPlan.proPlus.a11y.withAction', { title, body, action: t('currentPlan.pro.action') }), lang);
+      const p = await proScreen(a, lang);
+      deepEqual(segments(p.text).slice(0, 3), ['PRO+', t('pro.active.proPlus.title'), t('pro.active.body')], lang);
+      deepEqual(p.titles, [t('nav.proPlus')], lang);
+      deepEqual(await restoreAlert(a, lang), await restoreAlert({ ...a, closed: false }, lang), lang);
+    }
+  }
+});
+
+test('読み上げに句点の重なりが無い・月額と年額の文が取り違わっていない（13 言語）', async () => {
+  for (const lang of LANGS) {
+    const { t } = world(account('free'), lang);
+    for (const a of PRO_PLUS) {
+      const label = (await card(a, lang)).presses[0].label;
+      ok(!/\.\s*\.|…\s*[.。]|。\s*。/.test(label), `${lang} ${a.period}: ${label}`);
+    }
+    // Pro の月額・年額の文と同じ、末尾のかっこ書き
+    const tail = (key) => t(key).match(/\s*[(（][^()（）]*[)）]$/)[0];
+    const monthly = tail('currentPlan.pro.bodyMonthly');
+    const annual = tail('currentPlan.pro.bodyAnnual');
+    ok(monthly !== annual, lang);
+    equal(t('currentPlan.proPlus.bodyMonthly'), t('currentPlan.proPlus.body') + monthly, lang);
+    equal(t('currentPlan.proPlus.bodyAnnual'), t('currentPlan.proPlus.body') + annual, lang);
+  }
+});
+
+// ── 本物の store と hook（代役が「商品＝契約」「復元の前後が同じ」にならないように） ──
+
+const P = {
+  proMonthly: revenuecat.REVENUECAT_MONTHLY_PRODUCT_ID,
+  plusMonthly: revenuecat.REVENUECAT_PRO_PLUS_MONTHLY_PRODUCT_ID,
+  plusAnnual: revenuecat.REVENUECAT_PRO_PLUS_ANNUAL_PRODUCT_ID,
+};
+const entitlement = (productIdentifier) => ({ productIdentifier, willRenew: true, expirationDate: '2027-01-15T00:00:00Z' });
+const info = (active) => ({ entitlements: { active }, managementURL: null });
+/** Pro+ の権利が Pro の商品に付いている */
+const PLUS_ON_PRO_PRODUCT = info({ pro: entitlement(P.proMonthly), pro_plus: entitlement(P.proMonthly) });
+/** 上げた直後：Pro の月額の権利が残り、Pro+ は年額 */
+const JUST_UPGRADED = info({ pro: entitlement(P.proMonthly), pro_plus: entitlement(P.plusAnnual) });
+
+function realWorld(customerInfo, { restoreTo = null, lang = 'ja' } = {}) {
+  const t = createTranslator(DICTIONARIES, lang);
+  const presses = [];
+  const pushed = [];
+  const alerts = [];
+  const pkgCore = load('lib/revenuecat-package-core.ts');
+  const storeModule = load('stores/purchases-store.ts', {
+    '@/config/revenuecat': revenuecat, '@/lib/plan-tier': planTierModule, '@/lib/plan-tier-core': tierCore, '@/lib/revenuecat-package-core': pkgCore,
+  });
+  const store = storeModule.usePurchasesStore;
+  store.getState().setConfigured(true);
+  store.getState().setCustomerInfo(customerInfo);
+  store.getState().setInitialized(true);
+  const button = ({ title, onPress }) => {
+    presses.push({ label: title, onPress });
+    return h('button', null, title);
+  };
+  const rn = {
+    Alert: { alert: (title, body) => alerts.push({ title, body }) },
+    Linking: {},
+    View: host('view'),
+    ScrollView: host('scroll'),
+    StyleSheet: { create: (x) => x, hairlineWidth: 1 },
+    Pressable: ({ onPress, accessibilityLabel, children }) => {
+      presses.push({ label: accessibilityLabel, onPress });
+      return h('pressable', null, typeof children === 'function' ? children({ pressed: false }) : children);
+    },
+  };
+  const hooks = load('hooks/use-purchases.ts', {
+    'react-native': rn,
+    '@/config/revenuecat': revenuecat,
+    '@/lib/plan-change-core': changeCore,
+    '@/lib/plan-tier-core': tierCore,
+    '@/lib/revenuecat-package-core': pkgCore,
+    '@/stores/purchases-store': storeModule,
+    '@/lib/revenuecat': {
+      fetchDefaultOffering: async () => null,
+      restorePurchases: async () => ({ status: 'success', customerInfo: restoreTo, hasEntitlement: tierCore.hasProAccess(planTierModule.getPlanTier(restoreTo)) }),
+    },
+    '@/lib/dev-plan-override': { DEV_PLAN_SWITCH_ALLOWED: false, useDevPlanOverride: () => null },
+    '@/lib/dev-plan-override-core': load('lib/dev-plan-override-core.ts'),
+  });
+  const router = { push: (to) => pushed.push(to), back: () => {}, replace: (to) => pushed.push(to) };
+  const ui = { GhostButton: button, PrimaryButton: button, ErrorMessage: () => null };
+  const stubs = {
+    'expo-router': { router, Redirect: () => null, Stack: { Screen: () => null } },
+    'react-native': rn,
+    '@/components/themed-text': { ThemedText: host('text') },
+    '@/components/ui': ui,
+    '@/components/domain/DevPlanSection': { DevPlanNotice: () => null },
+    '@/components/proplus/plan-compare': { ProPlusPlanCallout: () => null, compareRowLabel: (_, label) => label, PlanComparisonTable: () => null, ProPlusFeatureList: () => null },
+    '@/config/external-links': { EXTERNAL_LINKS: {} },
+    '@/config/feature-flags': { SHOW_PRO: true, SHOW_PRO_PLUS: true, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false },
+    '@/config/limits': { FREE_LIMITS: { saves: 10, trips: 1 } },
+    '@/hooks/use-purchases': hooks,
+    '@/hooks/use-proplus': { useProPlusFeatures: () => ({ features: [], comparison: [], hasAi: false }), useProPlusSimulated: () => false },
+    '@/i18n': { useT: () => t },
+    '@/lib/plan-change-core': changeCore,
+    '@/lib/plan-tier': planTierModule,
+    '@/lib/proplus/proplus-purchase-core': purchaseCore,
+    '@/theme/tokens': { color: {}, radius: {}, shadow: {} },
+    '@/utils/history-date-core': historyDate,
+  };
+  const draw = async (path, pick = (m) => m.default) => {
+    const r = await render(h(pick(load(path, stubs))));
+    return { r, text: r.text() };
+  };
+  return { t, store, presses, pushed, alerts, draw };
+}
+
+/** カード・`/pro`・Pro+ のプランの画面に出ている期間 */
+async function shownPeriods(customerInfo) {
+  const w = realWorld(customerInfo);
+  const { t } = w;
+  const out = {};
+  for (const [name, path, pick] of [['card', 'components/domain/CurrentPlanCard.tsx', (m) => m.CurrentPlanCard], ['pro', 'app/pro.tsx'], ['plans', 'app/proplus/plans.tsx']]) {
+    const { r, text } = await w.draw(path, pick);
+    const parts = segments(text);
+    out[name] = ['monthly', 'annual'].filter((p) => {
+      const label = t(`plan.period.${p}`);
+      if (name === 'card') return parts.includes(t(p === 'monthly' ? 'currentPlan.proPlus.bodyMonthly' : 'currentPlan.proPlus.bodyAnnual'));
+      return parts.includes(t(name === 'pro' ? 'pro.contract.plan' : 'proplusPlans.current.period', name === 'pro' ? { plan: label } : { period: label }));
+    });
+    await r.unmount();
+  }
+  return out;
+}
+
+test('本物の store・hook：Pro+ の権利が Pro の商品の時は、期間を出さない', async () => {
+  deepEqual(await shownPeriods(PLUS_ON_PRO_PRODUCT), { card: [], pro: [], plans: [] });
+});
+
+test('本物の store・hook：上げた直後（Pro の月額の権利が残る）は、Pro+ の商品の期間（年額）', async () => {
+  deepEqual(await shownPeriods(JUST_UPGRADED), { card: ['annual'], pro: ['annual'], plans: ['annual'] });
+  deepEqual(await shownPeriods(info({ pro: entitlement(P.plusMonthly), pro_plus: entitlement(P.plusMonthly) })), { card: ['monthly'], pro: ['monthly'], plans: ['monthly'] });
+});
+
+test('本物の store・hook：無料で開いた復元の画面でも、結果が Pro+ なら Pro+ の知らせ', async () => {
+  const w = realWorld(info({}), { restoreTo: JUST_UPGRADED });
+  const { r } = await w.draw('app/purchase-restore.tsx');
+  await r.act(() => w.presses.find((p) => p.label === w.t('purchaseRestore.button')).onPress());
+  equal(w.store.getState().planTier, 'pro_plus');
+  deepEqual(w.alerts, [{ title: w.t('purchaseRestore.alert.restored.title'), body: w.t('purchaseRestore.alert.restored.bodyProPlus') }]);
+  await r.unmount();
+});
+
+test('本物の store・hook：比較の画面を開いたまま契約が付いたら、「プランを見る」は購入でなく現在のプラン（/pro）へ', async () => {
+  for (const next of [JUST_UPGRADED, info({ pro: entitlement(P.proMonthly) })]) {
+    const w = realWorld(info({}));
+    const { r } = await w.draw('app/pro-features.tsx');
+    const press = () => w.presses.filter((p) => p.label === w.t('plan.viewPlans')).at(-1).onPress();
+    press();
+    await r.act(() => w.store.getState().setCustomerInfo(next));
+    press();
+    deepEqual(w.pushed, ['/purchase-confirm', '/pro']);
+    await r.unmount();
   }
 });

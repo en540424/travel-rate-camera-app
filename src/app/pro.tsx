@@ -1,4 +1,4 @@
-import { Redirect, router } from 'expo-router';
+import { Redirect, router, Stack } from 'expo-router';
 import { Alert, Linking, ScrollView, StyleSheet, View } from 'react-native';
 
 import { DevPlanNotice } from '@/components/domain/DevPlanSection';
@@ -6,12 +6,16 @@ import { ProPlusPlanCallout } from '@/components/proplus/plan-compare';
 import { ThemedText } from '@/components/themed-text';
 import { GhostButton, PrimaryButton } from '@/components/ui';
 import { EXTERNAL_LINKS } from '@/config/external-links';
-import { SHOW_PRO } from '@/config/feature-flags';
+import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_PRO, SHOW_PRO_PLUS } from '@/config/feature-flags';
 import { FREE_LIMITS } from '@/config/limits';
 import { usePlanTier, usePurchases, useProPlanDetails } from '@/hooks/use-purchases';
 import { type MessageKey, type Params, type TypedTranslator, useT } from '@/i18n';
+import { contractPeriod } from '@/lib/proplus/proplus-purchase-core';
 import { color, radius, shadow } from '@/theme/tokens';
 import { deviceOffsetMinutesAt, isoToLocalDateKey } from '@/utils/history-date-core';
+
+/** Pro+ の画面の入口が在る版か。閉じている版では、Pro+ の人にも使える物だけ（Pro の文）を書く */
+const PRO_PLUS_OPEN = SHOW_PRO_PLUS || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA;
 
 /** iOSの正規サブスクリプション管理画面を開く。CustomerInfo.managementURLが無ければApple既定URLへフォールバック。 */
 async function openSubscriptionManagement(managementURL: string | null, t: TypedTranslator) {
@@ -75,13 +79,14 @@ export default function ProScreen() {
 
   // Pro・Pro+有効時：購入を促す画面ではなく、契約状態の確認・管理画面として表示する
   if (isPro) {
-    // Pro+の時は、Pro+の商品と分かる時だけ期間を出す
-    const period = !isProPlus ? planPeriod : productTier === 'pro_plus' ? productPeriod : null;
+    const period = isProPlus ? contractPeriod('pro_plus', productTier, productPeriod) : planPeriod;
     const planLabel = period === 'monthly' ? t('plan.period.monthly') : period === 'annual' ? t('plan.period.annual') : null;
     const expirationLabel = expirationDate ? isoToLocalDateKey(expirationDate, deviceOffsetMinutesAt) : null;
 
     return (
       <View style={styles.screen}>
+        {/* 上の題（`_layout.tsx` の `nav.pro`）は、Pro+ の時だけここで上書きする */}
+        {isProPlus && <Stack.Screen options={{ title: t('nav.proPlus') }} />}
         <ScrollView contentContainerStyle={styles.scroll}>
           <DevPlanNotice />
           <View style={styles.hero}>
@@ -90,7 +95,7 @@ export default function ProScreen() {
             </View>
             <ThemedText style={styles.heroTitle}>{t(isProPlus ? 'pro.active.proPlus.title' : 'pro.active.title')}</ThemedText>
             <ThemedText style={styles.heroBody}>
-              {t(isProPlus ? 'proplus.result.success.body' : 'pro.active.body')}
+              {t(isProPlus && PRO_PLUS_OPEN ? 'proplus.result.success.body' : 'pro.active.body')}
             </ThemedText>
           </View>
 

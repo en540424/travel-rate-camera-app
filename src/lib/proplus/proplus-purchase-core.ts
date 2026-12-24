@@ -186,6 +186,11 @@ export function tierLabel(tier: TierLike, t: TypedTranslator): string {
   return tier === 'pro_plus' ? 'Pro+' : tier === 'pro' ? 'Pro' : t('proplusPlans.head.free');
 }
 
+/** 契約中の表示に出す期間。商品のプランが契約のプランと違う・不明の時は出さない（Pro+ の権利に Pro の商品の期間を付けない） */
+export function contractPeriod(planTier: TierLike, productTier: TierLike | null, productPeriod: PeriodLike | null): PeriodLike | null {
+  return productTier === planTier ? productPeriod : null;
+}
+
 export function periodLabel(period: PeriodLike | null, t: TypedTranslator): string | null {
   return period === 'monthly' ? t('plan.period.monthly') : period === 'annual' ? t('plan.period.annual') : null;
 }
