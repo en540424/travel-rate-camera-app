@@ -17,7 +17,9 @@ import { deleteFailureMessageKey, proPlusDataDeleteRow, shouldLoadOnScreenOpen, 
 import { resolveProPlusAccess } from '@/lib/proplus/proplus-permissions-core';
 import { planComparison, proPlusFeatures, shownProPlusFeatures, type ComparisonRow, type ProPlusFeature } from '@/lib/proplus/proplus-purchase-core';
 import { hasAnyProPlusData } from '@/lib/proplus/proplus-store-core';
+import { rightsSettled } from '@/lib/rights-settled-core';
 import { useProPlusStore } from '@/stores/proplus-store';
+import { usePurchasesStore } from '@/stores/purchases-store';
 
 const FLAGS = resolveProPlusFlags({ showProPlus: SHOW_PRO_PLUS, devPreview: DEV_PRO_PLUS_PREVIEW, qa: PRO_PLUS_QA });
 
@@ -122,12 +124,13 @@ export function useProPlusEntryVisible(): boolean {
 
 /**
  * 下タブ（履歴・カレンダー）の Pro+ の入口のカードの説明。書ける人は画面の文のまま。見るだけの人には閲覧のみの文・権利もデータも無い人には
- * 「Pro+ の機能」（できない事を「できます」と言わない）。Pro+ のデータの読み込みが済むまでは、権利が決まらないので画面の文のまま（ここからは読み込まない）
+ * 「Pro+ の機能」（できない事を「できます」と言わない）。購入の権利の確認（契約中の人も届く前は `free`）と Pro+ のデータの読み込みが済むまでは、画面の文のまま（ここからは読み込まない）
  */
 export function useProPlusShortcutBodyKey(editKey: MessageKey): MessageKey {
   const access = useProPlusAccess();
   const status = useProPlusStore((s) => s.status);
-  if (canEditProPlusData(access) || status === 'idle' || status === 'loading') return editKey;
+  const settled = usePurchasesStore(rightsSettled);
+  if (canEditProPlusData(access) || !settled || status === 'idle' || status === 'loading') return editKey;
   return canViewProPlusData(access) ? 'proplus.ui.access.readOnly' : 'itemDetail.place.upsell';
 }
 

@@ -8,7 +8,6 @@ import { createElement, useCallback, useEffect, useRef, type ReactElement } from
 import { AppState } from 'react-native';
 
 import { redirectSystemPath } from '@/app/+native-intent';
-import { rightsSettled } from '@/hooks/use-apple-companion';
 import { useProPlusAccess } from '@/hooks/use-proplus';
 import { useTripReader } from '@/hooks/use-trip-reader';
 import { notificationBridge } from '@/lib/proplus/notification-bridge';
@@ -16,6 +15,7 @@ import type { NotificationFacts, NotificationScheduler } from '@/lib/proplus/not
 import { onNotificationSyncRequest } from '@/lib/proplus/notification-signal';
 import { notificationPlanKind } from '@/lib/proplus/proplus-notifications-core';
 import { proPlusPlatform } from '@/lib/proplus/proplus-storage';
+import { rightsSettled } from '@/lib/rights-settled-core';
 import { useProPlusStore } from '@/stores/proplus-store';
 import { usePurchasesStore } from '@/stores/purchases-store';
 import { useTripStore } from '@/stores/trip-store';

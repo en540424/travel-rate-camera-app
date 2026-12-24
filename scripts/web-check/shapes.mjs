@@ -73,6 +73,10 @@ function p1(s) {
   return { titleKey: s.titleKey, expect: [...s.expect, ...add] };
 }
 
+/** 契約切れで出てはいけない文（地図の場所のカードは一続きの文なので部分一致）と、押せてはいけない編集の札 */
+const READ_ONLY_FORBID = [k('proplus.map.card.edit'), k('proplus.place.coord.set'), k('proplus.place.records.help')];
+const EDIT_CHIPS = ['proplus.event.place.none', 'proplus.event.endTz.same', 'proplus.notes.event.none'];
+
 /** P2：契約切れ。見られるが、追加・保存・編集は出ない */
 function p2(s) {
   if (s.group === 'states') {
@@ -88,7 +92,7 @@ function p2(s) {
     }[s.name] ?? [];
     return { expect: [...s.expect, ...add], forbid: s.name === 'calendar' ? [k('calendar.proPlus.add')] : [], forbidControls: ['calendar.proPlus.add'] };
   }
-  const base = { forbidControls: WRITE_CONTROLS };
+  const base = { forbidControls: [...WRITE_CONTROLS, ...EDIT_CHIPS], forbid: READ_ONLY_FORBID };
   switch (s.file) {
     case 'assist': return { ...base, titleKey: null, expect: [k('proplusHome.section.features')], expectPath: '/proplus' };
     case 'attachments-add': case 'import': case 'lists-copy': return { ...base, expect: [readOnly] };
@@ -120,6 +124,7 @@ function upsellOnly(s) {
   }
   const base = { seed: s.seed ?? 'empty', freshProPlus: true, forbidControls: WRITE_CONTROLS, forbid: [readOnly, k('proplus.schedule.empty.readOnly'), k('proplus.map.empty.readOnly')] };
   const noTrip = base.seed === 'noTrip';
+  if (s.file === 'schedule') base.forbid = [...base.forbid, k('proplus.ui.noTrip.create')];
   switch (s.file) {
     case 'index': return { ...base, expect: [k('proplusHome.section.features'), upsell, ...(noTrip ? [k('proplus.ui.noTrip.create')] : [NAMES.liveTrip.long])] };
     case 'trip-hub': return { ...base, forbidControls: TRIP_HUB_CONTROLS, expect: [noTrip ? k('proplus.ui.noTrip.create') : k('proplus.hub.upsell')] };

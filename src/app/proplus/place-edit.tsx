@@ -46,7 +46,7 @@ import {
 import { buildRemovePlaceOp, buildSavePlaceOp, buildToggleLinkOp } from '@/lib/proplus/places-ops-core';
 import {
   applyPlaceDraftPatch, blurredLinkPatch, chosenCoord, clearedLinkPatch, coordNoteKey, linkRecordOf, livePlaceById, manualCoordPatch, openPlaceDraft, parsePlaceEntryParams, pickedCoordPatch,
-  pastedLinkPatch, placeDraftPin, placeFormControls, placeLinkedHistoryIds, placeLinkView, placeOtherPins, PLACE_RECORD_CHIPS_MAX, resolvePlaceEdit,
+  pastedLinkPatch, placeDraftPin, placeFormControls, placeLinkedHistoryIds, placeLinkView, placeOtherPins, resolvePlaceEdit, buildPlaceRecordsView,
   type PlaceDraft,
 } from '@/lib/proplus/places-screen-core';
 import { placeEventsSection } from '@/lib/proplus/schedule-nav-core';
@@ -177,6 +177,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
   // 紐付けの候補：この場所の旅行（新規なら開いた時の旅行）の記録。既存の場所は登録時の旅行のまま。記録の詳細から来た時は、その記録の旅行
   const records = useTripRecords(tripId !== null ? [tripId] : []);
   const linked = placeLinkedHistoryIds(data.links, placeId);
+  const shownRecords = buildPlaceRecordsView({ access, records, linked });
   const linkRecord = linkRecordOf(records, linkHistoryId);
   // 他の旅行の場所を開いた時（id で直接）は、その旅行の名前を出す（終了した〈アーカイブ済み〉旅行でも名前を出す。旅行が消えていて名前を引けない時は名前なしの案内）
   const otherTrip = editOtherTripNotice({
@@ -333,9 +334,11 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
           {controls.toggleLinkEnabled && <ThemedText style={pp.muted}>{t('proplus.place.records.help')}</ThemedText>}
           {records.length === 0 ? (
             <ThemedText style={pp.muted}>{t('proplus.place.records.empty')}</ThemedText>
+          ) : shownRecords.length === 0 ? (
+            <ThemedText style={pp.muted}>{t('proplus.map.card.noRecords')}</ThemedText>
           ) : (
             <View style={pp.chips}>
-              {records.slice(0, PLACE_RECORD_CHIPS_MAX).map((h) => (
+              {shownRecords.map((h) => (
                 <Chip
                   key={h.id}
                   label={t('proplus.place.record.label', {

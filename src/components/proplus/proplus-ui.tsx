@@ -91,19 +91,19 @@ const CHIP_HIT_SLOP = { top: 4, bottom: 4 };
  */
 export function Chip({ label, selected, onPress, accessibilityLabel, hitSlop = CHIP_HIT_SLOP, disabled }: {
   label: string; selected?: boolean; onPress: () => void; accessibilityLabel?: string; hitSlop?: PressableProps['hitSlop'];
-  /** 押せない形（書けない人の入力の札）。薄く出し、読み上げにも「使えない」を伝える。選びの色は残す */
+  /** 押せない形（書けない人の入力の札）。札が中身そのものなので字は薄くせず、地と枠の色で示す（選びは色の付いた地と枠・太字）。読み上げにも「使えない」を伝える */
   disabled?: boolean;
 }) {
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
-      style={[styles.chip, selected && styles.chipOn, disabled && styles.stepDisabled]}
+      style={[styles.chip, selected && styles.chipOn, disabled && (selected ? styles.chipOnOff : styles.chipOff)]}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={disabled ? { selected, disabled } : { selected }}
       hitSlop={hitSlop}>
-      <ThemedText style={[styles.chipText, selected && styles.chipTextOn]}>{label}</ThemedText>
+      <ThemedText style={[styles.chipText, selected && styles.chipTextOn, disabled && selected && styles.chipTextOnOff]}>{label}</ThemedText>
     </Pressable>
   );
 }
@@ -202,6 +202,9 @@ const styles = StyleSheet.create({
   chipOn: { backgroundColor: color.primary, borderColor: color.primary },
   chipText: { fontSize: 13, color: color.body },
   chipTextOn: { color: '#fff', fontWeight: '700' },
+  chipOff: { backgroundColor: color.line2, borderColor: color.line2 },
+  chipOnOff: { backgroundColor: color.primarySoft, borderColor: color.primary },
+  chipTextOnOff: { color: color.primaryDark },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: color.line3 },
   rowTitle: { fontSize: 15, color: color.text, fontWeight: '600' },
   rowSub: { fontSize: 12, color: color.muted, marginTop: 2 },

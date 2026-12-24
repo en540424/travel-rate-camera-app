@@ -1079,7 +1079,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/lib/proplus/edit-screen-common-core': ['editOtherTripNotice', 'EDIT_WRITE_NOTICE_KEYS', 'EditWriteNotice'],
     '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner'],
     '@/lib/proplus/places-ops-core': ['buildRemovePlaceOp', 'buildSavePlaceOp', 'buildToggleLinkOp'],
-    '@/lib/proplus/places-screen-core': ['applyPlaceDraftPatch', 'blurredLinkPatch', 'chosenCoord', 'clearedLinkPatch', 'coordNoteKey', 'linkRecordOf', 'livePlaceById', 'manualCoordPatch', 'openPlaceDraft', 'parsePlaceEntryParams', 'pastedLinkPatch', 'pickedCoordPatch', 'placeDraftPin', 'placeFormControls', 'placeLinkedHistoryIds', 'placeLinkView', 'placeOtherPins', 'PLACE_RECORD_CHIPS_MAX', 'resolvePlaceEdit', 'PlaceDraft'],
+    '@/lib/proplus/places-screen-core': ['applyPlaceDraftPatch', 'blurredLinkPatch', 'chosenCoord', 'clearedLinkPatch', 'coordNoteKey', 'linkRecordOf', 'livePlaceById', 'manualCoordPatch', 'openPlaceDraft', 'parsePlaceEntryParams', 'pastedLinkPatch', 'pickedCoordPatch', 'placeDraftPin', 'placeFormControls', 'placeLinkedHistoryIds', 'placeLinkView', 'placeOtherPins', 'resolvePlaceEdit', 'buildPlaceRecordsView', 'PlaceDraft'],
     '@/lib/proplus/schedule-nav-core': ['placeEventsSection'],
     '@/lib/proplus/screen-flow-core': ['internalHref'],
     '@/stores/trip-store': ['useTripStore'],

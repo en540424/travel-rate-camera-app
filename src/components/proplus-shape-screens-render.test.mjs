@@ -4,7 +4,7 @@
  * - 見るだけの人（read_only）：場所のカードは「編集」と言わない・場所の画面は長押しを促さない・押せない札は押せない形
  * - 下タブの Pro+ のカードの説明
  * - 契約中（full）と今の公開の形（hidden）の画面は、直す前（`BEFORE`）と同じ
- * `SHAPE_OLD=1` で、直した側も直す前のソースで動かす（直す前のコードで落ちる事の確かめ）
+ * `SHAPE_OLD=1` で、直した側も直す前のソースで動かす（直す前のコードで落ちる事の確かめ。`SHAPE_REF=<commit>` は、直した側をその版で動かす）
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -27,9 +27,9 @@ const t = createTranslator(DICTIONARIES, 'ja');
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BEFORE = '85fb3f0';
 const NOW_OLD = process.env.SHAPE_OLD === '1';
-const source = (path, old) => (old
-  ? execFileSync('git', ['show', `${BEFORE}:src/${path}`], { encoding: 'utf8', maxBuffer: 1 << 24 })
-  : readFileSync(join(SRC, path), 'utf8')).replace(/\r\n/g, '\n');
+const show = (ref, path) => execFileSync('git', ['show', `${ref}:src/${path}`], { encoding: 'utf8', maxBuffer: 1 << 24 });
+const source = (path, old) => (old ? show(BEFORE, path)
+  : process.env.SHAPE_REF ? show(process.env.SHAPE_REF, path) : readFileSync(join(SRC, path), 'utf8')).replace(/\r\n/g, '\n');
 
 /** 直した部品・核。直す前の画面には、直す前の物を読ませる */
 const CHANGED = ['components/proplus/proplus-ui.tsx', 'lib/proplus/places-screen-core.ts', 'hooks/use-proplus.ts'];
@@ -142,7 +142,9 @@ const NOTE = { id: 'n1', tripId: 1, eventId: 'e1', title: 'メモ', body: '本�
 async function drawEdit(file, o = {}, old = NOW_OLD) {
   const s = { access: 'full', coordSource: 'manual', ...o };
   const pressables = [];
-  const data = { ...EMPTY_PROPLUS_STATE_V2, places: [{ ...PLACE, coordSource: s.coordSource }], events: [EVENT], notes: [NOTE], links: LINKS.slice(0, 1) };
+  // 2 件目は、前に使った時刻帯の札（始まり・終わりの 2 組）を出すための予定。終わりのタイムゾーンの欄は、予定に値がある時だけ出る
+  const events = [{ ...EVENT, endsLocal: '2026-12-08T11:00', endsTz: 'Asia/Seoul' }, { ...EVENT, id: 'e2', tz: 'Europe/Paris' }];
+  const data = { ...EMPTY_PROPLUS_STATE_V2, places: [{ ...PLACE, coordSource: s.coordSource }], events, notes: [NOTE], links: s.links ?? LINKS.slice(0, 1) };
   const button = ({ title }) => h('button', null, title);
   const nothing = () => null;
   const activeTrip = { id: 1, name: '旅', started_at: null, ended_at: null };
@@ -151,7 +153,7 @@ async function drawEdit(file, o = {}, old = NOW_OLD) {
     'react-native': {
       Alert: { alert() {} }, View: host('view'), ScrollView: host('scroll'), Switch: nothing, StyleSheet: { create: (x) => x },
       Pressable: ({ children, style, onPress, ...props }) => {
-        pressables.push({ ...props, style: [style].flat().filter(Boolean) });
+        pressables.push({ ...props, style: [style].flat().filter(Boolean), textStyle: [children?.props?.style].flat().filter(Boolean) });
         return h('pressable', null, typeof children === 'function' ? children({ pressed: false }) : children);
       },
     },
@@ -192,19 +194,34 @@ async function drawEdit(file, o = {}, old = NOW_OLD) {
 /** 札（`Chip`）：選びの状態を持つ押せる物 */
 const chips = (drawn) => drawn.pressables.filter((p) => p.accessibilityState && 'selected' in p.accessibilityState);
 /** 比べる形。`Pressable` の `disabled={false}` は、渡さないのと同じ（押せる） */
-const snapshot = (drawn) => JSON.parse(JSON.stringify(drawn, (k, v) => (k === 'disabled' && v === false ? undefined : v)));
+const snapshot = (drawn) => JSON.parse(JSON.stringify(drawn, (k, v) => ((k === 'disabled' && v === false) || k === 'textStyle' ? undefined : v)));
+/** 文字と地の明暗の比（WCAG） */
+const luminance = (hex) => {
+  const full = hex.length === 4 ? `#${[...hex.slice(1)].map((c) => c + c).join('')}` : hex;
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(full.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
+const merged = (styles) => Object.assign({}, ...styles);
 
-for (const [file, count] of [['event-edit', 5], ['notes-edit', 2], ['place-edit', 3]]) {
-  test(`${file}：見るだけの人の札は押せない形（選びは分かる）`, async () => {
+for (const [file, count] of [['event-edit', 9], ['notes-edit', 2], ['place-edit', 1]]) {
+  test(`${file}：見るだけの人の札は押せない形（字は読める濃さ・選びは分かる）`, async () => {
     const found = chips(await drawEdit(file, { access: 'read_only' }));
     ok(found.length >= count, `${found.length}`);
     for (const c of found) {
       equal(c.disabled, true);
       equal(c.accessibilityState.disabled, true);
-      ok(c.style.some((x) => x.opacity < 1), '薄く出す');
-      equal(c.style.some((x) => 'backgroundColor' in x && x.borderColor === x.backgroundColor), c.accessibilityState.selected, '選んだ札の色は残る');
+      const box = merged(c.style);
+      const word = merged(c.textStyle);
+      ok(c.style.every((x) => x.opacity === undefined) && c.textStyle.every((x) => x.opacity === undefined), '薄くしない');
+      ok(contrast(word.color, box.backgroundColor) >= 4.5, `${word.color} / ${box.backgroundColor}`);
+      // 押せる札（契約中）と違う見た目
+      const usable = chips(await drawEdit(file)).map((x) => `${merged(x.style).backgroundColor} ${merged(x.style).borderColor}`);
+      ok(!usable.includes(`${box.backgroundColor} ${box.borderColor}`), '押せる形と同じに見える');
     }
-    ok(found.some((c) => c.accessibilityState.selected));
+    // 選んだ札と選んでいない札は、地の色が違う（選んだ札が無い組は比べない）
+    const on = new Set(found.filter((c) => c.accessibilityState.selected).map((c) => merged(c.style).backgroundColor));
+    ok(on.size === 1 && found.filter((c) => !c.accessibilityState.selected).every((c) => !on.has(merged(c.style).backgroundColor)));
   });
   test(`${file}：契約中と公開していない形の画面は、直す前と同じ`, async () => {
     for (const access of ['full', 'hidden']) {
@@ -239,6 +256,36 @@ for (const file of ['map', 'schedule']) {
   });
 }
 
+test('予定の編集：前に使った時刻帯の札 2 組（始まり・終わり）も、見るだけの人には押せない', async () => {
+  const label = t('proplus.event.tz.previous', { tz: 'Europe/Paris' });
+  const found = chips(await drawEdit('event-edit', { access: 'read_only' })).filter((c) => c.textStyle.length > 0 && c.accessibilityState);
+  const drawn = await drawEdit('event-edit', { access: 'read_only' });
+  equal(drawn.text.split(label).length - 1, 2, '2 組とも出ている');
+  ok(found.every((c) => c.disabled === true));
+});
+
+test('場所の画面：閲覧のみの人の「この場所の記録」は紐付いた物だけ。紐付いた物が無ければ、無いと言う。契約中は全部', async () => {
+  const count = (text) => ['記録1', '記録2', '記録3'].filter((m) => text.includes(m));
+  deepEqual(count((await drawEdit('place-edit', { access: 'read_only' })).text), ['記録1']);
+  const none = (await drawEdit('place-edit', { access: 'read_only', links: [] })).text;
+  deepEqual(count(none), []);
+  ok(none.includes(t('proplus.map.card.noRecords')), none);
+  for (const o of [{}, { saveUnknown: true }, { links: [] }]) deepEqual(count((await drawEdit('place-edit', o)).text), ['記録1', '記録2', '記録3'], JSON.stringify(o));
+});
+
+test('地図・予定：削除の途中（deleteIncomplete）は、権利もデータも無く見えても案内だけにしない', async () => {
+  const { navUpsellOnly } = await import('../lib/proplus/schedule-nav-core.ts');
+  const base = { access: 'upsell', status: 'ready', blockedReason: null };
+  equal(navUpsellOnly({ ...base, deleteIncomplete: false }), true);
+  equal(navUpsellOnly({ ...base, deleteIncomplete: true }), false);
+  const data = { events: [], places: [], links: [] };
+  const useProPlus = { useProPlusAccess: () => 'upsell', useProPlusData: () => ({ data: { ...data, reminders: [], listItems: [], notes: [], attachments: [] }, blockedReason: null, status: 'ready', deleteIncomplete: true }) };
+  for (const file of ['map', 'schedule']) {
+    const tree = drawScreen(file, { access: 'upsell', data, requireOverrides: { ...(file === 'map' ? MAP_OVERRIDES : {}), '@/hooks/use-proplus': useProPlus } });
+    ok(types(tree).length > 2, file);
+  }
+});
+
 test('場所の画面：見るだけの人には長押しを促す文と紐付けの説明を出さない。事実の文は残す', async () => {
   const manual = (await drawEdit('place-edit', { access: 'read_only' })).text;
   ok(!manual.includes(t('proplus.place.coord.set')), manual);
@@ -252,41 +299,71 @@ test('場所の画面：見るだけの人には長押しを促す文と紐付�
 
 // ─── 下タブの Pro+ のカード ───────────────────────────────────────────────────────────
 
-test('下タブの Pro+ のカードの説明：見るだけの人は閲覧のみ・権利の無い人は Pro+ の機能。契約中・公開していない形・読み込みの途中は画面の文のまま', async () => {
-  let access = 'full';
-  let status = 'ready';
+const { usePurchasesStore } = await import('../stores/purchases-store.ts');
+const { isTierAtLeast } = await import('../lib/plan-tier-core.ts');
+const { create } = (await import('zustand')).default ?? await import('zustand');
+const KEY = 'history.proPlusMap.body';
+const READ_ONLY = 'proplus.ui.access.readOnly';
+const UPSELL = 'itemDetail.place.upsell';
+
+/** hook を 1 回だけ描いたままにして、store を順に動かす。返すのは描くたびの文のキー */
+async function arrive(steps) {
+  usePurchasesStore.setState({ isConfigured: false, isInitialized: false, customerInfo: null, planTier: 'free', isPro: false });
+  const files = create(() => ({ data: EMPTY_PROPLUS_STATE_V2, loadStatus: { status: 'loading' }, status: 'idle' }));
   const hook = await loadScreen('hooks/use-proplus.ts', {
     'react-native': { Alert: {} },
     '@/config/ai-gateway': {},
     '@/config/ai-gateway-resolved': {},
-    '@/config/feature-flags': {},
+    '@/config/feature-flags': { SHOW_PRO_PLUS: true, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false },
     '@/config/limits': {},
     '@/i18n': {},
-    '@/hooks/use-purchases': { useHasTier: () => false },
+    '@/hooks/use-purchases': { useHasTier: (tier) => usePurchasesStore((s) => isTierAtLeast(s.planTier, tier)) },
     '@/lib/dev-plan-override': { useDevPlanOverride: () => null },
-    '@/lib/proplus/proplus-access-core': { ...MAP_OVERRIDES['@/lib/proplus/proplus-access-core'], resolveProPlusFlags: () => ({ flagEnabled: true, simulateEntitlement: false }) },
     '@/lib/proplus/proplus-boot-core': {},
-    '@/lib/proplus/proplus-permissions-core': { resolveProPlusAccess: () => access },
     '@/lib/proplus/proplus-purchase-core': {},
-    '@/lib/proplus/proplus-store-core': { hasAnyProPlusData: () => false },
-    '@/stores/proplus-store': { useProPlusStore: (pick) => pick({ data: {}, loadStatus: {}, status }) },
+    '@/stores/proplus-store': { useProPlusStore: files },
   }, NOW_OLD);
-  const KEY = 'history.proPlusMap.body';
-  const keys = [];
-  for (access of ['full', 'read_only', 'upsell', 'hidden']) {
-    for (status of ['idle', 'loading', 'ready', 'blocked']) {
-      const Probe = () => { keys.push([access, status, hook.useProPlusShortcutBodyKey(KEY)]); return null; };
-      const r = await render(h(Probe));
-      await r.unmount();
+  const seen = [];
+  const Probe = () => { seen.push(hook.useProPlusShortcutBodyKey(KEY)); return null; };
+  const r = await render(h(Probe));
+  const after = [];
+  for (const step of steps) {
+    await r.act(() => step({ files, purchases: usePurchasesStore }));
+    after.push(seen.at(-1));
+  }
+  await r.unmount();
+  return { seen, after };
+}
+const NOTES = { ...EMPTY_PROPLUS_STATE_V2, notes: [NOTE] };
+const fileReady = (data) => ({ files }) => files.setState({ data, loadStatus: { status: data === EMPTY_PROPLUS_STATE_V2 ? 'empty' : 'ok' }, status: 'ready' });
+const configured = ({ purchases }) => purchases.setState({ isConfigured: true });
+const info = (planTier) => ({ purchases }) => purchases.setState({ customerInfo: {}, planTier });
+const initialized = ({ purchases }) => purchases.setState({ isInitialized: true });
+
+test('下タブのカード：Pro+ のファイルが先に読めて、購入の情報が後から届いても、契約中の人に閲覧のみ・案内の文は 1 度も出ない', async () => {
+  for (const data of [NOTES, EMPTY_PROPLUS_STATE_V2]) {
+    for (const steps of [
+      [fileReady(data), configured, info('pro_plus'), initialized],
+      [configured, fileReady(data), initialized, info('pro_plus')],
+      [configured, info('pro_plus'), initialized, fileReady(data)],
+    ]) {
+      const { seen } = await arrive(steps);
+      deepEqual([...new Set(seen)], [KEY]);
     }
   }
-  for (const [a, s, key] of keys) {
-    const loaded = s === 'ready' || s === 'blocked';
-    // hidden はカードそのものを出さないので、どのキーでも画面に出ない
-    if (a === 'hidden') continue;
-    const want = a === 'full' || !loaded ? KEY : a === 'read_only' ? 'proplus.ui.access.readOnly' : 'itemDetail.place.upsell';
-    equal(key, want, `${a} ${s}`);
+});
+
+test('下タブのカード：契約の無い人は、権利の確認が済んでから、閲覧のみ（データあり）か Pro+ の機能（データなし）', async () => {
+  for (const [data, key] of [[NOTES, READ_ONLY], [EMPTY_PROPLUS_STATE_V2, UPSELL]]) {
+    const { after } = await arrive([fileReady(data), configured, info('free'), initialized]);
+    deepEqual(after, [KEY, KEY, KEY, key]);
+    // 購入の設定が無い Build：初期化が済めば決まる
+    deepEqual((await arrive([fileReady(data), initialized])).after, [KEY, key]);
   }
+});
+
+test('下タブのカード：契約の情報を取れなかった間（customerInfo が null のまま）は、画面の文のまま', async () => {
+  for (const data of [NOTES, EMPTY_PROPLUS_STATE_V2]) deepEqual([...new Set((await arrive([fileReady(data), configured, initialized])).seen)], [KEY]);
 });
 
 test('履歴とカレンダーは、カードの説明だけをその hook の文にする', () => {
@@ -298,4 +375,9 @@ test('履歴とカレンダーは、カードの説明だけをその hook の�
     const changed = /from '@\/hooks\/use-proplus'|ProPlusShortcutBodyKey|proPlusBodyKey|body=\{t\(/;
     deepEqual(text.split('\n').filter((l) => !changed.test(l)), source(path, true).split('\n').filter((l) => !changed.test(l)), path);
   }
+});
+
+test('イタリア語の「さらに n件」は、予定にも記録にも使えるよう性の無い言い方', () => {
+  const it = createTranslator(DICTIONARIES, 'it');
+  for (const count of [1, 3]) equal(it('proplus.place.events.more', { count }), `Ancora ${count}`);
 });

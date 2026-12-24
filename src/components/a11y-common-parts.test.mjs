@@ -107,6 +107,9 @@ test('Chip は上下 4 が既定（渡せば勝つ）・Row と LinkRow の本�
   const ui = k.part('components/proplus/proplus-ui.tsx', { 'expo-router': { router: {} } });
   await render(h(ui.Chip, { label: 'a', onPress: noop }));
   assert.deepEqual(k.of('Pressable').at(-1).hitSlop, { top: 4, bottom: 4 });
+  // `disabled` を渡さなければ押せる札（読み上げにも「使えない」を言わない）
+  assert.ok(!k.of('Pressable').at(-1).disabled);
+  assert.ok(!k.of('Pressable').at(-1).accessibilityState.disabled);
   await render(h(ui.Chip, { label: 'a', onPress: noop, hitSlop: 6 }));
   assert.equal(k.of('Pressable').at(-1).hitSlop, 6);
   assert.ok(ui.pp.chips.gap >= 8, '隣の行と重ならない間');

@@ -22,6 +22,7 @@ import { findMapLinks, hasHttpMapLink, openableMapUrl, parseMapLink, type MapLin
 import type { OpenedTripGate } from './opened-trip-core';
 import { hasCoordinate, type CoordSource, type Place, type PlaceInput, type RecordPlaceLink } from './places-core';
 import type { ProPlusAccess } from './proplus-access-core';
+import { proPlusCapability } from './proplus-permissions-core';
 import { coordText, parsePickedCoord } from './proplus-nav-core';
 import { isLive, type ProPlusBlockedReason, type ProPlusLoadStatus } from './proplus-v2-core';
 import type { MessageKey } from '@/i18n';
@@ -295,6 +296,16 @@ export function linkRecordOf<R extends { id: number }>(records: readonly R[], li
 
 /** 記録のチップの数の上限（今までと同じ） */
 export const PLACE_RECORD_CHIPS_MAX = 60;
+
+/**
+ * 場所の画面に並べる記録。閲覧のみ（見られるが書けない）の人には、この場所に紐付いた物だけ（押せない札が並ぶと、全部が紐付いて見える）。
+ * ほかは今までどおり、旅行の記録の全部（上限まで）
+ */
+export function buildPlaceRecordsView<R extends { id: number }>(a: { access: ProPlusAccess; records: readonly R[]; linked: ReadonlySet<number> }): R[] {
+  const can = proPlusCapability(a.access, 'place');
+  const rows = can.view && !can.edit ? a.records.filter((h) => a.linked.has(h.id)) : a.records;
+  return rows.slice(0, PLACE_RECORD_CHIPS_MAX);
+}
 
 // ─── 部品の出し分け ───────────────────────────────────────────────────────────────────
 
