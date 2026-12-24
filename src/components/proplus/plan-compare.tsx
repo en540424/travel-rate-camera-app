@@ -99,12 +99,12 @@ export function ProPlusFeatureList({ features, routes }: { features: ProPlusFeat
 export function ProPlusPlanCallout() {
   const t = useT();
   const visible = useProPlusEntryVisible();
-  const { comparison } = useProPlusFeatures();
+  const { comparison, hasPreparing } = useProPlusFeatures();
   if (!visible) return null;
   return (
     <View style={styles.callout}>
       <ThemedText style={styles.calloutTitle}>{t('proplusCallout.title')}</ThemedText>
-      <ThemedText style={styles.calloutBody}>{t('proplusCallout.body')}</ThemedText>
+      <ThemedText style={styles.calloutBody}>{t(hasPreparing ? 'proplusCallout.body' : 'proplusCallout.bodyAllAvailable')}</ThemedText>
       {/* 公開前の間だけ（本番で Pro+ を出したら消える＝固定の「開発中」の文を出し続けない・監査 nit） */}
       {!SHOW_PRO_PLUS && <ThemedText style={styles.calloutBody}>{t('proplusCallout.devNote')}</ThemedText>}
       <PlanComparisonTable rows={comparison} />

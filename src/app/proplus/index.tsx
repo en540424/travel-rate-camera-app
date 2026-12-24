@@ -34,7 +34,7 @@ export default function ProPlusHome() {
   const simulated = useProPlusSimulated();
   const devPlanNotice = useDevPlanNoticeText();
   const planTier = usePlanTier(); // 本物の契約（開発ビルドの「契約を装う」ではない）
-  const { features } = useProPlusFeatures();
+  const { features, hasPreparing } = useProPlusFeatures();
   const { data, blockedReason, loadStatus, deleteIncomplete } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
   const places = data.places.filter((p) => p.deletedAt === null).length;
@@ -56,7 +56,7 @@ export default function ProPlusHome() {
       {showHomeNoTripGuide(activeTrip?.id ?? null) && <NoTripGuide />}
       {/* Pro+ の機能（説明と状態つき。押すとその画面へ）。状態は共通の hook から（2026-12-02 Pro+ の総点検） */}
       <ThemedText style={pp.h2}>{t('proplusHome.section.features')}</ThemedText>
-      <ThemedText style={pp.muted}>{t('proplusHome.intro')}</ThemedText>
+      <ThemedText style={pp.muted}>{t(hasPreparing ? 'proplusHome.intro' : 'proplusHome.introAllAvailable')}</ThemedText>
       <ProPlusFeatureList features={features} routes={PRO_PLUS_FEATURE_ROUTES} />
       {/* 保存した件数（今までの行。地図・予定へ直接） */}
       <SectionCard padding={0}>

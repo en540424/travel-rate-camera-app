@@ -75,7 +75,7 @@ test('機能一覧から開く画面は実在する（機能の鍵で引く：�
 });
 
 test('新しい文言に料金・枠の数値を書かない（4言語）', () => {
-  const keys = ['proplusCallout.title', 'proplusCallout.body', 'proplusCallout.devNote', 'proplusCallout.button', 'proplusHome.section.features', 'proplusHome.compare', 'proplusHome.intro', 'calendar.proPlusSchedule', 'proplusPlans.badge.devMock', 'settings.row.proPlus'];
+  const keys = ['proplusCallout.title', 'proplusCallout.body', 'proplusCallout.devNote', 'proplusCallout.button', 'proplusHome.section.features', 'proplusHome.compare', 'proplusHome.intro', 'proplusHome.introAllAvailable', 'proplusCallout.bodyAllAvailable', 'proplusPlans.hero.bodyNoAi', 'calendar.proPlusSchedule', 'proplusPlans.badge.devMock', 'settings.row.proPlus'];
   for (const [lang, dict] of Object.entries(DICTIONARIES)) {
     for (const k of keys) {
       const v = dict[k];

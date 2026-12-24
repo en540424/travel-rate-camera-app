@@ -125,7 +125,7 @@ export function useProPlusEntryVisible(): boolean {
  * （画面ごとに書き分けない）。公開用の Build で準備中の機能を外すのは、ここで1回だけ（`shownProPlusFeatures`）。AI 翻訳の模擬は `lib/ai/ai-gateway-client.ts` の `getAiGateway` と同じ条件
  * （中継の URL が無く、開発の Build で Pro+ の入口を出している時）
  */
-export function useProPlusFeatures(): { features: ProPlusFeature[]; comparison: ComparisonRow[] } {
+export function useProPlusFeatures(): { features: ProPlusFeature[]; comparison: ComparisonRow[]; hasAi: boolean; hasPreparing: boolean } {
   const t = useT();
   const features = proPlusFeatures(
     { aiGatewayConfigured: RESOLVED_AI_GATEWAY_URL !== null, voiceReady: AI_CONVERSATION_READY, devMockGateway: DEV_PRO_PLUS_PREVIEW },
@@ -133,7 +133,8 @@ export function useProPlusFeatures(): { features: ProPlusFeature[]; comparison: 
   );
   const shown = shownProPlusFeatures(features, { devPreview: DEV_PRO_PLUS_PREVIEW, qa: PRO_PLUS_QA }, t);
   // 比較表の AI の行は、出す機能の弱い方（使えない物まで「○」と見せない・監査 S4）
-  return { features: shown.features, comparison: planComparison(FREE_LIMITS, t, shown.ai?.status ?? null, shown.ai?.label) };
+  const comparison = planComparison(FREE_LIMITS, t, shown.ai?.status ?? null, shown.ai?.label);
+  return { features: shown.features, comparison, hasAi: shown.hasAi, hasPreparing: shown.hasPreparing };
 }
 
 /**

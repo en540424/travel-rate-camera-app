@@ -290,16 +290,19 @@ export function proPlusFeatures(
  * 公開用の Build（開発でも検証用でもない）では「準備中」の機能を行ごと出さない。開発用と検証用の Build は全部出す。
  * `ai`（比較表の行）は出す AI の機能の弱い方で、1つも出さなければ null。片方だけ出す時は、その機能の名前を行の名前にする
  * （「AI翻訳　○」だと、出していない音声も使えると読めるため）
+ * 説明の文の出し分けもここの2つで決める：`hasAi`＝AI の機能を1つでも出す／`hasPreparing`＝使えない（準備中・開発用の模擬）行を1つでも出す
  */
 export function shownProPlusFeatures(
   features: ProPlusFeature[],
   build: { devPreview: boolean; qa: boolean },
   t: TypedTranslator,
-): { features: ProPlusFeature[]; ai: { label: string; status: FeatureStatus } | null } {
+): { features: ProPlusFeature[]; ai: { label: string; status: FeatureStatus } | null; hasAi: boolean; hasPreparing: boolean } {
   const publicBuild = !build.devPreview && !build.qa;
   const shown = publicBuild ? features.filter((f) => f.status !== 'preparing') : features;
   const ai = shown.filter((f) => f.key === 'aiText' || f.key === 'aiVoice');
-  if (ai.length === 0) return { features: shown, ai: null };
+  // 開発用の模擬も数える（比較表に「準備中」と出るため）
+  const hasPreparing = shown.some((f) => f.status !== 'available');
+  if (ai.length === 0) return { features: shown, ai: null, hasAi: false, hasPreparing };
   const label = ai.length === 1 ? ai[0].label : t('proplus.compare.aiTranslate');
-  return { features: shown, ai: { label, status: ai.map((f) => f.status).reduce(weakerStatus) } };
+  return { features: shown, ai: { label, status: ai.map((f) => f.status).reduce(weakerStatus) }, hasAi: true, hasPreparing };
 }
