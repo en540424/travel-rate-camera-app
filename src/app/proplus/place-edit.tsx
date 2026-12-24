@@ -335,7 +335,8 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
           {records.length === 0 ? (
             <ThemedText style={pp.muted}>{t('proplus.place.records.empty')}</ThemedText>
           ) : shownRecords.length === 0 ? (
-            <ThemedText style={pp.muted}>{t('proplus.map.card.noRecords')}</ThemedText>
+            // 紐付きが在るのに出せないのは、読む上限（新しい順に 500 件）の外など。「無い」とは言わない
+            linked.size > 0 ? null : <ThemedText style={pp.muted}>{t('proplus.map.card.noRecords')}</ThemedText>
           ) : (
             <View style={pp.chips}>
               {shownRecords.map((h) => (

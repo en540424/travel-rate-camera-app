@@ -253,6 +253,7 @@ export default function ShoppingMapScreen() {
               <PlaceCard
                 place={p}
                 summary={summaries.get(p.id) ?? null}
+                hasLinks={data.links.some((l) => l.placeId === p.id)}
                 viewOnly={!editable && canViewProPlusData(access)}
                 selected={p.id === selectedId}
                 onNavigate={(app) => navigate(p, app)}
@@ -274,6 +275,7 @@ export default function ShoppingMapScreen() {
 function PlaceCard({
   place,
   summary,
+  hasLinks,
   selected,
   viewOnly,
   onNavigate,
@@ -281,6 +283,8 @@ function PlaceCard({
 }: {
   place: PlaceWithDistance;
   summary: PlaceRecordSummary<HistoryRow> | null;
+  /** 紐付きが在る（読む上限の外などで記録を出せない時も真） */
+  hasLinks: boolean;
   selected: boolean;
   /** 見られるが書けない時は「編集」と言わない（場所の画面は読むだけ） */
   viewOnly: boolean;
@@ -318,7 +322,7 @@ function PlaceCard({
 
       <View style={styles.records}>
         {total === 0 ? (
-          <ThemedText style={styles.recordsEmpty}>{t('proplus.map.card.noRecords')}</ThemedText>
+          hasLinks ? null : <ThemedText style={styles.recordsEmpty}>{t('proplus.map.card.noRecords')}</ThemedText>
         ) : (
           <>
             <ThemedText style={styles.recordsHead}>

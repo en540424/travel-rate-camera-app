@@ -202,7 +202,7 @@ const styles = StyleSheet.create({
   chipOn: { backgroundColor: color.primary, borderColor: color.primary },
   chipText: { fontSize: 13, color: color.body },
   chipTextOn: { color: '#fff', fontWeight: '700' },
-  chipOff: { backgroundColor: color.line2, borderColor: color.line2 },
+  chipOff: { backgroundColor: color.line2, borderColor: color.inputBorder },
   chipOnOff: { backgroundColor: color.primarySoft, borderColor: color.primary },
   chipTextOnOff: { color: color.primaryDark },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: color.line3 },

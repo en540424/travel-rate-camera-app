@@ -536,3 +536,10 @@ test('記録の紐付けの付け外し（検品 P8）：閲覧のみ・保存�
   // 保存中（busy）でも、書ける人の付け外しの部品は閉じない（二重の押下は流れの門が止める）
   assert.equal(S.placeFormControls({ mode: 'edit', editable: true, busy: true }).toggleLinkEnabled, true);
 });
+
+test('場所の記録の札：閲覧のみは紐付いた物を選んでから上限で切る（新しい順の上限より後の紐付きも出る）', () => {
+  const records = Array.from({ length: 70 }, (_, i) => ({ id: i + 1 }));
+  const ids = (access) => S.buildPlaceRecordsView({ access, records, linked: new Set([65]) }).map((r) => r.id);
+  assert.deepEqual(ids('read_only'), [65]);
+  assert.deepEqual(ids('full'), records.slice(0, S.PLACE_RECORD_CHIPS_MAX).map((r) => r.id));
+});

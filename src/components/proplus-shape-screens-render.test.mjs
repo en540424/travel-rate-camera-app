@@ -177,7 +177,7 @@ async function drawEdit(file, o = {}, old = NOW_OLD) {
     '@/hooks/use-opened-trip': { useOpenedTrip: () => openedCore.OPENED_TRIP_IDLE },
     '@/hooks/use-place-location': { usePlaceLocation: () => ({ locating: false, locate() {} }) },
     '@/hooks/use-proplus': { useProPlusAccess: () => s.access, useProPlusData: () => ({ data, loadStatus: s.loadStatus ?? { status: 'ok' }, deleteIncomplete: false, saveUnknown: s.saveUnknown ?? false }) },
-    '@/hooks/use-trip-records': { useTripRecords: () => RECORDS },
+    '@/hooks/use-trip-records': { useTripRecords: () => s.records ?? RECORDS },
     '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' },
     '@/i18n/region-format': { REGION_FORMAT: { clock: '24h' } },
     '@/lib/proplus/device-services': { deviceTimeZone: () => 'Asia/Tokyo' },
@@ -193,8 +193,8 @@ async function drawEdit(file, o = {}, old = NOW_OLD) {
 }
 /** 札（`Chip`）：選びの状態を持つ押せる物 */
 const chips = (drawn) => drawn.pressables.filter((p) => p.accessibilityState && 'selected' in p.accessibilityState);
-/** 比べる形。`Pressable` の `disabled={false}` は、渡さないのと同じ（押せる） */
-const snapshot = (drawn) => JSON.parse(JSON.stringify(drawn, (k, v) => ((k === 'disabled' && v === false) || k === 'textStyle' ? undefined : v)));
+/** 比べる形（札の字の形 `textStyle` も比べる）。`Pressable` の `disabled={false}` は、渡さないのと同じ（押せる） */
+const snapshot = (drawn) => JSON.parse(JSON.stringify(drawn, (k, v) => (k === 'disabled' && v === false ? undefined : v)));
 /** 文字と地の明暗の比（WCAG） */
 const luminance = (hex) => {
   const full = hex.length === 4 ? `#${[...hex.slice(1)].map((c) => c + c).join('')}` : hex;
@@ -222,6 +222,9 @@ for (const [file, count] of [['event-edit', 9], ['notes-edit', 2], ['place-edit'
     // 選んだ札と選んでいない札は、地の色が違う（選んだ札が無い組は比べない）
     const on = new Set(found.filter((c) => c.accessibilityState.selected).map((c) => merged(c.style).backgroundColor));
     ok(on.size === 1 && found.filter((c) => !c.accessibilityState.selected).every((c) => !on.has(merged(c.style).backgroundColor)));
+    // 枠：選んだ札は主の色、選んでいない札は元の枠（字だけに見えない）
+    const { color } = MAP_OVERRIDES['@/theme/tokens'];
+    for (const c of found) equal(merged(c.style).borderColor, c.accessibilityState.selected ? color.primary : color.inputBorder);
   });
   test(`${file}：契約中と公開していない形の画面は、直す前と同じ`, async () => {
     for (const access of ['full', 'hidden']) {
@@ -271,6 +274,25 @@ test('場所の画面：閲覧のみの人の「この場所の記録」は紐�
   deepEqual(count(none), []);
   ok(none.includes(t('proplus.map.card.noRecords')), none);
   for (const o of [{}, { saveUnknown: true }, { links: [] }]) deepEqual(count((await drawEdit('place-edit', o)).text), ['記録1', '記録2', '記録3'], JSON.stringify(o));
+});
+
+test('場所の画面：記録が空の時はその文。紐付きが在るのに読んだ記録の中に無い時は「紐付いた記録はありません」と言わない', async () => {
+  const gone = [{ placeId: 'p1', historyId: 999, tripId: 1 }];
+  for (const access of ['full', 'read_only']) {
+    const empty = (await drawEdit('place-edit', { access, records: [] })).text;
+    ok(empty.includes(t('proplus.place.records.empty')) && !empty.includes(t('proplus.map.card.noRecords')), empty);
+  }
+  const text = (await drawEdit('place-edit', { access: 'read_only', links: gone })).text;
+  ok(!text.includes(t('proplus.map.card.noRecords')) && !text.includes(t('proplus.place.records.empty')), text);
+});
+
+test('地図のカード：紐付きが在るのに読んだ記録の中に無い時は「紐付いた記録はありません」と言わない。紐付きが無ければ言う', () => {
+  const says = (access, links) => findAll(drawScreen('map', { access, data: { events: [EVENT], places: [PLACE], links } }), 'ThemedText').map(textOf).includes(t('proplus.map.card.noRecords'));
+  for (const access of ['full', 'read_only']) {
+    equal(says(access, [{ placeId: 'p1', historyId: 999, tripId: 1 }]), false, access);
+    equal(says(access, []), true, access);
+    equal(says(access, [{ placeId: 'p2', historyId: 999, tripId: 1 }]), true, access);
+  }
 });
 
 test('地図・予定：削除の途中（deleteIncomplete）は、権利もデータも無く見えても案内だけにしない', async () => {
