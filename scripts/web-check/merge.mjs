@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { exitCodeOf, parseArgs, summarize } from './core.mjs';
+import { exitCodeOf, parseArgs, reportLines, summarize } from './core.mjs';
 import { APP_LANGUAGES } from './load.mjs';
 import { SCREENS, UNSUPPORTED } from './screens.mjs';
 
@@ -20,9 +20,8 @@ const rows = fs.readdirSync(out)
   .flatMap((n) => JSON.parse(fs.readFileSync(path.join(out, n), 'utf8')).rows);
 const summary = summarize(rows, args);
 fs.writeFileSync(path.join(out, 'summary.json'), JSON.stringify({ ...summary, unsupported: UNSUPPORTED }, null, 2));
-console.log(`合格 ${summary.passed}／失敗 ${summary.failed.length}／未実施 ${summary.notRun.length}（全 ${summary.total}）`);
-for (const f of summary.failed) console.log(`NG ${f.lang} ${f.width} ${f.screen} ${f.problems.join(',')}`);
-if (summary.mixedBuilds) console.log('注意: 違う書き出しの結果が混ざっている（結果の場所を空にして流し直す）');
+console.log(reportLines(summary).join('\n'));
+if (summary.ignored.length > 0) console.log(`数えていない行 ${summary.ignored.length}（指定の外の組・言語・幅か、表に無い画面。例: ${summary.ignored.slice(0, 5).join(' ')}）`);
 console.log(`Web では開かない画面（合格に数えない）: ${UNSUPPORTED.map((u) => u.file).join(', ')}`);
 console.log(`まとめ: ${path.join(out, 'summary.json')}`);
 process.exit(exitCodeOf(summary));

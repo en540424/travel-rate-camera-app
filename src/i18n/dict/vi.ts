@@ -1237,7 +1237,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.ui.tripLoadRetry': 'Tải lại',
   'proplus.ui.noTrip.message': 'Không có chuyến đi nào đang diễn ra (đang dùng).',
   'proplus.ui.noTrip.create': 'Tạo chuyến đi mới',
-  'proplus.ui.noTrip.list': 'Danh sách chuyến đi (gồm cả chuyến đã kết thúc)',
+  'proplus.ui.noTrip.list': 'Chuyến đi (kể cả đã kết thúc)',
   'proplus.ui.add': 'Thêm',
   'proplus.ui.location.denied.title': 'Chưa được phép dùng vị trí',
   'proplus.ui.location.failed.title': 'Không thể lấy vị trí hiện tại',

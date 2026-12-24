@@ -116,11 +116,22 @@ export function partOf(items, part) {
   return part === null ? [...items] : items.filter((_, i) => i % part.of === part.index - 1);
 }
 
-/** 文の中の、辞書のキーそのもの（訳されていない）と、埋まっていない `{名前}` */
+/** キーの形に見えても数えない末尾（ファイル名・ドメイン） */
+const NOT_KEY_TAIL = /\.(csv|json|pdf|png|jpe?g|txt|zip|db|com|net|org|jp|app|io|html)$/i;
+
+const namespaces = new WeakMap();
+
+/**
+ * 文の中の、辞書のキーの形（先頭の区切りが辞書の名前空間に在る `a.b.c`。辞書に無いキーも出ていれば数える）と、埋まっていない `{名前}`。
+ * URL・メールの宛先・ファイル名・版の番号（数字で始まる・`v1.2`）は数えない
+ */
 export function findRawKeys(text, keys) {
-  const tokens = text.match(/[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+/g) ?? [];
+  let spaces = namespaces.get(keys);
+  if (!spaces) namespaces.set(keys, (spaces = new Set([...keys].map((k) => k.split('.')[0]))));
+  const bare = text.replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, ' ').replace(/\S+@\S+/g, ' ');
+  const tokens = bare.match(/[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)+/g) ?? [];
   const holes = text.match(/\{[A-Za-z0-9_]+\}/g) ?? [];
-  return [...new Set([...tokens.filter((t) => keys.has(t)), ...holes])];
+  return [...new Set([...tokens.filter((t) => keys.has(t) || (spaces.has(t.split('.')[0]) && !NOT_KEY_TAIL.test(t))), ...holes])];
 }
 
 /** 1 画面の見た結果 → 落とした理由の一覧（空なら合格） */
@@ -134,8 +145,21 @@ export function problemsOf(row) {
   if (row.rawKeys.length > 0) out.push('rawKeys');
   if (row.overflow.length > 0) out.push('overflow');
   if (row.clipped.length > 0) out.push('clipped');
+  if (row.hidden) out.push('hidden');
   return out;
 }
+
+/**
+ * 「要確認」（合格にも失敗にも数えない）：省略（…）された文のうち、利用者が入れる文（見本の長い名前を含む）と「タブ」の区分でない物、
+ * と、出るはずの物の待ちが時間切れになった事
+ */
+export const reviewOf = (row) => [
+  ...new Set((row.omitted ?? []).filter((o) => !o.name && !o.tab).map((o) => o.text)),
+  ...(row.timedOut ? ['(待ちの時間切れ)'] : []),
+];
+
+/** 下のタブの名前と、上の帯の戻るの字の省略（Web の字の幅・部品は実機と違うので、別の区分） */
+export const tabsOf = (row) => [...new Set((row.omitted ?? []).filter((o) => o.tab && !o.name).map((o) => o.text))];
 
 export const cellKey = (lang, width, screen) => `${lang}|${width}|${screen}`;
 
@@ -149,7 +173,10 @@ export function summarize(rows, { langs, widths, screens }) {
   }
   const failed = [];
   const notRun = [];
-  const builds = new Set();
+  const review = [];
+  const tabs = [];
+  // 道具の commit・書き出しの commit・書き出しの時刻。どれかが 2 つ以上なら混ざっている
+  const seen = { build: new Set(), tool: new Set(), source: new Set() };
   let passed = 0;
   for (const lang of langs) {
     for (const width of widths) {
@@ -157,19 +184,42 @@ export function summarize(rows, { langs, widths, screens }) {
         const row = latest.get(cellKey(lang, width, screen));
         if (!row) notRun.push({ lang, width, screen });
         else {
-          builds.add(row.build);
+          for (const [k, v] of Object.entries(seen)) v.add(row[k] ?? '不明');
           const problems = problemsOf(row);
+          if (tabsOf(row).length > 0) tabs.push({ lang, width, screen, items: tabsOf(row) });
           if (problems.length > 0) failed.push({ lang, width, screen, problems });
-          else passed += 1;
+          if (reviewOf(row).length > 0) review.push({ lang, width, screen, items: reviewOf(row) });
+          else if (problems.length === 0) passed += 1;
         }
       }
     }
   }
-  return { total: langs.length * widths.length * screens.length, passed, failed, notRun, mixedBuilds: builds.size > 1 };
+  // 今回の指定で数えていない行（ほかの組・言語・幅・表から消えた画面）
+  const wanted = new Set(langs.flatMap((l) => widths.flatMap((w) => screens.map((s) => cellKey(l, w, s)))));
+  const ignored = [...latest.keys()].filter((key) => !wanted.has(key));
+  const mixed = Object.entries(seen).filter(([, v]) => v.size > 1).map(([k]) => k);
+  return { total: langs.length * widths.length * screens.length, passed, failed, review, tabs, notRun, ignored, mixed, mixedBuilds: mixed.length > 0 };
 }
 
-/** 終了コード：失敗あり 1・失敗は無いが流していない物あり（または別の書き出しが混ざった） 3・全部合格 0 */
+/** 終了コード：0 画面は 2・失敗あり 1・流していない物あり（または別の版が混ざった） 3・失敗は無いが要確認あり 4・全部合格 0 */
 export function exitCodeOf(summary) {
+  if (summary.total === 0) return 2;
   if (summary.failed.length > 0) return 1;
-  return summary.notRun.length > 0 || summary.mixedBuilds ? 3 : 0;
+  if (summary.notRun.length > 0 || summary.mixedBuilds) return 3;
+  return summary.review.length > 0 ? 4 : 0;
+}
+
+/** 失敗と要確認の両方に在る行の数（合格＋失敗＋要確認−これ＋未実施＝全部） */
+const overlapOf = (summary) => summary.review.filter((r) => summary.failed.some((f) => cellKey(f.lang, f.width, f.screen) === cellKey(r.lang, r.width, r.screen))).length;
+
+/** 結果の文（`run.mjs`・`merge.mjs` の表示） */
+export function reportLines(summary) {
+  const at = (r) => `${r.lang} ${r.width} ${r.screen}`;
+  return [
+    `合格 ${summary.passed}／失敗 ${summary.failed.length}／要確認 ${summary.review.length}（うち失敗と重なる ${overlapOf(summary)}）／未実施 ${summary.notRun.length}（全 ${summary.total}）`,
+    ...summary.failed.map((f) => `NG ${at(f)} ${f.problems.join(',')}`),
+    ...summary.review.map((r) => `要確認 ${at(r)} ${r.items.join(' | ')}`),
+    ...summary.tabs.map((r) => `タブ ${at(r)} ${r.items.join(' | ')}`),
+    ...(summary.mixedBuilds ? [`注意: 違う版の結果が混ざっている（${summary.mixed.join(',')}。結果の場所を空にして流し直す）`] : []),
+  ];
 }

@@ -6,12 +6,12 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 import {
-  BROWSER_LOCALES, NOT_FOUND_KEYS, exitCodeOf, findRawKeys, normalizePath, parseArgs, partOf, problemsOf, routeFiles, routeOf, screenMismatch,
-  summarize, urlPathOf,
+  BROWSER_LOCALES, NOT_FOUND_KEYS, exitCodeOf, findRawKeys, normalizePath, parseArgs, partOf, problemsOf, reportLines, reviewOf, routeFiles,
+  routeOf, screenMismatch, summarize, urlPathOf,
 } from './core.mjs';
-import { APP_LANGUAGES, DICTIONARIES, translate } from './load.mjs';
+import { APP_LANGUAGES, DICTIONARIES, exportCommit, toolCommit, translate } from './load.mjs';
 import { SCREENS, UNSUPPORTED } from './screens.mjs';
-import { buildSeed } from './seed.mjs';
+import { NAMES, buildSeed } from './seed.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const TIME_ZONE = 'Asia/Tokyo';
@@ -61,13 +61,18 @@ const BASE = `http://127.0.0.1:${server.address().port}`;
 const build = String(Math.round(fs.statSync(path.join(DIST, 'index.html')).mtimeMs));
 const today = new Date(new Date().toLocaleString('en-US', { timeZone: TIME_ZONE }));
 const dictKeys = new Set(Object.keys(DICTIONARIES.ja));
+// 利用者が入れる文（見本の長い題と、終わった旅・ふだんの題。短い題は画面の語と重なるので入れない）
+const userTexts = Object.values(NAMES).flatMap((n) => [n.long, n.ended, n.daily]).filter(Boolean);
+const tool = toolCommit();
+const source = exportCommit(DIST);
 const screens = partOf(args.screens, args.part).map((name) => SCREENS.find((s) => s.name === name));
+if (screens.length === 0) stop('流す画面が 0（--part の分けを確かめる）');
 const resultFile = path.join(OUT, `result-${Date.now()}-${process.pid}.json`);
 const rows = [];
 const save = () => fs.writeFileSync(resultFile, JSON.stringify({ build, unsupported: UNSUPPORTED, rows }, null, 2));
 
 /** ページの中で見る：読める文・幅を越える部品・省略の指定が無いまま切れている文 */
-function measure({ headerTitle, headerBottom }) {
+function measure({ headerTitle, headerBottom, backBottom }) {
   // 上の見出しの帯の中の、画面の題そのもの。Web だけの見出しの部品で、実機は iOS の見出しが長い題を「…」に切る（はみ出しに数えない）。
   // 文が同じで、帯の中に収まる物だけ（本文の同じ文・本文の見出しは数える）
   const isHeaderTitle = (el) => headerTitle !== null && el.getBoundingClientRect().bottom <= headerBottom
@@ -87,8 +92,7 @@ function measure({ headerTitle, headerBottom }) {
   };
   const label = (el) => (el.innerText || el.value || el.getAttribute('aria-label') || el.tagName).replace(/\s+/g, ' ').slice(0, 80);
   // 文の部品そのものは広がっていても、親の枠（ボタン・カード）を左右に越えていれば切れて見える。横に送る列と、重ねて置く部品（absolute）はそこで終わり
-  const framedBy = (el) => {
-    const r = el.getBoundingClientRect();
+  const framedBy = (el, r) => {
     for (let child = el, p = el.parentElement; p && p !== document.body; child = p, p = p.parentElement) {
       if (getComputedStyle(child).position === 'absolute') return null;
       const s = getComputedStyle(p);
@@ -100,30 +104,85 @@ function measure({ headerTitle, headerBottom }) {
   };
   const overflow = [];
   const clipped = [];
+  const omitted = [];
   const extra = [];
+  const aria = [];
+  const flat = (t) => (t ?? '').replace(/\s+/g, ' ').trim();
+  // 文そのものの広がり（部品の箱より外に出た字も含む）と、部品の箱を合わせた四角
+  const inkOf = (el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const a = el.getBoundingClientRect();
+    const b = range.getBoundingClientRect();
+    const left = Math.min(a.left, b.left);
+    const right = Math.max(a.right, b.right);
+    return { left, right, width: right - left, height: a.height };
+  };
+  const omits = (s) => s.textOverflow === 'ellipsis' || (s.webkitLineClamp !== '' && s.webkitLineClamp !== 'none');
+  // 省略の指定が無いまま、横を切る親（`overflow: hidden`）の外に出ている文。横に送る列と、省略の指定の在る親はそこで終わり
+  const cutByParent = (el, r) => {
+    for (let p = el; p && p !== document.body; p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if (omits(s) || s.overflowX === 'auto' || s.overflowX === 'scroll') return null;
+      if (p === el || (s.overflowX !== 'hidden' && s.overflowX !== 'clip')) continue;
+      const box = p.getBoundingClientRect();
+      if (box.width > 0 && (r.right > box.right + 1 || r.left < box.left - 1)) return box;
+    }
+    return null;
+  };
+  // 本文（上の見出しの帯より下）の文のうち、実際に見えている物（透明でなく、上に何も重なっていない）が 1 つも無ければ「隠れている」
+  const seenByUser = (el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0 || r.bottom <= headerBottom || r.top >= window.innerHeight) return false;
+    let opacity = 1;
+    for (let p = el; p; p = p.parentElement) opacity *= Number(getComputedStyle(p).opacity);
+    if (opacity < 0.05) return false;
+    const hit = document.elementFromPoint(Math.min(Math.max(r.left + r.width / 2, 0), viewport - 1), Math.min(Math.max(r.top + r.height / 2, 0), window.innerHeight - 1));
+    return hit !== null && (el.contains(hit) || hit.contains(el));
+  };
+  let visibleTexts = 0;
   for (const el of document.body.querySelectorAll('*')) {
     if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE' || el.getClientRects().length === 0 || hidden(el)) continue;
     const isInput = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA';
     if (isInput) extra.push(el.value, el.getAttribute('placeholder') ?? '');
-    const aria = el.getAttribute('aria-label');
-    if (aria) extra.push(aria);
+    const label2 = el.getAttribute('aria-label');
+    if (label2) aria.push(label2);
     if (outside(el) && !(el.parentElement && outside(el.parentElement)) && !inSideScroller(el) && !isHeaderTitle(el)) {
       const r = el.getBoundingClientRect();
       overflow.push({ text: label(el), left: Math.round(r.left), right: Math.round(r.right), viewport });
     }
-    if (isHeaderTitle(el)) continue;
-    if (isInput || ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim() !== '')) continue;
+    if (isHeaderTitle(el) || isInput) continue;
     const s = getComputedStyle(el);
-    const omits = s.textOverflow === 'ellipsis' || (s.webkitLineClamp !== '' && s.webkitLineClamp !== 'none');
-    if (s.display !== 'inline' && !omits && el.scrollWidth > el.clientWidth + 1) {
+    // 省略（…）された文。子が別の部品（入れ子の Text）でも数える
+    if ((s.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1)
+      || (s.webkitLineClamp !== '' && s.webkitLineClamp !== 'none' && el.scrollHeight > el.clientHeight + 1)) {
+      const r = el.getBoundingClientRect();
+      omitted.push({ text: flat(el.innerText).slice(0, 200), // 下のタブと、上の見出しの帯の戻るの字（`Back`）は、Web の字の幅・部品が実機と違うので別の区分
+        tab: (el.closest('[role="tablist"]') !== null && r.top > window.innerHeight - 80) || (r.bottom <= backBottom && flat(el.innerText) === 'Back') });
+    }
+    if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim() !== '')) continue;
+    if (seenByUser(el)) visibleTexts += 1;
+    // `overflow: visible` の文は、自分の箱を越えただけでは切れない：親の枠を越えた時だけ数える
+    const spills = s.overflowX === 'visible' && s.display !== 'inline' && el.scrollWidth > el.clientWidth + 1;
+    if (s.display !== 'inline' && !omits(s) && s.overflowX !== 'visible' && el.scrollWidth > el.clientWidth + 1) {
       clipped.push({ text: label(el), scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, viewport });
     }
-    const frame = s.display === 'inline' ? null : framedBy(el);
-    if (frame !== null) {
-      clipped.push({ kind: 'outsideParent', text: label(el), width: Math.round(el.getBoundingClientRect().width), parentWidth: Math.round(frame.width), viewport });
+    const box = spills ? inkOf(el) : el.getBoundingClientRect();
+    if (spills && (box.right > viewport + 1 || box.left < -1) && !outside(el) && !inSideScroller(el)) {
+      overflow.push({ text: label(el), left: Math.round(box.left), right: Math.round(box.right), viewport });
     }
+    const frame = s.display === 'inline' ? null : framedBy(el, box);
+    if (frame !== null) {
+      clipped.push({ kind: 'outsideParent', text: label(el), width: Math.round(box.width), parentWidth: Math.round(frame.width), viewport });
+    }
+    // 折り返す文の字の広がりは、行末の空白まで含んで箱より広く出るので、折り返さない文だけ字で見る
+    const cut = cutByParent(el, /^(nowrap|pre)$/.test(s.whiteSpace) ? inkOf(el) : el.getBoundingClientRect());
+    if (cut !== null) clipped.push({ kind: 'hiddenByParent', text: label(el), parentWidth: Math.round(cut.width), viewport });
   }
-  return { text: document.body.innerText, extra: extra.filter(Boolean).join('\n'), overflow: overflow.slice(0, 20), clipped: clipped.slice(0, 20) };
+  return {
+    text: document.body.innerText, extra: extra.filter(Boolean).join('\n'), aria: aria.join('\n'),
+    overflow: overflow.slice(0, 20), clipped: clipped.slice(0, 20), omitted: omitted.slice(0, 60), hidden: visibleTexts === 0,
+  };
 }
 
 const plain = (s) => s.replace(/\s+/g, ' ').toLowerCase();
@@ -146,7 +205,8 @@ async function look(context, lang, width, screen, external) {
   page.on('pageerror', (e) => crashed.push(String(e).slice(0, 300)));
   page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 200)); });
   page.on('websocket', (ws) => { if (!ws.url().startsWith(BASE.replace('http', 'ws'))) external.push(ws.url().slice(0, 120)); });
-  let seen = { text: '', extra: '', overflow: [], clipped: [] };
+  let seen = { text: '', extra: '', aria: '', overflow: [], clipped: [], omitted: [], hidden: false };
+  let timedOut = false;
   let url = '';
   try {
     await page.goto(`${BASE}${pathname}${query ? `?${query}` : ''}`, { waitUntil: 'load', timeout: SCREEN_TIMEOUT_MS * 2 });
@@ -156,12 +216,12 @@ async function look(context, lang, width, screen, external) {
     await page.waitForFunction(({ need, loading }) => {
       const all = [document.body.innerText, ...[...document.querySelectorAll('input, textarea')].flatMap((el) => [el.value, el.placeholder])].join(' ').replace(/\s+/g, ' ').toLowerCase();
       return need.every((n) => all.includes(n)) && !all.includes(loading);
-    }, { need: wanted.map(plain), loading: plain(t('proplus.ui.loading')) }, { timeout: SCREEN_TIMEOUT_MS }).catch(() => undefined);
+    }, { need: wanted.map(plain), loading: plain(t('proplus.ui.loading')) }, { timeout: SCREEN_TIMEOUT_MS }).catch((e) => { if (e.name === 'TimeoutError') timedOut = true; });
     // Web の入力欄だけが持つ「中身に合わせた最小の幅」を外す（実機の並べ方〈Yoga〉には無く、`flex: 1` の欄は親の幅まで縮む）。アプリが決めた最小の幅は class なので残る
     await page.addStyleTag({ content: 'input, textarea { min-width: 0 }' });
     await page.waitForTimeout(300);
     const headerTitle = screen.titleKey === null ? null : t(screen.titleKey).replace(/\s+/g, ' ').trim();
-    seen = await page.evaluate(measure, { headerTitle, headerBottom: HEADER_BOTTOM });
+    seen = await page.evaluate(measure, { headerTitle, headerBottom: headerTitle === null ? 0 : HEADER_BOTTOM, backBottom: HEADER_BOTTOM });
     url = page.url();
     if (args.shots) await page.screenshot({ path: path.join(OUT, 'shots', `${lang}-${width}-${screen.name}.png`) });
   } catch (e) {
@@ -169,21 +229,28 @@ async function look(context, lang, width, screen, external) {
   } finally {
     await page.close();
   }
+  // 出るはずの物は、画面の字と入力欄だけで見る（読み上げの名前だけに在っても、画面には出ていない）
   const all = plain(`${seen.text}\n${seen.extra}`);
   if (/must be used within|Uncaught \w*Error/.test(seen.text)) crashed.push(seen.text.slice(0, 300));
   const missing = wanted.filter((n) => !all.includes(plain(n)));
   if (all.includes(plain(t('proplus.ui.loading')))) missing.push('(読み込み中のまま)');
-  const at = url ? normalizePath(new URL(url).pathname) : '';
+  const opened = url ? new URL(url) : null;
+  const at = opened ? normalizePath(opened.pathname) : '';
+  // 道と、渡した引数の両方が残っている事（引数が落ちると、同じ画面の別の中身になる）
+  const lostQuery = opened !== null && Object.entries(screen.query).some(([k, v]) => opened.searchParams.get(k) !== v);
   return {
-    lang, width, screen: screen.name, file: screen.file, at: Date.now(), build, ms: Date.now() - started,
+    lang, width, screen: screen.name, file: screen.file, at: Date.now(), build, tool, source, ms: Date.now() - started,
     crashed,
     notFound: NOT_FOUND_KEYS.map((k) => t(k)).filter((n) => all.includes(plain(n))),
     external: external.slice(before),
     missing,
-    wrongPath: at === pathname ? null : at,
-    rawKeys: findRawKeys(`${seen.text}\n${seen.extra}`, dictKeys),
+    wrongPath: at !== pathname ? at : lostQuery ? `${at}${opened.search}` : null,
+    rawKeys: findRawKeys(`${seen.text}\n${seen.extra}\n${seen.aria}`, dictKeys),
     overflow: seen.overflow,
     clipped: seen.clipped,
+    hidden: seen.hidden,
+    omitted: seen.omitted.map((o) => ({ ...o, name: userTexts.some((n) => o.text.includes(n)) })),
+    timedOut,
     console: consoleErrors.slice(0, 10),
   };
 }
@@ -234,7 +301,8 @@ try {
         rows.push(row);
         save();
         const problems = problemsOf(row);
-        console.log(`${problems.length === 0 ? 'ok  ' : 'NG  '}${lang} ${width} ${screen.name} ${row.ms}ms ${problems.join(',')}`);
+        const mark = problems.length > 0 ? 'NG  ' : reviewOf(row).length > 0 ? '??  ' : 'ok  ';
+        console.log(`${mark}${lang} ${width} ${screen.name} ${row.ms}ms ${problems.join(',')}`);
       }
       await context?.close();
     }
@@ -246,7 +314,7 @@ try {
 }
 
 const summary = summarize(rows, { langs: args.langs, widths: args.widths, screens: screens.map((s) => s.name) });
-console.log(`\n合格 ${summary.passed}／失敗 ${summary.failed.length}／未実施 ${summary.notRun.length}（全 ${summary.total}）`);
+console.log(`\n${reportLines(summary).join('\n')}`);
 if (stopped) console.log(`時間の上限で止めた。残り: ${summary.notRun.map((n) => `${n.lang}/${n.width}/${n.screen}`).join(' ')}`);
 console.log(`Web では開かない画面（合格に数えない）: ${UNSUPPORTED.map((u) => u.file).join(', ')}`);
 console.log(`結果: ${resultFile}`);

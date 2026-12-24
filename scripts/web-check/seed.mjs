@@ -16,6 +16,10 @@ export const NAMES = {
   shopping: { long: '職場の人に配るための個包装になっている日持ちする焼き菓子の詰め合わせ', daily: '歯みがき粉' },
   reminder: { long: '帰りの飛行機のオンラインチェックインと座席の指定を家族の分もまとめて行う', short: '両替' },
   attachment: { long: '予約確認のページ（宿と貸切バスとレストランの三件をまとめた一覧）', short: '地図' },
+  // 持ち主ごとに違う題（どの持ち主の一覧かが、行の題だけで分かる）
+  attachmentEvent: { long: '昼の会席の予約の控えと集合場所の地図（予定に付けた添付のページ）' },
+  attachmentNote: { long: '鍵の受け取りの暗証番号が書かれた宿の案内（メモに付けた添付のページ）' },
+  attachmentItem: { long: '持っていくプラグの形を調べた解説のページ（持ち物の項目に付けた添付）' },
   record: { long: '抹茶と黒糖の生八つ橋の詰め合わせ（十二個入りを三箱まとめ買い）', short: 'コーヒー', ended: '市場の果物' },
 };
 
@@ -46,7 +50,7 @@ export function buildSeed(now = new Date(), variant = 'full') {
   });
   const record = (id, tripId, memo, o = {}) => ({
     id, currency: 'USD', foreign_amount: 12, jpy_amount: 1800, rate_used: 150, trip_id: tripId, memo, image_uri: null,
-    is_purchased: 0, purchased_at: null, category: null, created_at: `${day(-1)} 01:0${id}:00`, updated_at: stamp, ...o,
+    is_purchased: 0, purchased_at: null, category: null, entry_date: null, created_at: `${day(-1)} 01:0${id}:00`, updated_at: stamp, ...o,
   });
   const trips = [
     trip(LIVE_TRIP_ID, { name: NAMES.liveTrip.long, is_active: 1, started_at: day(-1), ended_at: day(6) }),
@@ -105,8 +109,8 @@ export function buildSeed(now = new Date(), variant = 'full') {
     ...proplus,
     attachments: [
       ...proplus.attachments,
-      ...[['at-event', 'event', IDS.event], ['at-note', 'note', IDS.note], ['at-item', 'listItem', IDS.list]]
-        .map(([id, type, ownerId]) => ({ ...attachment(id, NAMES.attachment.long), owner: { type, id: ownerId } })),
+      ...[['at-event', 'event', IDS.event, NAMES.attachmentEvent], ['at-note', 'note', IDS.note, NAMES.attachmentNote], ['at-item', 'listItem', IDS.list, NAMES.attachmentItem]]
+        .map(([id, type, ownerId, title]) => ({ ...attachment(id, title.long), owner: { type, id: ownerId } })),
     ],
   } : proplus;
   const check = V2.assertSerializableV2(state);

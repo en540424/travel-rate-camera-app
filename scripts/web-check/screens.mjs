@@ -57,7 +57,7 @@ const CORE = [
   top('pro', 'nav.pro', [k('plan.restore')]),
   top('pro-features', 'proFeatures.lead', [k('proFeatures.head.feature')]),
   top('purchase-confirm', 'nav.purchaseConfirm', [k('purchaseConfirm.recommended')]),
-  top('purchase-restore', 'plan.restore', [k('purchaseRestore.button')]),
+  top('purchase-restore', 'plan.restore', [k('purchaseRestore.button'), k('purchaseRestore.body')]),
   top('purchase-complete', null, [k('purchaseComplete.toMain')]),
   top('trip-create', 'nav.tripCreate', [k('trip.form.name.label')]),
   top('trip-created', null, [NAMES.liveTrip.long, k('tripCreated.summary.budget')]),
@@ -79,9 +79,9 @@ const noTrip = k('proplus.ui.noTrip.create');
 // 足りない状態（同じ見本の行は並べる：context を作り直す回数が減る）
 const STATES = [
   // 予定・メモ・項目に付いた添付（PP-07）：一覧・追加・編集の画面の入口
-  state('attachments-event', 'attachments', 'owners', owned('event', IDS.event), 'proplus.attachments.title', [k('proplus.attachments.add.url'), NAMES.attachment.long]),
-  state('attachments-note', 'attachments', 'owners', owned('note', IDS.note), 'proplus.attachments.title', [k('proplus.attachments.add.url'), NAMES.attachment.long]),
-  state('attachments-item', 'attachments', 'owners', owned('listItem', IDS.list), 'proplus.attachments.title', [k('proplus.attachments.add.url'), NAMES.attachment.long]),
+  state('attachments-event', 'attachments', 'owners', owned('event', IDS.event), 'proplus.attachments.title', [k('proplus.attachments.add.url'), k('proplus.attachments.subtitle.event', { title: NAMES.event.long }), NAMES.attachmentEvent.long]),
+  state('attachments-note', 'attachments', 'owners', owned('note', IDS.note), 'proplus.attachments.title', [k('proplus.attachments.add.url'), k('proplus.attachments.subtitle.note', { title: NAMES.note.long }), NAMES.attachmentNote.long]),
+  state('attachments-item', 'attachments', 'owners', owned('listItem', IDS.list), 'proplus.attachments.title', [k('proplus.attachments.add.url'), k('proplus.attachments.subtitle.listItem', { title: NAMES.packing.long }), NAMES.attachmentItem.long]),
   state('attachments-add-event', 'attachments-add', 'owners', { ...owned('event', IDS.event), mode: 'url' }, 'proplus.attachments.add.title', [k('proplus.attachments.field.url.placeholder')]),
   state('event-edit-attached', 'event-edit', 'owners', { id: IDS.event }, 'nav.proplus.event', [NAMES.event.long, attached]),
   state('notes-edit-attached', 'notes-edit', 'owners', { id: IDS.note }, 'proplus.notes.edit.title', [NAMES.note.long, attached]),
@@ -92,8 +92,8 @@ const STATES = [
   state('map-empty', 'map', 'empty', live, 'proplus.feature.map.title', [k('proplus.map.empty.title')]),
   state('schedule-empty', 'schedule', 'empty', live, 'proplus.feature.schedule.title', [k('proplus.schedule.empty.title')]),
   state('notes-empty', 'notes', 'empty', live, 'proplus.notes.title', [k('proplus.notes.empty.title')]),
-  state('lists-empty', 'lists', 'empty', { ...live, kind: 'packing' }, 'proplus.lists.title', [k('proplus.lists.empty.title')]),
-  state('lists-shopping-empty', 'lists', 'empty', { ...live, kind: 'shopping' }, 'proplus.lists.title', [k('proplus.lists.empty.title')]),
+  state('lists-empty', 'lists', 'empty', { ...live, kind: 'packing' }, 'proplus.lists.title', [k('proplus.lists.empty.body.packing')]),
+  state('lists-shopping-empty', 'lists', 'empty', { ...live, kind: 'shopping' }, 'proplus.lists.title', [k('proplus.lists.empty.body.shopping')]),
   state('lists-copy-empty', 'lists-copy', 'empty', live, 'proplus.lists.copy.title', [k('proplus.lists.copy.none')]),
   state('reminders-empty', 'reminders', 'empty', live, 'proplus.reminders.title', [k('proplus.reminders.empty.title')]),
   state('attachments-empty', 'attachments', 'empty', live, 'proplus.attachments.title', [k('proplus.attachments.empty.title')]),

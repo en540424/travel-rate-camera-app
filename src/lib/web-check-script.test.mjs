@@ -4,10 +4,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import {
-  BROWSER_LOCALES, GROUPS, NOT_FOUND_KEYS, commandLines, exitCodeOf, findRawKeys, normalizePath, parseArgs, partOf, routeFiles, screenMismatch,
-  summarize, urlPathOf,
+  BROWSER_LOCALES, GROUPS, NOT_FOUND_KEYS, commandLines, exitCodeOf, findRawKeys, normalizePath, parseArgs, partOf, reportLines, reviewOf, routeFiles, screenMismatch,
+  summarize, tabsOf, urlPathOf,
 } from '../../scripts/web-check/core.mjs';
-import { APP_LANGUAGES, DICTIONARIES, PROPLUS_LIMITS, resolveAppLanguage } from '../../scripts/web-check/load.mjs';
+import { APP_LANGUAGES, DICTIONARIES, PROPLUS_LIMITS, resolveAppLanguage, translate } from '../../scripts/web-check/load.mjs';
 import { SCREENS, UNSUPPORTED } from '../../scripts/web-check/screens.mjs';
 import { NAMES, SEED_VARIANTS, buildSeed } from '../../scripts/web-check/seed.mjs';
 
@@ -159,4 +159,80 @@ test('命令の一覧：言語×組で 1 行（幅はまとめる）・どれも
     const got = parseArgs(argv, opts);
     deepEqual([got.dist, got.langs.length, got.widths, got.groups.length, got.limitMs], ['d d', 1, [320, 393], 1, 150000]);
   }
+});
+
+test('どの画面にも、題の文に含まれない期待が 1 つ以上ある（全言語。題だけで合格にならない）', () => {
+  const plain = (v) => v.replace(/\s+/g, ' ').toLowerCase();
+  const bad = [];
+  for (const sc of SCREENS) {
+    for (const lang of APP_LANGUAGES) {
+      if (sc.titleKey === null) continue;
+      const t = (key, params) => translate(DICTIONARIES, lang, key, params);
+      const title = plain(t(sc.titleKey));
+      if (sc.expect.every((e) => title.includes(plain(typeof e === 'string' ? e : t(e.key, e.params))))) bad.push(`${lang} ${sc.name}`);
+    }
+  }
+  deepEqual(bad, []);
+});
+
+test('持ち主つきの一覧は、持ち主ごとに違う題と副題を待つ・空の持ち物と買い物は違う文を待つ', () => {
+  const owners = buildSeed(new Date(2026, 11, 24), 'owners').proplus.attachments.filter((a) => a.owner.type !== 'trip');
+  equal(new Set(owners.map((a) => a.title)).size, 3);
+  const expectOf = (name) => JSON.stringify(SCREENS.find((s) => s.name === name).expect);
+  for (const [name, a] of [['attachments-event', owners[0]], ['attachments-note', owners[1]], ['attachments-item', owners[2]]]) {
+    ok(expectOf(name).includes(a.title), name);
+    ok(expectOf(name).includes(`proplus.attachments.subtitle.${a.owner.type}`), name);
+  }
+  ok(expectOf('lists-empty') !== expectOf('lists-shopping-empty'));
+});
+
+test('キーの形：名前空間が辞書に在れば、無いキーも数える・URL とファイル名と版の番号は数えない・辞書の文そのものは 0 件', () => {
+  const keys = new Set(Object.keys(DICTIONARIES.ja));
+  deepEqual(findRawKeys('proplus.lists.category.zzz proplus.map.unknownKey language.name.zh-Hant', keys),
+    ['proplus.lists.category.zzz', 'proplus.map.unknownKey', 'language.name.zh-Hant']);
+  deepEqual(findRawKeys('https://trip.example.com/proplus.map.add trip.csv trip@proplus.co.jp v1.2 1.0.0 example.com e.g. z.B.', keys), []);
+  for (const lang of APP_LANGUAGES) {
+    const strings = (v) => (typeof v === 'string' ? [v] : Object.values(v ?? {}).flatMap(strings));
+    const found = strings(DICTIONARIES[lang]).flatMap((v) => findRawKeys(v.replace(/\{[A-Za-z0-9_]+\}/g, ''), keys));
+    deepEqual(found, [], lang);
+  }
+});
+
+test('要確認とタブ：名前と下のタブ以外の省略・待ちの時間切れは合格に数えず、失敗とも分ける', () => {
+  const omitted = [{ text: 'Änderungen…', name: false, tab: false }, { text: '長い旅行の名前', name: true, tab: false }, { text: 'Kalender', name: false, tab: true }];
+  deepEqual([reviewOf(row('ja', 'notes', { omitted, timedOut: true })), tabsOf(row('ja', 'notes', { omitted }))], [['Änderungen…', '(待ちの時間切れ)'], ['Kalender']]);
+  const full = matrix.langs.flatMap((l) => matrix.screens.map((sc) => row(l, sc)));
+  const s = summarize([...full, row('ja', 'notes', { at: 9, omitted })], matrix);
+  deepEqual([s.passed, s.failed.length, s.review.length, s.tabs.length, exitCodeOf(s)], [3, 0, 1, 1, 4]);
+  ok(reportLines(s).some((l) => l.startsWith('要確認 ja 393 notes')));
+  equal(exitCodeOf(summarize([...full, row('ja', 'notes', { at: 9, hidden: true })], matrix)), 1);
+});
+
+test('0 画面は 2・違う commit が混ざれば 3・数えていない行を返す', () => {
+  equal(exitCodeOf(summarize([], { langs: ['ja'], widths: [320], screens: [] })), 2);
+  const full = matrix.langs.flatMap((l) => matrix.screens.map((sc) => row(l, sc, { tool: 'a', source: 'x' })));
+  for (const [key, value] of [['tool', 'b'], ['source', 'y']]) {
+    const s = summarize([...full, row('ja', 'notes', { at: 9, tool: 'a', source: 'x', [key]: value })], matrix);
+    deepEqual([s.mixed, exitCodeOf(s)], [[key], 3]);
+  }
+  deepEqual(summarize([...full, row('de', 'gone')], matrix).ignored, ['de|393|gone']);
+});
+
+test('見本の旅行と記録は、アプリの行の形の必須の列を全部持つ（列が変われば落ちる）', () => {
+  const columns = (file, name) => {
+    const body = readFileSync(new URL(file, import.meta.url), 'utf8').split(`export interface ${name} {`)[1].split(/^\}/m)[0];
+    const all = [...body.matchAll(/^ {2}([a-z_0-9]+)(\??):/gm)];
+    return { required: all.filter((m) => m[2] === '').map((m) => m[1]).sort(), optional: all.filter((m) => m[2] === '?').map((m) => m[1]) };
+  };
+  const { trips, history } = buildSeed(new Date(2026, 11, 24));
+  for (const [rows, shape] of [[trips, columns('../db/queries/trips.ts', 'TripRow')], [history, columns('../db/queries/history.ts', 'StoredHistoryRow')]]) {
+    ok(shape.required.length >= 10);
+    for (const r of rows) deepEqual(Object.keys(r).filter((k) => !shape.optional.includes(k)).sort(), shape.required);
+  }
+});
+
+test('Web だけの画面のファイル（.web.tsx）が増えたら気付く', () => {
+  const web = readdirSync(new URL('../app/', import.meta.url), { recursive: true }).map((n) => n.replace(/\\/g, '/')).filter((n) => /\.web\.[jt]sx?$/.test(n)).sort();
+  // (tabs)/index.web.tsx は camera-web（実機の画面ではない）・trip-record-add.web.tsx は開けない側。増えたら、実機の画面を表すかを決めて表と README を直す
+  deepEqual(web, ['(tabs)/index.web.tsx', 'trip-record-add.web.tsx']);
 });

@@ -223,10 +223,13 @@ export default function ProPlusPlansScreen() {
         <View style={styles.noteCard}>
           <ThemedText style={styles.noteText}>{t('purchaseConfirm.autoRenew.note')}</ThemedText>
           <View style={styles.legalRow}>
-            <Pressable onPress={() => openUrl(t, t('purchaseConfirm.legal.terms'), EXTERNAL_LINKS.terms)} hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }} accessibilityRole="link">
-              <ThemedText style={styles.link}>{t('purchaseConfirm.legal.terms')}</ThemedText>
-            </Pressable>
-            <ThemedText style={styles.legalSep}>{t('purchaseConfirm.legal.separator')}</ThemedText>
+            {/* 区切りは前のリンクと組にする：入りきらず折り返した時に、行の頭に来ない */}
+            <View style={styles.legalPair}>
+              <Pressable onPress={() => openUrl(t, t('purchaseConfirm.legal.terms'), EXTERNAL_LINKS.terms)} hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }} accessibilityRole="link">
+                <ThemedText style={styles.link}>{t('purchaseConfirm.legal.terms')}</ThemedText>
+              </Pressable>
+              <ThemedText style={styles.legalSep}>{t('purchaseConfirm.legal.separator')}</ThemedText>
+            </View>
             <Pressable onPress={() => openUrl(t, t('purchaseConfirm.legal.privacy'), EXTERNAL_LINKS.privacyPolicy)} hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }} accessibilityRole="link">
               <ThemedText style={styles.link}>{t('purchaseConfirm.legal.privacy')}</ThemedText>
             </Pressable>
@@ -267,7 +270,8 @@ const styles = StyleSheet.create({
   actions: { gap: 10, marginTop: 4 },
   noteCard: { backgroundColor: color.bg, borderRadius: radius.card, padding: 14 },
   noteText: { fontSize: 12.5, fontWeight: '500', color: color.body, lineHeight: 19 },
-  legalRow: { flexDirection: 'row', alignItems: 'center', marginTop: 8 },
+  legalRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', rowGap: 12, marginTop: 8 },
+  legalPair: { flexDirection: 'row', alignItems: 'center' },
   link: { fontSize: 12.5, fontWeight: '700', color: color.primaryDark, textDecorationLine: 'underline' },
   legalSep: { fontSize: 12.5, color: color.muted, marginHorizontal: 4 },
 });
