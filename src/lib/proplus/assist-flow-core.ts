@@ -377,6 +377,23 @@ export function stillSaved(a: AssistApplied, data: ProPlusStateV2, except: reado
     || a.changed.some((c) => !except.includes(c.eventId) && data.events.some((e) => e.id === c.eventId && isLive(e) && e.updatedAt === c.updatedAt));
 }
 
+/** 最後に押した追加・取り消し。`landed` は書き込みが終わってから一度だけ決める（null＝まだ分からない） */
+export type LastWrite<R extends { kept: readonly { id: string }[] } = { kept: readonly { id: string }[] }> = { landed: boolean | null } & (
+  | { kind: 'add'; applied: AssistApplied }
+  | { kind: 'undo'; applied: AssistApplied; epoch: number; answerNo: number; result: R });
+
+/** 書いた物がデータに在るか。追加＝作った行・変えた予定が在る。取り消し＝残した物のほかは、行が消え、予定が前の値に戻っている */
+export function reached(w: LastWrite, data: ProPlusStateV2): boolean {
+  const row = (m: AssistApplied['created'][number]) => (m.kind === 'listItem' ? data.listItems : data.notes).some((x) => x.id === m.id && isLive(x));
+  const event = (id: string) => data.events.find((e) => e.id === id && isLive(e));
+  if (w.kind === 'add') return w.applied.created.every(row) && w.applied.changed.every((c) => event(c.eventId)?.updatedAt === c.updatedAt);
+  const kept = new Set(w.result.kept.map((k) => k.id));
+  return w.applied.created.every((m) => kept.has(m.id) || !row(m)) && w.applied.changed.every((c) => {
+    const e = event(c.eventId);
+    return kept.has(c.eventId) || (e !== undefined && e.startsLocal === c.before.startsLocal && e.endsLocal === c.before.endsLocal && e.placeId === c.before.placeId);
+  });
+}
+
 /** 取り消せる保存（新しい物から） */
 export function undoableApplied(s: AssistFlow, data: ProPlusStateV2): AssistSavedBatch | null {
   return [...s.applied].reverse().find((a) => stillSaved(a, data, a.kept)) ?? null;

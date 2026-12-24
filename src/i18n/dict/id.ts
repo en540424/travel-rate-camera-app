@@ -1065,7 +1065,7 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.assist.leave.draftsTitle': 'Saran yang dipilih tidak akan disimpan.',
   'proplus.assist.leave.draftsBody': 'Lanjutkan?',
   'proplus.assist.leave.continue': 'Lanjutkan',
-  'proplus.assist.error.changedAfterSave': 'Saran ini sudah pernah disimpan, lalu isinya berubah. Tanyakan lagi',
+  'proplus.assist.error.changedAfterSave': 'Saran ini sudah pernah disimpan, lalu acaranya berubah. Tanyakan lagi',
   'proplus.assist.undo.failed': 'Gagal mengurungkan. Coba lagi',
   'proplus.assist.leave.undoTitle': 'Tombol Urungkan akan hilang.',
   'proplus.assist.leave.undoBody': 'Tombol Urungkan juga akan hilang. Lanjutkan?',

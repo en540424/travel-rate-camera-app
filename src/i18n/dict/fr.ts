@@ -1065,7 +1065,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'proplus.assist.leave.draftsTitle': 'Votre sélection sera perdue.',
   'proplus.assist.leave.draftsBody': 'Continuer ?',
   'proplus.assist.leave.continue': 'Continuer',
-  'proplus.assist.error.changedAfterSave': 'Vous avez déjà enregistré cette proposition, puis le contenu a changé. Refaites la demande',
+  'proplus.assist.error.changedAfterSave': 'Vous avez déjà enregistré cette proposition, puis l’événement a changé. Refaites la demande',
   'proplus.assist.undo.failed': 'Impossible d’annuler. Veuillez réessayer',
   'proplus.assist.leave.undoTitle': 'Le bouton d’annulation disparaîtra.',
   'proplus.assist.leave.undoBody': 'Le bouton d’annulation disparaîtra aussi. Continuer ?',

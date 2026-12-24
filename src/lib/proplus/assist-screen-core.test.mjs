@@ -380,3 +380,9 @@ test('消えた持ち物・消えた場所は「もとにした項目」に出�
   const live = { ...data, listItems: [{ ...d.listItems[0], ...meta, deletedAt: null }], places: [{ ...d.places[0], ...meta, deletedAt: null }] };
   assert.equal(C.linkLines({ ...ctx, data: live }, [{ kind: 'listItem', id: 'gi' }, { kind: 'place', id: 'gp' }]).length, 2);
 });
+
+test('N18：ほかで直された予定は、件数に入れない', () => {
+  const change = (eventId, updatedAt) => ({ eventId, before: { startsLocal: '2026-12-29T09:00', endsLocal: null, placeId: null }, updatedAt });
+  const applied = { tripId: 1, created: [], changed: [change('e1', meta.updatedAt), change('e2', '2026-10-01T00:00:00.000Z')] };
+  assert.deepEqual(C.appliedLines(ctx, applied), [t('proplus.assist.saved.times', { count: 1 })]);
+});

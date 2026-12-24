@@ -1068,7 +1068,7 @@ export const ja = {
   'proplus.assist.leave.draftsTitle': '選んだ案は残りません。',
   'proplus.assist.leave.draftsBody': '続けますか？',
   'proplus.assist.leave.continue': '続ける',
-  'proplus.assist.error.changedAfterSave': 'この案は一度保存しました。その後で内容が変わりました。もう一度相談してください',
+  'proplus.assist.error.changedAfterSave': 'この案は一度保存しました。その後で予定が変わりました。もう一度相談してください',
   'proplus.assist.undo.failed': '元に戻せませんでした。もう一度お試しください',
   'proplus.assist.leave.undoTitle': '取り消すボタンは消えます。',
   'proplus.assist.leave.undoBody': '取り消すボタンも消えます。続けますか？',

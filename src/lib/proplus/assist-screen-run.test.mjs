@@ -71,8 +71,13 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
     const io = { ...fake.io, writeText: async (p, x) => {
       if (env.holdWrite) await env.holdWrite;
       // 書き込みの失敗。`unknown` は、その後の読み取りもできない（結果が分からない）
-      if (env.failWrite) { const unknown = env.failWrite === 'unknown'; env.failWrite = false; if (unknown) for (const f of [layout.v2.main, layout.v2.tmp]) fake.ctl.failRead.add(f); throw new Error('EIO'); }
+      if (env.failWrite && env.failWrite !== 'landed') { const unknown = env.failWrite === 'unknown'; env.failWrite = false; if (unknown) for (const f of [layout.v2.main, layout.v2.tmp]) fake.ctl.failRead.add(f); throw new Error('EIO'); }
       return fake.io.writeText(p, x);
+    },
+    // `landed`＝書き込みは届くが、結果が分からない（本体へ移す所で落ちる。読み直すと新しい方が読める）
+    move: async (a, b) => {
+      if (env.failWrite === 'landed' && b === layout.v2.main) { env.failWrite = false; fake.ctl.failRead.add(layout.v2.tmp); throw new Error('EIO'); }
+      return fake.io.move(a, b);
     } };
     const engine = Engine.createProPlusEngine({
       io, kv: fake.kv, layout, attachmentsEnabled: true, now: () => new Date((ms += 1000)), newId: () => `new-${(made += 1)}`, getT: () => t, hooks: {},
@@ -1181,29 +1186,37 @@ test('検品 小-3：保存した予定を後で直したら、一度保存し�
   assert.equal(chipNames(s, SELECTED).length, 0, s.text());
 });
 
-test('検品 小-4：結果が不明になった保存が、読み直しで入っていたら、失敗の文は残さない', async () => {
-  const s = await real();
-  await nth(s, 0);
-  await openSave(s);
-  await s.fresh();
-  await held(s, ADD, async () => { unknownWrite(s); });
-  assert.ok(s.has(t('proplus.notes.saveUnknown')), s.text());
-  s.real.fake.ctl.failRead.clear();
-  await s.reload();
-  await s.fresh();
-  assert.equal(s.has(t('proplus.notes.saveUnknown')), false, s.text());
-  assert.equal(s.has(t('proplus.error.saveFailed')), false, s.text());
-});
-
-test('検品 小-4：取り消しの結果が不明 → 読み直しの後も、失敗の文は残さない', async () => {
-  const s = await real();
-  await saveNth(s, 0);
-  await held(s, UNDO, async () => { unknownWrite(s); });
-  s.real.fake.ctl.failRead.clear();
-  await s.reload();
-  await s.fresh();
-  for (const key of ['proplus.error.saveFailed', 'proplus.assist.undo.failed']) assert.equal(s.has(t(key)), false, key);
-});
+for (const [mode, landed] of [['landed', true], ['unknown', false]]) {
+  const name = landed ? '入っていたら失敗の文を消す' : '入っていなければ失敗の文を残す';
+  test(`検品 小-4：追加の結果が不明 → 読み直して、${name}`, async () => {
+    const s = await real();
+    await nth(s, 0);
+    await openSave(s);
+    await s.fresh();
+    await held(s, ADD, async () => { s.env.failWrite = mode; });
+    assert.ok(s.has(t('proplus.notes.saveUnknown')), s.text());
+    assert.equal(s.has(t('proplus.error.saveFailed')), false, s.text());
+    s.real.fake.ctl.failRead.clear();
+    await s.reload();
+    await s.fresh();
+    assert.equal(s.has(t('proplus.notes.saveUnknown')), false, s.text());
+    assert.deepEqual(alive(s), landed ? ['物1'] : []);
+    assert.equal(s.has(t('proplus.error.saveFailed')), !landed, s.text());
+    assert.equal(saidItems(s, 1), landed, s.text());
+  });
+  test(`検品 小-4：取り消しの結果が不明 → 読み直して、${landed ? '戻っていたら戻したと言う' : '戻っていなければ戻せなかったと言う'}`, async () => {
+    const s = await real();
+    await saveNth(s, 0);
+    await held(s, UNDO, async () => { s.env.failWrite = mode; });
+    s.real.fake.ctl.failRead.clear();
+    await s.reload();
+    await s.fresh();
+    assert.deepEqual(alive(s), landed ? [] : ['物1']);
+    assert.equal(s.has(t('proplus.assist.undo.done', { count: 1 })), landed, s.text());
+    assert.equal(s.has(t('proplus.assist.undo.failed')), !landed, s.text());
+    assert.equal(s.has(t('proplus.error.saveFailed')), false, s.text());
+  });
+}
 
 test('検品 M21・M20：確認の画面は選んだ案だけ。メモの題の直しは題に入る', async () => {
   const s = await real();
@@ -1333,4 +1346,58 @@ test('検品 M25：答えの後で旅行の行を読めなくなったら、保�
   assert.ok(s.has(t('proplus.assist.answer.heading')), s.text());
   assert.ok(s.has(t('proplus.ask.unreadable')), s.text());
   assert.equal(s.canTap(review(1)), false, s.text());
+});
+
+const check = (s, title) => s.edit((st) => ({
+  ...st, listItems: st.listItems.map((x) => (x.title === title ? { ...x, checked: true, checkedAt: '2027-01-01T00:00:00.000Z', updatedAt: '2027-01-01T00:00:00.000Z' } : x)),
+}));
+const done1 = () => t('proplus.assist.undo.done', { count: 1 });
+
+test('確認の検品：取り消しの書き込みが失敗した後に、その物にチェックを付けても「元に戻しました」と言わない。後で消しても言わない', async () => {
+  const s = await real();
+  await saveNth(s, 0);
+  breakWrite(s);
+  await s.tap(UNDO);
+  await wait(s);
+  await check(s, '物1');
+  await s.fresh();
+  assert.deepEqual(alive(s), ['物1']);
+  assert.equal(s.has(done1()), false, s.text());
+  await s.edit((st) => ({ ...st, listItems: st.listItems.map((x) => ({ ...x, deletedAt: meta.createdAt })) }));
+  await s.fresh();
+  assert.equal(s.has(done1()), false, s.text());
+});
+
+test('確認の検品：予定の取り消しの書き込みが失敗した後に、その予定を直しても「元に戻しました」と言わない', async () => {
+  const s = await answered('schedule_improve', { engine: true, answer: [{ kind: 'move_event', ref: 1, start: '12:00' }] });
+  await saveNth(s, 0);
+  breakWrite(s);
+  await s.tap(UNDO);
+  await wait(s);
+  await s.edit((st) => ({ ...st, events: st.events.map((e) => ({ ...e, updatedAt: '2027-01-01T00:00:00.000Z' })) }));
+  await s.fresh();
+  assert.equal(s.has(done1()), false, s.text());
+});
+
+test('N11：取り消しの後の追加の失敗は「元に戻せませんでした」と言わない', async () => {
+  const s = await real();
+  await saveNth(s, 0);
+  await s.tap(UNDO);
+  await wait(s);
+  await nth(s, 0);
+  await openSave(s);
+  breakWrite(s);
+  await s.tap(ADD);
+  await s.fresh();
+  assert.ok(s.has(t('proplus.error.saveFailed')), s.text());
+  assert.equal(s.has(t('proplus.assist.undo.failed')), false, s.text());
+});
+
+test('N16：取り消しを書いている間は、取り消しを押した時のデータを見せる（前の追加の時の物ではない）', async () => {
+  const s = await real();
+  await saveNth(s, 0);
+  await held(s, UNDO, async () => {
+    // 押した時には 1 件目は保存済みで、選ぶ印は残り 2 件だけ
+    assert.equal(chipNames(s, SELECT).length, 2, s.text());
+  });
 });

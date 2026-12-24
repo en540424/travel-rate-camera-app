@@ -1065,7 +1065,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.assist.leave.draftsTitle': '선택한 제안은 남지 않습니다.',
   'proplus.assist.leave.draftsBody': '계속할까요?',
   'proplus.assist.leave.continue': '계속',
-  'proplus.assist.error.changedAfterSave': '이 제안은 한 번 저장했고, 그 뒤에 내용이 바뀌었습니다. 다시 상담해 주세요',
+  'proplus.assist.error.changedAfterSave': '이 제안은 한 번 저장했고, 그 뒤에 일정이 바뀌었습니다. 다시 상담해 주세요',
   'proplus.assist.undo.failed': '되돌리지 못했습니다. 다시 시도해 주세요',
   'proplus.assist.leave.undoTitle': '실행 취소 버튼이 사라집니다.',
   'proplus.assist.leave.undoBody': '실행 취소 버튼도 사라집니다. 계속할까요?',

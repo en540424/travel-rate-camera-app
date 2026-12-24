@@ -1067,7 +1067,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.assist.leave.draftsTitle': 'Các đề xuất đã chọn sẽ không được giữ.',
   'proplus.assist.leave.draftsBody': 'Bạn muốn tiếp tục?',
   'proplus.assist.leave.continue': 'Tiếp tục',
-  'proplus.assist.error.changedAfterSave': 'Đề xuất này đã được lưu một lần, sau đó nội dung đã thay đổi. Vui lòng hỏi lại',
+  'proplus.assist.error.changedAfterSave': 'Đề xuất này đã được lưu một lần, sau đó sự kiện đã thay đổi. Vui lòng hỏi lại',
   'proplus.assist.undo.failed': 'Không hoàn tác được. Vui lòng thử lại',
   'proplus.assist.leave.undoTitle': 'Nút Hoàn tác sẽ mất.',
   'proplus.assist.leave.undoBody': 'Nút Hoàn tác cũng sẽ mất. Bạn muốn tiếp tục?',

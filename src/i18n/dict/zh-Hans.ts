@@ -1065,7 +1065,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'proplus.assist.leave.draftsTitle': '所选的建议不会保留。',
   'proplus.assist.leave.draftsBody': '要继续吗？',
   'proplus.assist.leave.continue': '继续',
-  'proplus.assist.error.changedAfterSave': '此建议已保存过一次，之后内容发生了变化。请重新咨询',
+  'proplus.assist.error.changedAfterSave': '此建议已保存过一次，之后日程发生了变化。请重新咨询',
   'proplus.assist.undo.failed': '未能撤销。请重试',
   'proplus.assist.leave.undoTitle': '撤销按钮将会消失。',
   'proplus.assist.leave.undoBody': '撤销按钮也会消失。要继续吗？',

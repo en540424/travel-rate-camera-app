@@ -1065,7 +1065,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplus.assist.leave.draftsTitle': '所選的建議不會保留。',
   'proplus.assist.leave.draftsBody': '要繼續嗎？',
   'proplus.assist.leave.continue': '繼續',
-  'proplus.assist.error.changedAfterSave': '這項建議已儲存過一次，之後內容有變動。請重新諮詢',
+  'proplus.assist.error.changedAfterSave': '這項建議已儲存過一次，之後行程有變動。請重新諮詢',
   'proplus.assist.undo.failed': '無法復原。請再試一次',
   'proplus.assist.leave.undoTitle': '復原按鈕將會消失。',
   'proplus.assist.leave.undoBody': '復原按鈕也會消失。要繼續嗎？',

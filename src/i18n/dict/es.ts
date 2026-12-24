@@ -1068,7 +1068,7 @@ export const es: Record<MessageKey, DictValue> = {
   'proplus.assist.leave.draftsTitle': 'Se perderá tu selección.',
   'proplus.assist.leave.draftsBody': '¿Continuar?',
   'proplus.assist.leave.continue': 'Continuar',
-  'proplus.assist.error.changedAfterSave': 'Ya guardaste esta propuesta y después cambió. Vuelve a consultar',
+  'proplus.assist.error.changedAfterSave': 'Ya guardaste esta propuesta y después cambió el evento. Vuelve a consultar',
   'proplus.assist.undo.failed': 'No se pudo deshacer. Inténtalo de nuevo',
   'proplus.assist.leave.undoTitle': 'El botón Deshacer desaparecerá.',
   'proplus.assist.leave.undoBody': 'El botón Deshacer también desaparecerá. ¿Continuar?',

@@ -129,7 +129,7 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
   }, [hub.base, tripId, data.events, nowMs]);
   const ended = hub.base.kind === 'trip' && hub.base.trip.ended;
   const assistant = useAssistant({
-    access, loadStatus, deleteIncomplete, data, tripId, trip, tripEnded: ended, editable: access === 'full' && !saveUnknown,
+    access, loadStatus, deleteIncomplete, data, tripId, trip, tripEnded: ended, editable: access === 'full' && !saveUnknown, saveUnknown,
     records: [], hub, history, saving: flow.busy, save: flow.run,
   });
   const { stage } = assistant;
@@ -187,8 +187,9 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
   // 案や段が替わったら、前の保存の失敗の理由を消す
   const { clearErrors } = flow;
   useEffect(() => { clearErrors(); }, [stage, clearErrors]);
-  // 結果が不明だった保存は、読み直しで決まる。前の失敗の文は残さない
-  useEffect(() => { if (!saveUnknown) clearErrors(); }, [saveUnknown, clearErrors]);
+  // 結果が不明だった保存は、読み直しで決まる。入っていた・戻っていた時は、前の失敗の文を残さない
+  const { lost } = assistant;
+  useEffect(() => { if (!saveUnknown && !lost) clearErrors(); }, [saveUnknown, lost, clearErrors]);
 
   // 保存の途中は、離れる確認を重ねない
   useDiscardGuard(assistant.needsLeaveConfirm && !flow.busy, leaveKeys(stage.at));

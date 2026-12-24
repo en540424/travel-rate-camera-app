@@ -1068,7 +1068,7 @@ export const en: Record<MessageKey, DictValue> = {
   'proplus.assist.leave.draftsTitle': 'Your selection will be lost.',
   'proplus.assist.leave.draftsBody': 'Continue?',
   'proplus.assist.leave.continue': 'Continue',
-  'proplus.assist.error.changedAfterSave': 'You saved this suggestion once, and it changed afterwards. Ask again',
+  'proplus.assist.error.changedAfterSave': 'You saved this suggestion once, and the event changed afterwards. Ask again',
   'proplus.assist.undo.failed': 'Could not undo. Please try again',
   'proplus.assist.leave.undoTitle': 'The Undo button will disappear.',
   'proplus.assist.leave.undoBody': 'The Undo button will disappear too. Continue?',

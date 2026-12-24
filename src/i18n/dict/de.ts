@@ -1065,7 +1065,7 @@ export const de: Record<MessageKey, DictValue> = {
   'proplus.assist.leave.draftsTitle': 'Deine Auswahl geht verloren.',
   'proplus.assist.leave.draftsBody': 'Fortfahren?',
   'proplus.assist.leave.continue': 'Fortfahren',
-  'proplus.assist.error.changedAfterSave': 'Dieser Vorschlag wurde schon einmal gespeichert, danach gab es Änderungen. Bitte frage erneut',
+  'proplus.assist.error.changedAfterSave': 'Dieser Vorschlag wurde schon einmal gespeichert, danach wurde der Termin geändert. Bitte frage erneut',
   'proplus.assist.undo.failed': 'Rückgängig machen fehlgeschlagen. Bitte versuche es erneut',
   'proplus.assist.leave.undoTitle': '„Rückgängig“ verschwindet.',
   'proplus.assist.leave.undoBody': 'Auch „Rückgängig“ verschwindet. Fortfahren?',

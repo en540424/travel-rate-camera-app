@@ -24,12 +24,12 @@ import { matchPlaces, routeConsult, settleRoute, type AskHub } from '@/lib/propl
 import { assistDraftProblems, draftsFromPlaceMatches } from '@/lib/proplus/assist-answer-core';
 import { buildAssistApplyOp, buildAssistUndoOp, savedAssistKeys, type AssistSaveLedger, type AssistUndone } from '@/lib/proplus/assist-apply-core';
 import { buildAssistContext, type AssistContextInput } from '@/lib/proplus/assist-context-core';
-import type { AssistApplied, AssistDraft, AssistUse } from '@/lib/proplus/assist-contract-core';
+import type { AssistDraft, AssistUse } from '@/lib/proplus/assist-contract-core';
 import {
   addApplied, addRebased, ASSIST_FLOW_START, ASSIST_QUOTA_UNKNOWN, ASSIST_WRITE_BLOCK_KEYS, assistDrafts, assistGateOf, assistOfferBlock, assistWriteBlock,
   backToConfirm, beginSend, chosenDrafts, closeConsent, addKept, closeSaveConfirm, contextFailed, deselectDrafts, editDraft, listedApplied, isSavableDraft, needsLeaveConfirm, openConsent,
-  openSaveConfirm, receiveAnswer, releaseSend, resetAssist, retryNeedsConfirm, sendablePlan, showConfirm, showMatches, stillSaved, stopSend, submitQuestion,
-  syncAssist, toggleDraft, undoableApplied, type AssistDraftPatch, type AssistFlow, type AssistGateInput, type AssistPlan, type AssistQuota,
+  openSaveConfirm, receiveAnswer, releaseSend, resetAssist, retryNeedsConfirm, sendablePlan, showConfirm, showMatches, stopSend, submitQuestion,
+  syncAssist, reached, toggleDraft, undoableApplied, type AssistDraftPatch, type AssistFlow, type AssistGateInput, type AssistPlan, type AssistQuota, type LastWrite,
 } from '@/lib/proplus/assist-flow-core';
 import { assistPreflight, judgeAssistFailure, reusesAssistKey } from '@/lib/proplus/assist-read-core';
 import type { ProPlusAccess } from '@/lib/proplus/proplus-access-core';
@@ -61,6 +61,8 @@ export type AssistantArgs = {
   online?: boolean;
   /** 保存の途中 */
   saving: boolean;
+  /** 書き込みの結果が不明（読み直すまで、入ったかは分からない） */
+  saveUnknown: boolean;
   /** `useApplyFlow().run` */
   save: ApplyFlow['run'];
 };
@@ -391,7 +393,6 @@ export function useAssistant(args: AssistantArgs) {
     const at = new Date();
     if (picked.length === 0 || picked.some((d) => problemsOf(d, now, data, at).errors.length > 0)) return;
     if (!saveGate.current.tap()) return;
-    setUndone(null);
     setHeld(args.data);
     setUndoing(false);
     const { epoch, stage } = s;
@@ -401,12 +402,16 @@ export function useAssistant(args: AssistantArgs) {
       const no = refusal(epoch, stage, tripId, c.t);
       if (no !== null) return { ok: false, errors: [no] };
       const r = op(state, c);
-      if (r.ok) update((f) => addApplied(f, epoch, r.value));
+      if (r.ok) {
+        update((f) => addApplied(f, epoch, r.value));
+        setLastWrite({ kind: 'add', applied: r.value, landed: null });
+      }
       return r;
     }, { requireTripId: tripId });
   }
 
-  const [undone, setUndone] = useState<{ epoch: number; answerNo: number; applied: AssistApplied; result: Pick<AssistUndone, 'undone' | 'kept'> } | null>(null);
+  const [lastWrite, setLastWrite] = useState<LastWrite<Pick<AssistUndone, 'undone' | 'kept'>> | null>(null);
+  if (lastWrite !== null && lastWrite.landed === null && !args.saving && !args.saveUnknown) setLastWrite({ ...lastWrite, landed: reached(lastWrite, args.data) });
   function undo() {
     if (!ready() || !writable || tripId === null) return;
     const s = flowRef.current;
@@ -415,6 +420,7 @@ export function useAssistant(args: AssistantArgs) {
     const { epoch, answerNo } = s;
     // 取り消すと保存できる状態に戻る。開いたままの「保存の前の確認」は閉じる
     update(closeSaveConfirm);
+    setLastWrite(null);
     setHeld(args.data);
     setUndoing(true);
     const { stage } = flowRef.current;
@@ -425,7 +431,7 @@ export function useAssistant(args: AssistantArgs) {
       const r = op(state, c);
       if (r.ok) {
         update((f) => addKept(addRebased(f, epoch, r.value.rebased), epoch, applied, r.value.kept.map((k) => k.id)));
-        setUndone({ epoch, answerNo, applied, result: { undone: r.value.undone, kept: r.value.kept } });
+        setLastWrite({ kind: 'undo', epoch, answerNo, applied, result: { undone: r.value.undone, kept: r.value.kept }, landed: null });
       }
       return r;
     }, { requireTripId: applied.tripId });
@@ -468,9 +474,10 @@ export function useAssistant(args: AssistantArgs) {
     /** 「取り消す」で戻る、一番新しい保存 1 回分 */
     undoable,
     canUndo: writable && !args.saving && undoable !== null,
-    /** この答えの取り消しの結果。端末に書けなかった（戻した行がまだある）間は出さない */
-    undone: undone !== null && undone.epoch === current.epoch && undone.answerNo === current.answerNo
-      && !stillSaved(undone.applied, data, undone.result.kept.map((k) => k.id)) ? undone.result : null,
+    /** この答えの取り消しの結果。戻ったと分かった時だけ */
+    undone: lastWrite?.kind === 'undo' && lastWrite.landed && lastWrite.epoch === current.epoch && lastWrite.answerNo === current.answerNo ? lastWrite.result : null,
+    /** 最後に押した追加・取り消しが入らなかった（失敗の文を残す） */
+    lost: lastWrite?.landed === false,
     /** 捨てた前の要求の返事を、まだ待っている（その間は送れない） */
     waitingPrevious: current.read.sending && stage.at !== 'sending',
     needsLeaveConfirm: needsLeaveConfirm(current) || chosen.length > 0,

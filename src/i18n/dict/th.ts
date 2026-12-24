@@ -1065,7 +1065,7 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.assist.leave.draftsTitle': 'ข้อเสนอที่เลือกจะไม่ถูกเก็บไว้',
   'proplus.assist.leave.draftsBody': 'ต้องการทำต่อหรือไม่',
   'proplus.assist.leave.continue': 'ทำต่อ',
-  'proplus.assist.error.changedAfterSave': 'ข้อเสนอนี้เคยบันทึกแล้ว และหลังจากนั้นเนื้อหามีการเปลี่ยนแปลง กรุณาปรึกษาอีกครั้ง',
+  'proplus.assist.error.changedAfterSave': 'ข้อเสนอนี้เคยบันทึกแล้ว และหลังจากนั้นกำหนดการมีการเปลี่ยนแปลง กรุณาปรึกษาอีกครั้ง',
   'proplus.assist.undo.failed': 'เลิกทำไม่สำเร็จ กรุณาลองอีกครั้ง',
   'proplus.assist.leave.undoTitle': 'ปุ่มเลิกทำจะหายไป',
   'proplus.assist.leave.undoBody': 'ปุ่มเลิกทำจะหายไปด้วย ต้องการทำต่อหรือไม่',
