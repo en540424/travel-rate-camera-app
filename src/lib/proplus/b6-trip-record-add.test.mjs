@@ -73,7 +73,7 @@ test('B6-S1 画面：経路の引数 tripId を生のまま hook へ渡す・門
   assert.ok(SCREEN.indexOf("add.gate.kind === 'notAllowed'") < SCREEN.indexOf('<AddForm'));
   // 保存：核が検査して作った値（`evaluation.input`）だけ。画面で4つの値・出所・日付を組み立てない
   assert.equal(count(SCREEN, /\badd\.save\(/g), 1);
-  assert.match(SCREEN, /const input = photoUri !== null \? \{ \.\.\.evaluation\.input, imageUri: photoUri \} : evaluation\.input;/);
+  assert.match(SCREEN, /const photo = createdFilesRef\.current\[0\] \?\? null;\s*const input = photo !== null \? \{ \.\.\.evaluation\.input, imageUri: photo \} : evaluation\.input;/);
   assert.match(SCREEN, /const outcome = await add\.save\(input\);/);
   assert.match(SCREEN, /if \(evaluation === null \|\| evaluation\.input === null \|\| add\.saving\) return;/);
   assert.match(SCREEN, /const evaluation = add\.evaluate\(\{ amountText, rateText, memo, category, isPurchased, date, decimalSeparator \}\);/);
@@ -123,7 +123,7 @@ test('B6-S2 旅行・使用中の旅行・為替・設定を書かない・使�
   assert.match(HOOK, /import \{ getTripById \} from '@\/db\/queries\/trips';/);
   assert.deepEqual(importPaths(SCREEN, 's.tsx'), [
     '@/components/domain', '@/components/domain/PhotoChangeSheet', '@/components/fit-photo', '@/components/number-input-error', '@/components/photo-modal', '@/components/themed-text', '@/components/ui',
-    '@/config/categories', '@/constants/currencies', '@/hooks/use-amount-input-guard', '@/hooks/use-rate-labels', '@/hooks/use-trip-record-add', '@/i18n', '@/i18n/device-number-format',
+    '@/config/categories', '@/constants/currencies', '@/hooks/use-amount-input-guard', '@/hooks/use-discard-unsaved-photo', '@/hooks/use-rate-labels', '@/hooks/use-trip-record-add', '@/i18n', '@/i18n/device-number-format',
     '@/i18n/weekday-keys', '@/theme/tokens', '@/utils/decimal-input', '@/utils/format', '@/utils/home-currency-core', '@/utils/trip-period-core', '@/utils/trip-record-add-core',
     'expo-file-system/legacy', 'expo-image-picker', 'expo-router', 'react', 'react-native',
   ].sort());
@@ -294,7 +294,7 @@ test('B6-S8 保存の途中で画面を閉じても、保存される記録の�
   const savedIdx = idxOf((x) => x.startsWith("if (outcome.kind === 'saved') {"));
   const busyIdx = idxOf((x) => x === "if (outcome.kind === 'busy' && savedRef.current) return;");
   const dropIdx = idxOf((x) => x === 'createdFilesRef.current = [];');
-  const backIdx = idxOf((x) => x === 'createdFilesRef.current = photoUri !== null ? [photoUri] : [];');
+  const backIdx = idxOf((x) => x === 'createdFilesRef.current = photo !== null ? [photo] : [];');
   for (const [name, i] of Object.entries({ awaitIdx, savedIdx, busyIdx, dropIdx, backIdx })) assert.ok(i >= 0, `${name} が見つかる`);
   // 保存を待つ前に台帳から外す（待つ間に画面を閉じても、後片付けが保存される写真を消さない）
   assert.ok(dropIdx < awaitIdx, '台帳から外すのは保存を待つ前');
@@ -309,7 +309,7 @@ test('B6-S8 保存の途中で画面を閉じても、保存される記録の�
   const assigns = [];
   const visit = (n) => { if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && norm(n.left.getText(tree)) === 'createdFilesRef.current') assigns.push(norm(n.getText(tree))); ts.forEachChild(n, visit); };
   visit(tree);
-  assert.deepEqual(assigns, ['createdFilesRef.current = []', 'createdFilesRef.current = photoUri !== null ? [photoUri] : []']);
+  assert.deepEqual(assigns, ['createdFilesRef.current = []', 'createdFilesRef.current = photo !== null ? [photo] : []']);
   // 後片付け：台帳の写真だけを消す（保存できた時は消さない）。画面を閉じる時の後片付けは「保存できていない時だけ」
   assert.match(SCREEN, /const removeCreatedFiles = useCallback\(async \(\) => \{\s*const files = createdFilesRef\.current;\s*createdFilesRef\.current = \[\];/);
   assert.match(SCREEN, /return \(\) => \{\s*if \(!savedRef\.current\) void removeCreatedFiles\(\);\s*\};/);
@@ -399,7 +399,7 @@ test('B6-S10 保存の途中に画面から離れた後：保存が終わって�
   assert.deepEqual(routerCalls.map((m) => m[1]), ['canGoBack', 'back', 'replace'], 'saveRecord の router の使い方はこの3つだけ');
   for (const m of routerCalls) assert.ok(m.index > guardPos, `router.${m[1]} は離れた印の確かめより後ろ`);
   // 保存されなかった時：台帳へ戻す → 離れていたら（前に保存できていなければ）その場で消す → 実行中なら知らせない → 断り・失敗は離れていても知らせる
-  const backIdx = body.findIndex((s) => t(s) === 'createdFilesRef.current = photoUri !== null ? [photoUri] : [];');
+  const backIdx = body.findIndex((s) => t(s) === 'createdFilesRef.current = photo !== null ? [photo] : [];');
   assert.ok(backIdx >= 0);
   assert.equal(t(body[backIdx + 1]), 'if (leftRef.current && !savedRef.current) void removeCreatedFiles();');
   assert.equal(t(body[backIdx + 2]), "if (outcome.kind === 'busy' && savedRef.current) return;");
@@ -418,7 +418,8 @@ test('B6-S11 保存ボタンの二重押し（通しの独立監査 小-A）：�
   assert.equal(count(SCREEN, /const saveRunningRef = useRef\(false\);/g), 1);
   const tree = sf(SCREEN, 'trip-record-add.tsx');
   const idents = (name) => { const r = []; const visit = (n) => { if (ts.isIdentifier(n) && n.text === name) r.push(n); ts.forEachChild(n, visit); }; visit(tree); return r; };
-  assert.equal(idents('saveRunningRef').length, 4, '印の名前は宣言・先頭で見る・立てる・戻すの4つだけ（保存の中身・他の関数では触らない）');
+  assert.equal(idents('saveRunningRef').length, 5, '印の名前は宣言・先頭で見る・立てる・戻すと、写真を採る前に読む1つだけ（保存の中身は触らない）');
+  assert.match(SCREEN, /if \(saveRunningRef\.current \|\| savedRef\.current \|\| leftRef\.current\) \{\s*await discardUnsavedPhoto\(destUri\);\s*return;/, '増えた1つは、写しを待った後の読み取り（H-X67）');
   // 入口：先頭で見て返る → 保存を待つ前に立てる → try／finally（catch なし＝例外は呼び出し元へ通し、印は必ず戻す）
   const { node } = screenFnNode('handleSave');
   const hs = ts.createSourceFile('h.tsx', node.getText(), ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);

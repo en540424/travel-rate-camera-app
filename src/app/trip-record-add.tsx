@@ -14,6 +14,7 @@ import { PrimaryButton } from '@/components/ui';
 import type { CategoryId } from '@/config/categories';
 import { CURRENCIES } from '@/constants/currencies';
 import { useAmountInputGuard } from '@/hooks/use-amount-input-guard';
+import { useDiscardUnsavedPhoto } from '@/hooks/use-discard-unsaved-photo';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { useTripRecordAdd } from '@/hooks/use-trip-record-add';
 import { useT } from '@/i18n';
@@ -100,6 +101,7 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
   // この画面の保存が実行中の印（同期）。`add.saving` は state で、再描画の前に2回押されると古い値のまま通ってしまう。押した瞬間に立て、保存が終わったら（成功・失敗・実行中・例外のどれでも）戻す
   const saveRunningRef = useRef(false);
   const navigation = useNavigation();
+  const discardUnsavedPhoto = useDiscardUnsavedPhoto();
 
   const amountDecimals = addAmountDecimals(trip, plan);
   const keyboard = amountKeyboard(domestic, home, trip.base_currency);
@@ -117,16 +119,12 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
   const nextDate = date === '' ? date : stepRecordDate(date, 1, add.range);
   const period = formatTripPeriod(trip.started_at, trip.ended_at, t);
 
-  /** 下書きの写真fileを消す。消せなくても（孤児fileが残るだけ）握り、利用者を画面へ閉じ込めない */
+  /** 下書きの写真fileを消す。保存が例外でも記録は入っていることがあるので、どの記録も使っていない物だけ（H-X67）。消せなくても例外は出ない */
   const removeCreatedFiles = useCallback(async () => {
     const files = createdFilesRef.current;
     createdFilesRef.current = [];
-    for (const uri of files) {
-      try {
-        await FileSystem.deleteAsync(uri, { idempotent: true });
-      } catch {}
-    }
-  }, []);
+    for (const uri of files) await discardUnsavedPhoto(uri);
+  }, [discardUnsavedPhoto]);
 
   useEffect(() => {
     return () => {
@@ -189,9 +187,16 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
     await FileSystem.makeDirectoryAsync(photosDir, { intermediates: true });
     const destUri = `${photosDir}${Date.now()}.jpg`;
     await FileSystem.copyAsync({ from: uri, to: destUri });
-    await removeCreatedFiles();
+    // 写しを待つ間に保存が始まった・画面が閉じた時は採らない（保存の写真は前のままで、閉じた後は台帳を片付ける人がいない）
+    if (saveRunningRef.current || savedRef.current || leftRef.current) {
+      await discardUnsavedPhoto(destUri);
+      return;
+    }
+    // 先に台帳と表示を替える：古い方の片付けは DB を読むので、待つ間の「保存」が古い写真を使わないように
+    const previous = createdFilesRef.current;
     createdFilesRef.current = [destUri];
     setPhotoUri(destUri);
+    for (const old of previous) await discardUnsavedPhoto(old);
   }
 
   async function pickPhoto() {
@@ -233,7 +238,9 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
   async function saveRecord() {
     if (evaluation === null || evaluation.input === null || add.saving) return;
     Keyboard.dismiss();
-    const input = photoUri !== null ? { ...evaluation.input, imageUri: photoUri } : evaluation.input;
+    // 描いた時の state でなく台帳から（保存していない間、台帳の1枚が今の下書き）：選び直し・削除の直後、描き直す前に古い「保存」が動いても、今の下書きを保存する（H-X67）
+    const photo = createdFilesRef.current[0] ?? null;
+    const input = photo !== null ? { ...evaluation.input, imageUri: photo } : evaluation.input;
     // 保存の途中で画面を閉じても、保存される記録の写真を消さない：保存を待つ前に、写真を下書きの台帳から外す（待つ間に閉じると、後片付けが台帳の写真を消してしまう）
     createdFilesRef.current = [];
     const outcome = await add.save(input);
@@ -248,7 +255,7 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
       return;
     }
     // 保存されなかった（実行中・断り・失敗）：写真はまだ下書き。台帳へ戻す（画面を閉じる時に消す）
-    createdFilesRef.current = photoUri !== null ? [photoUri] : [];
+    createdFilesRef.current = photo !== null ? [photo] : [];
     // 保存の途中で画面から離れた後なら、画面を閉じる時の後片付けは済んでいるので、今消す（前に保存できていた時＝保存した記録が使う写真は消さない）
     if (leftRef.current && !savedRef.current) void removeCreatedFiles();
     // 実行中（別の保存が終わっていない）も知らせる（黙って次の保存が効かないままにしない）。ただし、この画面が保存を終えた後の2回目（閉じるまでの連打）は、記録が入っているので知らせない

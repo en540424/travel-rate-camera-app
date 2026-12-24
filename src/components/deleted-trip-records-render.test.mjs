@@ -80,7 +80,10 @@ async function mount(screen, { row = record(), fromHistory = true } = {}) {
     '@/utils/locale-date-core': { formatClockTime: () => '00:00' },
     '@/utils/rate-source-core': { recordRateSourceRowText: () => null },
   };
+  // 片付けの関数は描き直しても同じ物（本物の hook と同じ）
+  const discard = async (uri) => void log.deleted.push(uri);
   const edit = {
+    '@/hooks/use-discard-unsaved-photo': { useDiscardUnsavedPhoto: () => discard },
     'expo-file-system/legacy': { deleteAsync: async (uri) => void log.deleted.push(uri), documentDirectory: 'file:///d/', makeDirectoryAsync: async () => {}, copyAsync: async () => {} },
     'expo-image-picker': { launchImageLibraryAsync: async () => ({ canceled: false, assets: [{ uri: 'file:///tmp/a.jpg' }] }) },
     '@/components/domain/PhotoChangeSheet': { PhotoChangeSheet: ({ onPickLibrary }) => ((log.pick = onPickLibrary), null) },
