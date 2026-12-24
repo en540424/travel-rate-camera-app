@@ -7,7 +7,7 @@ import { discardUnsavedPhoto, type DiscardUnsavedPhotoResult } from '@/utils/uns
 
 type Discard = (uri: string | undefined) => Promise<DiscardUnsavedPhotoResult>;
 
-// 同じ DB には同じ関数を返す：記録の追加・編集は片付けを効果の依存に入れるので、描画のたびに変わると下書きの写真が消える。
+// 同じ DB には同じ関数を返す（記録の追加・編集は ref に持つので、替わっても下書きは消えない）。
 // `useCallback` にしないのは、ホームの保存の試験が描画の外で呼ぶため（H-X67）
 const byDb = new WeakMap<SQLiteDatabase, Discard>();
 

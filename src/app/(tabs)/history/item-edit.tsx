@@ -254,6 +254,12 @@ export default function ItemEditScreen() {
     return () => setHasUnsavedChanges(false);
   }, [setHasUnsavedChanges]);
 
+  // 片付けの関数は ref に持つ：DB の接続の物が替わると関数も替わるので、閉じる時の効果の依存に入れると、画面に出している下書きが消える（H-X67）
+  const discardRef = useRef(discardUnsavedPhoto);
+  useEffect(() => {
+    discardRef.current = discardUnsavedPhoto;
+  }, [discardUnsavedPhoto]);
+
   /**
    * 未保存の下書きfileだけを削除する。保存済みのoriginalは`createdFilesRef`に入らないため対象外。
    * 書き込みが例外でも記録は入っていることがあるので、どの記録も使っていない物だけ消す（H-X67）。例外は出ない。
@@ -261,8 +267,8 @@ export default function ItemEditScreen() {
   const cleanupCreatedFiles = useCallback(async () => {
     const files = createdFilesRef.current;
     createdFilesRef.current = [];
-    for (const uri of files) await discardUnsavedPhoto(uri);
-  }, [discardUnsavedPhoto]);
+    for (const uri of files) await discardRef.current(uri);
+  }, []);
 
   /**
    * 編集内容を読み込み時点へ戻す。DBには何も書いていないので「戻す」対象はstateと未保存fileだけ。

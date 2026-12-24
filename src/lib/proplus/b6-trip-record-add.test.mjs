@@ -314,7 +314,7 @@ test('B6-S8 保存の途中で画面を閉じても、保存される記録の�
   assert.match(SCREEN, /const removeCreatedFiles = useCallback\(async \(\) => \{\s*const files = createdFilesRef\.current;\s*createdFilesRef\.current = \[\];/);
   assert.match(SCREEN, /return \(\) => \{\s*if \(!savedRef\.current\) void removeCreatedFiles\(\);\s*\};/);
   // 写真の下書きを作る・捨てるのは、保存の途中でない時だけ（待つ間に台帳と写真の表示が食い違わない）
-  assert.equal(count(SCREEN, /if \(add\.saving\) return;/g), 3, 'pickPhoto・takePhoto・deletePhoto は保存の途中は何もしない');
+  assert.equal(count(SCREEN, /if \(add\.saving \|\| saveRunningRef\.current\) return;/g), 3, 'pickPhoto・takePhoto・deletePhoto は保存の途中（描き直す前の古い関数も同期の印で）は何もしない');
 });
 
 test('B6-S9 入力したまま戻る時の確認：item-edit に倣う。保存できた後・何も入力していない時は出さず、保存の途中は確認なしで素通し（戻るを止めない）。文は既存の itemEdit.alert.discard.*', () => {
@@ -418,7 +418,7 @@ test('B6-S11 保存ボタンの二重押し（通しの独立監査 小-A）：�
   assert.equal(count(SCREEN, /const saveRunningRef = useRef\(false\);/g), 1);
   const tree = sf(SCREEN, 'trip-record-add.tsx');
   const idents = (name) => { const r = []; const visit = (n) => { if (ts.isIdentifier(n) && n.text === name) r.push(n); ts.forEachChild(n, visit); }; visit(tree); return r; };
-  assert.equal(idents('saveRunningRef').length, 5, '印の名前は宣言・先頭で見る・立てる・戻すと、写真を採る前に読む1つだけ（保存の中身は触らない）');
+  assert.equal(idents('saveRunningRef').length, 8, '印の名前は宣言・先頭で見る・立てる・戻すと、写真を採る前と写真の3つの入口で読む物だけ（保存の中身は触らない）');
   assert.match(SCREEN, /if \(saveRunningRef\.current \|\| savedRef\.current \|\| leftRef\.current\) \{\s*await discardUnsavedPhoto\(destUri\);\s*return;/, '増えた1つは、写しを待った後の読み取り（H-X67）');
   // 入口：先頭で見て返る → 保存を待つ前に立てる → try／finally（catch なし＝例外は呼び出し元へ通し、印は必ず戻す）
   const { node } = screenFnNode('handleSave');
