@@ -1,0 +1,363 @@
+diff --git a/src/lib/proplus/record-delete-signal.ts b/src/lib/proplus/record-delete-signal.ts
+new file mode 100644
+index 0000000..c56febe
+--- /dev/null
++++ b/src/lib/proplus/record-delete-signal.ts
+@@ -0,0 +1,25 @@
++/**
++ * 記録を消した合図（H-X82 ③）。記録の削除（`db/queries/history.ts`）が、DB の削除が成功した後に出し、Pro+ の store が場所との結び付きを片付ける。
++ * 聞き手がいなければ何も起きない。投げない・待たせない（記録の削除は、片付けの成否に依らない）
++ */
++/** 渡した記録の id のうち、DB にまだ在る物を返す */
++export type ReadExistingRecords = (ids: number[]) => Promise<number[]>;
++
++const listeners = new Set<(read: ReadExistingRecords) => unknown>();
++
++export function onRecordsDeleted(listener: (read: ReadExistingRecords) => unknown): () => void {
++  listeners.add(listener);
++  return () => {
++    listeners.delete(listener);
++  };
++}
++
++export function notifyRecordsDeleted(read: ReadExistingRecords): void {
++  listeners.forEach((l) => {
++    try {
++      l(read);
++    } catch {
++      // 削除した側を止めない
++    }
++  });
++}
+diff --git a/src/lib/proplus/record-delete-cleanup.test.mjs b/src/lib/proplus/record-delete-cleanup.test.mjs
+new file mode 100644
+index 0000000..d4789e1
+--- /dev/null
++++ b/src/lib/proplus/record-delete-cleanup.test.mjs
+@@ -0,0 +1,140 @@
++/**
++ * 記録を消した後の、場所との結び付きの片付け（H-X82 ③）。本物の engine・`history.ts` の削除・合図を、偽のファイルと偽の DB で動かす。
++ */
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import { register } from 'node:module';
++import { test } from 'node:test';
++
++import { createFakeEnv } from './proplus-fake-io.mjs';
++
++register('./ts-resolve-hook.mjs', import.meta.url);
++globalThis.__DEV__ = false;
++const E = await import('./proplus-engine-core.ts');
++const C = await import('./proplus-storage-core.ts');
++const Signal = await import('./record-delete-signal.ts');
++const H = await import('../../db/queries/history.ts');
++const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
++const { createTranslator } = await import('../../i18n/i18n-core.ts');
++
++const L = C.makeNativeLayout('file:///d/');
++const T = '2026-12-20T00:00:00.000Z';
++const place = (id, over = {}) => ({ id, tripId: 1, name: id, memo: '', latitude: null, longitude: null, coordSource: null, createdAt: T, updatedAt: T, deletedAt: null, ...over });
++
++/** 記録の id の集合だけを持つ偽の DB */
++function fakeDb(ids) {
++  const rows = new Set(ids);
++  const db = {
++    rows,
++    fail: false,
++    reads: 0,
++    async runAsync(sql, arg) {
++      if (sql.includes('WHERE id = ?')) rows.delete(arg);
++      else if (sql.includes('WHERE trip_id = ?')) { for (const id of rows) if (id % 2 === arg % 2) rows.delete(id); }
++      else rows.clear();
++    },
++    async getAllAsync(sql, ...args) {
++      db.reads++;
++      if (db.fail) throw new Error('db');
++      assert.equal(sql.split('?').length - 1, args.length);
++      return args.filter((id) => rows.has(id)).map((id) => ({ id }));
++    },
++  };
++  return db;
++}
++
++async function world() {
++  const env = createFakeEnv();
++  let n = 0;
++  const engine = E.createProPlusEngine({
++    io: env.io, kv: env.kv, layout: L, attachmentsEnabled: false, now: () => new Date(), newId: () => `id${++n}`, getT: () => createTranslator(DICTIONARIES, 'ja'),
++  });
++  engine.setAccess('full');
++  await engine.load();
++  const places = [place('only'), place('linked', { mapUrl: 'https://maps.google.com/?q=1' }), place('shared'), place('event'), place('manual')];
++  const links = [{ historyId: 1, placeId: 'only' }, { historyId: 2, placeId: 'linked' }, { historyId: 3, placeId: 'shared' }, { historyId: 4, placeId: 'shared' }, { historyId: 5, placeId: 'event' }];
++  const events = [{ id: 'e1', tripId: 1, kind: 'other', title: 'x', startsLocal: '2026-12-21T10:00', endsLocal: null, tz: 'UTC', allDay: false, placeId: 'event', memo: '', createdAt: T, updatedAt: T, deletedAt: null }];
++  const r = await engine.apply((s) => ({ ok: true, state: { ...s, places, links, events }, value: null }));
++  assert.equal(r.ok, true);
++  const jobs = [];
++  const off = Signal.onRecordsDeleted((read) => jobs.push(engine.reconcileAllRecords(read)));
++  const done = async () => {
++    const out = await Promise.allSettled(jobs.splice(0));
++    return out.map((x) => x.status);
++  };
++  const live = () => engine.getState().data.places.filter((p) => p.deletedAt === null).map((p) => p.id);
++  const linked = () => engine.getState().data.links.map((l) => l.historyId);
++  return { env, engine, done, live, linked, off };
++}
++
++const ALL = ['only', 'linked', 'shared', 'event', 'manual'];
++
++test('1件消す：消した記録の結び付きだけが外れる。場所はどれも残り、中身も変わらない', async (t) => {
++  const w = await world();
++  t.after(w.off);
++  const db = fakeDb([1, 2, 3, 4, 5]);
++  const places = structuredClone(w.engine.getState().data.places);
++  await H.deleteHistory(db, 3);
++  await w.done();
++  assert.deepEqual(w.live(), ALL);
++  assert.deepEqual(w.linked(), [1, 2, 4, 5]);
++  for (const id of [1, 2, 4, 5]) await H.deleteHistory(db, id);
++  await w.done();
++  assert.deepEqual(w.engine.getState().data.places, places);
++  assert.deepEqual(w.linked(), []);
++});
++
++test('旅行の分・全部の削除でも片付ける', async (t) => {
++  for (const [name, run] of [['trip', (db) => H.clearHistoryForTrip(db, 1)], ['all', (db) => H.clearHistory(db)]]) {
++    const w = await world();
++    const db = fakeDb([1, 2, 3, 4, 5]);
++    await run(db);
++    await w.done();
++    w.off();
++    assert.deepEqual(w.linked(), name === 'trip' ? [2, 4] : [], name);
++  }
++});
++
++test('DB が読めない時は何も書かない。full でない時も何もしない。結び付きが無ければ DB を読まない。どれでも削除は成功する', async (t) => {
++  const w = await world();
++  t.after(w.off);
++  const db = fakeDb([1, 2, 3, 4, 5]);
++  db.fail = true;
++  await H.deleteHistory(db, 1);
++  assert.deepEqual(await w.done(), ['rejected']);
++  assert.deepEqual([w.live(), w.linked()], [ALL, [1, 2, 3, 4, 5]]);
++  db.fail = false;
++  w.engine.setAccess('read_only');
++  const reads = db.reads;
++  await H.deleteHistory(db, 2);
++  await w.done();
++  assert.equal(db.reads, reads);
++  assert.deepEqual(w.live(), ALL);
++  // full に戻って次に消した時、前に消した分も合わせる
++  w.engine.setAccess('full');
++  await H.deleteHistory(db, 3);
++  await w.done();
++  assert.deepEqual([w.live(), w.linked()], [ALL, [4, 5]]);
++  await w.engine.apply((s) => ({ ok: true, state: { ...s, links: [] }, value: null }));
++  const before = db.reads;
++  await H.deleteHistory(db, 4);
++  await w.done();
++  assert.equal(db.reads, before);
++  let asked = 0;
++  await w.engine.reconcileAllRecords(async () => (asked++, []));
++  assert.equal(asked, 0);
++});
++
++test('削除が失敗したら合図を出さない・聞き手が投げても削除は成功する・store は合図を聞く', async () => {
++  let calls = 0;
++  const off = Signal.onRecordsDeleted(() => {
++    calls++;
++    throw new Error('listener');
++  });
++  await H.deleteHistory(fakeDb([1]), 1);
++  assert.equal(calls, 1);
++  await assert.rejects(H.deleteHistory({ runAsync: async () => { throw new Error('x'); } }, 1));
++  assert.equal(calls, 1);
++  off();
++  assert.match(readFileSync('src/stores/proplus-store.ts', 'utf8'), /onRecordsDeleted\(\(read\) => useProPlusStore\.getState\(\)\.reconcileAllRecords\(read\)\.catch\(/);
++});
+diff --git a/src/db/queries/history.ts b/src/db/queries/history.ts
+index 258293c..877f8ce 100644
+--- a/src/db/queries/history.ts
++++ b/src/db/queries/history.ts
+@@ -6,6 +6,7 @@ import { assertEntryDate, entryDateParams, withEntryDateColumn } from '@/db/quer
+ import { HISTORY_LOCAL_TIME_COLUMNS, captureSaveTime } from '@/db/queries/history-local-time-core';
+ import { HISTORY_V8_COLUMNS, provenanceColumns } from '@/db/queries/history-provenance-core';
+ import { readDeviceTimeZoneName } from '@/lib/device-time-zone';
++import { notifyRecordsDeleted } from '@/lib/proplus/record-delete-signal';
+ import type { RateProvenance } from '@/lib/fx/trip-rate-core';
+ import {
+   budgetTotalsByTripFromGroupRows,
+@@ -275,6 +276,7 @@ export async function clearHistoryForTrip(
+     'DELETE FROM conversion_history WHERE trip_id = ?',
+     tripId,
+   );
++  recordsDeleted(db);
+ }
+ 
+ const HISTORY_V8_READY = new WeakSet<object>();
+@@ -464,14 +466,29 @@ export async function updateCategory(
+   );
+ }
+ 
++/** 削除の後の合図（Pro+ の場所との結び付きの片付け）。読むのは聞き手が必要とした時だけ */
++function recordsDeleted(db: SQLiteDatabase): void {
++  notifyRecordsDeleted(async (ids) => {
++    const found: number[] = [];
++    for (let i = 0; i < ids.length; i += 500) {
++      const part = ids.slice(i, i + 500);
++      const rows = await db.getAllAsync<{ id: number }>(`SELECT id FROM conversion_history WHERE id IN (${part.map(() => '?').join(',')})`, ...part);
++      found.push(...rows.map((r) => r.id));
++    }
++    return found;
++  });
++}
++
+ /** 履歴を1件削除 */
+ export async function deleteHistory(db: SQLiteDatabase, id: number): Promise<void> {
+   await db.runAsync('DELETE FROM conversion_history WHERE id = ?', id);
++  recordsDeleted(db);
+ }
+ 
+ /** 全履歴を削除 */
+ export async function clearHistory(db: SQLiteDatabase): Promise<void> {
+   await db.runAsync('DELETE FROM conversion_history');
++  recordsDeleted(db);
+ }
+ 
+ /** 画像URIを更新（null で画像削除） */
+diff --git a/src/lib/proplus/proplus-engine-core.ts b/src/lib/proplus/proplus-engine-core.ts
+index 9215b81..aca8cd0 100644
+--- a/src/lib/proplus/proplus-engine-core.ts
++++ b/src/lib/proplus/proplus-engine-core.ts
+@@ -667,14 +667,25 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
+     },
+ 
+     /**
+-     * 記録の削除後に、消えた記録への紐付けを整理する（版 2 の `reconcileWithRecordsV2`）。**全旅行の記録IDを渡すこと**
+-     * （一部だけを渡すと、渡さなかった記録の場所が消える）。入口の検査を通らない時は何もしない
++     * 記録の削除後に、消えた記録への紐付けを整理する（版 2 の `reconcileWithRecordsV2`。紐付けを外すだけで、場所は残す）。**全旅行の記録IDを渡すこと**
++     * （一部だけを渡すと、渡さなかった記録の結び付きが外れる）。入口の検査を通らない時は何もしない。
++     * 関数を渡すと、この job の中で「紐付けのある記録のうち、まだ在る物」を読む（先に読んだ一覧だと、後から足した記録の紐付けが消える）。
++     * 読めなければ何も書かずに投げる（空の一覧で代えない）
+      */
+-    reconcileAllRecords(allHistoryIds: ReadonlySet<number>): Promise<void> {
++    reconcileAllRecords(records: ReadonlySet<number> | ((linked: number[]) => Promise<number[]>)): Promise<void> {
+       return enqueue(async () => {
+         if (gate(deps.getT()) !== null) return;
++        let existing: ReadonlySet<number>;
++        if (typeof records === 'function') {
++          const linked = [...new Set(state.data.links.map((l) => l.historyId))];
++          if (linked.length === 0) return;
++          existing = new Set(await withTimeLimit(() => records(linked), hookMs));
++          if (gate(deps.getT()) !== null) return;
++        } else {
++          existing = records;
++        }
+         const prev = state.data;
+-        const next = reconcileWithRecordsV2(prev, allHistoryIds, clock());
++        const next = reconcileWithRecordsV2(prev, existing, clock(), { keepPlaces: true });
+         if (next === prev) return;
+         await commit(next);
+       });
+diff --git a/src/lib/proplus/proplus-store-actions-core.ts b/src/lib/proplus/proplus-store-actions-core.ts
+index 1bcd074..c0582fb 100644
+--- a/src/lib/proplus/proplus-store-actions-core.ts
++++ b/src/lib/proplus/proplus-store-actions-core.ts
+@@ -9,7 +9,7 @@ export function makeProPlusActions(engine: ProPlusEngine) {
+   return {
+     load: () => engine.load(),
+     apply: engine.apply,
+-    reconcileAllRecords: (ids: ReadonlySet<number>) => engine.reconcileAllRecords(ids),
++    reconcileAllRecords: (records: Parameters<ProPlusEngine['reconcileAllRecords']>[0]) => engine.reconcileAllRecords(records),
+     setAccess: (access: Parameters<ProPlusEngine['setAccess']>[0]) => engine.setAccess(access),
+     /** PX-06。引数は呼び手のものをそのまま渡す（ここで `{ confirmed: true }` を作らない） */
+     deleteAllData: (confirm: { confirmed: true }) => engine.deleteAll(confirm),
+diff --git a/src/stores/proplus-store.ts b/src/stores/proplus-store.ts
+index 4c6ff36..3e2364b 100644
+--- a/src/stores/proplus-store.ts
++++ b/src/stores/proplus-store.ts
+@@ -23,6 +23,7 @@ import type { NotificationCancel, NotificationPlan, ScheduledMap } from '@/lib/p
+ import type { ProjectionTrip, WidgetSnapshotResult, WidgetSnapshotV1 } from '@/lib/proplus/proplus-projection-core';
+ import { makeProPlusActions } from '@/lib/proplus/proplus-store-actions-core';
+ import { proPlusPlatform } from '@/lib/proplus/proplus-storage';
++import { onRecordsDeleted } from '@/lib/proplus/record-delete-signal';
+ import { newLocalId, type OpContext } from '@/lib/proplus/proplus-store-core';
+ import { shareInbox } from '@/lib/proplus/share-inbox';
+ import type { ProPlusStateV2 } from '@/lib/proplus/proplus-v2-core';
+@@ -73,9 +74,9 @@ type ProPlusStore = Pick<ProPlusEngineState, 'loadStatus' | 'access' | 'deleteIn
+   apply: <T>(op: (s: ProPlusStateV2, c: OpContext) => OpResultV2<T>) => Promise<OpResultV2<T>>;
+   /**
+    * 記録の削除後に、消えた記録への紐付けを整理する。**全旅行の記録IDを渡すこと**
+-   * （一部だけを渡すと、渡さなかった記録の場所が消える）。現時点で呼び出し元は無い（記録の削除の処理と合わせて接続する）
++   * （一部だけを渡すと、渡さなかった記録の結び付きが外れる）。記録の削除の合図で呼ぶ（このファイルの末尾）
+    */
+-  reconcileAllRecords: (allHistoryIds: ReadonlySet<number>) => Promise<void>;
++  reconcileAllRecords: ProPlusEngine['reconcileAllRecords'];
+   setAccess: (access: ProPlusAccess) => void;
+   /** PX-06。**確認の画面の後の利用者の操作からだけ**呼ぶ（自動で呼ばない） */
+   deleteAllData: (confirm: { confirmed: true }) => Promise<DeleteAllResult>;
+@@ -112,4 +113,7 @@ export const useProPlusStore = create<ProPlusStore>((set) => {
+   };
+ });
+ 
++// 記録を消した後の、場所との結び付きの片付け（H-X82 ③）。失敗しても記録の削除には響かせない（次の削除の時にまた合わせる）
++onRecordsDeleted((read) => useProPlusStore.getState().reconcileAllRecords(read).catch(() => undefined));
++
+ export const proPlusOps = proPlusOpsV2;
+diff --git a/src/lib/proplus/proplus-v2-core.ts b/src/lib/proplus/proplus-v2-core.ts
+index 85a0f92..4e62964 100644
+--- a/src/lib/proplus/proplus-v2-core.ts
++++ b/src/lib/proplus/proplus-v2-core.ts
+@@ -595,13 +595,15 @@ export function deleteEventV2(s: ProPlusStateV2, id: string, clock: Clock): V2Re
+ 
+ /**
+  * 記録が消えた後の整理（版 1 の `reconcileWithRecords` の版 2 版）。消えた記録の紐付けを外し、**どこからも使われなくなった場所**を論理削除する。
++ * `keepPlaces` の時は、消えた記録の紐付けを外すだけで、場所もほかの行も変えない（H-X82 ③。記録の削除の合図からはこちら）。
+  * 「使われている場所」は、版 1 の関数が見る**生きている予定の `placeId`** に、**生きている持ち物/買い物の `placeId`** を足した集合
+  * （買い物リストが「買う場所」にしている場所を、記録を消しただけで消さない）。版 1 の関数は呼ばず、同じ手順を `pruneAfterRecordsDeleted` で行う（版 1 は変えない）。
+  * 変わらない時は同じ状態の参照を返す。
+  */
+-export function reconcileWithRecordsV2(s: ProPlusStateV2, existingHistoryIds: ReadonlySet<number>, clock: Clock): ProPlusStateV2 {
++export function reconcileWithRecordsV2(s: ProPlusStateV2, existingHistoryIds: ReadonlySet<number>, clock: Clock, { keepPlaces = false } = {}): ProPlusStateV2 {
+   const deleted = new Set(s.links.filter((l) => !existingHistoryIds.has(l.historyId)).map((l) => l.historyId));
+   if (deleted.size === 0) return s;
++  if (keepPlaces) return { ...s, links: s.links.filter((l) => existingHistoryIds.has(l.historyId)) };
+   const used = new Set<string>();
+   for (const e of s.events) if (isLive(e) && e.placeId) used.add(e.placeId);
+   for (const i of s.listItems) if (isLive(i) && i.placeId) used.add(i.placeId);
+diff --git a/src/lib/proplus/share-inbox.test.mjs b/src/lib/proplus/share-inbox.test.mjs
+index 1aac838..d921a7b 100644
+--- a/src/lib/proplus/share-inbox.test.mjs
++++ b/src/lib/proplus/share-inbox.test.mjs
+@@ -1061,6 +1061,7 @@ function storeHooks(w, companion) {
+     '@/lib/proplus/proplus-engine-core': { createProPlusEngine: (d) => { deps = d; return { subscribe: () => () => {}, getState: () => ({ data: 'DATA' }) }; }, proPlusOps: {} },
+     '@/lib/proplus/proplus-store-actions-core': { makeProPlusActions: () => ({}) },
+     '@/lib/proplus/proplus-storage': { proPlusPlatform: {} },
++    '@/lib/proplus/record-delete-signal': { onRecordsDeleted: () => () => {} },
+     '@/lib/proplus/proplus-store-core': { newLocalId: () => 'id' },
+     '@/lib/proplus/notification-bridge': { notificationBridge: () => null },
+     '@/lib/proplus/share-inbox': w.portModule,
+diff --git a/src/hooks/use-apple-companion.test.mjs b/src/hooks/use-apple-companion.test.mjs
+index f2cf24f..c41e0e3 100644
+--- a/src/hooks/use-apple-companion.test.mjs
++++ b/src/hooks/use-apple-companion.test.mjs
+@@ -255,6 +255,7 @@ function loadStore(companion) {
+     '@/lib/proplus/proplus-engine-core': { createProPlusEngine: (d) => { deps = d; return engine; }, proPlusOps: {} },
+     '@/lib/proplus/proplus-store-actions-core': { makeProPlusActions: () => ({}) },
+     '@/lib/proplus/proplus-storage': { proPlusPlatform: {} },
++    '@/lib/proplus/record-delete-signal': { onRecordsDeleted: () => () => {} },
+     '@/lib/proplus/proplus-store-core': { newLocalId: () => 'id' },
+     '@/lib/proplus/widget-bridge': { appleCompanion: () => companion },
+     '@/lib/proplus/share-inbox': { shareInbox: () => null },
+diff --git a/src/hooks/use-notification-sync.test.mjs b/src/hooks/use-notification-sync.test.mjs
+index 9ec9659..8f9d14e 100644
+--- a/src/hooks/use-notification-sync.test.mjs
++++ b/src/hooks/use-notification-sync.test.mjs
+@@ -326,6 +326,7 @@ test('store：部品が在れば取り消しの口を付ける（全部の取り
+       '@/lib/proplus/proplus-engine-core': { createProPlusEngine: (d) => ((deps = d), { subscribe: () => () => {}, getState: () => ({ data: 'DATA' }) }), proPlusOps: {} },
+       '@/lib/proplus/proplus-store-actions-core': { makeProPlusActions: () => ({}) },
+       '@/lib/proplus/proplus-storage': { proPlusPlatform: {} },
++      '@/lib/proplus/record-delete-signal': { onRecordsDeleted: () => () => {} },
+       '@/lib/proplus/proplus-store-core': { newLocalId: () => 'id' },
+       '@/lib/proplus/notification-bridge': { notificationBridge: () => notifications },
+       '@/lib/proplus/widget-bridge': { appleCompanion: () => companion },

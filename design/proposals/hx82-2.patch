@@ -1,0 +1,269 @@
+diff --git a/src/lib/translation-plan-core.ts b/src/lib/translation-plan-core.ts
+index c46566b..e0cef6a 100644
+--- a/src/lib/translation-plan-core.ts
++++ b/src/lib/translation-plan-core.ts
+@@ -460,12 +460,11 @@ export type SupportedLanguagesSnapshot =
+  * 端末の対応言語を**読み直すか**（翻訳タブを開いた時の判断。入れ物は覚えた結果を返すだけなので、失敗・空の時だけ読み直す）。
+  * 読み込み中（ready が偽）は読み直さない（重ねない・待つ）。読めた一覧がある時・OS が非対応の時（読み直しても変わらない）は読み直さない。
+  * 読み取りの失敗（環境が null）・OS は対応しているのに一覧が空の時だけ読み直す。
+- * **訳先が途中で変わる経路を作らない**：表示 ja の訳先は常に ja で一覧に左右されない（変わらない）。ja 以外は読み直しで英語への切り替え・null が起きうるので、
+- * 開発の版（devPreview）だけで読み直す（正式の版は表示 ja に固定されている間、起きない）
++ * **表示言語では分けない**：ja 以外は読み直しで訳先が途中で英語に替わる・翻訳しない（null）になることがあるが、使えないままにするより読み直す
++ * （表示 ja の訳先は常に ja で一覧に左右されない）
+  */
+-export function shouldReloadSupportedLanguages(snapshot: SupportedLanguagesSnapshot, display: AppLanguage, devPreview: boolean): boolean {
++export function shouldReloadSupportedLanguages(snapshot: SupportedLanguagesSnapshot): boolean {
+   if (!snapshot.ready) return false;
+-  if (display !== 'ja' && !devPreview) return false;
+   const environment = snapshot.environment;
+   if (environment == null) return true;
+   if (environment.osSupported !== true) return false;
+@@ -495,8 +494,8 @@ export function languageListForSelect(snapshot: SupportedLanguagesSnapshot, relo
+  * 言語選択の画面を開いた時、覚えた結果が「読み直す条件」を満たすか（＝読み直しの間は読み込み中を出すか）。
+  * 条件は翻訳タブと同じ（`shouldReloadSupportedLanguages`）：失敗・一覧が空の時だけ。読み込みがまだ（ready が偽）なら最初の読みを待つ（読み込み中）
+  */
+-export function selectScreenReloading(snapshot: SupportedLanguagesSnapshot, display: AppLanguage, devPreview: boolean): boolean {
+-  return snapshot.ready && shouldReloadSupportedLanguages(snapshot, display, devPreview);
++export function selectScreenReloading(snapshot: SupportedLanguagesSnapshot): boolean {
++  return snapshot.ready && shouldReloadSupportedLanguages(snapshot);
+ }
+ 
+ /**
+diff --git a/src/hooks/use-supported-language-list.ts b/src/hooks/use-supported-language-list.ts
+index 6f27225..d557e24 100644
+--- a/src/hooks/use-supported-language-list.ts
++++ b/src/hooks/use-supported-language-list.ts
+@@ -3,30 +3,27 @@
+  * 翻訳タブ・メインカメラと**同じ入れ物**（`supportedLanguagesStore`）から読む。画面が自分で `getTranslationEnvironment` を呼ばない
+  * （翻訳タブの一覧と食い違わない）。判断は core（`languageListForSelect`・`selectScreenReloading`・`shouldReloadSupportedLanguages`）にあり、ここは結ぶだけ。
+  *
+- * 戻り値：null＝読み込み中。開いた時、覚えた結果が失敗・一覧が空なら読み直す（翻訳タブと同じ条件。表示 ja でも）。
++ * 戻り値：null＝読み込み中。開いた時、覚えた結果が失敗・一覧が空なら読み直す（翻訳タブと同じ条件。どの表示言語でも）。
+  * 読み直しの間は読み込み中を出す（古い失敗を「取得できません」として見せない）。読めた一覧がある時は読み直さず、その一覧をすぐ出す。
+  */
+ import { useEffect, useState, useSyncExternalStore } from 'react';
+ 
+-import { DEV_MULTILINGUAL_PREVIEW } from '@/config/feature-flags';
+ import { supportedLanguagesStore } from '@/hooks/use-translation-target';
+-import { useAppLanguage } from '@/i18n';
+ import { languageListForSelect, selectScreenReloading, shouldReloadSupportedLanguages } from '@/lib/translation-plan-core';
+ 
+ export function useSupportedLanguageList(): readonly string[] | null {
+-  const display = useAppLanguage();
+   const snapshot = useSyncExternalStore(supportedLanguagesStore.subscribe, supportedLanguagesStore.getSnapshot, supportedLanguagesStore.getSnapshot);
+-  const [reloading, setReloading] = useState(() => selectScreenReloading(supportedLanguagesStore.getSnapshot(), display, DEV_MULTILINGUAL_PREVIEW));
++  const [reloading, setReloading] = useState(() => selectScreenReloading(supportedLanguagesStore.getSnapshot()));
+   useEffect(() => {
+     let cancelled = false;
+     void supportedLanguagesStore
+-      .reloadIfNeeded((current) => shouldReloadSupportedLanguages(current, display, DEV_MULTILINGUAL_PREVIEW))
++      .reloadIfNeeded(shouldReloadSupportedLanguages)
+       .finally(() => {
+         if (!cancelled) setReloading(false);
+       });
+     return () => {
+       cancelled = true;
+     };
+-  }, [display]);
++  }, []);
+   return languageListForSelect(snapshot, reloading);
+ }
+diff --git a/src/hooks/use-translation-target.ts b/src/hooks/use-translation-target.ts
+index f07127f..43469a1 100644
+--- a/src/hooks/use-translation-target.ts
++++ b/src/hooks/use-translation-target.ts
+@@ -7,7 +7,6 @@
+  */
+ import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
+ 
+-import { DEV_MULTILINGUAL_PREVIEW } from '@/config/feature-flags';
+ import { useAppLanguage } from '@/i18n';
+ import { createSupportedLanguagesStore } from '@/lib/supported-languages-store';
+ import { getTranslationEnvironment } from '@/lib/text-translation-service';
+@@ -30,8 +29,7 @@ export function useTranslationTarget(): TranslationTargetState {
+  * 読み直しの間も `ready` は変わらない（表示 ja のスマートカメラ・メモの翻訳を止めない）
+  */
+ export function useReloadSupportedLanguages(): () => void {
+-  const display = useAppLanguage();
+   return useCallback(() => {
+-    void supportedLanguagesStore.reloadIfNeeded((snapshot) => shouldReloadSupportedLanguages(snapshot, display, DEV_MULTILINGUAL_PREVIEW));
+-  }, [display]);
++    void supportedLanguagesStore.reloadIfNeeded(shouldReloadSupportedLanguages);
++  }, []);
+ }
+diff --git a/src/lib/supported-languages-reload.test.mjs b/src/lib/supported-languages-reload.test.mjs
+index 95b604f..2c79522 100644
+--- a/src/lib/supported-languages-reload.test.mjs
++++ b/src/lib/supported-languages-reload.test.mjs
+@@ -34,7 +34,7 @@ function fakeRead(results) {
+   return { read, calls, gates };
+ }
+ 
+-const jaShould = (snapshot) => shouldReloadSupportedLanguages(snapshot, 'ja', false);
++const jaShould = (snapshot) => shouldReloadSupportedLanguages(snapshot);
+ 
+ test('読み取りの失敗 → 翻訳タブを開く → 読み直して成功 → 一覧が出る（通知も1回）', async () => {
+   const fake = fakeRead([new Error('boom'), OK_ENV]);
+@@ -148,27 +148,18 @@ test('まだ読んでいない時は、読み直しの呼び出しが最初の
+   equal(fake.calls.n, 1);
+ });
+ 
+-test('shouldReloadSupportedLanguages：読み込み前・一覧がある・OS 非対応は偽。失敗（環境が null）・一覧が空は真。ja 以外は開発の版だけ', () => {
++test('shouldReloadSupportedLanguages：読み込み前・一覧がある・OS 非対応は偽。失敗（環境が null）・一覧が空は真。表示言語もビルドの種類も見ない', () => {
+   const loading = { ready: false, supported: null, environment: null };
+   const failed = { ready: true, supported: null, environment: null };
+   const empty = { ready: true, supported: null, environment: EMPTY_ENV };
+   const okSnap = { ready: true, supported: ['ja', 'en'], environment: OK_ENV };
+   const oldOs = { ready: true, supported: null, environment: OLD_OS_ENV };
+-  for (const dev of [false, true]) {
+-    equal(shouldReloadSupportedLanguages(loading, 'ja', dev), false);
+-    equal(shouldReloadSupportedLanguages(okSnap, 'ja', dev), false);
+-    equal(shouldReloadSupportedLanguages(oldOs, 'ja', dev), false);
+-    equal(shouldReloadSupportedLanguages(failed, 'ja', dev), true);
+-    equal(shouldReloadSupportedLanguages(empty, 'ja', dev), true);
+-  }
+-  // ja 以外：正式の版（devPreview 偽）では読み直さない（訳先が途中で変わる経路を作らない）。開発の版だけ読み直す
+-  for (const display of ['en', 'ko', 'zh-Hans', 'zh-Hant', 'fr']) {
+-    equal(shouldReloadSupportedLanguages(failed, display, false), false, display);
+-    equal(shouldReloadSupportedLanguages(empty, display, false), false, display);
+-    equal(shouldReloadSupportedLanguages(failed, display, true), true, display);
+-    equal(shouldReloadSupportedLanguages(empty, display, true), true, display);
+-    equal(shouldReloadSupportedLanguages(okSnap, display, true), false, display);
+-  }
++  equal(shouldReloadSupportedLanguages.length, 1);
++  equal(shouldReloadSupportedLanguages(loading), false);
++  equal(shouldReloadSupportedLanguages(okSnap), false);
++  equal(shouldReloadSupportedLanguages(oldOs), false);
++  equal(shouldReloadSupportedLanguages(failed), true);
++  equal(shouldReloadSupportedLanguages(empty), true);
+ });
+ 
+ test('tabEnvironmentView：読み込み前・読み取りの失敗は（null, null）＝まだ分からない。空の一覧は空のまま・OS 非対応は偽のまま', () => {
+diff --git a/src/lib/supported-languages-stall.test.mjs b/src/lib/supported-languages-stall.test.mjs
+index 4431773..c3ba0ce 100644
+--- a/src/lib/supported-languages-stall.test.mjs
++++ b/src/lib/supported-languages-stall.test.mjs
+@@ -31,7 +31,7 @@ function clock(start = 1_000) {
+   const state = { t: start };
+   return { now: () => state.t, advance: (ms) => (state.t += ms), state };
+ }
+-const jaShould = (snapshot) => shouldReloadSupportedLanguages(snapshot, 'ja', false);
++const jaShould = (snapshot) => shouldReloadSupportedLanguages(snapshot);
+ const tick = async () => {
+   for (let i = 0; i < 6; i += 1) await new Promise((resolve) => setImmediate(resolve));
+ };
+@@ -223,7 +223,7 @@ test('表示 ja の翻訳タブ・メインカメラの今の動き：普通に
+   equal(notified, 1);
+ });
+ 
+-test('返らない読み直しの最中でも、読み直しが要らない画面（表示 ja 以外の正式の版）は、新しい読みを始めず今の状態を返す', async () => {
++test('返らない読み直しの最中でも、読み直しが要らない呼び手は、新しい読みを始めず今の状態を返す', async () => {
+   const clk = clock();
+   const hang = [];
+   let n = 0;
+@@ -238,12 +238,12 @@ test('返らない読み直しの最中でも、読み直しが要らない画
+   clk.advance(SUPPORTED_LANGUAGES_READ_STALL_MS * 2);
+   // 返らない読みを待たない（待つと、変異で試験ごと止まる）：決まった形で返るかを、少し待って確かめる
+   const enOpen = await Promise.race([
+-    store.reloadIfNeeded((snapshot) => shouldReloadSupportedLanguages(snapshot, 'en', false)),
++    store.reloadIfNeeded(() => false),
+     tick().then(() => 'まだ返らない'),
+   ]);
+   equal(n, 2, '読み直しが要らない画面は、返らない読みの後でも新しい読みを始めない');
+   equal(enOpen, store.getSnapshot());
+-  // 読み直しが要る画面（ja）は始める
++  // 読み直しが要る画面は始める
+   void store.reloadIfNeeded(jaShould);
+   equal(n, 3);
+ });
+diff --git a/src/lib/translation-language-select.test.mjs b/src/lib/translation-language-select.test.mjs
+index 9c01935..b6cf620 100644
+--- a/src/lib/translation-language-select.test.mjs
++++ b/src/lib/translation-language-select.test.mjs
+@@ -103,11 +103,11 @@ test('hook（構文木）：翻訳タブと同じ入れ物を使い、開いた
+     ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === name && (object == null || norm(node.expression.expression).startsWith(object));
+   const reload = findAll(sf, (node) => method(node, 'supportedLanguagesStore', 'reloadIfNeeded'));
+   equal(reload.length, 1);
+-  equal(norm(reload[0].arguments[0]), '(current) => shouldReloadSupportedLanguages(current, display, DEV_MULTILINGUAL_PREVIEW)');
++  equal(norm(reload[0].arguments[0]), 'shouldReloadSupportedLanguages');
+   // 初期の「読み直しの最中」は core の判断
+   const states = callsOf(sf, 'useState');
+   equal(states.length, 1);
+-  equal(norm(states[0].arguments[0]), '() => selectScreenReloading(supportedLanguagesStore.getSnapshot(), display, DEV_MULTILINGUAL_PREVIEW)');
++  equal(norm(states[0].arguments[0]), '() => selectScreenReloading(supportedLanguagesStore.getSnapshot())');
+   // 戻り値は core の関数
+   const returns = findAll(sf, ts.isReturnStatement).filter((node) => node.expression && /languageListForSelect/.test(node.expression.getText()));
+   equal(returns.length, 1);
+@@ -298,19 +298,14 @@ test('読み込み中に開いた時：最初の読みを待ち（重ねて読
+   deepEqual(b.settled, OK.supportedLanguages);
+ });
+ 
+-test('表示 ja 以外：正式の版では読み直さない（訳先が途中で変わらない）。開発の版だけ読み直す。どちらも翻訳タブと同じ判断', async () => {
+-  for (const display of APP_LANGUAGES.filter((language) => language !== 'ja')) {
+-    for (const dev of [false, true]) {
+-      const { read, counter } = sequencedRead([EMPTY, OK]);
+-      const store = createSupportedLanguagesStore(read);
+-      await store.load();
+-      const opened = await openNew(store, display, dev);
+-      equal(counter.reads, dev ? 2 : 1, `${display} dev=${dev}`);
+-      deepEqual(opened.settled, dev ? OK.supportedLanguages : [], `${display} dev=${dev}`);
+-      if (dev) equal(opened.initial, null, `${display} 開発の版：読み直しの間は読み込み中`);
+-      else deepEqual(opened.initial, [], `${display} 正式の版：読み直さないので空の一覧のまま`);
+-    }
+-  }
++test('表示 ja 以外も、正式の版で失敗・空なら読み直す。読み直しの間は読み込み中', async () => {
++  const { read, counter } = sequencedRead([EMPTY, OK]);
++  const store = createSupportedLanguagesStore(read);
++  await store.load();
++  const opened = await openNew(store);
++  equal(counter.reads, 2);
++  equal(opened.initial, null);
++  deepEqual(opened.settled, OK.supportedLanguages);
+ });
+ 
+ test('core：言語選択の一覧は端末が答えた一覧そのまま（OS 非対応・空・読み取りの失敗は空）。読み込み中・読み直し中は null', () => {
+@@ -322,11 +317,10 @@ test('core：言語選択の一覧は端末が答えた一覧そのまま（OS 
+   deepEqual(languageListForSelect(ready(EMPTY), false), []);
+   deepEqual(languageListForSelect(ready(null), false), []);
+   // 読み直しの最中か
+-  equal(selectScreenReloading({ ready: false, supported: null, environment: null }, 'ja', false), false);
+-  equal(selectScreenReloading(ready(OK), 'ja', false), false);
+-  equal(selectScreenReloading(ready(NO_OS), 'ja', false), false);
+-  equal(selectScreenReloading(ready(EMPTY), 'ja', false), true);
+-  equal(selectScreenReloading(ready(null), 'ja', false), true);
+-  equal(selectScreenReloading(ready(EMPTY), 'en', false), false);
+-  equal(selectScreenReloading(ready(EMPTY), 'en', true), true);
++  equal(selectScreenReloading.length, 1);
++  equal(selectScreenReloading({ ready: false, supported: null, environment: null }), false);
++  equal(selectScreenReloading(ready(OK)), false);
++  equal(selectScreenReloading(ready(NO_OS)), false);
++  equal(selectScreenReloading(ready(EMPTY)), true);
++  equal(selectScreenReloading(ready(null)), true);
+ });
+diff --git a/src/lib/translation-plan-core.test.mjs b/src/lib/translation-plan-core.test.mjs
+index 5fdbca2..2c31c77 100644
+--- a/src/lib/translation-plan-core.test.mjs
++++ b/src/lib/translation-plan-core.test.mjs
+@@ -905,17 +905,17 @@ const countOf = (text, re) => (text.match(re) ?? []).length;
+ test('hook の構造を数えて固定する：結ぶだけ（分岐・例外処理・状態・判断の関数を持たない）。読みの入れ物は1つ・useEffect で load を1回', () => {
+   const code = hookCode();
+   const imports = [...code.matchAll(/^import (?:type )?[^;]*? from '([^']+)';/gm)].map((m) => m[1]).sort();
+-  deepEqual(imports, ['@/config/feature-flags', '@/i18n', '@/lib/supported-languages-store', '@/lib/text-translation-service', '@/lib/translation-plan-core', 'react']);
++  deepEqual(imports, ['@/i18n', '@/lib/supported-languages-store', '@/lib/text-translation-service', '@/lib/translation-plan-core', 'react']);
+   equal(countOf(code, /\bexport\b/g), 3, '入れ物（言語選択の画面の hook も同じ物を使う）・訳先の hook・翻訳タブを開いた時の読み直しの hook');
+   equal(countOf(code, /\bexport const supportedLanguagesStore = createSupportedLanguagesStore\(getTranslationEnvironment\);/g), 1, '入れ物は1つ');
+   equal(countOf(code, /\bexport function useTranslationTarget\(\): TranslationTargetState\b/g), 1);
+   equal(countOf(code, /\bexport function useReloadSupportedLanguages\(\): \(\) => void\b/g), 1);
+-  equal(countOf(code, /\buseAppLanguage\(\)/g), 2);
++  equal(countOf(code, /\buseAppLanguage\(\)/g), 1);
+   equal(countOf(code, /\buseCallback\(/g), 1);
+   equal(countOf(code, /\breloadIfNeeded\(/g), 1);
+-  equal(countOf(code, /\bshouldReloadSupportedLanguages\(/g), 1, '読み直すかの判断は core');
+-  ok(/shouldReloadSupportedLanguages\(snapshot, display, DEV_MULTILINGUAL_PREVIEW\)/.test(code), 'ja 以外は開発の版だけ（フラグをそのまま渡す）');
+-  ok(/\}, \[display\]\);/.test(code), '表示言語が変わったら作り直す');
++  equal(countOf(code, /\bshouldReloadSupportedLanguages\b/g), 2, '読み直すかの判断は core（import と、入れ物に渡す1か所）');
++  ok(/reloadIfNeeded\(shouldReloadSupportedLanguages\)/.test(code), '判断の関数をそのまま渡す（表示言語・フラグで分けない）');
++  ok(!/DEV_MULTILINGUAL_PREVIEW/.test(code), 'ビルドの種類で分けない');
+   equal(countOf(code, /\buseSyncExternalStore\(/g), 1);
+   equal(countOf(code, /\buseEffect\(/g), 1);
+   equal(countOf(code, /\buseMemo\(/g), 1);

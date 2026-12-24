@@ -1,0 +1,498 @@
+diff --git a/src/lib/proplus/search-normalize-core.ts b/src/lib/proplus/search-normalize-core.ts
+index d4f22ad..8496ab6 100644
+--- a/src/lib/proplus/search-normalize-core.ts
++++ b/src/lib/proplus/search-normalize-core.ts
+@@ -8,13 +8,40 @@
+  * 小文字化（`toLowerCase`）の癖を2つ揃える（独立検品 P の指摘）：
+  * - 語末のシグマ：`Σ` は語末で `ς`、それ以外で `σ` に小文字化される（`ΟΣ` → `ος`・`ΟΣΑ` → `οσα`）。`ς` → `σ` に揃え、`ΟΣ` が `ΟΣΑ` で見つかる
+  * - `İ`（ドット付きの大文字 I）は `i` + U+0307（結合ドット）に小文字化される。`i` の後の U+0307 を外し、`İSTANBUL` が `istanbul` で見つかる
+- * **設計に決めが無いので、変えない点**（今の動きを保つ。直すなら Human の決めが要る）：`ß` と `SS`（`straße` は `STRASSE` に当たらない）・アクセントの同一視
+- * （`cafe` は `Café` に当たらない。`é` の合成・分解の違いだけは NFKC で同じになる）・ひらがなとカタカナ
++ * アクセントと `ß`・`ss` の同一視はここでは掛けず、当たりの比べ方の側が `foldForSearch` を足して使う（H-X82 ④）。ひらがなとカタカナは同一視しない
+  */
+ export function normalizeForSearch(s: string): string {
+   return s.normalize('NFKC').toLowerCase().replace(/\u03C2/g, '\u03C3').replace(/i\u0307/g, 'i');
+ }
+ 
++/**
++ * `cafe` と `Café`・`ß` と `ss` を同じ物として比べるための畳み（H-X82 ④）。**`normalizeForSearch` を通した後の文字に掛ける**。
++ * U+00C0〜U+017F のうち「英字＋記号」に分けられる字を英字にし、`ß` を `ss` にする。1 字ずつの置き換え（前後の字に依らない）なので、抜粋の位置を数え直せる。
++ * 比べ方は `foldTries`：記号は**片方に無い時だけ**同じにする（`cafe`＝`café`。`má` と `mà`・`pêche` と `péché` は別のまま）。
++ * それ以外（`ø`・`ł`・`æ`・`đ`、ベトナム語だけの `ơ`・`ư`・`ế`、かなの濁点、タイ文字、ハングル）は変えない。
++ * 元の比べ方に**足して**使う（畳んだ比べ方だけにしない）ので、前に当たった物は必ず当たる
++ */
++export function foldForSearch(s: string): string {
++  return s.replace(/[\u00c0-\u017f]/g, (c) => {
++    if (c === '\u00df') return 'ss';
++    const base = c.normalize('NFD').charAt(0);
++    return base >= 'a' && base <= 'z' ? base : c;
++  });
++}
++
++export type SearchFold = (s: string) => string;
++const foldSharpS: SearchFold = (s) => s.replace(/\u00df/g, 'ss');
++
++/**
++ * 元の比べ方で当たらない時に、順に試す組（欄に掛ける畳み・探す語）。語に記号が無ければ、記号を外した欄も探す（`cafe` → `Café`）。
++ * 語に記号があれば、記号の無い形を欄の中に探すだけ（`café` → `cafe`。違う記号の字には当てない）
++ */
++export function foldTries(needle: string): [SearchFold, string][] {
++  const n = foldSharpS(needle);
++  const bare = foldForSearch(n);
++  return bare === n ? [[foldSharpS, n], [foldForSearch, n]] : [[foldSharpS, n], [foldSharpS, bare]];
++}
++
+ /**
+  * 検索語から「比べる語」を作る（正規化 → 前後の空白を除く）。**メモリの検索・記録のメモの検索・空かどうかの判定は、すべてこの1つを使う**
+  * （片方だけ正規化する・別々に作ると、全角の空白だけの語・全角の英数の語の扱いが画面ごとにずれる）。文字列でなければ空。空なら「検索しない」
+diff --git a/src/lib/proplus/search-terms-core.ts b/src/lib/proplus/search-terms-core.ts
+index 994bd17..b21467f 100644
+--- a/src/lib/proplus/search-terms-core.ts
++++ b/src/lib/proplus/search-terms-core.ts
+@@ -22,7 +22,7 @@
+  */
+ import { isAppLanguage, type AppLanguage } from '../../i18n/i18n-core';
+ 
+-import { normalizeForSearch, searchNeedle } from './search-normalize-core';
++import { foldTries, normalizeForSearch, searchNeedle, type SearchFold } from './search-normalize-core';
+ import type { EventKind } from './trip-events-core';
+ 
+ export const SEARCH_TERMS_MAX = 4;
+@@ -922,7 +922,7 @@ const contains = (subject: string, text: string, match: TermMatcher['match']) =>
+  * `field`（`normalizeForSearch` を通した後の文字）の中で、分けた語が最初に当たる位置（抜粋用）。分けた語がどれも無い時だけ、同じ物の語で探す。
+  * 比べ方は `matchSearchFields` と同じ（語の境目・アクセント）。無ければ null
+  */
+-export function findTermSpan(field: string, parsed: ParsedSearch): { at: number; length: number } | null {
++export function findTermSpan(field: string, parsed: ParsedSearch): { at: number; length: number; fold?: SearchFold } | null {
+   let plain: string | undefined;
+   for (const matchers of [parsed.terms, parsed.terms.flatMap((t) => t.synonyms)]) {
+     let best: { at: number; length: number } | null = null;
+@@ -933,12 +933,30 @@ export function findTermSpan(field: string, parsed: ParsedSearch): { at: number;
+     }
+     if (best !== null) return best;
+   }
++  // 元の比べ方で当たらない時だけ、畳んで探す（位置は `fold(field)` の中の位置）
++  for (const matchers of [parsed.terms, parsed.terms.flatMap((t) => t.synonyms)]) {
++    let best: { at: number; length: number; fold: SearchFold } | null = null;
++    for (const m of matchers) {
++      if (m.text.length < LOOSE_MIN) continue;
++      for (const [fold, text] of foldTries(m.text)) {
++        const at = indexIn(fold(field), text, m.match);
++        if (at !== -1 && (best === null || at < best.at)) best = { at, length: text.length, fold };
++      }
++    }
++    if (best !== null) return best;
++  }
+   return null;
+ }
+ 
+ /** `field` は `normalizeForSearch` を通した後の文字 */
+ export function fieldHasTerm(field: string, term: TermMatcher): boolean {
+-  return term.loose ? contains(stripAccents(field), stripAccents(term.text), term.match) : contains(field, term.text, term.match);
++  if (term.loose ? contains(stripAccents(field), stripAccents(term.text), term.match) : contains(field, term.text, term.match)) return true;
++  return hasFolded(field, term);
++}
++
++/** 畳めば欄に語があるか。短い語は畳まない（`LOOSE_MIN` と同じ理由：別の語になる） */
++function hasFolded(field: string, term: TermMatcher): boolean {
++  return term.text.length >= LOOSE_MIN && foldTries(term.text).some(([fold, text]) => contains(fold(field), text, term.match));
+ }
+ 
+ /**
+@@ -951,9 +969,11 @@ export function matchSearchFields(
+   if (parsed.phrase === '') return null;
+   const texts = fields.filter((f): f is string => typeof f === 'string').map(normalizeForSearch);
+   if (texts.some((t) => t.includes(parsed.phrase))) return 'phrase';
++  if (foldTries(parsed.phrase).some(([fold, phrase]) => texts.some((t) => fold(t).includes(phrase)))) return 'phrase';
+   // アクセントを外した欄は、要る時に 1 回だけ作る（記録のメモは件数が多い）
+   let plain: string[] | undefined;
+   const has = (m: TermMatcher) => {
++    if (texts.some((t) => hasFolded(t, m))) return true;
+     if (!m.loose) return texts.some((t) => contains(t, m.text, m.match));
+     plain ??= texts.map(stripAccents);
+     const text = stripAccents(m.text);
+diff --git a/src/lib/proplus/proplus-search-core.ts b/src/lib/proplus/proplus-search-core.ts
+index 068886d..1b1f336 100644
+--- a/src/lib/proplus/proplus-search-core.ts
++++ b/src/lib/proplus/proplus-search-core.ts
+@@ -21,10 +21,10 @@ import {
+ import { openableMapUrl } from './map-link-core';
+ import type { Place } from './places-core';
+ import { eventRange, hasUsableEnd, isValidTimeZone, parseLocal, type TripEvent } from './trip-events-core';
+-import { normalizeForSearch, searchNeedle } from './search-normalize-core';
++import { foldForSearch, foldTries, normalizeForSearch, searchNeedle } from './search-normalize-core';
+ import { fieldHasTerm, isNameTerm, MATCH_TIERS, matchSearchFields, parseSearchTerms, type ParsedSearch } from './search-terms-core';
+ 
+-export { normalizeForSearch, searchNeedle } from './search-normalize-core';
++export { foldForSearch, foldTries, normalizeForSearch, searchNeedle } from './search-normalize-core';
+ 
+ /** `kindOnly`：予定だけ。狭い分野の語で、当たりが予定の種類だけ（画面は、このまとまりをほかの種類の後ろに置く） */
+ export type SearchGroup<T> = { items: T[]; total: number; kindOnly?: true };
+@@ -55,7 +55,8 @@ export function parseSearchQuery(query: string, language: AppLanguage | undefine
+ const KIND_RANK = MATCH_TIERS.indexOf('kind');
+ 
+ // `whole`：分野でない語が全部ある（出すかの判定）。`named`：名指し（地名・便名）が全部ある行は 0、ほかは 1（並びの判定だけ）
+-type Hit<T> = { row: T; rank: number; whole: boolean; named: number };
++// `folded`：語のままの一致のうち、畳んで（`foldForSearch`）はじめて当たった行は 1
++type Hit<T> = { row: T; rank: number; whole: boolean; named: number; folded: number };
+ // メソッドの形にする（`pick` の行の型から予定の型へ、そのまま渡せる）
+ type When<T> = { upcoming(row: T): boolean; group(row: T): number; start(row: T): number };
+ 
+@@ -77,7 +78,10 @@ function pick<T extends { id: string; updatedAt: string; deletedAt: string | nul
+   for (const row of rows) {
+     if (row.deletedAt !== null || (tripId !== undefined && tripOf(row) !== tripId)) continue;
+     const tier = matchSearchFields(fields(row), parsed, event?.kindOf(row));
+-    if (tier !== null) hits.push({ row, rank: MATCH_TIERS.indexOf(tier), whole: hasAll(row, others), named: hasAll(row, names) ? 0 : 1 });
++    if (tier !== null) {
++      const folded = tier === 'phrase' && !fields(row).some((f) => typeof f === 'string' && normalizeForSearch(f).includes(parsed.phrase)) ? 1 : 0;
++      hits.push({ row, rank: MATCH_TIERS.indexOf(tier), whole: hasAll(row, others), named: hasAll(row, names) ? 0 : 1, folded });
++    }
+   }
+   // 上の段がある時、種類だけの一致は、分野でない語が全部ある予定と、広い分野の語の、まだ終わっていない予定だけ
+   if (event && hits.some((h) => h.rank < KIND_RANK)) {
+@@ -89,6 +93,7 @@ function pick<T extends { id: string; updatedAt: string; deletedAt: string | nul
+   }
+   // 語のままの一致が先頭。次に分野でない語が全部ある行（終わった予定でも上）。予定の残りは、終わっていない物が先（段の順 → 近い順）
+   hits.sort((a, b) => Number(a.rank > 0) - Number(b.rank > 0)
++    || a.folded - b.folded
+     || (a.rank > 0 ? a.named - b.named : 0)
+     || (a.rank > 0 && event ? event.when.group(a.row) - event.when.group(b.row) : 0)
+     || a.rank - b.rank
+diff --git a/src/lib/proplus/search-screen-core.ts b/src/lib/proplus/search-screen-core.ts
+index d272fda..84760ea 100644
+--- a/src/lib/proplus/search-screen-core.ts
++++ b/src/lib/proplus/search-screen-core.ts
+@@ -22,7 +22,7 @@ import { WEEKDAY_SHORT_KEYS } from '../../i18n/weekday-keys';
+ 
+ import type { ProPlusAccess } from './proplus-access-core';
+ import { proPlusCapability } from './proplus-permissions-core';
+-import { normalizeForSearch, parseSearchQuery, SEARCH_FIELDS, searchNeedle, searchProPlus, type SearchGroup } from './proplus-search-core';
++import { foldTries, normalizeForSearch, parseSearchQuery, SEARCH_FIELDS, searchNeedle, searchProPlus, type SearchGroup } from './proplus-search-core';
+ import type { ProPlusBlockedReason, ProPlusLoadStatus, ProPlusStateV2 } from './proplus-v2-core';
+ import { findTermSpan, type ParsedSearch } from './search-terms-core';
+ import { eventZoneNote, isValidTimeZone, parseLocal, type EventTimes } from './trip-events-core';
+@@ -134,20 +134,32 @@ export const EXCERPT_AFTER = 28;
+ export function buildExcerpt(text: string, needle: string): string | null {
+   if (needle === '' || typeof text !== 'string') return null;
+   const at = normalizeForSearch(text).indexOf(needle);
+-  return at < 0 ? null : excerptAt(text, at, needle.length);
++  if (at >= 0) return excerptAt(text, at, needle.length, normalizeForSearch);
++  for (const [fold, word] of foldTries(needle)) {
++    const normalize = (t: string): string => fold(normalizeForSearch(t));
++    const foldedAt = normalize(text).indexOf(word);
++    if (foldedAt >= 0) return excerptAt(text, foldedAt, word.length, normalize);
++  }
++  return null;
+ }
+ 
++/** 畳めば当たるか（`cafe` と `Café`・`ss` と `ß`） */
++const foldedHit = (s: string, needle: string): boolean => {
++  const n = normalizeForSearch(s);
++  return foldTries(needle).some(([fold, word]) => fold(n).includes(word));
++};
++
+ /** 語のままの一致が無い行の抜粋：分けた語（無ければ同じ物の語）が最初に当たる所の前後 */
+ export function buildTermExcerpt(text: string, parsed: ParsedSearch): string | null {
+   if (typeof text !== 'string') return null;
+   const span = findTermSpan(normalizeForSearch(text), parsed);
+-  return span === null ? null : excerptAt(text, span.at, span.length);
++  return span === null ? null : excerptAt(text, span.at, span.length, span.fold ? (t) => span.fold!(normalizeForSearch(t)) : normalizeForSearch);
+ }
+ 
+-/** 正規化した文字列の位置 `at` から `length` 文字の一致を、元の文字列の位置に直して切り出す */
+-function excerptAt(text: string, at: number, length: number): string {
++/** `normalize` を通した文字列の位置 `at` から `length` 文字の一致を、元の文字列の位置に直して切り出す */
++function excerptAt(text: string, at: number, length: number, normalize: (s: string) => string): string {
+   const cps = Array.from(text);
+-  const lengthAt = (k: number): number => normalizeForSearch(cps.slice(0, k).join('')).length;
++  const lengthAt = (k: number): number => normalize(cps.slice(0, k).join('')).length;
+   const smallest = (reached: (len: number) => boolean): number => {
+     let lo = 0;
+     let hi = cps.length;
+@@ -345,6 +357,7 @@ function excerptFrom(fields: Field[], needle: string): string | null {
+ /** 題名以外の欄の抜粋。語のままの一致がある行は今までどおり。無い行は、分けた語が当たった所 */
+ function rowExcerpt(fields: Field[], others: Field[], parsed: ParsedSearch): string | null {
+   if (fields.some((f) => typeof f === 'string' && normalizeForSearch(f).includes(parsed.phrase))) return excerptFrom(others, parsed.phrase);
++  if (fields.some((f) => typeof f === 'string' && foldedHit(f, parsed.phrase))) return excerptFrom(others, parsed.phrase);
+   for (const f of others) {
+     if (typeof f !== 'string') continue;
+     const x = buildTermExcerpt(f, parsed);
+diff --git a/src/db/queries/history-search.ts b/src/db/queries/history-search.ts
+index 6583ec4..a852220 100644
+--- a/src/db/queries/history-search.ts
++++ b/src/db/queries/history-search.ts
+@@ -28,7 +28,7 @@
+ import type { SQLiteDatabase } from 'expo-sqlite';
+ 
+ import type { AppLanguage } from '@/i18n';
+-import { normalizeForSearch, searchNeedle } from '@/lib/proplus/proplus-search-core';
++import { foldForSearch, foldTries, normalizeForSearch, searchNeedle } from '@/lib/proplus/proplus-search-core';
+ import { matchSearchFields, parseSearchTerms, SEARCH_TERMS_MAX, stripAccents, type ParsedSearch, type TermMatcher } from '@/lib/proplus/search-terms-core';
+ 
+ /** 画面に出す記録のメモの件数の既定（種類ごとに各 50 件。`PROPLUS_LIMITS.searchPerKindMax` と同じ値） */
+@@ -107,7 +107,10 @@ export function historyTermParams(parsed: ParsedSearch): string[] | null {
+   if (groups.length === 0) return null;
+   const params: string[] = [];
+   for (const group of groups) {
+-    const texts = [...new Set(group.map((m) => (m.loose ? stripAccents(m.text) : m.text)).filter((x) => /^[ -~]+$/.test(x)))];
++    const texts = [...new Set(group.flatMap((m) => {
++      const plain = m.loose ? stripAccents(m.text) : m.text;
++      return [plain, m.text.length >= 3 ? foldForSearch(plain) : plain];
++    }).filter((x) => /^[ -~]+$/.test(x)))];
+     // ほかの値を含む長い値は要らない（`airplane` は `plane` の LIKE が拾う）
+     const needed = texts.filter((x) => !texts.some((y) => y !== x && x.includes(y)));
+     if (needed.length === 0) return null;
+@@ -136,7 +139,13 @@ function newestMatches(rows: readonly HistoryMemoHit[], match: (memo: string) =>
+   return hits.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : b.id - a.id));
+ }
+ 
+-const includesPhrase = (memo: string, needle: string) => normalizeForSearch(memo).includes(needle);
++const includesExact = (memo: string, needle: string) => normalizeForSearch(memo).includes(needle);
++/** 語のままの一致（`cafe` と `Café`・`ß` と `ss` を畳んだ一致も含む） */
++const includesPhrase = (memo: string, needle: string) => {
++  if (includesExact(memo, needle)) return true;
++  const n = normalizeForSearch(memo);
++  return foldTries(needle).some(([fold, word]) => fold(n).includes(word));
++};
+ 
+ /** 語のままではないが、分けた語で当たる行（新しい順）。`exact`（語のままの結果）の記録は入れない（読む間に書き換わると、両方に当たり得る） */
+ function termMatches(rows: readonly HistoryMemoHit[], parsed: ParsedSearch, exact: readonly HistoryMemoHit[]): HistoryMemoHit[] {
+@@ -153,7 +162,9 @@ export function selectHistoryMemoHits(
+ ): HistoryMemoSearchResult {
+   if (needle === '') return { rows: [], hasMore: false, scanCapped: false };
+   const parsed = language === undefined ? null : parseSearchTerms(needle, language);
+-  const hits = newestMatches(rows, (memo) => includesPhrase(memo, needle));
++  // 打ったとおりに当たる行が先。畳んではじめて当たる行は、その後ろ（件数の上限で、前から出ていた行を押し出さない）
++  const hits = newestMatches(rows, (memo) => includesExact(memo, needle));
++  hits.push(...newestMatches(rows, (memo) => !includesExact(memo, needle) && includesPhrase(memo, needle)));
+   if (parsed !== null && addsMatches(parsed)) hits.push(...termMatches(rows, parsed, hits));
+   return { rows: hits.slice(0, limit), hasMore: hits.length > limit, scanCapped };
+ }
+@@ -174,7 +185,8 @@ export async function searchHistoryMemo(
+   const needle = searchNeedle(query);
+   if (needle === '') return { rows: [], hasMore: false, scanCapped: false };
+   const max = clampHistoryMemoLimit(limit);
+-  const asciiRows = await db.getAllAsync<HistoryMemoHit>(HISTORY_MEMO_LIKE_SQL, `%${escapeLike(needle)}%`, max + 1);
++  // ASCII だけのメモは、畳んだ語で読む（`café`・`straße` はそのままでは `cafe`・`strasse` に当たらない）。畳んで変わる語は ASCII のメモにそのままは無い
++  const asciiRows = await db.getAllAsync<HistoryMemoHit>(HISTORY_MEMO_LIKE_SQL, `%${escapeLike(foldForSearch(needle))}%`, max + 1);
+   const otherRows = await db.getAllAsync<HistoryMemoHit>(HISTORY_MEMO_SCAN_SQL, HISTORY_MEMO_SCAN_MAX + 1);
+   const merged = capHistoryMemoRows(asciiRows, otherRows, HISTORY_MEMO_SCAN_MAX);
+   const exact = selectHistoryMemoHits(merged.rows, needle, max, merged.scanCapped);
+diff --git a/src/lib/proplus/search-fold.test.mjs b/src/lib/proplus/search-fold.test.mjs
+new file mode 100644
+index 0000000..fc6f37d
+--- /dev/null
++++ b/src/lib/proplus/search-fold.test.mjs
+@@ -0,0 +1,62 @@
++/**
++ * H-X82 ④：`cafe` と `Café`・`ß` と `ss` を同じ物として探す。記号は片方に無い時だけ同じにする。日本語の濁点・ハングル・タイ文字は変えない。
++ */
++import assert from 'node:assert/strict';
++import { register } from 'node:module';
++import { test } from 'node:test';
++
++register('./ts-resolve-hook.mjs', import.meta.url);
++globalThis.__DEV__ = false;
++const Q = await import('./proplus-search-core.ts');
++const T = await import('./search-terms-core.ts');
++const S = await import('./search-screen-core.ts');
++const V = await import('./proplus-v2-core.ts');
++const H = await import('../../db/queries/history-search.ts');
++
++const hit = (q, text, lang = 'en') => T.matchSearchFields([text], Q.parseSearchQuery(q, lang)) !== null;
++
++test('片方に記号が無ければ同じ（前後どちらの向きも）。違う記号どうしは別のまま', () => {
++  const same = [['cafe', 'Café'], ['Café', 'cafe'], ['cafe', 'CAFE\u0301'], ['strasse', 'Straße'], ['Straße', 'STRASSE'], ['muller', 'Müller'], ['garcon', 'garçon'], ['ma', 'má'], ['má', 'ma']];
++  for (const [q, text] of same) assert.equal(hit(q, text), true, `${q} ${text}`);
++  const different = [['má', 'mà'], ['bán', 'bàn'], ['pêche', 'péché'], ['がいど', 'かいと'], ['パン', 'ハン'], ['ハン', 'パン'], ['ป่า', 'ป้า'], ['까게', '가게'], ['ve', 'vx'], ['soren', 'søren'], ['pho', 'phở']];
++  for (const [q, text] of different) assert.equal(hit(q, text), false, `${q} ${text}`);
++});
++
++test('語に分けた時も同じ（3 字以上の語）。語のままで当たる物は前のとおり', () => {
++  assert.equal(hit('cafe paris', 'Café de Paris'), true);
++  assert.equal(hit('paris strasse', 'Straße (Paris)'), true);
++  assert.equal(hit('paris où', 'ou Paris'), false, '短い語は畳まない');
++});
++
++const T0 = '2026-12-20T00:00:00.000Z';
++const note = (id, title, updatedAt = T0) => ({ id, tripId: 1, eventId: null, title, body: '', createdAt: T0, updatedAt, deletedAt: null });
++
++test('並び：打ったとおりの行が、畳んで当たる行より先（件数の上限で前の行を押し出さない）', () => {
++  const s = { ...V.EMPTY_PROPLUS_STATE_V2, notes: [note('old', 'cafe', T0), note('new', 'Café', '2026-12-21T00:00:00.000Z')] };
++  assert.deepEqual(Q.searchProPlus(s, 'cafe', { language: 'en' }).notes.items.map((n) => n.id), ['old', 'new']);
++});
++
++test('抜粋の位置がずれない（前の ß・ss の途中で終わる・分解した é・絵文字）', () => {
++  const pad = 'x'.repeat(20);
++  const at = (text, q) => S.buildExcerpt(text, Q.searchNeedle(q));
++  assert.equal(at(`${'ß'.repeat(20)} target tail`, 'target'), `…${'ß'.repeat(11)} target tail`);
++  assert.equal(at(`${'ß'.repeat(20)} Café tail`, 'cafe'), `…${'ß'.repeat(11)} Café tail`);
++  assert.equal(at(`${pad}Fuß${'y'.repeat(40)}`, 'fus'), `…${'x'.repeat(12)}Fuß${'y'.repeat(28)}…`);
++  assert.equal(at(`${pad} cafe\u0301 ${'y'.repeat(40)}`, 'cafe').includes('cafe\u0301'), true);
++  assert.equal(at(`🍷🍷 Straße`, 'strasse'), '🍷🍷 Straße');
++  // 語に分けた抜粋（表に無い語＝アクセントを外す比べ方が付かない語）
++  const span = S.buildTermExcerpt(`${'ß'.repeat(30)} Müller ${'y'.repeat(40)}`, Q.parseSearchQuery('zzz muller', 'en'));
++  assert.equal(span, `…${'ß'.repeat(11)} Müller ${'y'.repeat(27)}…`);
++});
++
++test('記録のメモ：畳んで当たる行を足す。打ったとおりの行が先。SQL の下読みは畳んだ語', async () => {
++  const row = (id, memo, created = `2026-01-01 00:00:${String(id).padStart(2, '0')}`) => ({ id, memo, trip_id: null, created_at: created, entry_date: null });
++  const rows = [row(1, 'cafe'), row(2, 'Café'), row(3, 'CAFÉ crème')];
++  assert.deepEqual(H.selectHistoryMemoHits(rows, 'cafe', 10, false).rows.map((r) => r.id), [1, 3, 2]);
++  assert.deepEqual(H.selectHistoryMemoHits(rows, 'café', 10, false).rows.map((r) => r.id), [3, 2, 1]);
++  assert.deepEqual(H.selectHistoryMemoHits(rows, 'cafe', 1, false).rows.map((r) => r.id), [1]);
++  const likes = [];
++  const db = { getAllAsync: async (sql, ...p) => { if (sql === H.HISTORY_MEMO_LIKE_SQL) likes.push(p[0]); return []; } };
++  for (const q of ['café', 'Straße', 'cafe', '渋谷']) await H.searchHistoryMemo(db, q);
++  assert.deepEqual(likes, ['%cafe%', '%strasse%', '%cafe%', '%渋谷%']);
++});
+diff --git a/src/db/queries/history-search.test.mjs b/src/db/queries/history-search.test.mjs
+index 0905730..407caf6 100644
+--- a/src/db/queries/history-search.test.mjs
++++ b/src/db/queries/history-search.test.mjs
+@@ -116,9 +116,10 @@ test('NFKC と大文字小文字：全角英数・合成済みと分解の濁点
+   assert.deepEqual(sorted(await memos(db, 'がた')), [DAKU]);
+   assert.deepEqual(sorted(await memos(db, 'ガイド')), ['ｶﾞｲﾄﾞ'], '半角カナのメモ');
+   assert.deepEqual(sorted(await memos(db, 'ｶﾞｲﾄﾞ')), ['ｶﾞｲﾄﾞ']);
+-  assert.deepEqual(sorted(await memos(db, 'café')), sorted(['Café au lait', 'CAFE\u0301 noir']), '合成済み・分解したアクセントの両方');
+-  assert.deepEqual(sorted(await memos(db, 'cafe\u0301')), sorted(['Café au lait', 'CAFE\u0301 noir']), '分解した語');
+-  assert.deepEqual(sorted(await memos(db, 'cafe ')), ['cafe plain'], 'アクセントは外さない：`cafe` は `café` に当たらない');
++  const cafes = sorted(['Café au lait', 'CAFE\u0301 noir', 'cafe plain']);
++  assert.deepEqual(sorted(await memos(db, 'café')), cafes, '合成済み・分解したアクセントと、記号なし');
++  assert.deepEqual(sorted(await memos(db, 'cafe\u0301')), cafes, '分解した語');
++  assert.deepEqual(sorted(await memos(db, 'cafe ')), cafes, '`cafe` は `café` にも当たる（H-X82 ④）');
+   assert.deepEqual(sorted(await memos(db, 'ひらがな')), ['ひらがな'], 'ひらがなはカタカナに当たらない');
+   assert.deepEqual(sorted(await memos(db, 'ヒラガナ')), ['ヒラガナ']);
+   assert.deepEqual(sorted(await memos(db, 'full width space')), ['ＦＵＬＬ　ＷＩＤＴＨ　ｓｐａｃｅ'], '全角の空白');
+@@ -293,7 +294,7 @@ test('F-G：同じ秒の記録は id の大きい方が先（ASCII 同士・ASCI
+   assert.equal(S.isOlderHistoryRow({ id: 1, created_at: same }, { id: 1, created_at: same }), false);
+ });
+ 
+-test('F-P4：正規化の癖：語末のシグマ（ΟΣ が ΟΣΑ に当たる）・İ（İSTANBUL が istanbul に当たる）。設計に決めが無い点（ß と SS・アクセントの同一視）は今のまま', async () => {
++test('F-P4：正規化の癖：語末のシグマ（ΟΣ が ΟΣΑ に当たる）・İ（İSTANBUL が istanbul に当たる）。ß と SS・アクセントは同じ物（H-X82 ④）', async () => {
+   const db = await newDb();
+   for (const m of ['ΟΣΑ', 'ΟΣ', 'ος', 'İSTANBUL', 'istanbul trip', 'STRASSE', 'straße', 'Café', 'cafe']) addRecord(db, m);
+   assert.deepEqual(sorted(await memos(db, 'ΟΣ')), sorted(['ΟΣΑ', 'ΟΣ', 'ος']), 'ΟΣ（語末のシグマで ος になる）が ΟΣΑ（語中の σ）に当たる');
+@@ -301,11 +302,11 @@ test('F-P4：正規化の癖：語末のシグマ（ΟΣ が ΟΣΑ に当たる
+   assert.deepEqual(sorted(await memos(db, 'οσα')), ['ΟΣΑ']);
+   assert.deepEqual(sorted(await memos(db, 'istanbul')), sorted(['İSTANBUL', 'istanbul trip']), 'İ は i（結合ドットを外す）に当たる');
+   assert.deepEqual(sorted(await memos(db, 'İSTANBUL')), sorted(['İSTANBUL', 'istanbul trip']), '語が İ でも同じ');
+-  // 設計に決めが無いので変えない点
+-  assert.deepEqual(sorted(await memos(db, 'strasse')), ['STRASSE'], 'ß と SS は同一視しない（straße は strasse に当たらない）');
+-  assert.deepEqual(sorted(await memos(db, 'straße')), ['straße']);
+-  assert.deepEqual(sorted(await memos(db, 'cafe')), ['cafe'], 'アクセントは同一視しない');
+-  assert.deepEqual(sorted(await memos(db, 'café')), ['Café']);
++  // ß と SS・記号の有無は同じ物（H-X82 ④）
++  assert.deepEqual(sorted(await memos(db, 'strasse')), sorted(['STRASSE', 'straße']));
++  assert.deepEqual(sorted(await memos(db, 'straße')), sorted(['STRASSE', 'straße']));
++  assert.deepEqual(sorted(await memos(db, 'cafe')), sorted(['cafe', 'Café']));
++  assert.deepEqual(sorted(await memos(db, 'café')), sorted(['cafe', 'Café']));
+   // 正規化の関数そのもの
+   assert.equal(normalizeForSearch('ΟΣ'), normalizeForSearch('ΟΣΑ').slice(0, 2));
+   assert.equal(normalizeForSearch('İ'), 'i');
+@@ -344,6 +345,19 @@ test('F-5：①②の分け方が狭くならない：上限ちょうどの近
+   assert.match(S.HISTORY_MEMO_SCAN_SQL, /WHERE memo GLOB '\*\[\^ -~\]\*' /);
+ });
+ 
++/** 総当たりの側の比べ方（本体とは別の書き方）：ß は ss。記号は片方に無い時だけ同じ */
++const sz = (s) => s.replace(/ß/g, 'ss');
++const bare = (s) => sz(s).normalize('NFD').replace(/(?<=[a-z])[\u0300-\u036f]+/g, '').normalize('NFC');
++const foldedHit = (memo, n) => {
++  const m = normalizeForSearch(memo);
++  return sz(m).includes(sz(n)) || sz(m).includes(bare(n)) || (bare(n) === sz(n) && bare(m).includes(sz(n)));
++};
++/** 打ったとおりの行（新しい順）→ 畳んで当たる行（新しい順） */
++const expectedRows = (rows, n, newest) => {
++  const exact = rows.filter((r) => normalizeForSearch(r.memo).includes(n)).sort(newest);
++  return [...exact, ...rows.filter((r) => !exact.includes(r) && foldedHit(r.memo, n)).sort(newest)];
++};
++
+ test('F-総当たり：上限の近く（②が上限を超える量）でも、結果は「読んだ範囲の、正規化した部分一致」の総当たりと同じ。読んだ範囲＝②の新しい 5000 件＋それより新しい ASCII', async () => {
+   let seed = 7;
+   const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+@@ -368,8 +382,7 @@ test('F-総当たり：上限の近く（②が上限を超える量）でも、
+   let compared = 0;
+   for (const w of ['abc', 'ＡＢＣ', 'cafe', 'café', 'ΟΣ', 'οσα', 'istanbul', 'İ', 'メモ', 'note', 'ガ', '%', '_', 'old', 'x', 'abcnote', '🍷', 'zzz', 'old note', 'ab']) {
+     const n = searchNeedle(w);
+-    const expected = visible.filter((r) => normalizeForSearch(r.memo).includes(n))
+-      .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : b.id - a.id));
++    const expected = expectedRows(visible, n, (a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : b.id - a.id));
+     const got = await S.searchHistoryMemo(db, w, 50);
+     assert.deepEqual(got.rows.map((r) => r.id), expected.slice(0, 50).map((r) => r.id), `語 ${JSON.stringify(w)}`);
+     assert.equal(got.hasMore, expected.length > 50, `hasMore ${JSON.stringify(w)}`);
+@@ -411,7 +424,7 @@ test('正しさの性質：ランダムなメモと語で、結果は「正規
+   let compared = 0;
+   for (const w of needles) {
+     const n = searchNeedle(w);
+-    const expected = rows.filter((r) => n !== '' && normalizeForSearch(r.memo).includes(n)).map((r) => r.id).sort((a, b) => a - b);
++    const expected = rows.filter((r) => n !== '' && foldedHit(r.memo, n)).map((r) => r.id).sort((a, b) => a - b);
+     const got = (await S.searchHistoryMemo(db, w, 200)).rows.map((r) => r.id).sort((a, b) => a - b);
+     assert.deepEqual(got, expected, `語 ${JSON.stringify(w)}`);
+     if (expected.length > 0) compared++;
+diff --git a/src/lib/proplus/proplus-search-core.test.mjs b/src/lib/proplus/proplus-search-core.test.mjs
+index 7af1ffb..fbf0f5f 100644
+--- a/src/lib/proplus/proplus-search-core.test.mjs
++++ b/src/lib/proplus/proplus-search-core.test.mjs
+@@ -24,7 +24,7 @@ const ids = (g) => g.items.map((x) => x.id);
+ 
+ test('NFKC と大文字小文字：全角・半角・大小の違いで同じものが引ける', () => {
+   const { s } = fixture();
+-  assert.equal(Q.searchProPlus(s, 'cafe').places.total, 0, 'é と e は別（アクセントは外さない）');
++  assert.equal(Q.searchProPlus(s, 'cafe').places.total, 1, '記号の有無は同じ（H-X82 ④）');
+   assert.equal(Q.searchProPlus(s, 'cafÉ').places.total, 1, '大文字小文字を区別しない');
+   assert.equal(Q.searchProPlus(s, 'CAFE'.replace('E', 'É')).places.total, 1);
+   assert.equal(Q.searchProPlus(s, 'ｍüｌｌｅｒ').places.total, 1, '半角にした全角の語と、全角の入力');
+diff --git a/src/lib/proplus/search-screen-core.test.mjs b/src/lib/proplus/search-screen-core.test.mjs
+index 07782a6..f0074c2 100644
+--- a/src/lib/proplus/search-screen-core.test.mjs
++++ b/src/lib/proplus/search-screen-core.test.mjs
+@@ -60,7 +60,7 @@ test('NFKC：全角英数・合成済みと分解の濁点・互換文字（㌔
+   assert.deepEqual(hit('ガイド'), ['n4'], '半角カナ');
+   assert.deepEqual(hit('ｶﾞｲﾄﾞ'), ['n4']);
+   assert.deepEqual(hit('CAFÉ'), ['n5', 'n6'], '合成済み・分解したアクセント・大文字');
+-  assert.deepEqual(hit('cafe'), [], 'アクセントは外さない');
++  assert.deepEqual(hit('cafe'), ['n5', 'n6'], '記号の有無は同じ（H-X82 ④）');
+   assert.deepEqual(hit('ひらがな'), ['n7'], 'ひらがなはカタカナと同じにしない');
+   assert.deepEqual(hit('ヒラガナ'), ['n8']);
+   assert.deepEqual(hit('PLAIN'), ['n9']);
+diff --git a/src/lib/proplus/search-terms-core.test.mjs b/src/lib/proplus/search-terms-core.test.mjs
+index 3d522cd..fa9a729 100644
+--- a/src/lib/proplus/search-terms-core.test.mjs
++++ b/src/lib/proplus/search-terms-core.test.mjs
+@@ -342,13 +342,13 @@ test('同じ物の語', () => {
+   assert.equal(match('フライト', 'ja', 'ホテル'), null);
+ });
+ 
+-test('アクセントを外して比べるのは表の語だけ。phrase は変えない', () => {
+-  assert.equal(match('hotel', 'fr', 'Hôtel'), 'terms');
+-  assert.equal(match('hôtel', 'fr', 'Hotel'), 'terms');
+-  assert.equal(match('cafe', 'en', 'Café de Flore'), 'terms');
++test('記号の有無は同じ。違う記号・2 字の語は別のまま', () => {
++  assert.equal(match('hotel', 'fr', 'Hôtel'), 'phrase');
++  assert.equal(match('hôtel', 'fr', 'Hotel'), 'phrase');
++  assert.equal(match('cafe', 'en', 'Café de Flore'), 'phrase');
+   assert.equal(match('dat phong', 'vi', 'Đặt phòng'), 'terms');
+-  // 表に無い語は今のまま
+-  assert.equal(match('museo', 'es', 'muséo'), null);
++  // 打った語そのままも、記号の有無は同じ（H-X82 ④）
++  assert.equal(match('museo', 'es', 'muséo'), 'phrase');
+   assert.equal(match('Ladegerat', 'de', 'Ladegeraet'), null);
+   // 2 字の語は外さない（vé と về、où と ou）
+   assert.equal(match('vé', 'vi', 'về nhà'), null);
+diff --git a/src/lib/proplus/search-u3.test.mjs b/src/lib/proplus/search-u3.test.mjs
+index 37d7803..0dd66d9 100644
+--- a/src/lib/proplus/search-u3.test.mjs
++++ b/src/lib/proplus/search-u3.test.mjs
+@@ -546,8 +546,10 @@ function bruteHistory(rows, q, lang, limit) {
+   const parsed = T.parseSearchTerms(q, lang);
+   const sorted = [...rows].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : b.id - a.id));
+   const exact = sorted.filter((r) => Q.normalizeForSearch(r.memo).includes(needle));
+-  const rest = sorted.filter((r) => !exact.includes(r) && T.matchSearchFields([r.memo], parsed) !== null);
+-  const all = [...exact, ...rest];
++  // 畳んではじめて当たる語のままの行（`phrase` の段）は、打ったとおりの行の次
++  const folded = sorted.filter((r) => !exact.includes(r) && T.matchSearchFields([r.memo], parsed) === 'phrase');
++  const rest = sorted.filter((r) => !exact.includes(r) && !folded.includes(r) && T.matchSearchFields([r.memo], parsed) !== null);
++  const all = [...exact, ...folded, ...rest];
+   return { ids: all.slice(0, limit).map((r) => r.id), hasMore: all.length > limit };
+ }
+ 

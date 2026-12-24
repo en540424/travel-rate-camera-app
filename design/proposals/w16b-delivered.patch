@@ -1,0 +1,305 @@
+diff --git a/src/lib/proplus/notification-scheduler.ts b/src/lib/proplus/notification-scheduler.ts
+index 7912c86..ee502b3 100644
+--- a/src/lib/proplus/notification-scheduler.ts
++++ b/src/lib/proplus/notification-scheduler.ts
+@@ -28,6 +28,10 @@ export type NotificationPort = {
+   cancelAll: () => Promise<void>;
+   /** 予約中の物。`fireAt`・`sig` は予約の時の `data`（無い・形が違うことがある） */
+   listScheduled: () => Promise<{ id: string; fireAt?: unknown; sig?: unknown }[]>;
++  /** もう出ている（通知の一覧に残っている）通知 */
++  listPresented: () => Promise<{ id: string }[]>;
++  /** 出ている通知を1件消す（予約には触らない） */
++  dismiss: (id: string) => Promise<void>;
+   getPermission: () => Promise<NotificationPermission>;
+   requestPermission: () => Promise<NotificationPermission>;
+   /** 通知が押された時（閉じた状態から開いた時の分は、登録の時に1回だけ） */
+@@ -35,7 +39,12 @@ export type NotificationPort = {
+ };
+ 
+ /** 同期の材料。`data` は計画の元の状態（全部の取り消しで消したデータかを、参照で見分ける） */
+-export type NotificationFacts = { data: ProPlusStateV2; plan: (scheduled: ScheduledMap) => NotificationPlan };
++export type NotificationFacts = {
++  data: ProPlusStateV2;
++  plan: (scheduled: ScheduledMap) => NotificationPlan;
++  /** そのリマインダー（か旅行）が消されたと言い切れる時だけ true。出ている通知を消す相手はこれで決める */
++  gone?: (reminderId: string) => boolean;
++};
+ 
+ export const NOTIFICATION_ID_PREFIX = 'proplus-reminder:';
+ export const notificationId = (reminderId: string): string => `${NOTIFICATION_ID_PREFIX}${reminderId}`;
+@@ -165,6 +174,16 @@ export function createNotificationScheduler(port: NotificationPort) {
+       if (await attempt(() => cancelOne(osId))) drop(osId);
+       else complete = false;
+     }
++    // 出ている通知（題名が残る）は、予約の一覧にも対応表にも無い。出ている一覧から、消した物の分だけを消す
++    if (f.gone) {
++      const shown = await limit(() => port.listPresented()).catch(() => null);
++      if (shown === null) complete = false;
++      for (const { id } of shown ?? []) {
++        if (yielded()) return false;
++        if (!id.startsWith(NOTIFICATION_ID_PREFIX) || !f.gone(id.slice(NOTIFICATION_ID_PREFIX.length))) continue;
++        if (!(await attempt(() => limit(() => port.dismiss(id))))) complete = false;
++      }
++    }
+     for (const d of toSchedule) {
+       if (yielded()) return false;
+       const osId = notificationId(d.reminderId);
+diff --git a/src/hooks/use-notification-sync.ts b/src/hooks/use-notification-sync.ts
+index da1a8a7..b91123c 100644
+--- a/src/hooks/use-notification-sync.ts
++++ b/src/hooks/use-notification-sync.ts
+@@ -15,6 +15,7 @@ import { notificationBridge } from '@/lib/proplus/notification-bridge';
+ import type { NotificationFacts, NotificationScheduler } from '@/lib/proplus/notification-scheduler';
+ import { onNotificationSyncRequest } from '@/lib/proplus/notification-signal';
+ import { notificationPlanKind } from '@/lib/proplus/proplus-notifications-core';
++import { targetAlive } from '@/lib/proplus/proplus-reminders-core';
+ import { proPlusPlatform } from '@/lib/proplus/proplus-storage';
+ import { useProPlusStore } from '@/stores/proplus-store';
+ import { usePurchasesStore } from '@/stores/purchases-store';
+@@ -74,6 +75,20 @@ function Running({ bridge }: { bridge: NotificationScheduler }): null {
+     for (const r of now.reminders) if (!known.has(r.tripId)) ended.add(r.tripId); // DB に無い旅行
+     return {
+       data: now,
++      gone: (reminderId) => {
++        const kind = kindNow();
++        if (kind === null) return false;
++        if (kind === 'wipe') return true;
++        const s = useProPlusStore.getState();
++        // 読めていないデータは「消した」の根拠にしない（空や古い状態で、残っている物の通知を消さない）
++        if (s.loadStatus.status !== 'ok' || s.deleteIncomplete || s.saveUnknown) return false;
++        const r = s.data.reminders.find((x) => x.id === reminderId);
++        if (!r || r.deletedAt != null) return true;
++        // 対象の予定・持ち物/買い物の項目を消した。行は「対象が無い」で残るが、通知の本文は予定の名前なので、出ている分は消す
++        if (!targetAlive(s.data, r.target)) return true;
++        // 旅行の行が無い（完全削除の途中）。終了（アーカイブ）は行が在るので、ここに入らない
++        return rows !== null && s.data === now && !known.has(r.tripId);
++      },
+       plan: (scheduled) => {
+         const s = useProPlusStore.getState();
+         const kind = kindNow();
+diff --git a/design/world-data-architecture-2026-12.md b/design/world-data-architecture-2026-12.md
+index 0bcc72a..3eb7454 100644
+--- a/design/world-data-architecture-2026-12.md
++++ b/design/world-data-architecture-2026-12.md
+@@ -1537,6 +1537,7 @@ export type ProPlusStateV2 = {
+ - 番号は `proplus-reminder:<reminderId>`。同期は1本の列。**OS の中身が正**：予約の `content.data` に `fireAt` と `sig`（題名・予定の名前の短いハッシュ。文そのものは入れない）を入れ、一覧で読み返して計画する。`data` が無い・形が違う予約は予約し直す。対応表は、一覧が読めない時の控えと PX-07 の相手
+ - 済まなかった同期（`sync` が false）は、5 秒おきに 3 回まで（`NOTIFICATION_RETRY_MS`・`NOTIFICATION_RETRY_MAX`）と、背景へ移る時にやり直す。回数は、保存などの契機と前面への復帰で数え直す
+ - 旅行の完全削除は、旅行の行を消した直後に合図を出す（後の手順が止まっても、消した旅行の予約を取り消す）
++- **消した物の、もう出ている通知も消す**（題名が残るため）：同期のたびに、出ている通知のうち自分の番号で、リマインダーの行が無い・論理削除済み・対象の予定や項目が消えた（行は「対象が無い」で残る）・旅行の行が無い物だけを消す。読み込みが `ok` でない・削除の途中・保存の結果が分からない間は消さない。完了・無効・過ぎた物・終了（アーカイブ）した旅行の物は残す
+ - 削除：1件ずつの取り消しの失敗は、全部の取り消しの口が在れば握って続ける。全部の取り消しが失敗・時間切れなら削除は未完了。全部の取り消しの後は、消す前のデータから予約し直さない
+ - 未確認：閉じた状態から押して開く時の遷移（expo-router の `router.push` は待ち行列に入り、navigator の用意の前に流れると黙って捨てられる作り。実機で確かめる）
+ - 限界：全部の取り消しが返らないままなら、アプリを開き直すまで新しい予約をしない
+@@ -1572,6 +1573,8 @@ export function createNotificationPort(): NotificationPort | null {
+       await Notifications.dismissAllNotificationsAsync();
+     },
+     listScheduled: async () => (await Notifications.getAllScheduledNotificationsAsync()).map((n) => ({ id: n.identifier, fireAt: n.content.data?.fireAt, sig: n.content.data?.sig })),
++    listPresented: async () => (await Notifications.getPresentedNotificationsAsync()).map((n) => ({ id: n.request.identifier })),
++    dismiss: (id) => Notifications.dismissNotificationAsync(id),
+     getPermission: async () => permission(await Notifications.getPermissionsAsync()),
+     requestPermission: async () => {
+       await channel(); // Android 13 以降は、チャンネルが無いと確認の窓が出ない
+diff --git a/src/lib/proplus/notification-scheduler.test.mjs b/src/lib/proplus/notification-scheduler.test.mjs
+index ce6c317..86905d4 100644
+--- a/src/lib/proplus/notification-scheduler.test.mjs
++++ b/src/lib/proplus/notification-scheduler.test.mjs
+@@ -42,6 +42,8 @@ function fakePort() {
+   const held = [];
+   const permission = { value: 'granted', after: 'granted' };
+   let tap = null;
++  /** もう出ている通知の番号 */
++  const shown = new Set();
+   const run = (op, id, effect) => {
+     calls.push(id === undefined ? op : `${op} ${id}`);
+     const bad = fail[op] === true || fail[op]?.has?.(id);
+@@ -58,6 +60,8 @@ function fakePort() {
+     cancel: (id) => run('cancel', id, () => void os.delete(id)),
+     cancelAll: () => run('cancelAll', undefined, () => os.clear()),
+     listScheduled: () => run('listScheduled', undefined, () => [...os].map(([id, v]) => ({ id, ...v.data }))),
++    listPresented: () => run('listPresented', undefined, () => [...shown].map((id) => ({ id }))),
++    dismiss: (id) => run('dismiss', id, () => void shown.delete(id)),
+     getPermission: () => run('getPermission', undefined, () => permission.value),
+     requestPermission: () => run('requestPermission', undefined, () => (permission.value = permission.after)),
+     addTapListener: (cb) => {
+@@ -66,7 +70,7 @@ function fakePort() {
+     },
+   };
+   const count = (op) => calls.filter((c) => c === op || c.startsWith(`${op} `)).length;
+-  return { port, os, calls, fail, hang, held, permission, count, tap: (id) => tap?.(id) };
++  return { port, os, shown, calls, fail, hang, held, permission, count, tap: (id) => tap?.(id) };
+ }
+ 
+ const at = (days) => {
+@@ -681,3 +685,41 @@ test('予約の待ちの間に削除の口が来たら、対応表は書かな
+   await removal;
+   assert.deepEqual([await running, await waiting, reads, w.env.kvStore.has(KEY)], [false, false, 1, false]);
+ });
++
++test('出ている通知：消した物の分だけを消す。ほかの通知・他の番号は残す。gone が無い材料では一覧も読まない', async (t) => {
++  const w = await world(t);
++  const a = await w.add(1);
++  const b = await w.add(2);
++  for (const id of [osId(a), osId(b), 'other-app-thing', 'x']) w.shown.add(id);
++  await w.sync();
++  assert.equal(w.count('listPresented'), 0);
++  const asked = [];
++  const facts = async () => ({ ...(await w.facts()), gone: (id) => (asked.push(id), id === a) });
++  await w.sync(facts);
++  assert.deepEqual([...w.shown], [osId(b), 'other-app-thing', 'x']);
++  assert.deepEqual(asked, [a, b]); // 自分の番号でない物は聞きもしない
++  assert.equal(w.os.has(osId(b)), true); // 予約には触らない
++});
++
++test('出ている通知：一覧が読めない・消せない時は「済んでいない」。予約の同期は進む', async (t) => {
++  const w = await world(t);
++  const a = await w.add(1);
++  w.shown.add(osId('old'));
++  const facts = async () => ({ ...(await w.facts()), gone: (id) => id === 'old' });
++  for (const op of ['listPresented', 'dismiss']) {
++    w.fail[op] = true;
++    w.os.clear();
++    assert.equal(await w.scheduler.sync(w.env.kv, facts), false, op);
++    assert.equal(w.os.has(osId(a)), true, op);
++    delete w.fail[op];
++  }
++  assert.equal(await w.scheduler.sync(w.env.kv, facts), true);
++  assert.equal(w.shown.size, 0);
++});
++
++test('出ている通知：計画が keep の時は触らない', async (t) => {
++  const w = await world(t);
++  w.shown.add(osId('old'));
++  await w.sync(async () => ({ data: w.engine.getState().data, plan: () => ({ kind: 'keep' }), gone: () => true }));
++  assert.equal(w.count('listPresented') + w.count('dismiss'), 0);
++});
+diff --git a/src/hooks/use-notification-sync.test.mjs b/src/hooks/use-notification-sync.test.mjs
+index 9ec9659..0c8df60 100644
+--- a/src/hooks/use-notification-sync.test.mjs
++++ b/src/hooks/use-notification-sync.test.mjs
+@@ -12,6 +12,9 @@ import { h, host, load, render, require } from '../../tools/test-helpers/mini-re
+ register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
+ const Signal = await import('../lib/proplus/notification-signal.ts');
+ const Plan = await import('../lib/proplus/proplus-notifications-core.ts');
++const Fx = await import('../lib/proplus/proplus-v2-fixtures.mjs');
++const Assist = await import('../lib/proplus/assist-apply-core.ts');
++const Import = await import('../lib/proplus/import-core.ts');
+ const DeepLink = await import('../lib/deep-link-core.ts');
+ const { create } = require('zustand');
+ 
+@@ -108,6 +111,7 @@ async function world(t, { bridge: present = true, access = 'full', storeAccess =
+     '@/lib/proplus/notification-bridge': { notificationBridge: () => (present ? bridge : null) },
+     '@/lib/proplus/notification-signal': Signal,
+     '@/lib/proplus/proplus-notifications-core': Plan,
++    '@/lib/proplus/proplus-reminders-core': Fx.Reminders,
+     '@/lib/proplus/proplus-storage': { proPlusPlatform: { kv: {} } },
+     '@/stores/proplus-store': { useProPlusStore: proplus },
+     '@/stores/purchases-store': { usePurchasesStore: purchases },
+@@ -494,3 +498,96 @@ test('旅行の終了・再開は、書いた直後に合図を出す（動か
+   assert.deepEqual(await trips.restoreTrip(1), { blocked: false });
+   assert.deepEqual(log, ['archive', 'signal', 'restore', 'signal']);
+ });
++
++test('出ている通知を消してよいのは、消した物だけ。終了した旅行・完了の物は残す。読めていない時は消さない', async (t) => {
++  const w = await world(t);
++  const row = (id, tripId, over = {}) => ({ id, tripId, deletedAt: null, target: { type: 'none' }, ...over });
++  const data = { reminders: [row('live', 1), row('ended', 2), row('done', 1, { doneAt: 'x' }), row('off', 1, { enabled: false }), row('deleted', 1, { deletedAt: 'x' }), row('orphan', 9)] };
++  await w.view.act(() => w.proplus.setState({ data }));
++  await w.tick();
++  const ids = [...data.reminders.map((r) => r.id), 'purged'];
++  const goneNow = async () => {
++    const f = await w.facts();
++    return f === null ? [] : ids.filter((id) => f.gone(id));
++  };
++  assert.deepEqual(await goneNow(), ['deleted', 'orphan', 'purged']);
++  const f = await w.facts();
++  for (const state of [{ saveUnknown: true }, { deleteIncomplete: true }, { loadStatus: { status: 'blocked', reason: 'read_error' } }, { loadStatus: { status: 'loading' } }]) {
++    await w.view.act(() => w.proplus.setState(state));
++    assert.deepEqual(ids.filter((id) => f.gone(id)), [], JSON.stringify(state));
++    await w.view.act(() => w.proplus.setState({ saveUnknown: false, deleteIncomplete: false, loadStatus: { status: 'ok' } }));
++  }
++  // データが読み直された後は、古い旅行の一覧で「旅行が無い」と言わない
++  await w.view.act(() => w.proplus.setState({ data: { ...data } }));
++  assert.deepEqual(ids.filter((id) => f.gone(id)), ['deleted', 'purged']);
++  // full でない時は旅行を読まない：行で分かる物だけ
++  await w.view.act(() => {
++    w.rights.setState({ access: 'read_only' });
++    w.proplus.setState({ access: 'read_only' });
++  });
++  assert.deepEqual(await goneNow(), ['deleted', 'purged']);
++  // full でない時は計画が blocked でも「全部取り消す」側へ来る。空のデータで「消した」と言わない
++  for (const state of [{ saveUnknown: true }, { deleteIncomplete: true }, { loadStatus: { status: 'blocked', reason: 'read_error' } }]) {
++    await w.view.act(() => w.proplus.setState(state));
++    assert.deepEqual(await goneNow(), [], JSON.stringify(state));
++    await w.view.act(() => w.proplus.setState({ saveUnknown: false, deleteIncomplete: false, loadStatus: { status: 'ok' } }));
++  }
++  // full で、ファイルが無いと確かめた時：残っている物は1つも無い
++  await w.view.act(() => {
++    w.rights.setState({ access: 'full' });
++    w.proplus.setState({ access: 'full', loadStatus: { status: 'empty' }, data: { reminders: [] } });
++  });
++  assert.deepEqual(await goneNow(), ids);
++});
++
++test('予定・項目を消すと、それに付いたリマインダー（行は残る）の出ている通知だけを消す。取り消し・取り込みで番号が変わらない物は残す', async (t) => {
++  const w = await world(t);
++  const c = { ...Fx.clock('2026-12-10T00:00:00.000Z'), t: (k) => k };
++  const must = (r) => (assert.equal(r.ok, true, JSON.stringify(r.issues ?? r.errors)), r);
++  const meta = { createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', deletedAt: null };
++  const event = (id) => ({ id, tripId: 1, kind: 'meal', title: id, startsLocal: '2026-12-29T10:00', endsLocal: null, tz: 'Europe/Paris', allDay: false, placeId: null, memo: '', ...meta });
++  let s = { ...Fx.V2.EMPTY_PROPLUS_STATE_V2, events: [event('e1'), event('e2')] };
++  const item = (title) => {
++    const r = must(Fx.Lists.addListItem(s, { listKind: 'packing', tripId: 1, title, category: 'other' }, c));
++    s = r.state;
++    return r.value.id;
++  };
++  const [i1, i2] = [item('a'), item('b')];
++  const ids = {};
++  for (const [name, target] of [['e1', { type: 'event', eventId: 'e1' }], ['e1done', { type: 'event', eventId: 'e1' }], ['e2', { type: 'event', eventId: 'e2' }], ['i1', { type: 'listItem', listItemId: i1 }], ['i2', { type: 'listItem', listItemId: i2 }], ['none', { type: 'none' }]]) {
++    const r = must(Fx.Reminders.addReminder(s, { tripId: 1, target, title: name, trigger: { kind: 'absolute', atLocal: '2026-12-28T09:00', tz: 'Asia/Tokyo' } }, c));
++    s = r.state;
++    ids[name] = r.value.id;
++  }
++  s = { ...s, reminders: s.reminders.map((r) => (r.id === ids.e1done ? { ...r, doneAt: '2026-12-10T00:00:00.000Z' } : r)) };
++  const gone = async (data) => {
++    await w.view.act(() => w.proplus.setState({ data }));
++    await w.tick();
++    const f = await w.facts();
++    return Object.keys(ids).filter((name) => f.gone(ids[name]));
++  };
++  assert.deepEqual(await gone(s), []);
++
++  // 相談の案：予定を動かして取り消す（番号は変わらない）。足した項目の取り消しは、ほかの通知に関わらない
++  const draft = (change) => ({ key: JSON.stringify(change), selected: true, reason: 'r', change });
++  const drafts = [draft({ kind: 'move_event', eventId: 'e1', before: { startsLocal: 'x', endsLocal: null }, after: { startsLocal: '2026-12-29T14:00', endsLocal: null }, baseUpdatedAt: meta.updatedAt }), draft({ kind: 'add_item', title: 'c', category: 'other' })];
++  const applied = must(Assist.buildAssistApplyOp({ tripId: 1, drafts, tripRange: undefined, saved: new Map() })(s, c));
++  assert.deepEqual(await gone(applied.state), []);
++  const undone = must(Assist.buildAssistUndoOp(applied.value, new Map())(applied.state, c));
++  assert.equal(undone.value.undone, 2);
++  assert.deepEqual(await gone(undone.state), []);
++
++  // 取り込み：足すだけで、今ある予定の番号は変わらない
++  const imported = must(Import.buildImportOp({ tripId: 1, tripRange: undefined, drafts: [{ key: 'k', selected: true, place: { mode: 'none' }, event: { title: 'new', kind: 'other', allDay: true, date: '2026-12-29', endDate: '', time: '', endTime: '', tz: 'Europe/Paris', endsTz: '', placeId: null, memo: '' }, flags: [], lines: null }] })(s, c));
++  assert.equal(imported.value.events, 1);
++  assert.deepEqual(await gone(imported.state), []);
++
++  // 予定を消す：その予定に付いた物だけ（完了した物も。行は残る）
++  const noEvent = must(Fx.V2.deleteEventV2(s, 'e1', c)).state;
++  assert.equal(noEvent.reminders.filter((r) => r.deletedAt === null).length, 6);
++  assert.deepEqual(await gone(noEvent), ['e1', 'e1done']);
++  // 同じ中身の予定を作り直しても番号は別（置き換え）：古い予定の通知は消えたまま、ほかは残る
++  assert.deepEqual(await gone({ ...noEvent, events: [...noEvent.events, event('e1-again')] }), ['e1', 'e1done']);
++  // 持ち物の項目を消す
++  assert.deepEqual(await gone(must(Fx.Lists.deleteListItem(s, i1, c)).state), ['i1']);
++});
+diff --git a/src/lib/proplus/proplus-reminders-core.ts b/src/lib/proplus/proplus-reminders-core.ts
+index dd32d42..b4f26ec 100644
+--- a/src/lib/proplus/proplus-reminders-core.ts
++++ b/src/lib/proplus/proplus-reminders-core.ts
+@@ -120,7 +120,7 @@ export function deleteReminder(s: ProPlusStateV2, id: string, clock: Clock): V2R
+ }
+ 
+ /** 対象（予定・持ち物/買い物の項目）が生きているか。対象なし（`none`）は常に真 */
+-function targetAlive(s: Pick<ProPlusStateV2, 'events' | 'listItems'>, t: ReminderTarget): boolean {
++export function targetAlive(s: Pick<ProPlusStateV2, 'events' | 'listItems'>, t: ReminderTarget): boolean {
+   if (t.type === 'event') return s.events.some((e) => e.id === t.eventId && isLive(e));
+   if (t.type === 'listItem') return (s.listItems ?? []).some((i) => i.id === t.listItemId && isLive(i));
+   return true;

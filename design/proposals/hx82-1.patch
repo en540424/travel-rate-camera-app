@@ -1,0 +1,273 @@
+diff --git a/src/app/proplus/attachments.tsx b/src/app/proplus/attachments.tsx
+index 0f06586..9be63fd 100644
+--- a/src/app/proplus/attachments.tsx
++++ b/src/app/proplus/attachments.tsx
+@@ -35,7 +35,7 @@ export default function AttachmentsScreen() {
+   const t = useT();
+   const access = useProPlusAccess();
+   const { tripId: tripParam, owner: ownerParam } = useLocalSearchParams<{ tripId?: string | string[]; owner?: string | string[] }>();
+-  const { data, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();
++  const { data, loadStatus, deleteIncomplete, saveUnknown, source } = useProPlusData();
+   const activeTrip = useTripStore((s) => s.activeTrip);
+   const activeTripId = activeTrip?.id ?? null;
+   // 経路の引数 tripId（H-X25 5-B）：一覧に出す旅行はその旅行が先。形が違えば旅行なし（使用中の旅行へ落とさない）。旅行の行は読むだけ
+@@ -108,6 +108,8 @@ export default function AttachmentsScreen() {
+       <AccessNotice access={access} />
+       {screen.notice !== null && <Notice tone="danger">{t(ATTACHMENT_WRITE_NOTICE_KEYS[screen.notice])}</Notice>}
+       {banner !== null && <Notice>{t(banner.key, banner.params)}</Notice>}
++      {/* 本体が無く控え（`.bak`）から読んだ時だけ（H-X82 ①）。`.tmp` は確かめ済みの最新・版 1 は移行なので出さない */}
++      {source === 'v2_bak' && <Notice tone="danger">{t('proplus.attachments.restored')}</Notice>}
+       {view.subtitle === null && opened.name !== null && <ThemedText style={pp.muted}>{t('proplus.attachments.subtitle', { name: opened.name })}</ThemedText>}
+       {view.subtitle !== null && <ThemedText style={pp.muted}>{t(view.subtitle.key, view.subtitle.params)}</ThemedText>}
+       {view.showAdd && (
+diff --git a/src/lib/proplus/attachments-restored.test.mjs b/src/lib/proplus/attachments-restored.test.mjs
+new file mode 100644
+index 0000000..882c638
+--- /dev/null
++++ b/src/lib/proplus/attachments-restored.test.mjs
+@@ -0,0 +1,67 @@
++/**
++ * H-X82 ①：Pro+ のデータを控え（`.bak`）から読んだ時だけ、添付の一覧で知らせる。画面は本物のソースで描き、読み込みは本物の `readProPlusStateV2`。
++ */
++import assert from 'node:assert/strict';
++import { register } from 'node:module';
++import { test } from 'node:test';
++
++import { h, host, load, render } from '../../../tools/test-helpers/mini-render.mjs';
++import { createFakeEnv } from './proplus-fake-io.mjs';
++
++globalThis.__DEV__ = false;
++register('./ts-resolve-hook.mjs', import.meta.url);
++
++const REAL = {};
++for (const spec of ['@/lib/proplus/attachment-owner-core', '@/lib/proplus/attachments-screen-core', '@/lib/proplus/opened-trip-core', '@/lib/proplus/screen-flow-core']) {
++  REAL[spec] = await import(new URL(`../../${spec.slice(2)}.ts`, import.meta.url));
++}
++const C = await import('./proplus-storage-core.ts');
++const { EMPTY_PROPLUS_STATE_V2 } = await import('./proplus-v2-core.ts');
++const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
++const { createTranslator, APP_LANGUAGES } = await import('../../i18n/i18n-core.ts');
++const L = C.makeNativeLayout('file:///d/');
++
++async function shown(source, lang = 'ja') {
++  const t = createTranslator(DICTIONARIES, lang);
++  const store = { data: EMPTY_PROPLUS_STATE_V2, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, source };
++  const screen = load('app/proplus/attachments.tsx', {
++    'expo-router': { router: { push() {} }, useLocalSearchParams: () => ({}) },
++    'react-native': { ScrollView: host('scroll'), View: host('view') },
++    '@/components/proplus/no-trip-guide': { NoTripGuide: host('guide') },
++    '@/components/proplus/proplus-ui': { AccessNotice: () => null, joinSubParts: () => '', Notice: ({ children }) => h('notice', null, `[${children}]`), pp: {}, Row: host('row') },
++    '@/components/themed-text': { ThemedText: host('text') },
++    '@/components/ui/EmptyState': { EmptyState: () => null },
++    '@/components/ui/PrimaryButton': { PrimaryButton: () => null },
++    '@/components/ui/SectionCard': { SectionCard: host('card') },
++    '@/hooks/use-opened-trip': { useOpenedTrip: () => undefined },
++    '@/hooks/use-proplus': { useProPlusAccess: () => 'full', useProPlusData: () => store },
++    '@/i18n': { useT: () => t },
++    ...REAL,
++    '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: { id: 7, name: 'x', ended_at: null } }) },
++    '@/utils/format': { formatDisplayNumberText: String },
++  }).default;
++  const view = await render(h(screen));
++  const text = view.text();
++  await view.unmount();
++  return text.includes(`[${t('proplus.attachments.restored')}]`);
++}
++
++test('控えから読んだ時だけ知らせる（13 の表示言語）', async () => {
++  for (const lang of APP_LANGUAGES) assert.equal(await shown('v2_bak', lang), true, lang);
++  for (const source of ['v2', 'v2_tmp', 'v1', null]) assert.equal(await shown(source), false, String(source));
++});
++
++test('「控えから読んだ」になるのは、本体が無くて `.bak` だけが読める時（本体が壊れている時は読めない扱い）', async () => {
++  const env = createFakeEnv();
++  await C.saveProPlusStateV2(env.io, L, EMPTY_PROPLUS_STATE_V2);
++  await C.saveProPlusStateV2(env.io, L, EMPTY_PROPLUS_STATE_V2);
++  const source = async () => {
++    const r = await C.readProPlusStateV2(env.io, L);
++    return r.status === 'ok' ? r.source : r.status;
++  };
++  assert.equal(await source(), 'v2');
++  env.files.set(L.v2.main, { text: '{broken', mtimeMs: 0 });
++  assert.equal(await source(), 'blocked');
++  env.files.delete(L.v2.main);
++  assert.equal(await source(), 'v2_bak');
++});
+diff --git a/src/lib/proplus/proplus-static-sources.mjs b/src/lib/proplus/proplus-static-sources.mjs
+index 70448e1..2856cb4 100644
+--- a/src/lib/proplus/proplus-static-sources.mjs
++++ b/src/lib/proplus/proplus-static-sources.mjs
+@@ -128,7 +128,7 @@ function splitFirstArg(inner) {
+ /** 別名（`as`）を許さない import 元：Pro+ の権利・データ・store・操作の流れ（どれも名前で静的な規則が掛かる） */
+ const GUARDED_IMPORT = /(?:^|\/)(?:hooks\/use-proplus[\w-]*|stores\/[\w-]+|hooks\/use-apply-flow)$/;
+ 
+-const ALLOWED_DATA_FIELDS = new Set(['data', 'loadStatus', 'deleteIncomplete', 'saveUnknown']);
++const ALLOWED_DATA_FIELDS = new Set(['data', 'loadStatus', 'deleteIncomplete', 'saveUnknown', 'source']);
+ const ALLOWED_RUN_OPTIONS = new Set(['leaveOnSuccess', 'intent', 'requireTripId', 'sharedItemId', 'sharedLink']);
+ 
+ /**
+@@ -147,7 +147,7 @@ const FALLBACK_ARG = /^\s*\{\s*fallback\s*:\s*(?:\{\s*pathname\s*:\s*'[^']+'\s*,
+  * - `access`：`const access = useProPlusAccess();` の形だけ（別名・複数の取り方・`access` の比較・分岐は不可。`accessMisuse` を含む）
+  * - `store`：`useProPlusStore`・`@/stores/proplus-store` を使わない（store の `apply`・`access` を直接読まない）
+  * - `apply`：`apply` を持たない（保存は `flow.run(buildXxxOp(...))` だけ。`useProPlusData()` から `apply` を取り出さない）
+- * - `dataHook`：`useProPlusData()` の取り出しは `data`・`loadStatus`・`deleteIncomplete`・`saveUnknown` だけ（名前を変えない）
++ * - `dataHook`：`useProPlusData()` の取り出しは `data`・`loadStatus`・`deleteIncomplete`・`saveUnknown`・`source`（読み込みの出所。読むだけ）だけ（名前を変えない）
+  * - `data`：`data` は `data.<欄>`（さらに続けない）か `state: data` の形だけ。作り直す・別の名前へ移す・加工しない（他の旅行の項目を混ぜない）
+  * - `result`：`.ok` を読まない・`.then(`・`await`・`async` を使わない（`flow.run` は何も返さない）
+  * - `handlers`：`onLeave`・`onStay`・`onStart`・`onBusy`・`onErrors`・`isFocused`・`precheck` を画面で渡さない（離れる動き・後始末は flow が持つ）
+diff --git a/src/i18n/dict/ja.ts b/src/i18n/dict/ja.ts
+index ea47a15..cb14da6 100644
+--- a/src/i18n/dict/ja.ts
++++ b/src/i18n/dict/ja.ts
+@@ -1959,6 +1959,7 @@ export const ja = {
+   'proplus.attachments.empty.body': '旅行の画像や、予約ページなどのURLを保存できます。',
+   'proplus.attachments.empty.readOnly': 'この旅行の添付はありません。',
+   'proplus.attachments.empty.readOnlyOwner': 'この項目の添付はありません。',
++  'proplus.attachments.restored': '前の控えから戻しました。最後の変更と、その後に付けた添付が無いことがあります。',
+   'proplus.attachments.limit.count': '旅行に直接付けた添付は上限（{max}件）に達しています。追加するには、旅行に直接付けた添付のどれかを削除してください。',
+   'proplus.attachments.limit.total': 'この旅行の添付の合計が上限（{maxMb}MB）に達しています。追加するには、どれかを削除してください。',
+   'proplus.attachments.limit.countOwner': 'この項目の添付は上限（{max}件）に達しています。追加するには、どれかを削除してください。',
+diff --git a/src/i18n/dict/en.ts b/src/i18n/dict/en.ts
+index f5c1dba..351ab27 100644
+--- a/src/i18n/dict/en.ts
++++ b/src/i18n/dict/en.ts
+@@ -1959,6 +1959,7 @@ export const en: Record<MessageKey, DictValue> = {
+   'proplus.attachments.empty.body': 'Save images from your trip and URLs such as booking pages.',
+   'proplus.attachments.empty.readOnly': 'This trip has no attachments.',
+   'proplus.attachments.empty.readOnlyOwner': 'This item has no attachments.',
++  'proplus.attachments.restored': 'Restored from an earlier copy. The last change, and attachments added after it, may be missing.',
+   'proplus.attachments.limit.count': 'You’ve reached the limit ({max}) for attachments added directly to this trip. Delete one of them to add another.',
+   'proplus.attachments.limit.total': 'The attachments for this trip have reached the total size limit ({maxMb} MB). Delete one to add another.',
+   'proplus.attachments.limit.countOwner': 'This item has reached the attachment limit ({max}). Delete one to add another.',
+diff --git a/src/i18n/dict/zh-Hans.ts b/src/i18n/dict/zh-Hans.ts
+index cdae459..f7a08c7 100644
+--- a/src/i18n/dict/zh-Hans.ts
++++ b/src/i18n/dict/zh-Hans.ts
+@@ -1956,6 +1956,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
+   'proplus.attachments.empty.body': '可以保存旅行中的图片，以及预订页面等的 URL。',
+   'proplus.attachments.empty.readOnly': '这个旅行没有附件。',
+   'proplus.attachments.empty.readOnlyOwner': '这个项目没有附件。',
++  'proplus.attachments.restored': '已从之前的副本恢复。最后一次更改以及之后添加的附件可能缺失。',
+   'proplus.attachments.limit.count': '直接添加到旅行的附件已达上限（{max} 个）。要添加新附件，请先删除一个直接添加到旅行的附件。',
+   'proplus.attachments.limit.total': '这个旅行的附件合计大小已达上限（{maxMb} MB）。要添加新附件，请先删除一个。',
+   'proplus.attachments.limit.countOwner': '这个项目的附件已达上限（{max} 个）。要添加新附件，请先删除一个。',
+diff --git a/src/i18n/dict/zh-Hant.ts b/src/i18n/dict/zh-Hant.ts
+index cd1deb9..fa9854d 100644
+--- a/src/i18n/dict/zh-Hant.ts
++++ b/src/i18n/dict/zh-Hant.ts
+@@ -1956,6 +1956,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
+   'proplus.attachments.empty.body': '可以儲存旅行中的圖片，以及訂位頁面等的 URL。',
+   'proplus.attachments.empty.readOnly': '這個旅行沒有附件。',
+   'proplus.attachments.empty.readOnlyOwner': '這個項目沒有附件。',
++  'proplus.attachments.restored': '已從先前的副本還原。最後一次變更以及之後新增的附件可能遺失。',
+   'proplus.attachments.limit.count': '直接加到旅行的附件已達上限（{max} 個）。要新增附件，請先刪除其中一個直接加到旅行的附件。',
+   'proplus.attachments.limit.total': '這個旅行的附件合計大小已達上限（{maxMb} MB）。要新增附件，請先刪除其中一個。',
+   'proplus.attachments.limit.countOwner': '這個項目的附件已達上限（{max} 個）。要新增附件，請先刪除其中一個。',
+diff --git a/src/i18n/dict/ko.ts b/src/i18n/dict/ko.ts
+index 0c3ab51..6555edf 100644
+--- a/src/i18n/dict/ko.ts
++++ b/src/i18n/dict/ko.ts
+@@ -1956,6 +1956,7 @@ export const ko: Record<MessageKey, DictValue> = {
+   'proplus.attachments.empty.body': '여행 중 이미지와 예약 페이지 등의 URL을 저장할 수 있습니다.',
+   'proplus.attachments.empty.readOnly': '이 여행에는 첨부 파일이 없습니다.',
+   'proplus.attachments.empty.readOnlyOwner': '이 항목에는 첨부 파일이 없습니다.',
++  'proplus.attachments.restored': '이전 사본에서 복구했습니다. 마지막 변경 내용과 그 이후에 추가한 첨부 파일이 없을 수 있습니다.',
+   'proplus.attachments.limit.count': '여행에 직접 추가한 첨부 파일이 한도({max}개)에 도달했습니다. 추가하려면 여행에 직접 추가한 첨부 파일 중 하나를 삭제해 주세요.',
+   'proplus.attachments.limit.total': '이 여행의 첨부 파일 합계가 한도({maxMb}MB)에 도달했습니다. 추가하려면 하나를 삭제해 주세요.',
+   'proplus.attachments.limit.countOwner': '이 항목의 첨부 파일이 한도({max}개)에 도달했습니다. 추가하려면 하나를 삭제해 주세요.',
+diff --git a/src/i18n/dict/fr.ts b/src/i18n/dict/fr.ts
+index 746d419..c6d96b4 100644
+--- a/src/i18n/dict/fr.ts
++++ b/src/i18n/dict/fr.ts
+@@ -1956,6 +1956,7 @@ export const fr: Record<MessageKey, DictValue> = {
+   'proplus.attachments.empty.body': 'Enregistrez des images de votre voyage et des URL, comme des pages de réservation.',
+   'proplus.attachments.empty.readOnly': 'Ce voyage n’a aucune pièce jointe.',
+   'proplus.attachments.empty.readOnlyOwner': 'Cet élément n’a aucune pièce jointe.',
++  'proplus.attachments.restored': 'Rétabli à partir d’une copie antérieure. La dernière modification et les pièces jointes ajoutées ensuite peuvent manquer.',
+   'proplus.attachments.limit.count': 'Vous avez atteint la limite de pièces jointes ajoutées directement au voyage ({max}). Supprimez-en une pour en ajouter.',
+   'proplus.attachments.limit.total': 'Le total des pièces jointes de ce voyage a atteint la limite ({maxMb} Mo). Supprimez-en une pour en ajouter.',
+   'proplus.attachments.limit.countOwner': 'Cet élément a atteint la limite de pièces jointes ({max}). Supprimez-en une pour en ajouter.',
+diff --git a/src/i18n/dict/es.ts b/src/i18n/dict/es.ts
+index a5460d2..69cfe36 100644
+--- a/src/i18n/dict/es.ts
++++ b/src/i18n/dict/es.ts
+@@ -1959,6 +1959,7 @@ export const es: Record<MessageKey, DictValue> = {
+   'proplus.attachments.empty.body': 'Guarda imágenes de tu viaje y URL, como páginas de reserva.',
+   'proplus.attachments.empty.readOnly': 'Este viaje no tiene archivos adjuntos.',
+   'proplus.attachments.empty.readOnlyOwner': 'Este elemento no tiene archivos adjuntos.',
++  'proplus.attachments.restored': 'Se ha recuperado de una copia anterior. Puede que falten el último cambio y los archivos adjuntos añadidos después.',
+   'proplus.attachments.limit.count': 'Alcanzaste el límite de archivos adjuntos agregados directamente al viaje ({max}). Elimina uno de ellos para agregar otro.',
+   'proplus.attachments.limit.total': 'Los archivos adjuntos de este viaje alcanzaron el límite de tamaño total ({maxMb} MB). Elimina uno para agregar otro.',
+   'proplus.attachments.limit.countOwner': 'Este elemento alcanzó el límite de archivos adjuntos ({max}). Elimina uno para agregar otro.',
+diff --git a/src/i18n/dict/de.ts b/src/i18n/dict/de.ts
+index ec5fefa..3214005 100644
+--- a/src/i18n/dict/de.ts
++++ b/src/i18n/dict/de.ts
+@@ -1956,6 +1956,7 @@ export const de: Record<MessageKey, DictValue> = {
+   'proplus.attachments.empty.body': 'Speichere Bilder deiner Reise und URLs, etwa von Buchungsseiten.',
+   'proplus.attachments.empty.readOnly': 'Für diese Reise gibt es keine Anhänge.',
+   'proplus.attachments.empty.readOnlyOwner': 'Für diesen Eintrag gibt es keine Anhänge.',
++  'proplus.attachments.restored': 'Aus einer früheren Kopie wiederhergestellt. Die letzte Änderung und danach hinzugefügte Anhänge fehlen möglicherweise.',
+   'proplus.attachments.limit.count': 'Das Limit für Anhänge, die direkt zur Reise hinzugefügt wurden, ist erreicht ({max}). Lösche einen davon, um weitere hinzuzufügen.',
+   'proplus.attachments.limit.total': 'Die Summe der Dateigrößen aller Anhänge dieser Reise hat das Limit ({maxMb} MB) erreicht. Lösche einen Anhang, um weitere hinzuzufügen.',
+   'proplus.attachments.limit.countOwner': 'Dieser Eintrag hat das Limit für Anhänge erreicht ({max}). Lösche einen Anhang, um weitere hinzuzufügen.',
+diff --git a/src/i18n/dict/it.ts b/src/i18n/dict/it.ts
+index 3965a2e..015d0b5 100644
+--- a/src/i18n/dict/it.ts
++++ b/src/i18n/dict/it.ts
+@@ -1959,6 +1959,7 @@ export const it: Record<MessageKey, DictValue> = {
+   'proplus.attachments.empty.body': 'Salva le immagini del viaggio e gli URL, come le pagine di prenotazione.',
+   'proplus.attachments.empty.readOnly': 'Questo viaggio non ha allegati.',
+   'proplus.attachments.empty.readOnlyOwner': 'Questa voce non ha allegati.',
++  'proplus.attachments.restored': 'Recuperato da una copia precedente. L’ultima modifica e gli allegati aggiunti dopo potrebbero mancare.',
+   'proplus.attachments.limit.count': 'Hai raggiunto il limite di allegati aggiunti direttamente al viaggio ({max}). Elimina uno di questi per aggiungerne altri.',
+   'proplus.attachments.limit.total': 'Il totale degli allegati di questo viaggio ha raggiunto il limite ({maxMb} MB). Elimina un allegato per aggiungerne altri.',
+   'proplus.attachments.limit.countOwner': 'Questa voce ha raggiunto il limite di allegati ({max}). Elimina un allegato per aggiungerne altri.',
+diff --git a/src/i18n/dict/pt.ts b/src/i18n/dict/pt.ts
+index b0b1d01..8ffc71b 100644
+--- a/src/i18n/dict/pt.ts
++++ b/src/i18n/dict/pt.ts
+@@ -1956,6 +1956,7 @@ export const pt: Record<MessageKey, DictValue> = {
+   'proplus.attachments.empty.body': 'Salve imagens da viagem e URLs, como páginas de reserva.',
+   'proplus.attachments.empty.readOnly': 'Esta viagem não tem anexos.',
+   'proplus.attachments.empty.readOnlyOwner': 'Este item não tem anexos.',
++  'proplus.attachments.restored': 'Recuperado de uma cópia anterior. A última alteração e os anexos adicionados depois podem estar faltando.',
+   'proplus.attachments.limit.count': 'Você atingiu o limite de anexos adicionados diretamente à viagem ({max}). Apague um deles para adicionar outro.',
+   'proplus.attachments.limit.total': 'Os anexos desta viagem atingiram o limite de tamanho total ({maxMb} MB). Apague um para adicionar outro.',
+   'proplus.attachments.limit.countOwner': 'Este item atingiu o limite de anexos ({max}). Apague um para adicionar outro.',
+diff --git a/src/i18n/dict/th.ts b/src/i18n/dict/th.ts
+index 4004c4f..a80d1b1 100644
+--- a/src/i18n/dict/th.ts
++++ b/src/i18n/dict/th.ts
+@@ -1956,6 +1956,7 @@ export const th: Record<MessageKey, DictValue> = {
+   'proplus.attachments.empty.body': 'บันทึกรูปภาพของทริปและ URL เช่นหน้าจองได้',
+   'proplus.attachments.empty.readOnly': 'ทริปนี้ไม่มีไฟล์แนบ',
+   'proplus.attachments.empty.readOnlyOwner': 'รายการนี้ไม่มีไฟล์แนบ',
++  'proplus.attachments.restored': 'กู้คืนจากสำเนาก่อนหน้าแล้ว การเปลี่ยนแปลงล่าสุดและไฟล์แนบที่เพิ่มหลังจากนั้นอาจหายไป',
+   'proplus.attachments.limit.count': 'ไฟล์แนบที่เพิ่มเข้าทริปโดยตรงถึงขีดจำกัด ({max} รายการ) แล้ว ลบสักรายการในกลุ่มนั้นเพื่อเพิ่มใหม่',
+   'proplus.attachments.limit.total': 'ขนาดรวมของไฟล์แนบในทริปนี้ถึงขีดจำกัด ({maxMb} MB) แล้ว ลบไฟล์แนบสักรายการเพื่อเพิ่มใหม่',
+   'proplus.attachments.limit.countOwner': 'ไฟล์แนบของรายการนี้ถึงขีดจำกัด ({max} รายการ) แล้ว ลบไฟล์แนบสักรายการเพื่อเพิ่มใหม่',
+diff --git a/src/i18n/dict/vi.ts b/src/i18n/dict/vi.ts
+index 73a24e3..54fd635 100644
+--- a/src/i18n/dict/vi.ts
++++ b/src/i18n/dict/vi.ts
+@@ -1958,6 +1958,7 @@ export const vi: Record<MessageKey, DictValue> = {
+   'proplus.attachments.empty.body': 'Lưu ảnh của chuyến đi và URL như trang đặt chỗ.',
+   'proplus.attachments.empty.readOnly': 'Chuyến đi này không có tệp đính kèm.',
+   'proplus.attachments.empty.readOnlyOwner': 'Mục này không có tệp đính kèm.',
++  'proplus.attachments.restored': 'Đã khôi phục từ bản sao trước đó. Thay đổi cuối cùng và các tệp đính kèm thêm sau đó có thể bị thiếu.',
+   'proplus.attachments.limit.count': 'Bạn đã đạt giới hạn tệp đính kèm thêm trực tiếp vào chuyến đi ({max}). Hãy xóa một trong số đó để thêm tệp khác.',
+   'proplus.attachments.limit.total': 'Tổng dung lượng tệp đính kèm của chuyến đi này đã đạt giới hạn ({maxMb} MB). Hãy xóa một tệp để thêm tệp khác.',
+   'proplus.attachments.limit.countOwner': 'Mục này đã đạt giới hạn tệp đính kèm ({max}). Hãy xóa một tệp để thêm tệp khác.',
+diff --git a/src/i18n/dict/id.ts b/src/i18n/dict/id.ts
+index c0650d4..8ae6a94 100644
+--- a/src/i18n/dict/id.ts
++++ b/src/i18n/dict/id.ts
+@@ -1956,6 +1956,7 @@ export const id: Record<MessageKey, DictValue> = {
+   'proplus.attachments.empty.body': 'Simpan gambar dari perjalanan dan URL, seperti halaman pemesanan.',
+   'proplus.attachments.empty.readOnly': 'Perjalanan ini tidak memiliki lampiran.',
+   'proplus.attachments.empty.readOnlyOwner': 'Item ini tidak memiliki lampiran.',
++  'proplus.attachments.restored': 'Dipulihkan dari salinan sebelumnya. Perubahan terakhir dan lampiran yang ditambahkan setelahnya mungkin tidak ada.',
+   'proplus.attachments.limit.count': 'Lampiran yang ditambahkan langsung ke perjalanan telah mencapai batas ({max}). Hapus salah satunya untuk menambahkan lagi.',
+   'proplus.attachments.limit.total': 'Total lampiran perjalanan ini telah mencapai batas ({maxMb} MB). Hapus salah satu untuk menambahkan lagi.',
+   'proplus.attachments.limit.countOwner': 'Item ini telah mencapai batas lampiran ({max}). Hapus salah satu untuk menambahkan lagi.',
