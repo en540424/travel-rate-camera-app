@@ -5,10 +5,13 @@
  * - 記録の分類（用途 `record_category`）の答えは、同じ確認を通して `recordStore`（条件つきの 1 文）へ渡す。Pro+ のデータの保存とは混ぜない
  * - 送るのは利用者が押した時だけ（自動の再送はしない）。画面を離れた後に届いた答えは捨てる
  * - **同意の前は通信を 1 つもしない**。照会は同意の後で、送る内容の確認へ進んだ時と送る時だけ（端末の答えでは通信しない）
+ * - 地域が 'unavailable' の間だけは、画面へ戻った時・前面へ戻った時・送る時にも取り直す（対応する国へ移ったら、開き直さずに直る）
  * - 公開の門が閉じている Build では、何も読まず・通信せず・数えない
  * - 問いと答えはメモリにだけ持つ。端末に保存しない・ログに出さない
  */
+import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 
 import { canConsult } from '@/config/assist-gate';
 import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_AI_ASSISTANT } from '@/config/feature-flags';
@@ -168,6 +171,10 @@ export function useAssistant(args: AssistantArgs, recordStore?: AssistRecords) {
       if (!aliveRef.current) return;
       setChecking(false);
       if (r.ok) {
+        // 使える地域へ戻ったら、前に出した地域の知らせは消す
+        if (quotaRef.current.region === 'unavailable' && r.region?.assistant !== 'unavailable') {
+          update((s) => (s.notice?.kind === 'block' && s.notice.block === 'region' ? { ...s, notice: null } : s));
+        }
         updateQuota((q) => merged({
           ...q, loaded: true, service: r.services?.assistant ?? false, region: r.region?.assistant, units: r.services?.assistantUnits ?? null, failure: null,
         }, r.quota));
@@ -189,6 +196,20 @@ export function useAssistant(args: AssistantArgs, recordStore?: AssistRecords) {
     setConsented(agreed);
     if (agreed && flowRef.current.stage.at === 'confirm') await refreshQuota();
   }
+
+  /** 地域で使えない間の、戻った時の取り直し（照会は利用者の記号を送るので、同意を読み直す。答えを待っていれば `refreshQuota` が同じ物を返す） */
+  async function recheckRegion() {
+    const blocked = () => aliveRef.current && latest.current.open && quotaRef.current.region === 'unavailable';
+    if (!blocked()) return;
+    if ((await hasAiAssistantConsent()) && blocked()) await refreshQuota();
+  }
+  const returnRef = useRef<() => Promise<void>>(async () => {});
+  useEffect(() => { returnRef.current = recheckRegion; });
+  useFocusEffect(useCallback(() => { void returnRef.current(); }, []));
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => { if (next === 'active') void returnRef.current(); });
+    return () => sub.remove();
+  }, []);
 
   function ready(): boolean {
     // 保存の途中は、案も段も動かさない（保存の控え・取り消しが消える・押した内容と食い違う）
@@ -282,7 +303,7 @@ export function useAssistant(args: AssistantArgs, recordStore?: AssistRecords) {
         update(openConsent);
         return;
       }
-      if (!quotaRef.current.loaded) await refreshQuota();
+      if (!quotaRef.current.loaded || quotaRef.current.region === 'unavailable') await refreshQuota();
       const plan = sendablePlan(flowRef.current);
       // 照会できなければ理由（`quotaFailure`）を出して止まる
       if (!aliveRef.current || flowRef.current.stage !== stage || plan === null || !quotaRef.current.loaded) return;

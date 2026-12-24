@@ -264,14 +264,14 @@ const M = [
   ['PA156 画面：終了で状態を消すだけにする', SCREEN, [['onEnd={conversation.end}', 'onEnd={conversation.reset}']], { by: ['N-3'] }],
   ['PA157 送れなくても「送りました」を残す', CONV, [["if (s.notice === 'sent_before_switch' || s.notice === 'input_trimmed') s.notice = null;", '']], { by: ['F-13'] }],
   ['PA158 「送りました。もう一度押して」を押せない段でも出す', VIEW, [["'interrupted', 'sent_before_switch'];", "'interrupted'];"]], { by: ['V-4'] }],
-  ['PA159 画面へ戻った時に取り直さない', SCREEN, [['if (conversationRef.current.started > 0 && !conversationRef.current.live) refreshQuota();', '']], { by: ['G-1'] }],
-  ['PA160 前面に戻った時に取り直さない', SCREEN, [['if (returned > 0 && conversationRef.current.started > 0) refreshQuota();', '']], { by: ['G-1'] }],
+  ['PA159 画面へ戻った時に取り直さない', SCREEN, [['useFocusEffect(useCallback(() => { onReturn(); }, [onReturn]));', '']], { by: ['G-1'] }],
+  ['PA160 前面に戻った時に取り直さない', SCREEN, [['if (returned > 0) onReturn();', '']], { by: ['G-1'] }],
   ['PA161 後の照会が失敗すると先の良い答えも捨てる', SCREEN, [['seq < quotaSeqRef.current.applied', 'seq !== quotaSeqRef.current.sent']], { by: ['G-2'] }],
   ['PA162 後の交換が失敗すると先の良いトークンも捨てる', AUTH, [['if (seq > savedSeq) {', 'if (seq === exchangeSeq) {']], { by: ['A-7'] }],
   ['PA163 使えると分かった側の古い知らせを出す', VIEW, [['if (state.notice && !recovered &&', 'if (state.notice &&']], { by: ['G-3'] }],
   ['PA164 始め直しで使えない側を引き継がない', CONV, [['? s.unavailable : CONVERSATION_IDLE.unavailable', '? CONVERSATION_IDLE.unavailable : CONVERSATION_IDLE.unavailable']], { by: ['G-3b'] }],
   ['PA165 体験の人にも「今月の」残り少ないの文', VIEW, [['state.warnRemainingMs !== null && !quota.trial', 'state.warnRemainingMs !== null']], { by: ['G-4'] }],
-  ['PA166 すぐ終わった回の後に取り直さない', SCREEN, [['}, [link, run, refreshQuota]);', '}, [link, refreshQuota]);']], { by: ['G-5a'] }],
+  ['PA166 すぐ終わった回の後に取り直さない', SCREEN, [['}, [link, run, end, refreshQuota]);', '}, [link, refreshQuota]);']], { by: ['G-5a'] }],
   ['PA167 会話の間に始めた照会の値を使う', SCREEN, [['const knowsVoice = !live && started', 'const knowsVoice = started']], { by: ['G-5b'] }],
 ];
 

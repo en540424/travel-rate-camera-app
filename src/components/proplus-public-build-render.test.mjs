@@ -344,6 +344,8 @@ test(`開発用と検証用の Build：直す前（${BEFORE}）と同じ。違�
           for (const [from, to] of SHORTENED) screen.text = screen.text.replace(t(from), t(to));
         }
       }
+      // T48：開発用・検証用の Build は旅程の読み取りと相談も出すので、プラン画面の地域の注記だけは AI の機能全体の言い方に変わる
+      for (const screen of Object.values(expected)) screen.text = screen.text.replace(t('proplusPlans.features.regionNote'), t('proplusPlans.features.regionNoteAll'));
       deepEqual(await screens(newWorld), expected, `${build}/${gateway}`);
       deepEqual(await settings(newWorld), await settings(oldWorld, true), `${build}/${gateway} 設定`);
     }

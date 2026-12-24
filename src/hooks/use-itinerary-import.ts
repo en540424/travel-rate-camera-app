@@ -5,9 +5,12 @@
  * - 送るのは利用者が押した時だけ（自動の再送はしない）。画面を離れた後に届いた答えは捨てる
  * - **同意の前は通信を 1 つもしない**（翻訳の画面と同じ。2026-11-25 検収 S4「利用者の ID を送るのは同意の後」）。同意の前の入口は、公開の門・書ける権利・対象の文だけで決める。
  *   残量と `services.itinerary`・地域の照会は同意の後（対象の文がある時に 1 回・読み取りを押した時）。使えないと分かっても、貼った文は残す
+ * - 地域が 'unavailable' の間だけは、画面へ戻った時・前面へ戻った時・読み取りを押した時にも取り直す（対応する国へ移ったら、開き直さずに直る）
  * - 貼った文と結果はメモリにだけ持つ。端末に保存しない・ログに出さない
  */
+import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 
 import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_ITINERARY_IMPORT } from '@/config/feature-flags';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
@@ -145,16 +148,18 @@ export function useItineraryImport(args: {
   const active = open && entrance !== 'hidden';
   const source = open ? itinerarySourceText(screen, draft) : null;
 
-  /** 中継への照会。利用者の記号を送るので、同意の後にだけ呼ぶ */
-  function refreshQuota(): Promise<void> {
+  /** 中継への照会。利用者の記号を送るので、同意の後にだけ呼ぶ。`silent`＝「確認しています」を出さない（読み上げも増やさない） */
+  function refreshQuota(silent = false): Promise<void> {
     if (askingRef.current !== null) return askingRef.current;
     updateQuota((q) => ({ ...q, failure: null }));
-    setAsking(true);
+    if (!silent) setAsking(true);
     const asked = getAiGateway().getQuota().catch(() => ({ ok: false as const, code: 'offline' as const })).then((r) => {
       askingRef.current = null;
       if (!aliveRef.current) return;
       setAsking(false);
       if (r.ok) {
+        // 使える地域へ戻ったら、前に出した地域の知らせは消す
+        if (quotaRef.current.region === 'unavailable' && r.region?.itinerary !== 'unavailable') update((s) => (s.message?.notice === 'region' ? { ...s, message: null } : s));
         updateQuota((q) => merged({ ...q, loaded: true, service: r.services?.itinerary ?? false, region: r.region?.itinerary, failure: null }, r.quota));
       } else if (r.code === 'unconfigured') {
         updateQuota((q) => ({ ...q, loaded: true, service: false }));
@@ -166,6 +171,21 @@ export function useItineraryImport(args: {
     askingRef.current = asked;
     return asked;
   }
+
+  /** 地域で使えない間の、戻った時の取り直し（照会は利用者の記号を送るので、同意を読み直す。答えを待っていれば `refreshQuota` が同じ物を返す） */
+  async function recheckRegion() {
+    const blocked = () => aliveRef.current && openRef.current && quotaRef.current.region === 'unavailable';
+    if (!blocked()) return;
+    // 戻るたびの取り直しは、知らせを出さない
+    if ((await hasAiItineraryConsent()) && blocked()) await refreshQuota(true);
+  }
+  const returnRef = useRef<() => Promise<void>>(async () => {});
+  useEffect(() => { returnRef.current = recheckRegion; });
+  useFocusEffect(useCallback(() => { void returnRef.current(); }, []));
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => { if (next === 'active') void returnRef.current(); });
+    return () => sub.remove();
+  }, []);
 
   function handOver(next: { screen: ItineraryScreen; forward: ItineraryForward }) {
     update(() => next.screen);
@@ -195,7 +215,7 @@ export function useItineraryImport(args: {
       const agreed = await hasAiItineraryConsent();
       if (!aliveRef.current) return;
       setConsented(agreed);
-      if (agreed && !quotaRef.current.loaded) {
+      if (agreed && (!quotaRef.current.loaded || quotaRef.current.region === 'unavailable')) {
         await refreshQuota();
         // 照会できなければ理由を出して止まる。使えないと分かった時の知らせは下の `entranceNotice`
         if (!aliveRef.current || !quotaRef.current.loaded) return;

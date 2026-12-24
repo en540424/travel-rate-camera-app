@@ -27,7 +27,7 @@ import { useConversationSession } from '@/hooks/use-conversation-session';
 import { useProPlusAccess, useProPlusFeatures } from '@/hooks/use-proplus';
 import { useAppLanguage, useT } from '@/i18n';
 import { hasAiConsent, saveAiConsent } from '@/lib/ai/ai-consent';
-import { buildConversationView, conversationQuotaLine, isConversationLive, shouldEndConversationOnLanguageChange } from '@/lib/ai/ai-conversation-screen-core';
+import { buildConversationView, conversationQuotaLine, isConnectionLoss, isConversationLive, shouldEndConversationOnLanguageChange } from '@/lib/ai/ai-conversation-screen-core';
 import { getAiGateway } from '@/lib/ai/ai-gateway-client';
 import {
   AI_RELAY_CAPS_NOW, aiIdempotencyBody, aiPartnerChoices, aiRequestPair, aiResultRequest, aiSelfLanguage, aiWayPair, effectiveAiPartner, initialAiPartner, toAiWire, type AiWay,
@@ -81,7 +81,8 @@ export default function AiTranslateScreen() {
   const [text, setText] = useState('');
   // 結果は、訳した時の向き・言語・原文と一緒に持つ（訳した後に向きや欄を変えても、表示と読み上げが結果と食い違わない）
   const [result, setResult] = useState<{ text: string; source: string; direction: AiDirection; partner: string; pair?: AiPair } | null>(null);
-  const [error, setError] = useState<AiErrorCode | null>(null);
+  // 'region_uncounted'＝届いたか分からない送信の後に地域で断られた（前の送信が数えられたかもしれないので、回数に触れない文を出す）
+  const [error, setError] = useState<AiErrorCode | 'region_uncounted' | null>(null);
   const [busy, setBusy] = useState(false);
   // 送信中の印（押した瞬間に判定する。state の busy は再描画を待つので、すばやい2回押しで2回送らないように ref で止める）
   const inFlightRef = useRef(false);
@@ -90,6 +91,9 @@ export default function AiTranslateScreen() {
   // 今つないでいる回線の場所から見た可否（`/v1/quota` の region。2026-12-03）。'unavailable'＝事業者の対応地域の外。分からない（undefined）・'available' は今までどおり。
   // 旅行先から戻った後は、次に quota を読んだ時の値で上書きされる（古い値を残さない）
   const [textRegion, setTextRegion] = useState<AiRegionStatus | undefined>(undefined);
+  // 戻った時の取り直しの判断に使う今の値（依存に入れると、'unavailable' になった瞬間にも照会してしまう）と、答えを待っている照会の数
+  const regionRef = useRef<AiRegionStatus | undefined>(undefined);
+  const pendingRef = useRef(0);
   const [quota, setQuota] = useState(UNKNOWN_QUOTA);
   const onVoiceQuota = useCallback((q: Partial<AiQuota>) => setQuota((prev) => mergeQuota(prev, q)), []);
   const conversation = useConversationSession({ gateway, onQuota: onVoiceQuota, self, partner: uiPartner });
@@ -101,8 +105,16 @@ export default function AiTranslateScreen() {
   const conversationRef = useRef({ started: 0, live: false });
   // 照会の通し番号と、最後に反映した番号（後の照会が失敗しても、先の良い答えは使う）
   const quotaSeqRef = useRef({ sent: 0, applied: 0 });
+  // 会話が通信の失敗で終わった時は、終わった後の照会で「地域の断り」かを見分ける（WebSocket は状態の番号を受け取れない）。`run`＝会話の番号
+  const [lossCheck, setLossCheck] = useState<{ run: number; refused: boolean } | null>(null);
+  const lossRunRef = useRef<number | null>(null);
+  const lossAskedRef = useRef<number | null>(null);
+  // 地域が使えるに戻った時の会話の番号（その回の「使えません」は出したままにしない）
+  const [regionBackRun, setRegionBackRun] = useState<number | null>(null);
+  const runRef = useRef(run);
   useEffect(() => {
     conversationRef.current.live = voiceActive;
+    runRef.current = run;
   }, [voiceActive, run]);
   // 会話の最中に権利が無くなった：アプリの側でも終える
   const revokeVoice = conversation.revoke;
@@ -116,7 +128,8 @@ export default function AiTranslateScreen() {
     if (shouldEndConversationOnLanguageChange({ link, startedSelf: startedSelfRef.current, self, blocked: aiBlocked })) stopVoice();
   }, [link, self, aiBlocked, stopVoice]);
   // 同じ本文の再送は同じキー（サーバーで二重に消費されない）。本文が変わったら新しいキー
-  const keyRef = useRef<{ body: string; key: string } | null>(null);
+  // `lost`＝このキーの送信が、届いたか分からないまま（中継が処理して数えたかもしれない）
+  const keyRef = useRef<{ body: string; key: string; lost?: boolean } | null>(null);
   // 訳文の読み上げ（ai-speech-core）。押した瞬間の判定に使うため、最新の状態は ref に持ち、表示用に state へ写す
   const speechRef = useRef(AI_SPEECH_IDLE);
   const [speech, setSpeech] = useState(AI_SPEECH_IDLE);
@@ -145,7 +158,12 @@ export default function AiTranslateScreen() {
     if (!consent || !usable) return;
     const seq = ++quotaSeqRef.current.sent;
     const { started, live } = conversationRef.current;
+    const lossRun = lossRunRef.current;
+    if (lossRun !== null) lossAskedRef.current = lossRun;
+    pendingRef.current += 1;
     void gateway.getQuota().then((r) => {
+      // 照会も失敗したら、通信の失敗の文のまま
+      if (lossRun !== null) setLossCheck({ run: lossRun, refused: r.ok && r.region?.text === 'unavailable' });
       // 最後に反映した番号より新しい答えだけを使う（古い答えで上書きしない）
       if (!r.ok || seq < quotaSeqRef.current.applied) return;
       quotaSeqRef.current.applied = seq;
@@ -153,24 +171,39 @@ export default function AiTranslateScreen() {
       setQuota((q) => mergeQuota(q, knowsVoice ? r.quota : withoutVoice(r.quota)));
       if (knowsVoice && r.quota.voiceRemainingMs !== undefined) setVoiceUnknown(false);
       setTextService(r.services?.text);
+      const back = regionRef.current === 'unavailable' && r.region?.text !== 'unavailable';
+      regionRef.current = r.region?.text;
       setTextRegion(r.region?.text);
-    });
+      if (!back) return;
+      setError((e) => (e === 'region_unavailable' || e === 'region_uncounted' ? null : e));
+      setRegionBackRun(runRef.current);
+    }).finally(() => { pendingRef.current -= 1; });
   }, [consent, usable, gateway]);
   useEffect(() => {
     refreshQuota();
   }, [refreshQuota]);
   // 終わった後に取り直して「今月の残り」を出す（すぐ終わった回も取り直せるように会話の番号も見る）
+  const end = conversation.state.end;
   useEffect(() => {
+    // 見分けに使うのは、終わった直後の 1 回の照会だけ（後で場所が変わった時の答えで、前の回の文を替えない）
+    lossRunRef.current = link === 'ended' && isConnectionLoss(end) && lossAskedRef.current !== run ? run : null;
     if (link === 'ended') refreshQuota();
-  }, [link, run, refreshQuota]);
-  // 会話を 1 回でもした後は、画面へ戻った時・前面に戻った時にも取り直す（終わった直後の答えは、中継が予約を戻す前の値のことがある）
-  useFocusEffect(useCallback(() => {
-    if (conversationRef.current.started > 0 && !conversationRef.current.live) refreshQuota();
-  }, [refreshQuota]));
+    lossRunRef.current = null;
+  }, [link, run, end, refreshQuota]);
+  // 画面へ戻った時・前面に戻った時の取り直し：
+  // - 地域が 'unavailable' の間（対応する国へ移ったら、開き直さずに直る）。答えを待っている照会があれば足さない
+  // - 会話を 1 回でもした後（終わった直後の答えは、中継が予約を戻す前の値のことがある）
+  const onReturn = useCallback(() => {
+    if (conversationRef.current.live) return;
+    if (regionRef.current === 'unavailable') {
+      if (pendingRef.current === 0) refreshQuota();
+    } else if (conversationRef.current.started > 0) refreshQuota();
+  }, [refreshQuota]);
+  useFocusEffect(useCallback(() => { onReturn(); }, [onReturn]));
   const returned = conversation.returned;
   useEffect(() => {
-    if (returned > 0 && conversationRef.current.started > 0) refreshQuota();
-  }, [returned, refreshQuota]);
+    if (returned > 0) onReturn();
+  }, [returned, onReturn]);
 
   async function agree() {
     if (await saveAiConsent()) setConsent(true);
@@ -209,10 +242,16 @@ export default function AiTranslateScreen() {
         }
         // 同じキーを使い続けるのは、届いたか分からない時（offline）と中継で処理中の時（busy）だけ。答えが返った後は新しいキーにする
         // （中継は同じキーの再送に 409 を返すので、失敗の後に同じキーでは二度と通らない。2026-11-25 検収 B2）
+        const sent: { body: string; key: string; lost?: boolean } = keyRef.current;
+        if (!r.ok && keepIdempotencyKey(r.code)) sent.lost = true;
+        // 届いたか分からない送信の後の地域の断りは、前の送信の結果が分からないまま。キーは捨てない（同じ文は同じキーで送る）
+        const uncounted = !r.ok && r.code === 'region_unavailable' && sent.lost === true;
         if (!keepIdempotencyKey(r.ok ? 'success' : r.code)) keyRef.current = { body, key: newLocalId() };
+        if (uncounted) keyRef.current = sent;
         if (r.ok) { setResult({ text: r.translation, source: text.trim(), direction, partner, ...(requestPair ? { pair: requestPair } : {}) }); break; }
         if (!shouldRetryText(r.code, attempt)) {
           setError(r.code);
+          if (uncounted) setError('region_uncounted');
           // 停止・予算・未設定の後は、テキストを提供できるかを取り直す（停止の切り替えの後もボタンが前のまま残らない。N-5）
           if (shouldRecheckService(r.code)) refreshQuota();
           break;
@@ -272,13 +311,17 @@ export default function AiTranslateScreen() {
     conversation.start(self, uiPartner);
   }
 
-  const err = error ? describeAiError(error, t) : null;
+  const err = error === 'region_uncounted' ? { message: t('aiTranslate.text.regionUnavailable'), recovery: 'use_device_translation' as const }
+    : error ? describeAiError(error, t) : null;
   const shownQuota = voiceUnknown || !hasVoice ? { ...quota, voiceRemainingMs: null } : quota;
   const quotaLine = conversationQuotaLine(shownQuota, link, t);
   const conversationView = buildConversationView({
     state: conversation.state, availability: conversation.availability, devSample: conversation.devSample, ready: conversation.ready,
     self, partner: uiPartner, usable, offered, blocked: aiBlocked, consent, quota: shownQuota,
+    regionRefused: lossCheck?.run === run && lossCheck.refused, regionBack: regionBackRun === run,
   }, t);
+  // 通信の文と地域の文の 2 回読まないための印
+  const checkingLoss = consent === true && usable && link === 'ended' && isConnectionLoss(end) && lossCheck?.run !== run;
   const n = countChars(text.trim());
   const speaking = isAiSpeechActive(speech);
   // テキストを送れるか：中継が設定済みで、中継が「テキストは提供できない」「今の場所では使えない」と答えていない（規則は textAvailability）
@@ -391,7 +434,8 @@ export default function AiTranslateScreen() {
 
       {hasVoice && <ThemedText style={pp.h2} accessibilityRole="header">{t('aiTranslate.voice.heading')}</ThemedText>}
       {hasVoice && <ConversationPanel
-        view={conversationView}
+        // 地域の断りかを確かめている間は、終わった理由を読まない（終わった後の節で voiceBusy が効くのは、終わった理由の知らせだけ）
+        view={checkingLoss ? { ...conversationView, voiceBusy: true } : conversationView}
         onStart={startVoice}
         onEnd={conversation.end}
         onTalk={conversation.listen}

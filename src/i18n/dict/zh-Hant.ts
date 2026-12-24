@@ -830,6 +830,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplusPlans.features.note': '標示「準備中」的功能在開始提供之前無法使用。AI 翻譯的每月使用額度，將在開始提供時於 AI 翻譯畫面顯示。',
   'proplusPlans.features.quotaNote': 'AI 翻譯的每月使用額度顯示於 AI 翻譯畫面。',
   'proplusPlans.features.regionNote': 'AI 翻譯僅限在 AI 提供方支援的國家或地區使用（在部分旅行目的地無法使用）。',
+  'proplusPlans.features.regionNoteAll': 'AI 功能僅限在 AI 提供方支援的國家或地區使用（在部分旅行目的地無法使用）。',
   'proplusPlans.badge.devMock': '開發用模擬',
   'proplusCallout.title': 'Free、Pro、Pro+ 的差異',
   'proplusCallout.body': 'Pro+ 是在 Pro 的所有功能之上，再加入 Pro+ 專屬功能的方案。標示「準備中」的功能目前還無法使用。',

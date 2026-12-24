@@ -70,6 +70,7 @@ export default function Expanded() { const el = ${component}(); return el.type(e
     state.extendRequire = (map) => ({
       '@/hooks/use-itinerary-import': loadExports(readSource(new URL('../../hooks/use-itinerary-import.ts', import.meta.url)), {
         ...map,
+        'react-native': { AppState: { addEventListener: () => ({ remove() {} }) } },
         '@/config/feature-flags': { SHOW_ITINERARY_IMPORT: false, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false },
         '@/lib/ai/ai-gateway-client': { getAiGateway: forbidden },
         '@/lib/ai/ai-itinerary-consent': { hasAiItineraryConsent: forbidden, saveAiItineraryConsent: forbidden },
