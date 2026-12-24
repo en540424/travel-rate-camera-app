@@ -144,8 +144,10 @@ test('届いたか分からない時は offline：通信の失敗・応答の本
   const gw = getAiGateway();
   const broken = async () => { throw new Error('aborted'); };
   fakeFetch({ throw: true });
-  assert.equal((await gw.extractItinerary(REQ, KEY)).code, 'offline');
+  // 完全一致：送った後に切れた物へ `sent: false` を付けない（「減っていない」と言い、新しいキーで送ってしまう）
+  assert.deepEqual(await gw.extractItinerary(REQ, KEY), { ok: false, code: 'offline' });
   assert.equal(calls.length, 1);
+  assert.deepEqual(await gw.translateText({ text: 'a', direction: 'from_ja', partnerLang: 'en' }, KEY), { ok: false, code: 'offline' });
   fakeFetch({ status: 200, json: broken });
   assert.equal((await gw.extractItinerary(REQ, KEY)).code, 'offline');
   // 200 でなくても同じ：中継の答えは必ず JSON。手前の層の画面や受信の途中の切断は、数えた後にも起きる

@@ -263,3 +263,13 @@ test('A-13 時計は後に残さない：成功・証拠なし・通信の失敗
     globalThis.clearTimeout = realClear;
   }
 });
+
+test('A-14 取引なしは「契約が無い」が確かな答え：`unverified` を付けない（403 の後の交換し直しは null）', async () => {
+  let fetches = 0;
+  globalThis.__proofs = () => Promise.resolve([]);
+  globalThis.fetch = async () => { fetches += 1; throw new Error('not reached'); };
+  const M = await import('./ai-auth-client.ts?a14');
+  assert.deepEqual(await M.getGatewayToken('https://r', 'u'), { ok: false, code: 'not_entitled' });
+  assert.equal(await M.reexchangeAfterDenied('https://r', 'u', 'old'), null);
+  assert.equal(fetches, 0);
+});

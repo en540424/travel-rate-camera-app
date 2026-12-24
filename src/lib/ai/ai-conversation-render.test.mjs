@@ -487,6 +487,20 @@ test('T48 小1：会話の途中のつなぎ直しの失敗も、地域の外な
   assert.equal(view(atStart, { regionBack: true }).error, null);
 });
 
+test('会話の途中で同意の版が変わった：通信の失敗に見える終わりは「アプリを更新してください」。通信でない終わりは、その文のまま', async () => {
+  const { buildConversationView } = await import('./ai-conversation-screen-core.ts');
+  const { CONVERSATION_IDLE } = await import('./ai-conversation-core.ts');
+  const view = (end, extra) => buildConversationView({
+    state: { ...CONVERSATION_IDLE, link: 'ended', run: 1, end: { code: null, issue: null, limit: null, ...end } }, availability: null, devSample: false, ready: true,
+    self: 'ja', partner: 'en', usable: true, offered: true, blocked: false, consent: true, quota: { textRemaining: 1, voiceRemainingMs: 1000 }, ...extra,
+  }, t);
+  const lost = { reason: 'resume_lost', code: 'offline' };
+  assert.equal(view(lost, { updateRefused: true }).error, t('apple.newerVersion'));
+  assert.equal(view(lost, { updateRefused: true }).recovery.kind, 'translation');
+  assert.equal(view(lost, { updateRefused: true, regionRefused: true }).error, REGION_TEXT, '地域が先');
+  assert.equal(view({ reason: 'idle' }, { updateRefused: true }).error, view({ reason: 'idle' }, {}).error);
+});
+
 /** 接続に失敗して終わる会話を 1 回。照会の答えは、始める前は使える・終わった後は `after` */
 async function lostConversation(after) {
   const s = await mount();
@@ -515,6 +529,12 @@ test('T48 小1：接続の失敗の後の照会が「地域の外」なら、地
   await leaveAndReturn(s);
   assert.ok(!s.has(REGION_TEXT));
   assert.ok(!s.has(OFFLINE), '前の通信の失敗の文にも戻さない');
+});
+
+test('接続の失敗の後の照会が「この版は受けない」なら「アプリを更新してください」', async () => {
+  const s = await lostConversation((g) => ({ ...g.ok(), textConsentRefused: true }));
+  assert.ok(!s.has(OFFLINE));
+  assert.ok(s.has(t('apple.newerVersion')));
 });
 
 test('T48 小1：照会が「使える」・照会も失敗は、通信の失敗の文のまま。後で地域の外と分かっても、終わった回の文は替えない', async () => {

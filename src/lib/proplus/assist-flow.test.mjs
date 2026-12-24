@@ -1128,3 +1128,19 @@ test('「やめる」の後に届いた、送っていない失敗は「回数�
   await w.settle();
   assert.deepEqual(w.view().notice, { kind: 'discarded', quota: 'unchanged' });
 });
+
+test('前の結果を失った後の「やめる」では、送っていない失敗でも「減っていない」と言わない', async () => {
+  const w = world({ consented: true });
+  w.env.ask = async () => ({ ok: false, code: 'offline' });
+  await w.do((a) => a.start('packing_missing'));
+  await w.do((a) => a.send());
+  assert.equal(w.view().stage.at, 'failed');
+  let release;
+  w.env.ask = () => new Promise((resolve) => { release = () => resolve({ ok: false, code: 'unknown', sent: false }); });
+  await w.do((a) => { void a.send(); });
+  w.view().release();
+  await w.settle();
+  release();
+  await w.settle();
+  assert.deepEqual(w.view().notice, { kind: 'discarded', quota: 'unsaid' });
+});

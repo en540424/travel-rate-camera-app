@@ -225,6 +225,8 @@ export type ConversationViewInput = {
   regionRefused?: boolean;
   /** この回の後で、地域が使えるに戻った */
   regionBack?: boolean;
+  /** この回の終わりの後の照会で、中継がこの端末の同意の版を受けないと分かった（つなぎ直しの断りは通信の失敗にしか見えない） */
+  updateRefused?: boolean;
 };
 
 const PHASE_KEYS: Record<Exclude<ConversationLink, 'idle' | 'ended'>, MessageKey> = {
@@ -306,6 +308,7 @@ export function buildConversationView(input: ConversationViewInput, t: TypedTran
     const refused = input.regionRefused === true && isConnectionLoss(state.end);
     const ended = input.regionBack === true && (refused || state.end?.code === 'region_unavailable') ? null
       : refused ? { message: t('aiTranslate.text.regionUnavailable'), recovery: 'use_device_translation' as const }
+        : input.updateRefused === true && isConnectionLoss(state.end) ? { message: t(ISSUE_KEYS.update_required), recovery: ISSUE_RECOVERY.update_required }
         : describeConversationEnd(state, periodEnd, t, quota.trial);
     view.error = ended?.message ?? null;
     view.endedByUser = state.end?.reason === 'stopped' || state.end?.reason === 'left';
