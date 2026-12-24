@@ -69,6 +69,7 @@
       "Pressable accessibilityState={{ selected: saveAsPurchased }}"
     ],
     "app/proplus/plans.tsx": [
+      "Pressable accessibilityState={{ disabled: retrying, busy: retrying }}",
       "Pressable accessibilityState={{ selected: period === p, disabled: !packages[p] }}"
     ],
     "app/purchase-confirm.tsx": [
