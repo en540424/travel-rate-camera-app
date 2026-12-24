@@ -6,6 +6,7 @@ import { ThemedText } from '@/components/themed-text';
 import { GhostButton, PrimaryButton } from '@/components/ui';
 import { SHOW_PRO } from '@/config/feature-flags';
 import { FREE_LIMITS } from '@/config/limits';
+import { usePlanTier } from '@/hooks/use-purchases';
 import { type MessageKey, type Params, useT } from '@/i18n';
 import { color, radius, shadow } from '@/theme/tokens';
 
@@ -32,6 +33,8 @@ const ROWS: CompareRow[] = [
 export default function ProFeaturesScreen() {
   const t = useT();
   const cell = (c: CompareCell) => ('literal' in c ? c.literal : t(c.key, c.params));
+  // Hooksは早期returnより前に呼ぶ
+  const planTier = usePlanTier();
   // SHOW_PRO が false の間は、ルート直接アクセスでも購入画面へ進めないようガードする（P0-02）
   if (!SHOW_PRO) {
     return <Redirect href="/(tabs)/settings" />;
@@ -65,12 +68,13 @@ export default function ProFeaturesScreen() {
         </ThemedText>
 
         <View style={styles.actions}>
-          <PrimaryButton title={t('plan.viewPlans')} onPress={() => router.push('/purchase-confirm')} />
+          {/* 契約がある人（この画面を開いたまま契約が付いた時）には、Pro の購入でなく現在のプランを見せる */}
+          <PrimaryButton title={t('plan.viewPlans')} onPress={() => router.push(planTier === 'free' ? '/purchase-confirm' : '/pro')} />
           <GhostButton title={t('proFeatures.introLink')} onPress={() => router.push('/pro')} />
         </View>
 
-        {/* Free・Pro・Pro+ の違い（Pro+ の入口が有効な Build だけ。本番は何も描かない・2026-12-02） */}
-        <ProPlusPlanCallout />
+        {/* Free・Pro・Pro+ の違い（Pro+ の入口が有効な Build だけ。本番は何も描かない・2026-12-02）。本物の契約が Pro+ の人には出さない */}
+        {planTier !== 'pro_plus' && <ProPlusPlanCallout />}
       </ScrollView>
     </View>
   );

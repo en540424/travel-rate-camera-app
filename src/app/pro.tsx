@@ -1,4 +1,4 @@
-import { Redirect, router } from 'expo-router';
+import { Redirect, router, Stack } from 'expo-router';
 import { Alert, Linking, ScrollView, StyleSheet, View } from 'react-native';
 
 import { DevPlanNotice } from '@/components/domain/DevPlanSection';
@@ -6,12 +6,16 @@ import { ProPlusPlanCallout } from '@/components/proplus/plan-compare';
 import { ThemedText } from '@/components/themed-text';
 import { GhostButton, PrimaryButton } from '@/components/ui';
 import { EXTERNAL_LINKS } from '@/config/external-links';
-import { SHOW_PRO } from '@/config/feature-flags';
+import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_PRO, SHOW_PRO_PLUS } from '@/config/feature-flags';
 import { FREE_LIMITS } from '@/config/limits';
-import { usePurchases, useProPlanDetails } from '@/hooks/use-purchases';
+import { usePlanTier, usePurchases, useProPlanDetails } from '@/hooks/use-purchases';
 import { type MessageKey, type Params, type TypedTranslator, useT } from '@/i18n';
+import { contractPeriod } from '@/lib/proplus/proplus-purchase-core';
 import { color, radius, shadow } from '@/theme/tokens';
 import { deviceOffsetMinutesAt, isoToLocalDateKey } from '@/utils/history-date-core';
+
+/** Pro+ の画面の入口が在る版か。閉じている版では、Pro+ の人にも使える物だけ（Pro の文）を書く */
+const PRO_PLUS_OPEN = SHOW_PRO_PLUS || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA;
 
 /** iOSの正規サブスクリプション管理画面を開く。CustomerInfo.managementURLが無ければApple既定URLへフォールバック。 */
 async function openSubscriptionManagement(managementURL: string | null, t: TypedTranslator) {
@@ -53,7 +57,8 @@ export default function ProScreen() {
   const t = useT();
   // Hooksは早期returnより前に呼ぶ（SHOW_PRO=falseでも呼び出し順を変えない）
   const { isPro, isInitialized, isLoading, monthlyPackage, annualPackage } = usePurchases();
-  const { planPeriod, expirationDate, willRenew, managementURL } = useProPlanDetails();
+  const { planPeriod, productTier, productPeriod, expirationDate, willRenew, managementURL } = useProPlanDetails();
+  const isProPlus = usePlanTier() === 'pro_plus';
 
   // SHOW_PRO が false の間は、ルート直接アクセス（ディープリンク等）でも購入画面へ進めないようガードする（P0-02）
   if (!SHOW_PRO) {
@@ -72,22 +77,25 @@ export default function ProScreen() {
           .join(' / ')
       : t('pro.price.unavailable');
 
-  // Pro有効時：購入を促す画面ではなく、契約状態の確認・管理画面として表示する
+  // Pro・Pro+有効時：購入を促す画面ではなく、契約状態の確認・管理画面として表示する
   if (isPro) {
-    const planLabel = planPeriod === 'monthly' ? t('plan.period.monthly') : planPeriod === 'annual' ? t('plan.period.annual') : null;
+    const period = isProPlus ? contractPeriod('pro_plus', productTier, productPeriod) : planPeriod;
+    const planLabel = period === 'monthly' ? t('plan.period.monthly') : period === 'annual' ? t('plan.period.annual') : null;
     const expirationLabel = expirationDate ? isoToLocalDateKey(expirationDate, deviceOffsetMinutesAt) : null;
 
     return (
       <View style={styles.screen}>
+        {/* 上の題は契約に合わせていつも渡す（開いたまま失効・切り替わった時に Pro+ の題が残らないように） */}
+        <Stack.Screen options={{ title: t(isProPlus ? 'nav.proPlus' : 'nav.pro') }} />
         <ScrollView contentContainerStyle={styles.scroll}>
           <DevPlanNotice />
           <View style={styles.hero}>
             <View style={styles.proTag}>
-              <ThemedText style={styles.proTagText}>PRO</ThemedText>
+              <ThemedText style={styles.proTagText}>{isProPlus ? 'PRO+' : 'PRO'}</ThemedText>
             </View>
-            <ThemedText style={styles.heroTitle}>{t('pro.active.title')}</ThemedText>
+            <ThemedText style={styles.heroTitle}>{t(isProPlus ? 'pro.active.proPlus.title' : 'pro.active.title')}</ThemedText>
             <ThemedText style={styles.heroBody}>
-              {t('pro.active.body')}
+              {t(isProPlus && PRO_PLUS_OPEN ? 'proplus.result.success.body' : 'pro.active.body')}
             </ThemedText>
           </View>
 
@@ -118,8 +126,8 @@ export default function ProScreen() {
             <GhostButton title={t('common.back')} onPress={() => router.back()} />
           </View>
 
-          {/* Pro の契約中も Pro+ との違いを見られる（Pro+ の入口が有効な Build だけ） */}
-          <ProPlusPlanCallout />
+          {/* Pro の契約中も Pro+ との違いを見られる（Pro+ の入口が有効な Build だけ）。Pro+ の契約者には出さない */}
+          {!isProPlus && <ProPlusPlanCallout />}
         </ScrollView>
       </View>
     );
@@ -127,6 +135,7 @@ export default function ProScreen() {
 
   return (
     <View style={styles.screen}>
+      <Stack.Screen options={{ title: t(isProPlus ? 'nav.proPlus' : 'nav.pro') }} />
       <ScrollView contentContainerStyle={styles.scroll}>
         <DevPlanNotice />
         {/* 黒ヒーロー */}

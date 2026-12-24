@@ -123,10 +123,13 @@ test('CurrentPlanCard：取得に失敗した時だけ外側を 1 つの要素�
     const k = kit();
     const { CurrentPlanCard } = k.part('components/domain/CurrentPlanCard.tsx', {
       'expo-router': { router: {} },
+      '@/config/feature-flags': { SHOW_PRO_PLUS: false, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false },
       '@/config/limits': { FREE_LIMITS: { saves: 1, trips: 1 } },
+      '@/lib/proplus/proplus-purchase-core': {},
       '@/hooks/use-purchases': {
         usePurchases: () => ({ isPro: false, isInitialized: true, isLoading: false, error: failed ? 'x' : null, refreshCustomerInfo: noop }),
         useProPlanDetails: () => ({ planPeriod: null }),
+        usePlanTier: () => 'free',
       },
     });
     await render(h(CurrentPlanCard));
