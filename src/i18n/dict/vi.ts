@@ -1298,7 +1298,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'shareInbox.discard.title': 'Bỏ địa điểm được chia sẻ này?',
   'shareInbox.discard.body': 'Không thể khôi phục mục này.',
   'shareInbox.ext.saved': 'Đã lưu. Mở ứng dụng để thêm (tính năng của Pro+).',
-  'shareInbox.ext.full': 'Không thể lưu thêm. Hãy thêm các địa điểm trong ứng dụng hoặc đợi 14 ngày để có chỗ trống.',
+  'shareInbox.ext.full': 'Không thể lưu thêm. Hãy mở ứng dụng để thêm địa điểm, hoặc mở ứng dụng sau 14 ngày để có chỗ trống.',
   'proplus.itinerary.checking': 'Đang kiểm tra…',
   'proplus.itinerary.tripFailed': 'Không tải được thông tin chuyến đi',
   'proplus.itinerary.leaveReading': 'Nếu quay lại khi đang đọc, bạn sẽ không nhận được kết quả và 2 lượt đã dùng có thể không được hoàn lại. Nội dung trên màn hình này cũng sẽ không được giữ lại',

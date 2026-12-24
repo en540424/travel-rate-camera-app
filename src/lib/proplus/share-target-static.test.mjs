@@ -4,6 +4,7 @@
  * まだ Build の設定に入っていない事。**Swift のコンパイルと実機の動きは見ない**（JSON の見本は JS で作った模型で、Swift の出力ではない）。
  */
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire, register } from 'node:module';
 import { test } from 'node:test';
@@ -72,6 +73,189 @@ test('Swift に通信・アプリを開く道具・共有の既製の画面・�
   assert.deepEqual([...code.matchAll(/^import (\w+)/gm)].map((m) => m[1]), ['UIKit', 'UniformTypeIdentifiers']);
 });
 
+// ─── 関数の単位で形を固定する ─────────────────────────────────────────────────────
+// Swift は流せないので、状態を決める所は注釈と字下げを除いた形を丸ごと固定する。Swift を直した時は、差を読んでから下も直す
+
+const shape = (s) => s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
+const PINNED = {
+  head: String.raw`
+import UIKit
+import UniformTypeIdentifiers
+class ShareViewController: UIViewController {
+private static let inboxDirectory = "share-inbox"
+private static let formatVersion = 1
+private static let maxBytes = 4096
+private static let maxItems = 20
+private static let timeout: TimeInterval = 10
+private enum Outcome: String {
+case saved = "shareExt.saved"
+case failed = "shareExt.failed"
+case full = "shareExt.full"
+}
+private let label = UILabel()
+private let receivedAt = Int64(Date().timeIntervalSince1970 * 1000)
+private var started = false
+private var decided = false
+private var closed = false
+`,
+  viewDidLoad: String.raw`
+override func viewDidLoad() {
+super.viewDidLoad()
+layoutMessage()
+DispatchQueue.main.asyncAfter(deadline: .now() + Self.timeout) { [weak self] in self?.decide(.failed) }
+}
+`,
+  viewDidAppear: String.raw`
+override func viewDidAppear(_ animated: Bool) {
+super.viewDidAppear(animated)
+guard !started else { return }
+started = true
+let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
+let providers = items.flatMap { $0.attachments ?? [] }
+let texts = providers.filter { !$0.hasItemConformingToTypeIdentifier(UTType.url.identifier) }
+let content = providers.isEmpty ? items.compactMap { Self.usable($0.attributedContentText?.string as NSString?) }.first : nil
+loadFirst(providers[...], NSURL.self) { [weak self] url in
+if let url {
+self?.save(url: url, text: nil)
+return
+}
+self?.loadFirst(texts[...], NSString.self) { loaded in
+if let text = loaded ?? content { self?.save(url: nil, text: text) } else { self?.decide(.failed) }
+}
+}
+}
+`,
+  viewDidDisappear: String.raw`
+override func viewDidDisappear(_ animated: Bool) {
+super.viewDidDisappear(animated)
+finish()
+}
+`,
+  accessibilityPerformEscape: String.raw`
+override func accessibilityPerformEscape() -> Bool {
+finish()
+return true
+}
+`,
+  loadFirst: String.raw`
+private func loadFirst(_ providers: ArraySlice<NSItemProvider>, _ type: NSItemProviderReading.Type, _ done: @escaping (String?) -> Void) {
+guard let provider = providers.first else { return done(nil) }
+let next = { [weak self] () -> Void in self?.loadFirst(providers.dropFirst(), type, done) }
+guard provider.canLoadObject(ofClass: type) else { return next() }
+_ = provider.loadObject(ofClass: type) { object, _ in
+DispatchQueue.main.async {
+if let value = Self.usable(object) { done(value) } else { next() }
+}
+}
+}
+`,
+  usable: String.raw`
+private static func usable(_ object: NSItemProviderReading?) -> String? {
+if let url = object as? NSURL {
+guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
+return url.absoluteString
+}
+guard let text = object as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+return text
+}
+`,
+  save: String.raw`
+private func save(url: String?, text: String?) {
+guard !decided else { return }
+decide(write(url: url, text: text))
+}
+`,
+  write: String.raw`
+private func write(url: String?, text: String?) -> Outcome {
+guard let value = Bundle.main.object(forInfoDictionaryKey: "TabirateAppGroup") as? String, value.hasSuffix(".share"),
+let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: String(value.dropLast(".share".count)))
+else { return .failed }
+let directory = root.appendingPathComponent(Self.inboxDirectory, isDirectory: true)
+let item: [String: Any] = [
+"v": Self.formatVersion,
+"url": url.map { $0 as Any } ?? NSNull(),
+"text": text.map { $0 as Any } ?? NSNull(),
+"at": receivedAt,
+]
+do {
+let data = try JSONSerialization.data(withJSONObject: item, options: [.withoutEscapingSlashes])
+guard data.count <= Self.maxBytes else { return .failed }
+try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+guard names.filter({ $0.lowercased().hasSuffix(".json") }).count < Self.maxItems else { return .full }
+try data.write(to: directory.appendingPathComponent("\(UUID().uuidString).json"), options: .atomic)
+return .saved
+} catch {
+return .failed
+}
+}
+`,
+  decide: String.raw`
+private func decide(_ outcome: Outcome) {
+guard !decided, !closed else { return }
+decided = true
+label.text = NSLocalizedString(outcome.rawValue, comment: "")
+UIAccessibility.post(notification: .screenChanged, argument: label)
+let delay: TimeInterval = UIAccessibility.isVoiceOverRunning ? 8 : (outcome == .saved ? 2.5 : 4)
+DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.finish() }
+}
+`,
+  finish: String.raw`
+private func finish() {
+guard !closed else { return }
+closed = true
+decided = true
+extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
+}
+`,
+  layoutMessage: String.raw`
+private func layoutMessage() {
+view.backgroundColor = .systemBackground
+label.textColor = .label
+label.font = .preferredFont(forTextStyle: .body)
+label.adjustsFontForContentSizeCategory = true
+label.textAlignment = .center
+label.numberOfLines = 0
+let scroll = UIScrollView()
+scroll.translatesAutoresizingMaskIntoConstraints = false
+label.translatesAutoresizingMaskIntoConstraints = false
+view.addSubview(scroll)
+scroll.addSubview(label)
+NSLayoutConstraint.activate([
+scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+scroll.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+scroll.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+scroll.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+label.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 32),
+label.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -32),
+label.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor, constant: 24),
+label.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -24),
+scroll.contentLayoutGuide.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+])
+}
+}
+`,
+};
+
+/** 関数の宣言の行で区切る（head は最初の関数より前） */
+function swiftParts() {
+  const out = [['head', []]];
+  for (const line of shape(code).split('\n')) {
+    const name = line.match(/^(?:override |private |private static )?func (\w+)/)?.[1];
+    if (name) out.push([name, []]);
+    out.at(-1)[1].push(line);
+  }
+  return out.map(([name, lines]) => [name, lines.join('\n')]);
+}
+
+test('形の固定：関数の顔ぶれと並びが同じ', () => {
+  assert.deepEqual(swiftParts().map(([name]) => name), Object.keys(PINNED));
+});
+
+for (const [name, actual] of swiftParts()) {
+  test(`形の固定：${name}`, () => assert.equal(actual, shape(PINNED[name] ?? '')));
+}
+
 // ─── Swift が書く形の見本（模型）を本物の core に読ませる ─────────────────────────
 
 const NAME = '1B4E28BA-2FA1-11D2-883F-0016D3CCA427.json'; // uuidString は大文字
@@ -117,7 +301,7 @@ test('expo-target.config.js：share・.share・下限 16.4・variant ごとの A
 
 test('Info.plist：受ける種類は web の URL 1 つと文だけ・TRUEPREDICATE なし・クラス名・App Group の値', () => {
   const plist = read('targets/share/Info.plist').replace(/<!--[\s\S]*?-->/g, '').replace(/>\s+</g, '><');
-  assert.ok(plist.includes('<key>NSExtensionActivationRule</key><dict><key>NSExtensionActivationSupportsText</key><true/><key>NSExtensionActivationSupportsWebURLWithMaxCount</key><integer>1</integer></dict>'));
+  assert.ok(plist.includes('<key>NSExtensionActivationRule</key><dict><key>NSExtensionActivationDictionaryVersion</key><integer>2</integer><key>NSExtensionActivationSupportsText</key><true/><key>NSExtensionActivationSupportsWebURLWithMaxCount</key><integer>1</integer></dict>'));
   assert.doesNotMatch(plist, /TRUEPREDICATE|SupportsImage|SupportsFile|SupportsMovie|SupportsAttachments|WebPage|MainStoryboard/);
   assert.ok(plist.includes('<key>NSExtensionPointIdentifier</key><string>com.apple.share-services</string>'));
   assert.ok(plist.includes('<key>NSExtensionPrincipalClass</key><string>$(PRODUCT_MODULE_NAME).ShareViewController</string>'));
@@ -150,7 +334,7 @@ test('文字：Swift が引く鍵と生成する鍵が同じ・日本語は設�
   const ja = (k) => DICTIONARIES.ja[LOCALIZABLE_KEYS[k]];
   assert.equal(ja('shareExt.saved'), '保存しました。アプリを開くと登録できます（Pro+ の機能です）');
   assert.equal(ja('shareExt.failed'), '保存できませんでした');
-  assert.equal(ja('shareExt.full'), 'これ以上は保存できません。アプリで登録するか、14 日たつと空きます');
+  assert.equal(ja('shareExt.full'), 'これ以上は保存できません。アプリを開いて追加するか、14 日後にアプリを開くと空きます');
   const days = String(Core.SHARE_INBOX_TTL_MS / 86_400_000);
   for (const lang of APP_LANGUAGES) {
     assert.ok(DICTIONARIES[lang]['shareInbox.ext.saved'].includes('Pro+'), lang);

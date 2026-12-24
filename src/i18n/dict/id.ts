@@ -1296,7 +1296,7 @@ export const id: Record<MessageKey, DictValue> = {
   'shareInbox.discard.title': 'Buang tempat yang dibagikan ini?',
   'shareInbox.discard.body': 'Item ini tidak dapat dipulihkan.',
   'shareInbox.ext.saved': 'Tersimpan. Buka aplikasi untuk menambahkannya (fitur Pro+).',
-  'shareInbox.ext.full': 'Tidak bisa menyimpan lagi. Tambahkan tempatnya di aplikasi, atau tunggu 14 hari agar tersedia ruang.',
+  'shareInbox.ext.full': 'Tidak bisa menyimpan lagi. Buka aplikasi untuk menambahkan tempatnya, atau buka setelah 14 hari agar tersedia ruang.',
   'proplus.itinerary.checking': 'Sedang memeriksa…',
   'proplus.itinerary.tripFailed': 'Info perjalanan tidak dapat dimuat',
   'proplus.itinerary.leaveReading': 'Jika kembali saat sedang memindai, hasilnya tidak diterima dan 2 jatah yang terpakai mungkin tidak dikembalikan. Isi layar ini juga tidak akan disimpan',

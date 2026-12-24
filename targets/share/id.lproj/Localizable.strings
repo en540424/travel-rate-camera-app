@@ -1,4 +1,4 @@
 /* scripts/apple/gen-share-strings.mjs が作る。直接直さない */
 "shareExt.saved" = "Tersimpan. Buka aplikasi untuk menambahkannya (fitur Pro+).";
 "shareExt.failed" = "Gagal menyimpan";
-"shareExt.full" = "Tidak bisa menyimpan lagi. Tambahkan tempatnya di aplikasi, atau tunggu 14 hari agar tersedia ruang.";
+"shareExt.full" = "Tidak bisa menyimpan lagi. Buka aplikasi untuk menambahkan tempatnya, atau buka setelah 14 hari agar tersedia ruang.";

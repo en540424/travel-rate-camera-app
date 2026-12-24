@@ -11,6 +11,9 @@
 		<dict>
 			<key>NSExtensionActivationRule</key>
 			<dict>
+				<!-- 2＝渡された種類のうち 1 つでも扱えれば出る（1 は全部を扱える時だけ） -->
+				<key>NSExtensionActivationDictionaryVersion</key>
+				<integer>2</integer>
 				<key>NSExtensionActivationSupportsText</key>
 				<true/>
 				<key>NSExtensionActivationSupportsWebURLWithMaxCount</key>

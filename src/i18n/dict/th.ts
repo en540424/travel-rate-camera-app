@@ -1296,7 +1296,7 @@ export const th: Record<MessageKey, DictValue> = {
   'shareInbox.discard.title': 'ทิ้งร้านที่แชร์มานี้ไหม',
   'shareInbox.discard.body': 'รายการนี้จะกู้คืนไม่ได้',
   'shareInbox.ext.saved': 'บันทึกแล้ว เปิดแอปเพื่อเพิ่มได้ (ฟีเจอร์ของ Pro+)',
-  'shareInbox.ext.full': 'บันทึกเพิ่มไม่ได้แล้ว เพิ่มรายการในแอป หรือรอ 14 วันเพื่อให้มีที่ว่าง',
+  'shareInbox.ext.full': 'บันทึกเพิ่มไม่ได้แล้ว เปิดแอปเพื่อเพิ่มรายการ หรือเปิดแอปหลังจาก 14 วันเพื่อให้มีที่ว่าง',
   'proplus.itinerary.checking': 'กำลังตรวจสอบ',
   'proplus.itinerary.tripFailed': 'โหลดข้อมูลทริปไม่ได้',
   'proplus.itinerary.leaveReading': 'หากกลับระหว่างอ่าน จะไม่ได้รับผลลัพธ์ และโควตา 2 ครั้งที่ใช้ไปอาจไม่ได้คืน ข้อมูลบนหน้าจอนี้จะไม่ถูกเก็บไว้',

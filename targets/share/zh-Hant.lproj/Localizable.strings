@@ -1,4 +1,4 @@
 /* scripts/apple/gen-share-strings.mjs が作る。直接直さない */
 "shareExt.saved" = "已儲存。開啟 App 即可新增（Pro+ 功能）。";
 "shareExt.failed" = "無法儲存";
-"shareExt.full" = "無法再儲存。請在 App 中新增，或等 14 天後騰出空位。";
+"shareExt.full" = "無法再儲存。請開啟 App 新增，或在 14 天後開啟 App 以騰出空位。";

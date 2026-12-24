@@ -4,6 +4,7 @@
  * 実機の App Group・共有拡張は見ない。
  */
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { register } from 'node:module';
 import { test } from 'node:test';
 

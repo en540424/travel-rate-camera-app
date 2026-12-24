@@ -1296,7 +1296,7 @@ export const de: Record<MessageKey, DictValue> = {
   'shareInbox.discard.title': 'Diesen geteilten Ort verwerfen?',
   'shareInbox.discard.body': 'Dieser Eintrag kann nicht wiederhergestellt werden.',
   'shareInbox.ext.saved': 'Gespeichert. Öffne die App, um den Ort hinzuzufügen (Pro+-Funktion).',
-  'shareInbox.ext.full': 'Es kann nichts mehr gespeichert werden. Füge die Orte in der App hinzu oder warte 14 Tage, bis wieder Platz ist.',
+  'shareInbox.ext.full': 'Es kann nichts mehr gespeichert werden. Öffne die App und füge die Orte hinzu, oder öffne sie nach 14 Tagen, damit wieder Platz ist.',
   'proplus.itinerary.checking': 'Wird geprüft…',
   'proplus.itinerary.tripFailed': 'Die Reisedaten konnten nicht geladen werden',
   'proplus.itinerary.leaveReading': 'Wenn du während des Scannens zurückgehst, erhältst du kein Ergebnis, und die 2 Nutzungen werden möglicherweise nicht erstattet. Auch der Inhalt dieses Bildschirms geht verloren',

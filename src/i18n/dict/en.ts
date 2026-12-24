@@ -1299,7 +1299,7 @@ export const en: Record<MessageKey, DictValue> = {
   'shareInbox.discard.title': 'Discard this shared place?',
   'shareInbox.discard.body': 'This item cannot be restored.',
   'shareInbox.ext.saved': 'Saved. Open the app to add it (a Pro+ feature).',
-  'shareInbox.ext.full': 'Can’t save any more. Add your saved places in the app, or wait 14 days to free up space.',
+  'shareInbox.ext.full': 'Can’t save any more. Open the app to add your saved places, or open it after 14 days to free up space.',
   'proplus.itinerary.checking': 'Checking…',
   'proplus.itinerary.tripFailed': 'Couldn’t load the trip details',
   'proplus.itinerary.leaveReading': 'If you go back while scanning, you won’t get the result, and the 2 uses may not be returned. Nothing on this screen will be kept',

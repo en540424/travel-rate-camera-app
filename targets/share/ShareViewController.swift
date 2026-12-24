@@ -35,15 +35,20 @@ class ShareViewController: UIViewController {
         super.viewDidAppear(animated)
         guard !started else { return }
         started = true
-        let providers = (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
+        let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
+        let providers = items.flatMap { $0.attachments ?? [] }
+        // URL として受けなかった物（ファイルの URL など）を、文の段で拾い直さない
+        let texts = providers.filter { !$0.hasItemConformingToTypeIdentifier(UTType.url.identifier) }
+        // 添付が 1 つも無い共有だけ、本文の文を最後の手段にする。複数あってもつながず、最初の 1 つ
+        let content = providers.isEmpty ? items.compactMap { Self.usable($0.attributedContentText?.string as NSString?) }.first : nil
         // URL を先に。使える URL が無い・読めない時だけ文を読む。url と text は片方だけ書く
         loadFirst(providers[...], NSURL.self) { [weak self] url in
             if let url {
                 self?.save(url: url, text: nil)
                 return
             }
-            self?.loadFirst(providers[...], NSString.self) { text in
-                if let text { self?.save(url: nil, text: text) } else { self?.decide(.failed) }
+            self?.loadFirst(texts[...], NSString.self) { loaded in
+                if let text = loaded ?? content { self?.save(url: nil, text: text) } else { self?.decide(.failed) }
             }
         }
     }
@@ -152,6 +157,8 @@ class ShareViewController: UIViewController {
             label.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -32),
             label.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor, constant: 24),
             label.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -24),
+            // 横には動かさない（縦だけ）
+            scroll.contentLayoutGuide.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
         ])
     }
 }

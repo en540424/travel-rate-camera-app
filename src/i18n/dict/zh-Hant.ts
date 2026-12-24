@@ -1296,7 +1296,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'shareInbox.discard.title': '要捨棄這間分享來的店家嗎？',
   'shareInbox.discard.body': '捨棄後無法復原。',
   'shareInbox.ext.saved': '已儲存。開啟 App 即可新增（Pro+ 功能）。',
-  'shareInbox.ext.full': '無法再儲存。請在 App 中新增，或等 14 天後騰出空位。',
+  'shareInbox.ext.full': '無法再儲存。請開啟 App 新增，或在 14 天後開啟 App 以騰出空位。',
   'proplus.itinerary.checking': '正在確認',
   'proplus.itinerary.tripFailed': '無法讀取旅行資訊',
   'proplus.itinerary.leaveReading': '讀取中返回會收不到結果，已使用的 2 次額度可能不會退回。此畫面上的內容也不會保留',

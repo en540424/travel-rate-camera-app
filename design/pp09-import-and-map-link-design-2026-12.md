@@ -516,10 +516,10 @@ AI が読み取った内容です。日時と場所を確かめてから追加�
 | 物 | 中身 | 要る作業 |
 |---|---|---|
 | target | `targets/share/expo-target.config.js`（`type: 'share'`・名前・bundle ID `<本体>.share`・下限の iOS は本体と同じ）。**target を Build に入れる条件は H-AW12 と同じ**（Pro+ の公開と同じ Build で入れる・env で切り替える。JS のフラグでは、入れた拡張を共有メニューから隠せない） | AI が書ける。登録と署名は Human（H-AW02〜H-AW05 と同じ回にまとめる） |
-| 受ける種類 | `NSExtensionActivationSupportsWebURLWithMaxCount: 1` と `NSExtensionActivationSupportsText: true`。既定の `TRUEPREDICATE` は審査で断られる（[P1]）ので必ず書き換える。`NSExtensionActivationDictionaryVersion` の既定（1）では、渡された種類の全部に対応していないと出ない → 地図のアプリの共有で出るかを実機で見て、出なければ 2 にする | AI |
+| 受ける種類 | `NSExtensionActivationSupportsWebURLWithMaxCount: 1` と `NSExtensionActivationSupportsText: true`。既定の `TRUEPREDICATE` は審査で断られる（[P1]）ので必ず書き換える。`NSExtensionActivationDictionaryVersion` は **2** にする。既定（1）は渡された種類を全部扱える時だけ出る・2 は 1 つでも扱えれば出る（[Apple の Info.plist の鍵の説明](https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/AppExtensionKeys.html)）。Apple マップは文・mapitem・URL の 3 つを渡すため、1 では出ない見込み（実機は未確認）。副作用：写真と文を一緒に共有した時にも出て、文だけを保存する | AI |
 | Swift | `UIViewController` 1 つ：URL を先に、無ければ文を読む → 受け箱へ書く → 短い文を出して閉じる。`SLComposeServiceViewController` は使わない（iOS 17 では共有された URL の中身を先読みする：[P1]） | AI が書く・コンパイルは Mac の CI（H-AW07） |
 | 受け箱 | App Group（H-AW03 と同じ ID）の `share-inbox/<UUID>.json`＝`{ v: 1, url, text, at }`。1 件 4KB・20 件まで（いっぱいの時は書かずに、その事を出す。古い物を黙って消さない）・**14 日を過ぎた物は、権利に依らず**アプリが起動の時に消す | AI |
-| 文字 | 共有メニューの名前・「保存しました。アプリを開くと登録できます（Pro+ の機能です）」・「保存できませんでした」・「これ以上は保存できません。アプリで登録するか、14 日たつと空きます」の 13 言語 | AW-03 の生成の仕組みに足す |
+| 文字 | 共有メニューの名前・「保存しました。アプリを開くと登録できます（Pro+ の機能です）」・「保存できませんでした」・「これ以上は保存できません。アプリを開いて追加するか、14 日後にアプリを開くと空きます」の 13 言語 | AW-03 の生成の仕組みに足す |
 | 依存 | `@bacons/apple-targets`（H-AW01 で入れる物。C だけのための依存は足さない） | Human の承認は H-AW01 に含まれる |
 
 ### 6-4. アプリの受け口
@@ -576,7 +576,7 @@ AI が読み取った内容です。日時と場所を確かめてから追加�
 | | `itinerary.flag.duplicate`／`.place.new`／`.place.existing` | 同じ予定があります／新しいスポット／登録済みのスポット |
 | | `itinerary.error.*`（§5-8 の行ごとに 1 つ） | §5-8 の表の文 |
 | C | `shareInbox.notice`（件数）／`shareInbox.discard` | 共有されたお店が {count} 件あります／捨てる |
-| | ネイティブの文字（AW-03 の生成） | 共有メニューの名前・保存しました。アプリを開くと登録できます（Pro+ の機能です）・保存できませんでした・これ以上は保存できません。アプリで登録するか、14 日たつと空きます |
+| | ネイティブの文字（AW-03 の生成） | 共有メニューの名前・保存しました。アプリを開くと登録できます（Pro+ の機能です）・保存できませんでした・これ以上は保存できません。アプリを開いて追加するか、14 日後にアプリを開くと空きます |
 
 今ある文を使う：保存・取り消し・削除・名前とメモの欄・予定の欄・旅行の期間の外の警告・「地図アプリを開けませんでした」。
 

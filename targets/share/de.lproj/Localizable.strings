@@ -1,4 +1,4 @@
 /* scripts/apple/gen-share-strings.mjs が作る。直接直さない */
 "shareExt.saved" = "Gespeichert. Öffne die App, um den Ort hinzuzufügen (Pro+-Funktion).";
 "shareExt.failed" = "Nicht gespeichert";
-"shareExt.full" = "Es kann nichts mehr gespeichert werden. Füge die Orte in der App hinzu oder warte 14 Tage, bis wieder Platz ist.";
+"shareExt.full" = "Es kann nichts mehr gespeichert werden. Öffne die App und füge die Orte hinzu, oder öffne sie nach 14 Tagen, damit wieder Platz ist.";

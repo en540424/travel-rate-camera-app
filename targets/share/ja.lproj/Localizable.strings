@@ -1,4 +1,4 @@
 /* scripts/apple/gen-share-strings.mjs が作る。直接直さない */
 "shareExt.saved" = "保存しました。アプリを開くと登録できます（Pro+ の機能です）";
 "shareExt.failed" = "保存できませんでした";
-"shareExt.full" = "これ以上は保存できません。アプリで登録するか、14 日たつと空きます";
+"shareExt.full" = "これ以上は保存できません。アプリを開いて追加するか、14 日後にアプリを開くと空きます";

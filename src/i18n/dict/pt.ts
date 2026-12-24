@@ -1296,7 +1296,7 @@ export const pt: Record<MessageKey, DictValue> = {
   'shareInbox.discard.title': 'Descartar este local compartilhado?',
   'shareInbox.discard.body': 'Este item não pode ser recuperado.',
   'shareInbox.ext.saved': 'Salvo. Abra o app para adicionar (recurso do Pro+).',
-  'shareInbox.ext.full': 'Não é possível salvar mais. Adicione os locais no app ou aguarde 14 dias para liberar espaço.',
+  'shareInbox.ext.full': 'Não é possível salvar mais. Abra o app e adicione os locais, ou abra-o após 14 dias para liberar espaço.',
   'proplus.itinerary.checking': 'Verificando…',
   'proplus.itinerary.tripFailed': 'Não foi possível carregar os dados da viagem',
   'proplus.itinerary.leaveReading': 'Se você voltar durante a leitura, não receberá o resultado e os 2 usos podem não ser devolvidos. O conteúdo desta tela também não será mantido',
