@@ -67,7 +67,7 @@ async function mount(screen, { row = record(), fromHistory = true } = {}) {
     '@/theme/tokens': { color: {}, radius: {}, shadow: { card: {}, cta: {} } },
     '@/utils/home-currency-core': { isDomesticRecord: () => false, normalizeHomeCurrency: (v) => v, editHomeContextFor: () => ({}) },
     '@/utils/item-route-core': { itemExitPathFor: () => '/history', itemEditPathnameFor: () => '/history/item-edit' },
-    '@/utils/text-fit': { MIN_AMOUNT_SCALE: 0.6, shrinkFloorWidth: () => 0 },
+    '@/utils/text-fit': { AMOUNT_BOXES: { historySummary: [430, 60], itemDetailHero: [480, 36], tripListActive: [480, 68] }, cardInnerWidth: () => 0, MIN_AMOUNT_SCALE: 0.6, shrinkFloorWidth: () => 0 },
     '@/utils/resolve-image-uri': { deleteStoredPhotoFile: async () => {} },
     '@/utils/format': { formatForeign: String, formatHomeAmount: String, formatTripRate: String, formatManualRate: String, amountInputDecimals: () => 2, amountKeyboard: () => ({ keyboardType: 'decimal-pad' }) },
     '@/i18n': { useT: () => (key) => key, useAppLanguage: () => 'ja' },

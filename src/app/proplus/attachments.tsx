@@ -34,7 +34,7 @@ import { formatDisplayNumberText } from '@/utils/format';
 
 export default function AttachmentsScreen() {
   const t = useT();
-  const addStack = useStackWhenWrapped(`${t('proplus.attachments.add.image')}|${t('proplus.attachments.add.url')}`);
+  const addStack = useStackWhenWrapped([t('proplus.attachments.add.image'), t('proplus.attachments.add.url')]);
   const access = useProPlusAccess();
   const { tripId: tripParam, owner: ownerParam } = useLocalSearchParams<{ tripId?: string | string[]; owner?: string | string[] }>();
   const { data, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();

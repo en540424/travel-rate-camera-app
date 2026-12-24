@@ -1036,7 +1036,7 @@ test('W-17：添付の画面・hook は import の許可リストと外へ出る
   const attScreens = fs.readdirSync(dir).filter((n) => /^attachments.*\.tsx$/.test(n)).map((n) => `${dir}/${n}`).sort();
   assert.deepEqual(attScreens, [ATT_ADD, ATT_DETAIL, ATT_LIST].sort(), '添付の画面を足したら、許可リスト・EXPECTED_RUNS・この一覧へ足す');
   for (const p of attScreens) assert.ok(ATTACHMENT_ALLOW_PATHS.includes(p), `${p}: 許可リストの対象`);
-  assert.deepEqual([...ATTACHMENT_ALLOW_PATHS].sort(), [...attScreens, ATT_IMAGE_HOOK, ATT_OPEN_HOOK, 'src/hooks/attachment-file-uri.ts', 'src/components/proplus/attachment-entry.tsx'].sort());
+  assert.deepEqual([...ATTACHMENT_ALLOW_PATHS].sort(), [...attScreens, ATT_IMAGE_HOOK, ATT_OPEN_HOOK, 'src/hooks/attachment-file-uri.ts', 'src/hooks/use-stack-when-wrapped.ts', 'src/components/proplus/attachment-entry.tsx'].sort());
   for (const p of ATTACHMENT_ALLOW_PATHS) {
     assert.ok(Object.hasOwn(SEARCH_IMPORT_ALLOW, p), `${p}: 許可リストにある`);
     assert.deepEqual(allowListViolations(codeOf(p), p), [], p);

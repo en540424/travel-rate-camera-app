@@ -555,7 +555,7 @@ export default function CalendarScreen() {
                                   )}
                                   <View style={styles.calCardRight}>
                                     <View style={styles.cardTop}>
-                                      <View style={styles.cardLeft}>
+                                      <View style={[styles.cardFlagCol, isDomesticRecord(item) && styles.cardFlagColSingle]}>
                                         <View style={styles.cardFlagBadge}>
                                           <CurrencyFlagImage
                                             currency={item.currency as CurrencyCode}
@@ -563,48 +563,58 @@ export default function CalendarScreen() {
                                             outlined
                                           />
                                         </View>
-                                        <View style={styles.cardAmounts}>
-                                          {!isDomesticRecord(item) && (
+                                      </View>
+                                      {/* 「外貨＋レート」と「金額＋バッジ」の 2 行。行ごとに、入らない時だけ右が下へ回る。
+                                          削除ボタンはここには置かず、下のメモ行の右端に配置する。 */}
+                                      <View style={styles.cardLines}>
+                                        <View style={styles.cardLine}>
+                                          {isDomesticRecord(item) ? (
+                                            <ThemedText
+                                              style={[
+                                                styles.cardJpy,
+                                                isPurchased && styles.cardJpyPurchased,
+                                              ]}>
+                                              {formatHomeAmount(item.jpy_amount, item.home_currency)}
+                                            </ThemedText>
+                                          ) : (
                                             <ThemedText style={styles.cardForeign}>
                                               {joinSymbolAndAmount(c, formatPlainAmount(item.foreign_amount))}
                                             </ThemedText>
                                           )}
-                                          <ThemedText
-                                            style={[
-                                              styles.cardJpy,
-                                              isPurchased && styles.cardJpyPurchased,
-                                            ]}>
-                                            {isDomesticRecord(item)
-                                              ? formatHomeAmount(item.jpy_amount, item.home_currency)
-                                              : t('calendar.amountApprox', { amount: formatHomeAmount(item.jpy_amount, item.home_currency) })}
+                                          <ThemedText style={[styles.cardRate, styles.cardLineEnd]} numberOfLines={1}>
+                                            {formatTripRate(item.rate_used, item.currency, item.home_currency, rateLabels)}
                                           </ThemedText>
                                         </View>
-                                      </View>
-                                      {/* レート（補助情報）と購入済み/候補バッジだけを右側で縦にまとめる。
-                                          削除ボタンはここには置かず、下のメモ行の右端に配置する
-                                          （メモの有無で縦に段が増減しないように、上段はこの2つで完結させる）。 */}
-                                      <View style={styles.cardTopRight}>
-                                        <ThemedText style={styles.cardRate} numberOfLines={1}>
-                                          {formatTripRate(item.rate_used, item.currency, item.home_currency, rateLabels)}
-                                        </ThemedText>
-                                        <Pressable
-                                          style={[
-                                            styles.badge,
-                                            isPurchased && styles.badgePurchased,
-                                          ]}
-                                          onPress={() =>
-                                            togglePurchased(item.id, item.is_purchased ?? 0)
-                                          }
-                                          accessibilityRole="button"
-                                          hitSlop={8}>
-                                          <ThemedText
+                                        <View style={styles.cardLine}>
+                                          {!isDomesticRecord(item) && (
+                                            <ThemedText
+                                              style={[
+                                                styles.cardJpy,
+                                                isPurchased && styles.cardJpyPurchased,
+                                              ]}>
+                                              {t('calendar.amountApprox', { amount: formatHomeAmount(item.jpy_amount, item.home_currency) })}
+                                            </ThemedText>
+                                          )}
+                                          <Pressable
                                             style={[
-                                              styles.badgeText,
-                                              isPurchased && styles.badgeTextPurchased,
-                                            ]}>
-                                            {isPurchased ? t('calendar.badge.purchased') : t('converter.status.candidate')}
-                                          </ThemedText>
-                                        </Pressable>
+                                              styles.badge,
+                                              isPurchased && styles.badgePurchased,
+                                              styles.cardBadgeEnd,
+                                            ]}
+                                            onPress={() =>
+                                              togglePurchased(item.id, item.is_purchased ?? 0)
+                                            }
+                                            accessibilityRole="button"
+                                            hitSlop={8}>
+                                            <ThemedText
+                                              style={[
+                                                styles.badgeText,
+                                                isPurchased && styles.badgeTextPurchased,
+                                              ]}>
+                                              {isPurchased ? t('calendar.badge.purchased') : t('converter.status.candidate')}
+                                            </ThemedText>
+                                          </Pressable>
+                                        </View>
                                       </View>
                                     </View>
 
@@ -1067,26 +1077,22 @@ const styles = StyleSheet.create({
   cardTop: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
     gap: 8,
   },
-  // 金額が入らない時は、右のレートとバッジが下の段へ回る（重ねない）
-  cardLeft: {
+  // 旗は金額の 2 行（国内の記録は 1 行）の中ほど
+  cardFlagCol: { height: 49, justifyContent: 'center' },
+  cardFlagColSingle: { height: 24 },
+  cardLines: { flex: 1, gap: 1 },
+  // 金額が入らない時は、右の物が下の段の右端へ回る（重ねない）
+  cardLine: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flexGrow: 1,
+    flexWrap: 'wrap',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    columnGap: 8,
   },
-  // レート（補助情報）＋購入済み/候補バッジの右上スタック。
-  // flex指定なし（内容幅のみ）にすることで、cardLeftのflex:1が金額表示を優先し、
-  // 金額が長くても崩れないようにする。
-  cardTopRight: {
-    marginLeft: 'auto',
-    alignItems: 'flex-end',
-    gap: 3,
-    flexShrink: 0,
-  },
+  cardLineEnd: { marginLeft: 'auto' },
+  cardBadgeEnd: { marginLeft: 'auto', marginTop: 2 },
   cardFlagBadge: {
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
@@ -1095,7 +1101,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 3,
     paddingVertical: 2,
   },
-  cardAmounts: { gap: 1 },
   cardForeign: {
     fontSize: 12,
     fontWeight: '600',

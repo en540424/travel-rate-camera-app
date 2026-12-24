@@ -19,7 +19,6 @@ function kit() {
   const rn = {
     ...Object.fromEntries(['View', 'Text', 'Pressable', 'TextInput', 'ActivityIndicator', 'Modal', 'ScrollView', 'TouchableOpacity'].map((n) => [n, rec(n)])),
     StyleSheet: { create: (x) => x, hairlineWidth: 1 },
-    useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1 }),
     Animated: { Value: class { setValue() {} }, timing: () => ({ start() {} }), View: rec('AnimatedView') },
     Dimensions: { get: () => ({ width: 375, height: 812 }) },
     Platform: { OS: 'ios' },

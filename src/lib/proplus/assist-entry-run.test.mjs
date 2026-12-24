@@ -359,6 +359,7 @@ test('買い物マップ：「この旅行」の表示の旅行。「すべて�
     '@/components/proplus/map-canvas': { MapCanvas: 'MapCanvas' },
     '@/components/ui/GhostButton': { GhostButton: 'GhostButton' },
     '@/config/categories': REAL['@/config/categories'],
+    '@/hooks/use-stack-when-wrapped': { useStackWhenWrapped: () => ({ rowStyle: null, buttonStyle: (s) => s, onTitleLayout: () => {} }) },
     '@/hooks/use-trip-records': { useTripRecords: () => [] },
     '@/lib/proplus/device-services': { getCurrentLocation: async () => ({ status: 'denied' }), openExternalUrl: async () => true },
     '@/lib/proplus/places-core': REAL['@/lib/proplus/places-core'],

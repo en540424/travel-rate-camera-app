@@ -384,7 +384,7 @@ const styles = StyleSheet.create({
   cardTitle: { fontSize: 13, fontWeight: '600', color: color.text, letterSpacing: -0.2 },
   cardTitleMuted: { color: color.faint },
   cardSub: { fontSize: 11, fontWeight: '500', color: color.muted, fontVariant: ['tabular-nums'] },
-  cardActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 14, rowGap: 8, marginTop: 3 },
+  cardActions: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 3 },
   statusBtn: { borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 3 },
   statusBtnText: { fontSize: 11, fontWeight: '700' },
   editLink: { fontSize: 12, fontWeight: '600', color: color.primaryDark },

@@ -7,9 +7,9 @@ import { typography } from '@/theme/tokens';
  * 横並びのボタン：どれかの題が 1 行に入らない時だけ縦に積む（入る時は横並びのまま）。
  * 題・画面の幅・文字の大きさが変わると、横並びに戻してから測り直す。
  */
-export function useStackWhenWrapped(titles: string) {
+export function useStackWhenWrapped(titles: string[]) {
   const { width, fontScale } = useWindowDimensions();
-  const key = `${titles}|${width}|${fontScale}`;
+  const key = `${titles.join('|')}|${width}|${fontScale}`;
   const [stackedKey, setStackedKey] = useState<string | null>(null);
   const stacked = stackedKey === key;
   return {

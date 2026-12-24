@@ -329,7 +329,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
   },
-  planSub: { fontSize: 12, fontWeight: '500', color: color.darkSub, flexShrink: 1 },
+  planSub: { fontSize: 12, fontWeight: '500', color: color.darkSub, flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 80 },
   planPrice: {
     marginLeft: 'auto',
     fontSize: 26,

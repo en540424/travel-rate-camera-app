@@ -776,6 +776,8 @@ export const ATTACHMENT_ALLOW_PATHS = [
   'src/hooks/use-attachment-image-add.ts',
   'src/hooks/use-open-attachment-url.ts',
   'src/hooks/attachment-file-uri.ts',
+  // H-X72：添付の画面（と地図）が使う、横並びのボタンを積む hook
+  'src/hooks/use-stack-when-wrapped.ts',
   // PP-07：持ち主の編集画面の入口（添付の一覧を開くだけ）
   'src/components/proplus/attachment-entry.tsx',
 ];
@@ -964,6 +966,11 @@ export const SEARCH_IMPORT_ALLOW = {
     'react-native': ['Linking'],
     '@/i18n': ['useT'],
     '@/lib/proplus/attachments-screen-core': ['openHttpsUrl', 'openOutcomeMessage'],
+  },
+  'src/hooks/use-stack-when-wrapped.ts': {
+    react: ['useState'],
+    'react-native': ['useWindowDimensions', 'LayoutChangeEvent', 'StyleProp', 'ViewStyle'],
+    '@/theme/tokens': ['typography'],
   },
   'src/hooks/attachment-file-uri.ts': {
     '@/lib/proplus/attachment-files': ['resolveAttachmentAbsPath'],

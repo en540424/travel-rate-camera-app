@@ -20,7 +20,6 @@ const MAP_OVERRIDES = {
   '@/config/categories': await import('../../config/categories.ts'),
   '@/hooks/use-trip-records': { useTripRecords: () => [] },
   '@/hooks/use-stack-when-wrapped': { useStackWhenWrapped: () => ({ rowStyle: null, buttonStyle: (s) => s, onTitleLayout: () => {} }) },
-  '@/hooks/use-stack-when-wrapped': { useStackWhenWrapped: () => ({ rowStyle: null, buttonStyle: (s) => s, onTitleLayout: () => {} }) },
   '@/lib/proplus/device-services': { getCurrentLocation: async () => ({ status: 'denied' }), openExternalUrl: async () => true },
   '@/lib/proplus/places-core': await import('./places-core.ts'),
   '@/theme/tokens': await import('../../theme/tokens.ts'),

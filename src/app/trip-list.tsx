@@ -16,7 +16,7 @@ import { formatHomeAmount } from '@/utils/format';
 import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { useStaleOk } from '@/hooks/use-active-trip-rate';
 import { tripShortRateText } from '@/utils/trip-rate-text';
-import { MIN_AMOUNT_SCALE, shrinkFloorWidth } from '@/utils/text-fit';
+import { AMOUNT_BOXES, cardInnerWidth, MIN_AMOUNT_SCALE, shrinkFloorWidth } from '@/utils/text-fit';
 import { type TypedTranslator, useT } from '@/i18n';
 
 function monthLabel(t: TripRow, tr: TypedTranslator): string {
@@ -29,7 +29,7 @@ export default function TripListScreen() {
   const { activeTrip, switchTrip, endCurrentAndSwitchTrip, isReadOnlyTrip } = useTrips();
   // このファイルでは旅行の行を `t` と呼ぶ箇所が多い（TripRow）ため、翻訳関数は `tr`
   const tr = useT();
-  const { fontScale } = useWindowDimensions();
+  const { fontScale, width } = useWindowDimensions();
   const rateLabels = useRateLabels();
   // 集計は表示用2000件ではなくSQL集計（totalsByTrip）を使う。残り予算＝予算−購入済み（候補は差し引かない）
   const { tripMap, totalsByTrip, reload } = useAllHistory();
@@ -132,7 +132,7 @@ export default function TripListScreen() {
                 </View>
               </View>
               <View style={styles.budgetRow}>
-                <View style={[styles.budgetMain, { minWidth: shrinkFloorWidth(active.budget_jpy > 0 ? formatHomeAmount(remaining, tripHomeCurrency(active)) : tr('trip.budgetUnset'), styles.budgetValue.fontSize, fontScale) }]}>
+                <View style={[styles.budgetMain, { minWidth: shrinkFloorWidth(active.budget_jpy > 0 ? formatHomeAmount(remaining, tripHomeCurrency(active)) : tr('trip.budgetUnset'), styles.budgetValue.fontSize, fontScale, cardInnerWidth(width, ...AMOUNT_BOXES.tripListActive)) }]}>
                   <ThemedText style={styles.budgetLabel}>{tr('history.summary.remainingBudget')}</ThemedText>
                   <ThemedText
                     style={styles.budgetValue}

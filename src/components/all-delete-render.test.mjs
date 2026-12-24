@@ -439,7 +439,7 @@ test('本物の SettingRow：busy は回る印・押せない・読み上げの�
   let pressable;
   const { SettingRow } = load('components/ui/SettingRow.tsx', {
     'react-native': {
-      ActivityIndicator: () => h('spinner', null, '(spinner)'), View: host('view'), StyleSheet: { create: (o) => o }, useWindowDimensions: () => ({ width: 393 }),
+      ActivityIndicator: () => h('spinner', null, '(spinner)'), View: host('view'), StyleSheet: { create: (o) => o },
       Pressable: (props) => ((pressable = props), h('btn', null, props.children)),
     },
     '@/components/themed-text': { ThemedText: host('text') },
@@ -457,7 +457,7 @@ test('本物の SettingRow：expanded を渡す行だけ、開いているかを
   let pressable;
   const { SettingRow } = load('components/ui/SettingRow.tsx', {
     'react-native': {
-      ActivityIndicator: () => h('spinner', null, '(spinner)'), View: host('view'), StyleSheet: { create: (o) => o }, useWindowDimensions: () => ({ width: 393 }),
+      ActivityIndicator: () => h('spinner', null, '(spinner)'), View: host('view'), StyleSheet: { create: (o) => o },
       Pressable: (props) => ((pressable = props), h('btn', null, props.children)),
     },
     '@/components/themed-text': { ThemedText: host('text') },

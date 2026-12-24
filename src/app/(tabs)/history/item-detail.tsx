@@ -27,7 +27,7 @@ import { isDomesticRecord, normalizeHomeCurrency } from '@/utils/home-currency-c
 import { itemEditPathnameFor, itemExitPathFor } from '@/utils/item-route-core';
 import { recordRateSourceRowText } from '@/utils/rate-source-core';
 import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
-import { MIN_AMOUNT_SCALE, shrinkFloorWidth } from '@/utils/text-fit';
+import { AMOUNT_BOXES, cardInnerWidth, MIN_AMOUNT_SCALE, shrinkFloorWidth } from '@/utils/text-fit';
 
 // `t` は画面の useT() から渡す（React Compiler のメモ化が言語の変化を見られるように。Fable 5.2 の監査 SF）
 function formatSavedAt(row: HistoryRow, t: TypedTranslator, language: AppLanguage): string {
@@ -45,7 +45,7 @@ function formatSavedAt(row: HistoryRow, t: TypedTranslator, language: AppLanguag
 
 export default function ItemDetailScreen() {
   const t = useT();
-  const { fontScale } = useWindowDimensions();
+  const { fontScale, width } = useWindowDimensions();
   const language = useAppLanguage();
   const rateLabels = useRateLabels();
   const params = useLocalSearchParams<{ id?: string }>();
@@ -212,7 +212,7 @@ export default function ItemDetailScreen() {
 
         {/* 円換算ヒーロー */}
         <View style={styles.heroRow}>
-          <View style={[styles.heroLeft, { minWidth: shrinkFloorWidth(formatHomeAmount(item.jpy_amount, item.home_currency), styles.heroJpy.fontSize, fontScale) }]}>
+          <View style={[styles.heroLeft, { minWidth: shrinkFloorWidth(formatHomeAmount(item.jpy_amount, item.home_currency), styles.heroJpy.fontSize, fontScale, cardInnerWidth(width, ...AMOUNT_BOXES.itemDetailHero)) }]}>
             <ThemedText style={styles.heroLabel}>
               {normalizeHomeCurrency(item.home_currency) === 'JPY'
                 ? t('itemDetail.hero.jpy')

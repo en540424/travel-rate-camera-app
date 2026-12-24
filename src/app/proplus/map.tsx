@@ -62,8 +62,8 @@ const KIND_DOT: Record<MapPin['kind'], string> = { purchased: color.purchased, c
 
 export default function ShoppingMapScreen() {
   const t = useT();
-  const draftStack = useStackWhenWrapped(`${t('proplus.map.draft.cancel')}|${t('proplus.map.draft.use')}`);
-  const mapStack = useStackWhenWrapped(`${t('proplus.map.here')}|${t('proplus.map.add')}`);
+  const draftStack = useStackWhenWrapped([t('proplus.map.draft.cancel'), t('proplus.map.draft.use')]);
+  const mapStack = useStackWhenWrapped([t('proplus.map.here'), t('proplus.map.add')]);
   const access = useProPlusAccess();
   const { data, blockedReason, status, deleteIncomplete } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
@@ -227,7 +227,7 @@ export default function ShoppingMapScreen() {
         editable && <ThemedText style={pp.muted}>{t('proplus.map.longPressHint')}</ThemedText>
       )}
       <View style={[pp.rowButtons, mapStack.rowStyle]}>
-        <SecondaryButton title={locating ? t('proplus.map.locating') : t('proplus.map.here')} onPress={locate} disabled={locating} style={mapStack.buttonStyle({ flex: 1 })} onTitleLayout={mapStack.onTitleLayout} />
+        <SecondaryButton title={locating ? t('proplus.map.locating') : t('proplus.map.here')} onPress={locate} disabled={locating} style={mapStack.buttonStyle({ flex: 1 })} onTitleLayout={locating ? undefined : mapStack.onTitleLayout} />
         {editable && <PrimaryButton title={t('proplus.map.add')} onPress={() => router.push({ pathname: '/proplus/place-edit', params: addParams })} style={mapStack.buttonStyle({ flex: 1 })} onTitleLayout={mapStack.onTitleLayout} />}
       </View>
       {editable && <SecondaryButton title={t('proplus.import.entry')} onPress={() => router.push({ pathname: '/proplus/import', params: importParams })} />}

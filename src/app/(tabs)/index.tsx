@@ -244,7 +244,7 @@ export default function CameraScreen() {
   const discardUnsavedPhoto = useDiscardUnsavedPhoto();
   const { activeTrip } = useTrips();
   const t = useT();
-  const ocrFailStack = useStackWhenWrapped(`${t('home.ocrFail.rescan')}|${t('home.ocrFail.savePhoto')}`);
+  const ocrFailStack = useStackWhenWrapped([t('home.ocrFail.rescan'), t('home.ocrFail.savePhoto')]);
   const rateLabels = useRateLabels();
 
   const tripName = activeTrip?.name ?? t('home.fallbackTripName');
@@ -1871,6 +1871,7 @@ export default function CameraScreen() {
                       <ThemedText style={styles.saveSettingsSectionLabel}>{t('home.saveSettings.memo')}</ThemedText>
                       {memo.trim().length > 0 && (
                         <TouchableOpacity
+                          style={styles.saveSettingsSectionLabelEnd}
                           onPress={handleDeleteMemo}
                           accessibilityRole="button"
                           accessibilityLabel={t('common.actionFor', { action: t('common.delete'), name: t('home.saveSettings.memo') })}
@@ -1902,7 +1903,7 @@ export default function CameraScreen() {
                     <View style={styles.saveSettingsSection}>
                       <View style={styles.saveSettingsSectionLabelRow}>
                         <ThemedText style={styles.saveSettingsSectionLabel}>{t('home.saveSettings.category')}</ThemedText>
-                        <ThemedText style={styles.saveSettingsOptionalHint}>{t('home.saveSettings.optional')}</ThemedText>
+                        <ThemedText style={[styles.saveSettingsOptionalHint, styles.saveSettingsSectionLabelEnd]}>{t('home.saveSettings.optional')}</ThemedText>
                       </View>
                       <CategorySelector value={saveCategory} onChange={setSaveCategory} />
                     </View>
@@ -1916,6 +1917,7 @@ export default function CameraScreen() {
                           <ThemedText style={styles.saveSettingsSectionLabel}>{t('home.saveSettings.photoLabel')}</ThemedText>
                           {pendingPhotoUri != null && (
                             <TouchableOpacity
+                              style={styles.saveSettingsSectionLabelEnd}
                               onPress={() => setSavePhoto(toggleExcludePhoto)}
                               accessibilityRole="button"
                               hitSlop={8}
@@ -3127,6 +3129,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  // 下の行へ回った時も右端
+  saveSettingsSectionLabelEnd: { marginLeft: 'auto' },
   saveSettingsSectionLabel: {
     fontSize: 12,
     fontWeight: '700',
