@@ -960,7 +960,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.assist.charge.unsaid': 'AI 횟수가 줄었는지 알 수 없습니다. 남은 횟수를 확인해 주세요',
   'proplus.assist.title': 'AI 상담',
   'proplus.assist.entry.button': 'AI로 제안받기',
-  'proplus.assist.entry.saveFirst': '저장하면 AI 제안을 쓸 수 있어요',
+  'proplus.assist.entry.saveFirst': '저장하면 AI 제안을 사용할 수 있습니다',
   'proplus.assist.quota.check': '남은 횟수 확인',
   'proplus.assist.local.otherTrip': '다른 여행',
   'proplus.assist.local.moreOverlaps': '그 외 {count}쌍',

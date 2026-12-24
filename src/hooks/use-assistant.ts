@@ -22,7 +22,7 @@ import type { AssistAskResult } from '@/lib/ai/ai-gateway-types';
 import type { AiQuota } from '@/lib/ai/ai-translation-core';
 import type { AskCount } from '@/lib/proplus/ask-count-events-core';
 import { recordAskCount } from '@/lib/proplus/ask-count-storage';
-import { matchPlaces, routeConsult, settleRoute, type AskHub } from '@/lib/proplus/ask-route-core';
+import { matchPlaces, routeConsult, settleRoute, withoutMatchedEvents, type AskHub } from '@/lib/proplus/ask-route-core';
 import { assistDraftProblems, draftsFromPlaceMatches } from '@/lib/proplus/assist-answer-core';
 import { buildAssistApplyOp, buildAssistUndoOp, savedAssistKeys, type AssistSaveLedger, type AssistUndone } from '@/lib/proplus/assist-apply-core';
 import { assistMemoLine, buildAssistContext, type AssistContextInput } from '@/lib/proplus/assist-context-core';
@@ -199,11 +199,7 @@ export function useAssistant(args: AssistantArgs, recordStore?: AssistRecords) {
 
   function contextOf(use: AssistUse, tripId: number, trip: NonNullable<AssistantArgs['trip']>, o: { question?: string; note?: AssistContextInput['note'] }) {
     // 名前が一致した予定は端末で足りるので、残りだけを送る
-    let state = data;
-    if (use === 'place_link') {
-      const matched = new Set(matchPlaces(data.events, data.places, tripId).map((m) => m.eventId));
-      state = { ...data, events: data.events.filter((e) => !matched.has(e.id)) };
-    }
+    const state = use === 'place_link' ? withoutMatchedEvents(data, tripId) : data;
     return buildAssistContext({
       use, lang, question: o.question ?? '', state, tripId, now: new Date(), trip, note: o.note ?? null, records: args.records,
     });

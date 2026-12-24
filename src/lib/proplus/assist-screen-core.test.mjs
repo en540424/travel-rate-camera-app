@@ -10,6 +10,7 @@ import { readSource, stripComments } from './proplus-static-sources.mjs';
 register('./ts-resolve-hook.mjs', import.meta.url);
 globalThis.__DEV__ = false;
 const C = await import('./assist-screen-core.ts');
+const CTX = await import('./assist-context-core.ts');
 const READ = await import('./assist-read-core.ts');
 const ROUTE = await import('./ask-route-core.ts');
 const { EMPTY_PROPLUS_STATE_V2 } = await import('./proplus-v2-core.ts');
@@ -401,4 +402,36 @@ test('記録の結果：確かめられない物（unsure）は、不明の件�
     assert.deepEqual(C.recordResultLines({ kind, outcomes: [o('unknown'), o('unsure')] }, t), [t(`proplus.assist.records.${key}`, { count: 2 })]);
     assert.deepEqual(C.recordResultLines({ kind, outcomes: [o('unsure')] }, t), [t(`proplus.assist.records.${key}`, { count: 1 })]);
   }
+});
+
+test('各画面の「AI で提案」の条件は、開いた先の組み立てが「送る内容がありません」にならない時と同じ', () => {
+  const none = { ...EMPTY_PROPLUS_STATE_V2 };
+  const linked = { ...data.events[0], placeId: 'p1' };
+  const states = {
+    none, all: data, events: { ...none, events: data.events }, places: { ...none, places: data.places },
+    linked: { ...none, events: [linked], places: data.places }, blankEvent: { ...none, events: [{ ...data.events[1], title: ' ' }] },
+    otherTrip: { ...none, events: data.events.map((e) => ({ ...e, tripId: 2 })) },
+    note: { ...none, notes: data.notes }, blankNote: { ...none, notes: data.notes.map((n) => ({ ...n, body: ' \n ' })) },
+  };
+  const dates = { none: null, empty: { startDate: null, endDate: null }, start: { startDate: '2026-12-29', endDate: null }, reversed: { startDate: '2026-12-29', endDate: '2026-12-01' } };
+  let hidden = 0;
+  for (const use of ['packing_missing', 'schedule_improve', 'note_tidy', 'place_link']) {
+    for (const [s, state] of Object.entries(states)) {
+      for (const [d, tripDates] of Object.entries(dates)) {
+        const built = CTX.buildAssistContext({
+          use, lang: 'ja', question: '', state, tripId: 1, now: new Date('2026-12-28T00:00:00Z'), records: [], note: use === 'note_tidy' ? { id: 'n1' } : null,
+          trip: { startDate: tripDates?.startDate ?? null, endDate: tripDates?.endDate ?? null, tz: 'Europe/Paris', currency: 'EUR', regions: [] },
+        });
+        // place_link の名前の一致（案が出る・予定を外す）は `assist-entry-run`・`assist-screen-run` の側で見る
+        const want = built.ok || built.reason !== 'nothing_to_send';
+        const got = C.assistEntryHasMaterial({ use, data: state, tripId: 1, tripDates, ...(use === 'note_tidy' ? { noteId: 'n1' } : {}) });
+        assert.equal(got, want, `${use} ${s} ${d}`);
+        if (!want) hidden += 1;
+      }
+    }
+  }
+  assert.ok(hidden > 20, String(hidden));
+  // 直しかけは、直しかけの本文で見る
+  const note = (noteBody) => C.assistEntryHasMaterial({ use: 'note_tidy', data, tripId: 1, tripDates: null, noteId: 'n1', noteBody });
+  assert.deepEqual([note('直した'), note('  ')], [true, false]);
 });

@@ -2094,3 +2094,79 @@ for (const [name, options] of [['門が閉じている', { gateOpen: false }], [
     silent(s);
   });
 }
+
+test('経路から答えを見ている間に、門が一度閉じて開いても、確認の段へ戻らない', async () => {
+  const s = await mount({ consented: true, data: ITEMS(), params: { tripId: '7', use: 'packing_missing' } });
+  await s.tap(CHECK);
+  await s.tap(SEND);
+  assert.ok(s.has(t('proplus.assist.answer.heading')), s.text());
+  await s.change({ loadStatus: { status: 'loading' } });
+  await s.change({ loadStatus: { status: 'ok' } });
+  assert.equal(s.has(CONFIRM), false, s.text());
+  assert.ok(s.has(INTRO), s.text());
+});
+
+test('経路：旅行を後から読めた時に質問の欄へ打っていたら始めない。欄を空にした後も始めない', async () => {
+  const s = await mount({ consented: true, data: ITEMS(), params: { tripId: '7', use: 'packing_missing' }, rowFails: true });
+  await s.type(HEADING, 'パン屋の予定');
+  s.env.rowFails = false;
+  await s.change({ focus: s.store.focus + 1 });
+  assert.ok(s.has('パリの旅'), s.text());
+  assert.equal(s.has(CONFIRM), false, s.text());
+  assert.ok(s.has('パン屋の予定'), '打った字は残る');
+  await s.type(HEADING, '');
+  assert.equal(s.has(CONFIRM), false, s.text());
+});
+
+test('経路：質問の待ちの間に引数が経路の用途へ変わっても、始めない', async () => {
+  const params = { tripId: '7' };
+  const s = await mount({ data: ITEMS(), params, search: () => new Promise(() => {}) });
+  await ask(s, 'まったく分からない言葉');
+  await s.type(HEADING, '');
+  params.use = 'schedule_improve';
+  await s.rerender();
+  assert.equal(s.has(CONFIRM), false, s.text());
+});
+
+test('経路：始め終えた印は旅行ごと・メモごと（同じ画面で旅行だけ・メモだけが変わっても、1 回ずつ始める）', async () => {
+  const other = OTHER();
+  const data = { ...ITEMS(), events: other.events, listItems: [...ITEMS().listItems, ...other.listItems.filter((x) => x.tripId === 9)],
+    notes: [...DATA().notes, { ...DATA().notes[0], id: 'n-second', body: '切符を買う' }] };
+  for (const [first, next, shows] of [
+    [{ tripId: '7', use: 'schedule_improve' }, { tripId: '9' }, 'コロッセオ見学'],
+    [{ tripId: '7', use: 'note_tidy', noteId: 'n1' }, { noteId: 'n-second' }, '切符を買う'],
+  ]) {
+    const params = { ...first };
+    const s = await mount({ data, params });
+    s.env.canGoBack = false;
+    await s.tap(STOP);
+    assert.ok(s.has(INTRO), s.text());
+    Object.assign(params, next);
+    await s.fresh();
+    assert.ok(s.has(CONFIRM), s.text());
+    assert.ok(s.has(shows), s.text());
+    await s.unmount();
+  }
+});
+
+test('経路：名前の一致は、開いただけでは照会 0 回。「残りを AI に聞く」を押した時に 1 回', async () => {
+  const data = { ...ITEMS(), events: [...DATA().events, { ...DATA().events[0], id: 'm1', title: 'オルセー見学', placeId: null }] };
+  const s = await mount({ consented: true, data, params: { tripId: '7', use: 'place_link' } });
+  assert.ok(s.has(t('proplus.assist.matches.heading')), s.text());
+  silent(s);
+  await s.tap(t('proplus.assist.matches.rest'));
+  assert.ok(s.has(CONFIRM), s.text());
+  assert.equal(s.log.quota, 1);
+  assert.equal(s.log.sent.length, 0);
+});
+
+// 旅行を決めていない場所は結べないので一覧に出ず、名前が一致した予定は送る内容から外れる
+const TRIPLESS = () => ({
+  ...DATA(), events: [{ ...DATA().events[0], id: 'st', title: '駅前で集合', placeId: null }],
+  places: [{ id: 'free', tripId: null, name: '駅前', lat: null, lng: null, memo: '', ...meta }, { id: 'here', tripId: 7, name: '美術館', lat: null, lng: null, memo: '', ...meta }],
+});
+
+test('経路：名前の一致が旅行を決めていない場所だけの予定は、送る物が無い', async () => {
+  const s = await mount({ data: TRIPLESS(), params: { tripId: '7', use: 'place_link' } });
+  assert.ok(s.has(t(REAL['@/lib/proplus/assist-read-core'].ASSIST_CONTEXT_KEYS.nothing_to_send)), s.text());
+});

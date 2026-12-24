@@ -352,6 +352,23 @@ export function canSubmitDraft(args: { editable: boolean; saving: boolean; draft
   return args.original === null || !sameDraft(args.draft, args.original);
 }
 
+/**
+ * メモの編集の画面が開いたままで、保存済みの値がほかで変わった時（相談の画面から同じメモを直した・結んだ予定が消えた）の読み直し。
+ * **下書きが開いた時の値のまま**の時だけ、その値を返す（直しかけは消さない）。返した値は `original` と `draft` の両方へ入れる。
+ * 保存・削除の途中・保存済みの値が読めない時・追加の画面・見るだけの時は null
+ */
+export function reloadedDraft(i: {
+  mode: 'create' | 'edit'; editable: boolean; busy: boolean; original: NoteDraft | null; draft: NoteDraft; stored: NoteDraft | null;
+}): NoteDraft | null {
+  if (i.mode !== 'edit' || !i.editable || i.busy || i.original === null || i.stored === null) return null;
+  return sameDraft(i.draft, i.original) && !sameDraft(i.stored, i.original) ? i.stored : null;
+}
+
+/** `reloadedDraft` の値を下書きへ入れる。その間に直していたら、下書きはそのまま */
+export function applyReloadPatch(current: NoteDraft, original: NoteDraft | null, next: NoteDraft): NoteDraft {
+  return original !== null && sameDraft(current, original) ? next : current;
+}
+
 export function sameDraft(a: NoteDraft, b: NoteDraft): boolean {
   return a.title === b.title && a.body === b.body && a.pinned === b.pinned && a.eventId === b.eventId;
 }

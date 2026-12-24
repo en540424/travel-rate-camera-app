@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import { Attachments, clock, deepFreeze, Limits, Notes, rng, seeded, V2 } from './proplus-v2-fixtures.mjs';
 
 const S = await import('./notes-screen-core.ts');
+const { reloadedDraft } = S;
 const O = await import('./notes-ops-core.ts');
 const Perm = await import('./proplus-permissions-core.ts');
 const E = await import('./proplus-engine-core.ts');
@@ -582,4 +583,33 @@ test('静的：画面の登録（_layout）と入口（Pro+ のまとめの画�
   assert.equal((home.match(/'\/proplus\/notes'/g) ?? []).length, 1, '入口は1行');
   assert.match(home, /countLiveNotes/);
   assert.equal(fs.existsSync(new URL('../../app/(tabs)/notes.tsx', import.meta.url)), false);
+});
+
+test('applyReloadPatch：読み直しを入れる時に直していたら、下書きはそのまま', () => {
+  const original = { title: 'a', body: 'b', pinned: false, eventId: null };
+  const next = { ...original, body: 'b2' };
+  const dirty = { ...original, title: '直しかけ' };
+  assert.equal(S.applyReloadPatch({ ...original }, original, next), next);
+  assert.equal(S.applyReloadPatch(dirty, original, next), dirty);
+  assert.equal(S.applyReloadPatch(dirty, null, next), dirty);
+});
+
+test('reloadedDraft：何も直していない下書きだけ、変わった保存済みの値へ読み直す', () => {
+  const original = { title: 'a', body: 'b', pinned: false, eventId: 'e1' };
+  const changed = { ...original, body: 'b2' };
+  const drafts = { clean: { ...original }, dirty: { ...original, title: '直しかけ' } };
+  const stored = { same: { ...original }, changed, unlinked: { ...original, eventId: null }, gone: null };
+  const base = { mode: 'edit', editable: true, busy: false, original };
+  for (const [d, draft] of Object.entries(drafts)) {
+    for (const [s, value] of Object.entries(stored)) {
+      for (const busy of [false, true]) {
+        const want = !busy && d === 'clean' && (s === 'changed' || s === 'unlinked') ? value : null;
+        assert.deepEqual(reloadedDraft({ ...base, busy, draft, stored: value }), want, `${d} ${s} busy=${busy}`);
+      }
+    }
+  }
+  const clean = { ...base, draft: drafts.clean, stored: changed };
+  assert.equal(reloadedDraft({ ...clean, mode: 'create' }), null, '追加の画面');
+  assert.equal(reloadedDraft({ ...clean, editable: false }), null, '見るだけ');
+  assert.equal(reloadedDraft({ ...clean, original: null }), null, '開いた時の値が無い');
 });

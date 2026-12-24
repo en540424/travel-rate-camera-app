@@ -292,7 +292,7 @@ export default function ScheduleScreen() {
       )}
       {editable && <PrimaryButton title={t('proplus.schedule.add')} onPress={() => router.push({ pathname: '/proplus/event-edit', params: addParams })} />}
       {editable && <SecondaryButton title={t('proplus.import.entry')} onPress={() => router.push({ pathname: '/proplus/import', params: importParams })} />}
-      {days.length > 0 && <AssistEntry consultTripId={shownTripId} use="schedule_improve" />}
+      <AssistEntry consultTripId={shownTripId} use="schedule_improve" />
       {overlaps.length > 0 && <Notice>{t('proplus.schedule.overlapNotice', { count: overlaps.length })}</Notice>}
       {view.emptyDay !== null ? (
         <SectionCard>

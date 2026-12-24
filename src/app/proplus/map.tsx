@@ -226,7 +226,7 @@ export default function ShoppingMapScreen() {
       </View>
       {editable && <SecondaryButton title={t('proplus.import.entry')} onPress={() => router.push({ pathname: '/proplus/import', params: importParams })} />}
       {/* 相談は開いている旅行の分だけ。「すべての旅行」の表示中は出さない */}
-      {tripFilter !== null && places.length > 0 && <AssistEntry consultTripId={tripFilter} use="place_link" />}
+      <AssistEntry consultTripId={tripFilter} use="place_link" />
       <View style={pp.chips}>
         <Chip label={opened.name !== null ? t('proplus.map.filter.thisTripNamed', { name: opened.name }) : t('proplus.map.filter.thisTrip')} selected={onlyThisTrip} onPress={() => setOnlyThisTrip(true)} />
         <Chip label={t('proplus.map.filter.allTrips')} selected={!onlyThisTrip} onPress={() => setOnlyThisTrip(false)} />

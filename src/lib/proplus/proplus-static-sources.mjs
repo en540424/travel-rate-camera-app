@@ -409,7 +409,8 @@ export function listPinViolations(code, opts = {}) {
     .replace(/\bconst\s+activeTripId\s*=\s*activeTrip\?\.id\s*\?\?\s*null\s*;/, '')
     .replace(/\bscreenTripId\(\s*route\s*,\s*activeTripId\s*\)/, '')
     .replace(/\bopenedTripView\(\s*\{\s*route\s*,\s*activeTrip\s*,\s*loaded:\s*loadedTrip\s*\}\s*\)/, '');
-  if (nav === 'schedule') rest = rest.replace(SPAN, '');
+  // 予定と、リストの一覧の「AI で提案」の旅行の日付：経路の旅行を見る `scheduleTripSpan` へ渡す所だけ
+  if (nav === 'schedule' || opts.listsActions) rest = rest.replace(SPAN, '');
   for (const m of rest.matchAll(/\bactiveTrip(?:Id)?\b/g)) add(rest.slice(Math.max(0, m.index - 20), m.index + 30));
 
   // 案内
@@ -1089,6 +1090,7 @@ export const SEARCH_IMPORT_ALLOW = {
     ],
     '@/lib/proplus/opened-trip-core': ['openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeAddParams', 'routeTripParams', 'screenTripId'],
     '@/lib/proplus/proplus-v2-core': ['ListKind'],
+    '@/lib/proplus/schedule-nav-core': ['scheduleTripSpan'],
     '@/lib/proplus/screen-flow-core': ['createTapGate', 'internalHref'],
     '@/stores/record-name-handoff': ['putRecordName'],
     '@/stores/trip-store': ['useTripStore'],
@@ -1133,7 +1135,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/i18n': ['useT'],
     '@/i18n/weekday-keys': ['WEEKDAY_SHORT_KEYS'],
     '@/lib/proplus/notes-ops-core': ['buildRemoveOp', 'buildSaveOp'],
-    '@/lib/proplus/notes-screen-core': ['sameDraft',
+    '@/lib/proplus/notes-screen-core': ['applyReloadPatch', 'reloadedDraft', 'sameDraft',
       'applyDraftPatch', 'checkDraft', 'EMPTY_NOTE_DRAFT', 'eventChoices', 'liveAttachmentCount', 'noteFormControls', 'openNoteDraft', 'otherTripNotice',
       'resolveNoteEdit', 'selectedEventChoice', 'WRITE_NOTICE_KEYS', 'NoteActions', 'NoteDraft', 'NotesWriteNotice',
     ],

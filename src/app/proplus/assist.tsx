@@ -65,6 +65,8 @@ export default function AssistScreen() {
   const t = useT();
   const access = useProPlusAccess();
   const { loadStatus, deleteIncomplete } = useProPlusData();
+  // 経路の用途を始め終えた印。門が一度閉じて開いても（本体は作り直される）、引数が同じなら 2 回始めない
+  const [handled, setHandled] = useState<readonly string[]>([]);
   const gate = assistScreenGate({ gateOpen: ASSIST_GATE_OPEN, access, loadStatus, deleteIncomplete });
   if (gate.kind === 'redirect') return <Redirect href="/proplus" />;
   if (gate.kind === 'loading') return <View style={pp.content}><ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText></View>;
@@ -75,11 +77,11 @@ export default function AssistScreen() {
       </ScrollView>
     );
   }
-  return <AssistTrip />;
+  return <AssistTrip handled={handled} onEntry={(key) => setHandled((keys) => keys.concat(key))} />;
 }
 
 /** 開く旅行を決める（経路の旅行が先・開いた時の旅行に固定・終了した旅行も開ける） */
-function AssistTrip() {
+function AssistTrip({ handled, onEntry }: { handled: readonly string[]; onEntry: (key: string) => void }) {
   const t = useT();
   const { tripId: tripParam, use: useParam, noteId: noteParam } = useLocalSearchParams<{ tripId?: string | string[]; use?: string | string[]; noteId?: string | string[] }>();
   const activeTrip = useTripStore((s) => s.activeTrip);
@@ -92,8 +94,6 @@ function AssistTrip() {
   if (settled !== pin) setPin(settled);
   // 「やり直し」は本体を作り直して読み直す
   const [attempt, setAttempt] = useState(0);
-  // 経路の用途を始め終えた印。本体を作り直しても、引数が同じなら 2 回始めない
-  const [handled, setHandled] = useState<readonly string[]>([]);
   const notFound = <View style={pp.content}><Notice tone="danger">{t('proplus.openedTrip.notFound')}</Notice></View>;
   const kind = assistOpenedKind({ invalid: route.kind === 'invalid', openedGate: opened.gate, tripId: settled.tripId });
   if (kind === 'loading') return <View style={pp.content}><ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText></View>;
@@ -103,7 +103,7 @@ function AssistTrip() {
   const entry = parsed !== null && !handled.includes(parsed.key) ? parsed : null;
   return (
     <AssistBody key={`${settled.key}:${settled.tripId}:${attempt}`} tripId={settled.tripId} banner={opened.banner} onRetry={() => setAttempt(attempt + 1)}
-      entry={entry} onEntry={(key) => setHandled((keys) => keys.concat(key))} />
+      entry={entry} onEntry={onEntry} />
   );
 }
 
@@ -204,7 +204,8 @@ function AssistBody({ tripId, banner, onRetry, entry, onEntry }: BodyProps) {
   useEffect(() => {
     if (entry === null || !settledTrip) return;
     onEntry(entry.key);
-    if (stage.at !== 'start' || pending !== null) return;
+    // 質問の欄に打っていたら、その文を置いて別の段へ移らない
+    if (stage.at !== 'start' || pending !== null || typed.trim() !== '') return;
     const options = routeStartOptions(entry, assistant.data, tripId);
     if (options === null) return;
     fromEntry.current = true;

@@ -8,10 +8,10 @@ import type { AppLanguage, MessageKey, TypedTranslator } from '@/i18n';
 
 import { formatHomeAmount, type RateLabels } from '../../utils/format';
 import { formatTripPeriod } from '../../utils/trip-period-core';
-import { AI_BLOCK_KEYS, askFactKey, ASK_PROMPT_KEY, ASK_TOO_LONG_KEY, HANDOFF_KEYS, matchRule, type AiBlock, type AskFact, type LocalAnswer } from './ask-route-core';
-import type { AssistDraftCheck, AssistProblemCode } from './assist-answer-core';
+import { AI_BLOCK_KEYS, askFactKey, ASK_PROMPT_KEY, ASK_TOO_LONG_KEY, HANDOFF_KEYS, matchPlaces, matchRule, withoutMatchedEvents, type AiBlock, type AskFact, type LocalAnswer } from './ask-route-core';
+import { draftsFromPlaceMatches, type AssistDraftCheck, type AssistProblemCode } from './assist-answer-core';
 import type { AssistKeptReason, AssistUndone } from './assist-apply-core';
-import { type AssistDropped, type AssistPreview, type AssistPreviewField } from './assist-context-core';
+import { buildAssistContext, type AssistDropped, type AssistPreview, type AssistPreviewField } from './assist-context-core';
 import type { AssistApplied, AssistDraft, AssistRef, AssistRequestBody, AssistSection, AssistUse, EventTimes as DraftTimes } from './assist-contract-core';
 import { ASSIST_WRITE_BLOCK_KEYS, type AssistFlowNotice, type AssistQuota, type AssistStage, type AssistWriteBlock } from './assist-flow-core';
 import { ASSIST_CHARGE_KEYS, ASSIST_CONTEXT_KEYS, ASSIST_NOTICE_KEYS, type AssistJudgement, type AssistNotice } from './assist-read-core';
@@ -446,6 +446,30 @@ export function routeStartOptions(entry: AssistRouteEntry, data: ProPlusStateV2,
   if (entry.use !== 'note_tidy') return { quiet: true };
   const note = noteChoices(data, tripId).find((n) => n.id === entry.noteId);
   return note ? { note: { id: note.id }, quiet: true } : null;
+}
+
+/**
+ * 各画面の「AI で提案」を出してよいか（開いた先が「送る内容がありません」にならないか）。材料の決まりは、送る内容の組み立て（`buildAssistContext`）そのもので見る。
+ * 言語・時刻・通貨・時刻帯は材料の有無を変えない（地域は、相談の画面も空で送る）。字が多すぎる物は出して、開いた先で理由を言う。
+ * 場所を結ぶ用途は `use-assistant` の `start` と同じ順：名前の一致の案が在れば出す。無ければ、一致した予定を外した残りで見る
+ */
+export function assistEntryHasMaterial(i: {
+  use: AssistRouteUse; data: ProPlusStateV2; tripId: number;
+  /** 旅行の日付。画面が持っていなければ null（持ち物の提案だけが見る） */
+  tripDates: { startDate: string | null; endDate: string | null } | null;
+  noteId?: string;
+  /** 直しかけの本文（在れば、保存済みの代わりにこれで見る） */
+  noteBody?: string;
+}): boolean {
+  const { use, tripId, noteId, noteBody } = i;
+  if (use === 'place_link' && draftsFromPlaceMatches(matchPlaces(i.data.events, i.data.places, tripId), i.data).length > 0) return true;
+  const edited = noteBody === undefined ? i.data : { ...i.data, notes: i.data.notes.map((n) => (n.id === noteId ? { ...n, body: noteBody } : n)) };
+  const state = use === 'place_link' ? withoutMatchedEvents(edited, tripId) : edited;
+  const built = buildAssistContext({
+    use, state, tripId, lang: 'en', question: '', now: new Date(0), records: [], note: noteId === undefined ? null : { id: noteId },
+    trip: { startDate: i.tripDates?.startDate ?? null, endDate: i.tripDates?.endDate ?? null, tz: '', currency: '', regions: [] },
+  });
+  return built.ok || built.reason !== 'nothing_to_send';
 }
 
 /** 送る内容を組むのに、旅行の値がそろったか（国内の旅行の通貨は、記録を読み終えるまで分からない） */

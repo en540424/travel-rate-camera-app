@@ -29,8 +29,8 @@ import { useT } from '@/i18n';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import { buildRemoveOp, buildSaveOp } from '@/lib/proplus/notes-ops-core';
 import {
-  applyDraftPatch, checkDraft, EMPTY_NOTE_DRAFT, eventChoices, liveAttachmentCount, noteFormControls, openNoteDraft, otherTripNotice,
-  resolveNoteEdit, sameDraft, selectedEventChoice, WRITE_NOTICE_KEYS,
+  applyDraftPatch, applyReloadPatch, checkDraft, EMPTY_NOTE_DRAFT, eventChoices, liveAttachmentCount, noteFormControls, openNoteDraft, otherTripNotice,
+  reloadedDraft, resolveNoteEdit, sameDraft, selectedEventChoice, WRITE_NOTICE_KEYS,
   type NoteActions, type NoteDraft, type NotesWriteNotice,
 } from '@/lib/proplus/notes-screen-core';
 import {
@@ -145,17 +145,23 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
   const { data } = useProPlusData();
 
   // 開いた時の値（予定が消えて古い eventId が残っていれば、結びつけなしとして読む）。以後、メモの有無には依らない（削除の保存の間に一度「無い」になる）
-  const [original] = useState<NoteDraft | null>(() => openNoteDraft(noteId, data.notes, data.events));
+  const [original, setOriginal] = useState<NoteDraft | null>(() => openNoteDraft(noteId, data.notes, data.events));
   const [draft, setDraft] = useState<NoteDraft>(() => original ?? EMPTY_NOTE_DRAFT);
+
+  // 何も直していない間にほかで直されたら、描画の中で保存済みの値へそろえる（古い下書きの保存で、後の直しを上書きしない）
+  const saved = openNoteDraft(noteId, data.notes, data.events);
+  const reloaded = reloadedDraft({ mode, editable, busy: flow.busy, original, draft, stored: saved });
+  if (reloaded !== null) {
+    setOriginal(reloaded);
+    setDraft((d) => applyReloadPatch(d, original, reloaded));
+  }
 
   const check = checkDraft(draft);
   const choices = useMemo(() => eventChoices(data.events, tripId), [data.events, tripId]);
   const controls = noteFormControls({ mode, editable, actions, busy: flow.busy, draft, original });
   // 「AI で提案」は保存済みのメモだけ。直しかけは、今の保存済みの値と比べる（開いた時の値ではない）。保存の途中は出さない
-  const stored = mode === 'edit' && editable && !flow.busy ? openNoteDraft(noteId, data.notes, data.events) : null;
+  const stored = mode === 'edit' && editable && !flow.busy ? saved : null;
   const unsaved = stored !== null && !sameDraft(draft, stored);
-  // 本文が空なら整える物が無い（相談の画面の「整えるメモの候補」と同じ）
-  const consultable = stored !== null && (unsaved ? draft.body : stored.body).trim() !== '';
   const set = (patch: Partial<NoteDraft>) => setDraft((d) => applyDraftPatch(d, patch, controls.fieldsEditable));
 
   // 他の旅行のメモを開いた時（id で直接）は、その旅行の名前を出す（終了した〈アーカイブ済み〉旅行でも名前を出す。旅行が消えていて名前を引けない時は名前なしの案内）
@@ -269,7 +275,7 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
         {/* 保存・削除に失敗した時は、入力を残したまま理由を出す（この部品は削除の保存の間も畳まれない） */}
         {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
         {controls.showSave && <PrimaryButton title={t(controls.saveLabel)} onPress={save} loading={flow.busy} disabled={!controls.saveEnabled} />}
-        {consultable && noteId !== null && <AssistEntry consultTripId={tripId} use="note_tidy" noteId={noteId} unsaved={unsaved} />}
+        {stored !== null && noteId !== null && <AssistEntry consultTripId={tripId} use="note_tidy" noteId={noteId} noteBody={unsaved ? draft.body : undefined} />}
         {controls.showDelete && <GhostButton title={t('proplus.notes.delete.button')} tone="danger" disabled={!controls.deleteEnabled} onPress={remove} />}
       </ScrollView>
       <KeyboardDoneBar id={KEYBOARD_BAR_ID} />
