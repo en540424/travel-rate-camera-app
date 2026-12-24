@@ -1,0 +1,131 @@
+// 開いて見る画面の表。`src/app/` の全部の画面が「見る」（`SCREENS`）か「開けない」（`UNSUPPORTED`）の片方に無いと台本が落ちる（`core.mjs` の `screenMismatch`）
+// - file：`src/app/proplus/<file>.tsx`（`root: true` の行は `src/app/<file>.tsx`）。1 つのファイルを別の引数で何度も開く時は name を分ける
+// - group：`--group` の組。seed：見本の種類（省くと `full`。`seed.mjs`）
+// - titleKey：`_layout.tsx` の題（その言語で出るまで待つ）。下タブの画面は題が無いので null
+// - expect：出ているはずの物。文字列＝見本の文、{ key, params }＝その言語の辞書の文
+import { ENDED_TRIP_ID, IDS, LIVE_TRIP_ID, NAMES } from './seed.mjs';
+
+const live = { tripId: String(LIVE_TRIP_ID) };
+const ended = { tripId: String(ENDED_TRIP_ID) };
+
+const PROPLUS = [
+  { name: 'index', file: 'index', query: {}, titleKey: null, expect: [{ key: 'proplusHome.section.features' }, NAMES.liveTrip.long] },
+  { name: 'trip-hub', file: 'trip-hub', query: live, titleKey: 'proplus.hub.title', expect: [NAMES.liveTrip.long] },
+  { name: 'trip-hub-ended', file: 'trip-hub', query: ended, titleKey: 'proplus.hub.title', expect: [NAMES.endedTrip.long] },
+  // 記録の件数と記録の名前まで見る（`use-trip-records.web.ts` が読めている事の確認）
+  { name: 'map', file: 'map', query: live, titleKey: 'proplus.feature.map.title', expect: [NAMES.place.long, { key: 'proplus.map.pin.records', params: { count: 2 } }, NAMES.record.long] },
+  { name: 'map-ended', file: 'map', query: ended, titleKey: 'proplus.feature.map.title', expect: [NAMES.place.ended, NAMES.record.ended] },
+  { name: 'place-edit', file: 'place-edit', query: { id: IDS.place }, titleKey: 'nav.proplus.place', expect: [NAMES.place.long, NAMES.record.long] },
+  { name: 'schedule', file: 'schedule', query: live, titleKey: 'proplus.feature.schedule.title', expect: [NAMES.event.long] },
+  { name: 'schedule-ended', file: 'schedule', query: ended, titleKey: 'proplus.feature.schedule.title', expect: [NAMES.event.ended] },
+  { name: 'event-edit', file: 'event-edit', query: { id: IDS.event }, titleKey: 'nav.proplus.event', expect: [NAMES.event.long] },
+  { name: 'import', file: 'import', query: live, titleKey: 'proplus.import.entry', expect: [{ key: 'proplus.import.input.placeholder' }] },
+  { name: 'notes', file: 'notes', query: live, titleKey: 'proplus.notes.title', expect: [NAMES.note.long] },
+  { name: 'notes-edit', file: 'notes-edit', query: { id: IDS.note }, titleKey: 'proplus.notes.edit.title', expect: [NAMES.note.long] },
+  { name: 'lists', file: 'lists', query: { ...live, kind: 'packing' }, titleKey: 'proplus.lists.title', expect: [NAMES.packing.long] },
+  { name: 'lists-shopping', file: 'lists', query: { ...live, kind: 'shopping' }, titleKey: 'proplus.lists.title', expect: [NAMES.shopping.long] },
+  { name: 'lists-edit', file: 'lists-edit', query: { id: IDS.list }, titleKey: 'proplus.lists.edit.title', expect: [NAMES.packing.long] },
+  { name: 'lists-copy', file: 'lists-copy', query: live, titleKey: 'proplus.lists.copy.title', expect: [NAMES.endedTrip.long] },
+  { name: 'reminders', file: 'reminders', query: live, titleKey: 'proplus.reminders.title', expect: [NAMES.reminder.long] },
+  { name: 'reminders-edit', file: 'reminders-edit', query: { id: IDS.reminder }, titleKey: 'proplus.reminders.edit.title', expect: [NAMES.reminder.long] },
+  { name: 'attachments', file: 'attachments', query: live, titleKey: 'proplus.attachments.title', expect: [NAMES.attachment.long] },
+  { name: 'attachments-add', file: 'attachments-add', query: { ...live, mode: 'url' }, titleKey: 'proplus.attachments.add.title', expect: [{ key: 'proplus.attachments.field.url.placeholder' }] },
+  { name: 'attachments-detail', file: 'attachments-detail', query: { id: IDS.attachment }, titleKey: 'proplus.attachments.detail.title', expect: [NAMES.attachment.long] },
+  { name: 'assist', file: 'assist', query: live, titleKey: 'proplus.assist.title', expect: [{ key: 'proplus.assist.intro.heading' }] },
+  { name: 'search', file: 'search', query: {}, titleKey: 'proplus.search.title', expect: [{ key: 'proplus.search.prompt.title' }] },
+  { name: 'ai-translate', file: 'ai-translate', query: {}, titleKey: 'proplus.compare.aiTranslate', expect: [{ key: 'aiTranslate.text.heading' }] },
+  { name: 'plans', file: 'plans', query: {}, titleKey: 'nav.proplus.plans', expect: [{ key: 'proplusPlans.section.compare' }] },
+];
+
+const k = (key, params) => ({ key, params });
+const tab = (name, file, expect, o = {}) => ({ name, file: `(tabs)/${file}`, root: true, query: {}, titleKey: null, expect, ...o });
+const top = (name, titleKey, expect, o = {}) => ({ name, file: name, root: true, query: {}, titleKey, expect, ...o });
+
+// Pro+ の外の画面。Web は購入の SDK が無いので常に無料の扱い。どの行も、本文に出る辞書の文を 1 つ以上待つ（切り替え前の日本語を測らない）
+const CORE = [
+  // カメラは Web だけの別の実装（`index.web.tsx`）。実機の画面の確かめにはならない
+  tab('camera-web', 'index', [k('app.name'), NAMES.liveTrip.long]),
+  tab('converter', 'converter', [k('converter.title.convert')]),
+  tab('history', 'history/index', [k('history.summary.remainingBudget'), NAMES.record.long]),
+  tab('calendar', 'calendar/index', [k('calendar.title')]),
+  tab('analytics', 'analytics', [k('analytics.summary.purchasedTotal'), k('analytics.chartTitle.year')]),
+  tab('settings', 'settings', [k('settings.title'), NAMES.liveTrip.long]),
+  top('rate-setup', 'settings.row.rateSetup', [k('rateSetup.hero.label')]),
+  top('data-management', 'settings.row.dataManagement', [k('dataManagement.note.local.title')]),
+  top('help', 'settings.row.help', [k('help.lead')]),
+  top('app-info', 'settings.row.about', [k('appInfo.tagline')]),
+  top('pro', 'nav.pro', [k('plan.restore')]),
+  top('pro-features', 'proFeatures.lead', [k('proFeatures.head.feature')]),
+  top('purchase-confirm', 'nav.purchaseConfirm', [k('purchaseConfirm.recommended')]),
+  top('purchase-restore', 'plan.restore', [k('purchaseRestore.button'), k('purchaseRestore.body')]),
+  top('purchase-complete', null, [k('purchaseComplete.toMain')]),
+  top('trip-create', 'nav.tripCreate', [k('trip.form.name.label')]),
+  top('trip-created', null, [NAMES.liveTrip.long, k('tripCreated.summary.budget')]),
+  top('trip-list', 'tripList.title', [k('tripList.new'), NAMES.liveTrip.long]),
+  top('trip-edit', 'trip.action.edit', [k('tripEdit.button.save'), NAMES.liveTrip.long], { query: { id: String(LIVE_TRIP_ID) } }),
+  top('currency-select', 'nav.currencySelect', [k('currencySelect.section.popular')], { query: { mode: 'pick', current: 'USD' } }),
+  // Web は端末の対応言語が無い。翻訳の 2 画面は開いた直後に何度か読み直すので、落ち着くまで待つ（`settle`）
+  tab('translation', 'translation', [k('translation.unavailable.title')], { settle: true }),
+  top('translation-language-select', 'nav.languageSelect', [k('translationLanguageSelect.search'), k('translationLanguageSelect.loadFailed')], { query: { field: 'source' }, settle: true }),
+  // 無料の扱いでは、案内だけ
+  top('fx-settings', 'fx.settings.title', [k('fx.settings.freeGuide')]),
+];
+
+const owned = (type, id) => ({ ...live, owner: `${type}:${id}` });
+const state = (name, file, seed, query, titleKey, expect) => ({ name, file, seed, query, titleKey, expect });
+const attached = k('proplus.attachments.home.count', { count: 1 });
+const noTrip = k('proplus.ui.noTrip.create');
+
+// 足りない状態（同じ見本の行は並べる：context を作り直す回数が減る）
+const STATES = [
+  // 予定・メモ・項目に付いた添付（PP-07）：一覧・追加・編集の画面の入口
+  state('attachments-event', 'attachments', 'owners', owned('event', IDS.event), 'proplus.attachments.title', [k('proplus.attachments.add.url'), k('proplus.attachments.subtitle.event', { title: NAMES.event.long }), NAMES.attachmentEvent.long]),
+  state('attachments-note', 'attachments', 'owners', owned('note', IDS.note), 'proplus.attachments.title', [k('proplus.attachments.add.url'), k('proplus.attachments.subtitle.note', { title: NAMES.note.long }), NAMES.attachmentNote.long]),
+  state('attachments-item', 'attachments', 'owners', owned('listItem', IDS.list), 'proplus.attachments.title', [k('proplus.attachments.add.url'), k('proplus.attachments.subtitle.listItem', { title: NAMES.packing.long }), NAMES.attachmentItem.long]),
+  state('attachments-add-event', 'attachments-add', 'owners', { ...owned('event', IDS.event), mode: 'url' }, 'proplus.attachments.add.title', [k('proplus.attachments.field.url.placeholder')]),
+  state('event-edit-attached', 'event-edit', 'owners', { id: IDS.event }, 'nav.proplus.event', [NAMES.event.long, attached]),
+  state('notes-edit-attached', 'notes-edit', 'owners', { id: IDS.note }, 'proplus.notes.edit.title', [NAMES.note.long, attached]),
+  state('lists-edit-attached', 'lists-edit', 'owners', { id: IDS.list }, 'proplus.lists.edit.title', [NAMES.packing.long, attached]),
+  // 空（旅行はあるが中身が無い）
+  state('index-empty', 'index', 'empty', {}, null, [k('proplusHome.section.features'), NAMES.liveTrip.long]),
+  state('trip-hub-empty', 'trip-hub', 'empty', live, 'proplus.hub.title', [k('proplus.schedule.empty.title')]),
+  state('map-empty', 'map', 'empty', live, 'proplus.feature.map.title', [k('proplus.map.empty.title')]),
+  state('schedule-empty', 'schedule', 'empty', live, 'proplus.feature.schedule.title', [k('proplus.schedule.empty.title')]),
+  state('notes-empty', 'notes', 'empty', live, 'proplus.notes.title', [k('proplus.notes.empty.title')]),
+  state('lists-empty', 'lists', 'empty', { ...live, kind: 'packing' }, 'proplus.lists.title', [k('proplus.lists.empty.body.packing')]),
+  state('lists-shopping-empty', 'lists', 'empty', { ...live, kind: 'shopping' }, 'proplus.lists.title', [k('proplus.lists.empty.body.shopping')]),
+  state('lists-copy-empty', 'lists-copy', 'empty', live, 'proplus.lists.copy.title', [k('proplus.lists.copy.none')]),
+  state('reminders-empty', 'reminders', 'empty', live, 'proplus.reminders.title', [k('proplus.reminders.empty.title')]),
+  state('attachments-empty', 'attachments', 'empty', live, 'proplus.attachments.title', [k('proplus.attachments.empty.title')]),
+  { ...tab('history-empty', 'history/index', [k('history.summary.remainingBudget')]), seed: 'empty' },
+  { ...tab('analytics-empty', 'analytics', [k('analytics.chartEmpty.year')]), seed: 'empty' },
+  // 旅行が 1 つも無い
+  state('index-notrip', 'index', 'noTrip', {}, null, [k('proplusHome.section.features'), noTrip]),
+  state('trip-hub-notrip', 'trip-hub', 'noTrip', {}, 'proplus.hub.title', [noTrip]),
+  state('schedule-notrip', 'schedule', 'noTrip', {}, 'proplus.feature.schedule.title', [noTrip]),
+  state('attachments-notrip', 'attachments', 'noTrip', {}, 'proplus.attachments.title', [noTrip]),
+  { ...tab('converter-notrip', 'converter', [k('converter.empty.title')]), seed: 'noTrip' },
+  { ...tab('settings-notrip', 'settings', [k('settings.hero.empty.title')]), seed: 'noTrip' },
+  { ...top('trip-list', 'tripList.title', [k('tripList.new')]), name: 'trip-list-notrip', seed: 'noTrip' },
+];
+
+const inGroup = (group, rows) => rows.map((s) => ({ ...s, group }));
+
+/** 全部の組。`proplus` の 24 行は名前と順を変えない（`--part` の分けと、前の結果との比べがずれる） */
+export const SCREENS = [...inGroup('proplus', PROPLUS), ...inGroup('core', CORE), ...inGroup('states', STATES)];
+
+/** Web では開かない画面（合格に数えない。結果には別に出す）。`root` の無い行は `proplus/` の下 */
+export const UNSUPPORTED = [
+  { file: 'item-detail', reason: '履歴タブの画面の再 export。端末の DB を直に読むので Web では開けない' },
+  { file: 'item-edit', reason: '履歴タブの画面の再 export。端末の DB を直に読むので Web では開けない' },
+  { file: '(tabs)/history/item-detail', root: true, reason: '端末の DB（useSQLiteContext）を直に読むので Web では開けない' },
+  { file: '(tabs)/history/item-edit', root: true, reason: '端末の DB（useSQLiteContext）を直に読むので Web では開けない' },
+  { file: '(tabs)/calendar/item-detail', root: true, reason: '履歴の詳細の再 export（端末の DB を直に読む）' },
+  { file: '(tabs)/calendar/item-edit', root: true, reason: '履歴の編集の再 export（端末の DB を直に読む）' },
+  { file: 'trip-record-edit', root: true, reason: '履歴の編集の再 export（端末の DB を直に読む）' },
+  { file: 'trip-records', root: true, reason: '端末の DB（useSQLiteContext）を直に読むので Web では開けない' },
+  { file: 'trip-record-add', root: true, reason: 'Web は「アプリ専用」の案内だけの別のファイル（.web.tsx）。本体の画面は見られない' },
+  { file: 'trip-csv-export', root: true, reason: 'Web では必ずデータ管理の画面へ転送する' },
+  { file: 'fx-consent', root: true, reason: 'Web は常に無料の扱いで、中身が空になる（Pro 以上だけに出る）' },
+  { file: 'translation-poc', root: true, reason: '開発用の確かめの画面（配布版は案内だけ・翻訳キーを使わない・端末の翻訳が要る）' },
+];

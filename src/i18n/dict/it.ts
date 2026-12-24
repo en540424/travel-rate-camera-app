@@ -1238,7 +1238,7 @@ export const it: Record<MessageKey, DictValue> = {
   'proplus.ui.tripLoadRetry': 'Ricarica',
   'proplus.ui.noTrip.message': 'Non c’è nessun viaggio in corso (in uso).',
   'proplus.ui.noTrip.create': 'Crea un nuovo viaggio',
-  'proplus.ui.noTrip.list': 'Elenco viaggi (inclusi quelli terminati)',
+  'proplus.ui.noTrip.list': 'Viaggi (anche terminati)',
   'proplus.ui.add': 'Aggiungi',
   'proplus.ui.location.denied.title': 'L’accesso alla posizione non è consentito',
   'proplus.ui.location.failed.title': 'Impossibile ottenere la posizione attuale',
