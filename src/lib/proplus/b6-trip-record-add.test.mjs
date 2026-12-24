@@ -124,7 +124,7 @@ test('B6-S2 旅行・使用中の旅行・為替・設定を書かない・使�
   assert.deepEqual(importPaths(SCREEN, 's.tsx'), [
     '@/components/domain', '@/components/domain/PhotoChangeSheet', '@/components/fit-photo', '@/components/number-input-error', '@/components/photo-modal', '@/components/themed-text', '@/components/ui',
     '@/config/categories', '@/constants/currencies', '@/hooks/use-amount-input-guard', '@/hooks/use-discard-unsaved-photo', '@/hooks/use-rate-labels', '@/hooks/use-trip-record-add', '@/i18n', '@/i18n/device-number-format',
-    '@/i18n/weekday-keys', '@/theme/tokens', '@/utils/decimal-input', '@/utils/format', '@/utils/home-currency-core', '@/utils/trip-period-core', '@/utils/trip-record-add-core',
+    '@/i18n/weekday-keys', '@/lib/camera-denied-alert', '@/theme/tokens', '@/utils/decimal-input', '@/utils/format', '@/utils/home-currency-core', '@/utils/trip-period-core', '@/utils/trip-record-add-core',
     'expo-file-system/legacy', 'expo-image-picker', 'expo-router', 'react', 'react-native',
   ].sort());
   // 画面は DB・旅行の queries・保存の流れを import しない（hook を通す）

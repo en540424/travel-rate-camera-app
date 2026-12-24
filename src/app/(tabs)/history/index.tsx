@@ -10,12 +10,12 @@ import { ResilientPhoto } from '@/components/resilient-photo';
 import { CATEGORIES, normalizeCategoryId, type CategoryId } from '@/config/categories';
 import { FALLBACK_BUDGET_JPY } from '@/constants/camera-screen';
 import { SHOW_PRO } from '@/config/feature-flags';
-import { FREE_HISTORY_LIMIT } from '@/db/queries/history';
+import { FREE_HISTORY_LIMIT, HISTORY_LIST_LIMIT } from '@/db/queries/history';
 import type { HistoryRow } from '@/db/queries/history';
 import { useHistory } from '@/hooks/use-history';
 import { useIsPro } from '@/hooks/use-purchases';
 import { ProPlusShortcut } from '@/components/proplus/proplus-shortcut';
-import { useProPlusEntryVisible } from '@/hooks/use-proplus';
+import { useProPlusEntryVisible, useProPlusShortcutBodyKey } from '@/hooks/use-proplus';
 import { useActiveTripRate } from '@/hooks/use-active-trip-rate';
 import { useTrips } from '@/hooks/use-trips';
 import { type AppLanguage, type MessageKey, type TypedTranslator, useAppLanguage, useT } from '@/i18n';
@@ -85,6 +85,7 @@ export default function HistoryScreen() {
   const isLimited = !isPro && totalCount >= FREE_HISTORY_LIMIT;
   const { activeTrip } = useTrips();
   const proPlusEntryVisible = useProPlusEntryVisible();
+  const proPlusBodyKey = useProPlusShortcutBodyKey('history.proPlusMap.body');
   // 表示の基準通貨（旅行の `target_currency`。円の旅行は今と同じ円の表示）
   const homeCurrency = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
 
@@ -97,8 +98,12 @@ export default function HistoryScreen() {
   );
 
   const budgetText = tripBudgetJpy > 0 ? formatHomeAmount(stats.remainingBudget, homeCurrency) : t('history.summary.unset');
+  // 一覧は新しい順に上限の件数まで（`useHistory`）。切れている時の件数は、合計の金額と同じ全件から出す。
+  // 上限まで読んでいない時は切れていない（行と件数の読みの間に保存が挟まっても、知らせを出さない）
+  const truncated = history.length >= HISTORY_LIST_LIMIT && totalCount > history.length;
 
   const counts = useMemo(() => {
+    if (truncated) return { all: totalCount, candidate: budgetTotals.candidateCount, purchased: budgetTotals.purchasedCount };
     let candidate = 0;
     let purchased = 0;
     for (const r of history) {
@@ -106,7 +111,7 @@ export default function HistoryScreen() {
       else candidate += 1;
     }
     return { all: history.length, candidate, purchased };
-  }, [history]);
+  }, [history, truncated, totalCount, budgetTotals]);
 
   const displayHistory = useMemo(() => {
     let rows = history;
@@ -119,6 +124,15 @@ export default function HistoryScreen() {
     }
     return rows;
   }, [history, filterMode, isPro, categoryFilter]);
+
+  // 切れている知らせの数。購入済み・候補の絞り込みの間は、その状態の「表示中／全件」。
+  // 分類は全件の数が手元に無いので、読んだ範囲（500件／全件）を出す。絞り込みの結果が0件の時も同じ
+  const byStatus =
+    filterMode !== 'all' && !(isPro && categoryFilter !== null) && displayHistory.length > 0;
+  const shownCount = byStatus ? displayHistory.length : history.length;
+  const shownTotal = byStatus ? counts[filterMode] : totalCount;
+  // 絞り込んだ状態の記録が全体でも 0 件なら、知らせる物が無い
+  const noneOfStatus = filterMode !== 'all' && counts[filterMode] === 0;
 
   useFocusEffect(
     useCallback(() => {
@@ -221,7 +235,7 @@ export default function HistoryScreen() {
         </View>
       </View>
 
-      {/* 初回MVPはPro未実装・保存上限も表示しないためSHOW_PROで非表示（P0-01/P0-03） */}
+      {/* 保存上限のPro導線。SHOW_PRO が false の間は出さない（P0-01/P0-03） */}
       {SHOW_PRO && isLimited && (
         <TouchableOpacity style={styles.proBanner} onPress={() => router.push('/pro')} accessibilityRole="button">
           <ThemedText style={styles.proBannerText}>
@@ -234,7 +248,7 @@ export default function HistoryScreen() {
       {proPlusEntryVisible && (
         <ProPlusShortcut
           title={t('history.proPlusMap.title')}
-          body={t('history.proPlusMap.body')}
+          body={t(proPlusBodyKey)}
           actions={[{ label: t('history.proPlusMap.open'), onPress: () => router.push('/proplus/map') }]}
         />
       )}
@@ -298,6 +312,10 @@ export default function HistoryScreen() {
             );
           })}
         </View>
+      )}
+
+      {truncated && !noneOfStatus && shownTotal > shownCount && (
+        <ThemedText style={styles.limitNote}>{t('tripRecords.limitNote', { shown: shownCount, total: shownTotal })}</ThemedText>
       )}
     </View>
   );
@@ -517,6 +535,8 @@ const styles = StyleSheet.create({
   categoryFilterChipActive: { backgroundColor: color.primaryBorder, borderColor: color.primary },
   categoryFilterText: { fontSize: 12, fontWeight: '600', color: color.muted },
   categoryFilterTextActive: { color: color.primaryDark, fontWeight: '700' },
+
+  limitNote: { fontSize: 12, fontWeight: '500', color: color.muted, lineHeight: 18, paddingHorizontal: 4 },
 
   cardGap: { height: 10 },
   // カレンダー画面の商品カードと同じ思想（白カード＋左端の購入済み/候補アクセント）。

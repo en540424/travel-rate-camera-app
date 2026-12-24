@@ -67,6 +67,8 @@ export function photoScreenEvidence(blocks: readonly string[], lines: readonly s
     splitCents: joined.splitCents || raw.splitCents,
     splitWhole: joined.splitWhole || raw.splitWhole,
     splitColon: joined.splitColon || raw.splitColon,
+    // 値段の側の証拠は、つなぐ前の行だけで見る（つなぐと、別の行の語と数が隣り合う）
+    proof: raw.proof,
     cents: joined.cents || raw.cents,
     broken: new Set([...joined.broken, ...raw.broken]),
   };

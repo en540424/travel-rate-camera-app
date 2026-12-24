@@ -144,8 +144,10 @@ test('届いたか分からない時は offline：通信の失敗・応答の本
   const gw = getAiGateway();
   const broken = async () => { throw new Error('aborted'); };
   fakeFetch({ throw: true });
-  assert.equal((await gw.extractItinerary(REQ, KEY)).code, 'offline');
+  // 完全一致：送った後に切れた物へ `sent: false` を付けない（「減っていない」と言い、新しいキーで送ってしまう）
+  assert.deepEqual(await gw.extractItinerary(REQ, KEY), { ok: false, code: 'offline' });
   assert.equal(calls.length, 1);
+  assert.deepEqual(await gw.translateText({ text: 'a', direction: 'from_ja', partnerLang: 'en' }, KEY), { ok: false, code: 'offline' });
   fakeFetch({ status: 200, json: broken });
   assert.equal((await gw.extractItinerary(REQ, KEY)).code, 'offline');
   // 200 でなくても同じ：中継の答えは必ず JSON。手前の層の画面や受信の途中の切断は、数えた後にも起きる
@@ -175,7 +177,7 @@ test('トークンを取れない時は、その語を返して中継へ送ら�
   try {
     for (const code of ['pending_link', 'not_entitled', 'rate_limited', 'offline', 'unconfigured']) {
       globalThis.__token = { ok: false, code };
-      assert.deepEqual(await getAiGateway().extractItinerary(REQ, KEY), { ok: false, code });
+      assert.deepEqual(await getAiGateway().extractItinerary(REQ, KEY), { ok: false, code, sent: false });
     }
   } finally {
     delete globalThis.__token;
@@ -290,4 +292,27 @@ test('同意の記録：翻訳と別のファイル・版が違えば無効・�
   assert.equal(await Consent.saveAiItineraryConsent(), false);
   assert.equal(await Consent.deleteAiItineraryConsent(), false);
   assert.equal(await Consent.hasAiItineraryConsent(), false);
+});
+
+test('403 の後の交換し直しで証拠が確かめられなければ、中継の not_entitled を出さない（契約が無いと言わない）', async () => {
+  fakeFetch({ status: 403, body: { error: 'not_entitled' } });
+  globalThis.__reexchange = { ok: false, code: 'unknown' };
+  try {
+    const gw = getAiGateway();
+    const want = { ok: false, code: 'unknown', sent: false };
+    assert.deepEqual(await gw.translateText({ text: 'a', direction: 'from_ja', partnerLang: 'en' }, KEY), want);
+    assert.deepEqual(await gw.extractItinerary(REQ, KEY), want);
+    assert.equal(calls.length, 2, '送り直さない');
+  } finally {
+    delete globalThis.__reexchange;
+  }
+});
+
+test('文章の翻訳の要求は、翻訳の同意の版を見出し `x-ai-consent-version` で送る（旅程・相談の版と取り違えない）', async () => {
+  fakeFetch({ status: 200, body: { text: 'x', quota: {} } });
+  await getAiGateway().translateText({ text: 'こんにちは', direction: 'from_ja', partnerLang: 'en' }, KEY);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://relay.test/v1/text/translate');
+  assert.equal(calls[0].init.headers['x-ai-consent-version'], '1');
+  assert.equal(calls[0].init.headers['idempotency-key'], KEY);
 });

@@ -96,6 +96,7 @@ async function runTranslate(state, text = 'hello') {
     validateTextRequest: () => [],
     Alert: { alert: () => {} },
     usableRef: { current: true },
+    consentRefusedRef: { current: false },
     setError: () => {},
     inFlightRef: { current: false },
     keyRef,

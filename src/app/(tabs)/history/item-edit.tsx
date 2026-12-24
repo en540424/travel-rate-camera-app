@@ -18,6 +18,7 @@ import { useDiscardUnsavedPhoto } from '@/hooks/use-discard-unsaved-photo';
 import { useHistory } from '@/hooks/use-history';
 import { useDeletedTripsStore } from '@/stores/deleted-trips-store';
 import { useUnsavedChangesStore } from '@/stores/unsaved-changes-store';
+import { showCameraDeniedAlert } from '@/lib/camera-denied-alert';
 import { color, radius, shadow } from '@/theme/tokens';
 import { initialAmountText, previewHomeAmount, resolveEditedAmount } from '@/utils/edit-amount-core';
 import { editHomeContextFor, isDomesticRecord, normalizeHomeCurrency } from '@/utils/home-currency-core';
@@ -422,7 +423,10 @@ export default function ItemEditScreen() {
   async function takePhoto() {
     if (savingRef.current) return;
     const perm = await ImagePicker.requestCameraPermissionsAsync();
-    if (!perm.granted) return;
+    if (!perm.granted) {
+      showCameraDeniedAlert(t, perm.canAskAgain);
+      return;
+    }
     const picked = await ImagePicker.launchCameraAsync({ quality: 0.8 });
     if (picked.canceled || !picked.assets[0]) return;
     await adoptDraftPhoto(picked.assets[0].uri);

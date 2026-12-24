@@ -130,7 +130,8 @@ test('§5-4・§5-5：コロンの小数は、行が分かれた形の証拠を�
 
 /** 固定の期待値を作った時の、`currency ===` の数（spec・strict・unit-note）と §3 の共有の物の要約値 */
 const CURRENCY_BRANCHES = [13, 0, 2];
-const SHARED_SHA = '89d691e9763f22274367524161fe6acd704e9a1e45ac4872f11cf32809a83c62';
+// 単位 4：`CURRENCY_NAMES` の `francs`・`dirhams`・`riyals` の行を分けた（設計 単位 4 §4-1）。ほかの共有の物は元のまま
+const SHARED_SHA = 'abc569c059894d18451c2010d8b3ca770672e831a4efc3665f840e3c62841cf6';
 
 // ── §9-3 の 1・2：総当たりと性質 ──
 const MARKS = {

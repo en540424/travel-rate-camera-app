@@ -1,0 +1,304 @@
+diff --git a/TEST_CHECKLIST.md b/TEST_CHECKLIST.md
+index 967f611..a443a5c 100644
+--- a/TEST_CHECKLIST.md
++++ b/TEST_CHECKLIST.md
+@@ -1451,7 +1451,7 @@
+ - 前提：開発ビルド（`DEV_MULTILINGUAL_PREVIEW`）で iPhone の「設定 → 旅レートカメラ → 言語」を en・ko・zh-Hant・ja に切り替える（本番は `SHOW_MULTILINGUAL_UI=false` で常に ja）。Web（4言語・29画面）は 2026-12-01 に確認済み（Vault 開発ログ §26）
+ - [ ] 記録の詳細・編集（履歴から・カレンダーから）・旅行の記録（`trip-records`）・旅行の記録の編集：日本語の残り・キーの露出・ボタンの文字の切れ・レートの「変換なし」「レート未設定」が表示言語
+ - [ ] Pro+ の地図・場所の編集（Web では SQLite で開けない）：文言・長い店名の収まり
+-- [ ] カメラ（価格の OCR）・写真翻訳・ライブ翻訳・メニュー翻訳：案内・エラー・結果の行の文言（OCR のエラー文字列は今は日本語＝「多言語を有効にする前の宿題」②）
++- [ ] カメラ（価格の OCR）・写真翻訳・ライブ翻訳・メニュー翻訳：案内・エラー・結果の行の文言（カメラの撮影・読み取りの失敗と文字なしは、日本語の文を読み取った文字にしない＝H-X80。今在る案内の文が表示言語で出る事を見る）
+ - [ ] 翻訳言語の選択の一覧と翻訳タブの言語名が表示言語の名前で並ぶ（Web は対応言語を取得できず未確認）
+ - [ ] 権限ダイアログ（カメラ・写真・マイク・音声認識）と StoreKit の購入シートの言語（iOS の言語に従う・`app.json` の権限の説明文は今は ja だけ＝GX-02）
+ - [ ] 長い文の1行の収まり：en の曜日・カレンダーの月の合計・分析の縦軸（`¥200K`・`¥15만`・`¥15萬`）・ホームの「≈ 換算額」・換算タブの通貨の単位・保存ボタン（ko「¥1,650 후보로 저장」）
+diff --git a/src/app/(tabs)/index.tsx b/src/app/(tabs)/index.tsx
+index 2cd1c67..d2e1a29 100644
+--- a/src/app/(tabs)/index.tsx
++++ b/src/app/(tabs)/index.tsx
+@@ -627,8 +627,9 @@ export default function CameraScreen() {
+     });
+   }
+ 
+-  function handleOcrResult(raw: string) {
++  function handleOcrResult(rawText: string | null) {
+     if (isWeb) return;
++    const raw = rawText ?? ''; // 失敗・文字なしは空（読み取った文字・価格とメモの候補にしない。H-X80）
+     // [診断ログ] 開発ビルドのみ出力。本番では実行されない（P0-06）
+     if (__DEV__) {
+       console.log('[OCR Raw Text]', raw);
+@@ -2082,16 +2083,19 @@ export default function CameraScreen() {
+                       <ThemedText style={styles.ocrRawText} selectable>
+                         {ocrResult.raw || t('home.ocrRaw.none')}
+                       </ThemedText>
+-                      <TouchableOpacity
+-                        style={styles.ocrCopyBtn}
+-                        onPress={handleCopyRawToMemo}
+-                        accessibilityRole="button"
+-                        hitSlop={{ top: 7, bottom: 7 }}
+-                        activeOpacity={0.75}>
+-                        <ThemedText style={styles.ocrCopyBtnText}>
+-                          {t('home.ocrRaw.copyToMemo')}
+-                        </ThemedText>
+-                      </TouchableOpacity>
++                      {/* 読み取った文字が無い時はコピーを出さない（空を写すと、入力済みのメモが消えるため。H-X80） */}
++                      {ocrResult.raw !== '' && (
++                        <TouchableOpacity
++                          style={styles.ocrCopyBtn}
++                          onPress={handleCopyRawToMemo}
++                          accessibilityRole="button"
++                          hitSlop={{ top: 7, bottom: 7 }}
++                          activeOpacity={0.75}>
++                          <ThemedText style={styles.ocrCopyBtnText}>
++                            {t('home.ocrRaw.copyToMemo')}
++                          </ThemedText>
++                        </TouchableOpacity>
++                      )}
+                     </View>
+                   )}
+                 </View>
+diff --git a/src/components/camera/CameraPreview.native.tsx b/src/components/camera/CameraPreview.native.tsx
+index 66bae0f..9a2327b 100644
+--- a/src/components/camera/CameraPreview.native.tsx
++++ b/src/components/camera/CameraPreview.native.tsx
+@@ -24,8 +24,8 @@ export interface CameraPreviewProps {
+   /** 将来の OCR 統合のために予約済み */
+   amountText?: string;
+   onAmountChange?: (text: string) => void;
+-  /** OCR検証: 撮影結果テキストを呼び出し元へ渡す */
+-  onOcrResult?: (rawText: string) => void;
++  /** OCR検証: 撮影結果テキストを呼び出し元へ渡す。null＝読み取った文字が無い（撮影・読み取りの失敗、または文字なし。H-X80） */
++  onOcrResult?: (rawText: string | null) => void;
+   /** 撮影した写真のURIを呼び出し元へ渡す */
+   onPhotoCapture?: (uri: string) => void;
+   /**
+@@ -204,18 +204,17 @@ export function CameraPreview({
+     try {
+       const photo = await cameraRef.current.takePictureAsync({ base64: false });
+       if (!photo?.uri) {
+-        onOcrResult?.('エラー: 撮影失敗（URIなし）');
++        onOcrResult?.(null);
+         return;
+       }
+       onPhotoCapture?.(photo.uri);
+ 
+       const raw = await recognizeText(photo.uri, currency);
+ 
+-      onOcrResult?.(raw || 'テキストなし');
++      onOcrResult?.(raw || null);
+     } catch (e) {
+-      const msg = e instanceof Error ? e.message : String(e);
+       console.warn('[OCR error]', e);
+-      onOcrResult?.(`エラー: ${msg}`);
++      onOcrResult?.(null);
+     } finally {
+       setIsProcessingOcr(false);
+     }
+diff --git a/src/components/camera/CameraPreview.tsx b/src/components/camera/CameraPreview.tsx
+index ffcfcdf..5cff26f 100644
+--- a/src/components/camera/CameraPreview.tsx
++++ b/src/components/camera/CameraPreview.tsx
+@@ -15,7 +15,7 @@ export interface CameraPreviewProps {
+   remainingIfSaved?: number | null;
+   amountText?: string;
+   onAmountChange?: (text: string) => void;
+-  onOcrResult?: (rawText: string) => void;
++  onOcrResult?: (rawText: string | null) => void;
+   onPhotoCapture?: (uri: string) => void;
+   /** native版でのみ使用（カメラsessionを画面フォーカス中だけ動かす）。この版では無視する */
+   active?: boolean;
+diff --git a/src/components/camera/CameraPreview.web.tsx b/src/components/camera/CameraPreview.web.tsx
+index faccfe2..6130139 100644
+--- a/src/components/camera/CameraPreview.web.tsx
++++ b/src/components/camera/CameraPreview.web.tsx
+@@ -15,7 +15,7 @@ export interface CameraPreviewProps {
+   remainingIfSaved?: number | null;
+   amountText?: string;
+   onAmountChange?: (text: string) => void;
+-  onOcrResult?: (rawText: string) => void;
++  onOcrResult?: (rawText: string | null) => void;
+   onPhotoCapture?: (uri: string) => void;
+   /** native版でのみ使用（カメラsessionを画面フォーカス中だけ動かす）。この版では無視する */
+   active?: boolean;
+diff --git a/src/components/ocr-fail-value-render.test.mjs b/src/components/ocr-fail-value-render.test.mjs
+new file mode 100644
+index 0000000..fe603eb
+--- /dev/null
++++ b/src/components/ocr-fail-value-render.test.mjs
+@@ -0,0 +1,165 @@
++/**
++ * H-X80：撮影・読み取りの失敗と「文字が無い」は、読み取った文字とは別の値（null）で渡す。
++ * カメラの部品は**本物のソース**を描いて「読み取る」を押す（偽物はカメラ・読み取りの口・表示の部品）。ホームは `handleOcrResult` の本物を切り出して呼ぶ。
++ * 実機のカメラと読み取りは確かめない。
++ */
++import { deepEqual, equal, ok } from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import { register } from 'node:module';
++import { afterEach, beforeEach, test } from 'node:test';
++
++import { h, host, load, render, require } from '../../tools/test-helpers/mini-render.mjs';
++
++globalThis.__DEV__ = false;
++register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
++const prices = await import('../utils/extract-prices.ts');
++const memoText = await import('../utils/memo-text.ts');
++const marker = await import('../lib/live-text-core.ts');
++const ts = require('typescript');
++
++const realWarn = console.warn;
++beforeEach(() => (console.warn = () => {}));
++afterEach(() => (console.warn = realWarn));
++
++const nothing = () => null;
++
++/** 「読み取る」を1回押して、渡った値を返す */
++async function scan({ photo = { uri: 'file:///p.jpg' }, takeFails = false, vision = '', visionFails = false, legacy = [], legacyFails = false } = {}) {
++  const got = { texts: [], photos: [] };
++  let press;
++  const pinch = new Proxy({}, { get: () => () => pinch });
++  const { CameraPreview } = load('components/camera/CameraPreview.native.tsx', {
++    'expo-camera': {
++      CameraView: ({ ref }) => {
++        if (ref) ref.current = { takePictureAsync: async () => { if (takeFails) throw new Error('camera 500'); return photo; } };
++        return null;
++      },
++      useCameraPermissions: () => [{ granted: true }, () => {}],
++    },
++    'react-native': {
++      ActivityIndicator: nothing,
++      Linking: {},
++      Platform: { OS: 'ios' },
++      StyleSheet: { create: (o) => o, absoluteFill: {} },
++      TouchableOpacity: ({ children, onPress, accessibilityLabel }) => {
++        if (accessibilityLabel === 'camera.scan') press = onPress;
++        return h('btn', null, children);
++      },
++      View: host('view'),
++    },
++    'react-native-gesture-handler': { Gesture: { Pinch: () => pinch }, GestureDetector: host('gesture') },
++    '@/components/themed-text': { ThemedText: host('text') },
++    '@/hooks/use-announce': { Announce: nothing },
++    '@/components/live-text/SmartCameraLayer': { SmartCameraLayer: nothing },
++    '@/components/live-text/LiveTextScanner': { isLiveTextPlatformSupported: false },
++    '@/config/ocr-languages': { getOcrLanguagesForCurrency: () => ['en-US'] },
++    '@/i18n': { useT: () => (key) => key },
++    '@/theme/tokens': { color: {} },
++    '../../../modules/vision-ocr': { recognizeText: async () => { if (visionFails) throw new Error('vision'); return { fullText: vision }; } },
++    'expo-text-extractor': { extractTextFromImage: async () => { if (legacyFails) throw new Error('extract 404'); return legacy; } },
++  });
++  const view = await render(h(CameraPreview, {
++    currency: 'USD', rate: 150, onOcrResult: (text) => got.texts.push(text), onPhotoCapture: (uri) => got.photos.push(uri),
++  }));
++  await view.act(async () => { await press(); });
++  await view.unmount();
++  return got;
++}
++
++test('読み取れた文字は、1文字も変えずに渡る（値札に「テキストなし」「エラー: …」と書いてあっても文字のまま）', async () => {
++  for (const text of ['$12.50\nCOFFEE', 'テキストなし', 'エラー: 撮影失敗（URIなし）', '  ', '0']) {
++    deepEqual(await scan({ vision: text }), { texts: [text], photos: ['file:///p.jpg'] });
++  }
++  deepEqual((await scan({ visionFails: true, legacy: ['$1', 'TEA'] })).texts, ['$1\nTEA'], '旧い読み取りへの切り替えも同じ');
++});
++
++test('文字が無い・失敗は null（読み取った文字を渡さない）。写真の渡し方は今までどおり', async () => {
++  const photos = ['file:///p.jpg'];
++  deepEqual(await scan({ vision: '' }), { texts: [null], photos }, '文字なし');
++  deepEqual(await scan({ visionFails: true, legacy: [] }), { texts: [null], photos }, '旧い読み取りで文字なし');
++  deepEqual(await scan({ visionFails: true, legacyFails: true }), { texts: [null], photos }, '読み取りの失敗');
++  deepEqual(await scan({ takeFails: true }), { texts: [null], photos: [] }, '撮影の失敗');
++  deepEqual(await scan({ photo: {} }), { texts: [null], photos: [] }, '写真の場所が無い');
++});
++
++/* ───────────── ホームの受け取り ───────────── */
++
++const SOURCE = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
++const AST = ts.createSourceFile('index.tsx', SOURCE, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
++function findAll(pred) {
++  const out = [];
++  const visit = (n) => {
++    if (pred(n)) out.push(n);
++    ts.forEachChild(n, visit);
++  };
++  visit(AST);
++  return out;
++}
++
++/** `handleOcrResult` を1回呼んで、画面の状態へ入る物を返す */
++function receive(text, { rescan = false } = {}) {
++  const got = {};
++  const set = (key) => (value) => (got[key] = value);
++  const scope = {
++    isWeb: false,
++    __DEV__: false,
++    photoSession: 0,
++    photoSessionRef: { current: 0 },
++    lastScannedPhotoUriRef: { current: 'file:///p.jpg' },
++    currencyForDisplay: 'USD',
++    extractPriceCandidates: prices.extractPriceCandidates,
++    blankForeignCurrencyLines: marker.blankForeignCurrencyLines,
++    extractMemoLines: prices.extractMemoLines,
++    hasComparableReading: () => rescan,
++    savePhoto: {},
++    ocrResult: null,
++    showReadingPhoto: (s) => s,
++    setScanSpoken: nothing,
++    setCameraLive: set('cameraLive'),
++    setOcrResultCandidate: set('candidate'),
++    setSavePhoto: nothing,
++    setOcrResult: set('result'),
++    startMemoTranslation: set('translated'),
++    setSelectedPrice: nothing,
++    setAddedMemoEntries: nothing,
++    setMemoExpanded: nothing,
++    setPricesExpanded: nothing,
++    setPricesSectionOpen: nothing,
++    setMemoSectionOpen: nothing,
++    setManualAdjustExpanded: nothing,
++  };
++  const decl = findAll((n) => ts.isFunctionDeclaration(n) && n.name?.text === 'handleOcrResult')[0];
++  const code = ts.transpileModule(decl.getText(AST), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
++  new Function('scope', `with (scope) {\n${code}\nreturn handleOcrResult;\n}`)(scope)(text);
++  return got;
++}
++
++test('ホーム：null は、文字も価格もメモの候補も空の結果になる（結果の画面は出る）', () => {
++  const got = receive(null);
++  deepEqual(got.result, { raw: '', prices: [], memoLines: [], currency: 'USD' });
++  deepEqual(got.translated, []);
++  equal(got.cameraLive, false);
++  const again = receive(null, { rescan: true });
++  deepEqual(again.candidate, { photoUri: 'file:///p.jpg', ocrResult: { raw: '', prices: [], memoLines: [], currency: 'USD' } }, '再読み取りは今までどおり候補');
++  equal(again.result, undefined);
++});
++
++test('ホーム：読み取った文字は、今までの作り方のまま', () => {
++  const raw = '$12.50\nCOFFEE BEANS';
++  deepEqual(receive(raw).result, {
++    raw,
++    prices: prices.extractPriceCandidates(marker.blankForeignCurrencyLines(raw, 'USD'), 'USD'),
++    memoLines: prices.extractMemoLines(raw, 'USD'),
++    currency: 'USD',
++  });
++});
++
++test('ホーム：文字が無い時は「全文をメモにコピー」を出さない（空を写すと、入力済みのメモが消えるため）', () => {
++  deepEqual(memoText.replaceMemoText(''), { ok: true, memo: '' }, '写すと空になる');
++  const attr = findAll((n) => ts.isJsxAttribute(n) && n.getText(AST) === 'onPress={handleCopyRawToMemo}');
++  equal(attr.length, 1);
++  let node = attr[0];
++  while (node && !(ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken)) node = node.parent;
++  equal(node.left.getText(AST), "ocrResult.raw !== ''");
++  ok(SOURCE.includes("{ocrResult.raw || t('home.ocrRaw.none')}"), '欄には今在る文が出る');
++});
+diff --git a/src/i18n/ja-literals-baseline.json b/src/i18n/ja-literals-baseline.json
+index 252339a..8d4501d 100644
+--- a/src/i18n/ja-literals-baseline.json
++++ b/src/i18n/ja-literals-baseline.json
+@@ -2,7 +2,6 @@
+   "app/(tabs)/index.tsx": 24,
+   "app/(tabs)/settings.tsx": 2,
+   "app/translation-poc.tsx": 27,
+-  "components/camera/CameraPreview.native.tsx": 3,
+   "components/domain/PriceResultCard.tsx": 2,
+   "components/domain/StatCard.tsx": 1,
+   "config/speech-locales.ts": 3,

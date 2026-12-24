@@ -1,0 +1,144 @@
+diff --git a/scripts/i18n/permission-uses-core.mjs b/scripts/i18n/permission-uses-core.mjs
+index 5704fa401f2e34c2fdffa13eeb13c0058381017f..f94958ab667b5dc568217e36bf1bf5b313423c30 100644
+--- a/scripts/i18n/permission-uses-core.mjs
++++ b/scripts/i18n/permission-uses-core.mjs
+@@ -77,9 +77,9 @@ export const PERMISSION_USES = [
+   // PX-04 案B（A1）の厳格な端末内の認識の入口。権限の要求は呼び出し側（A5）が行う＝この2行は「この入口が権限を使う」ことの記録（権限の文は変えない）
+   { key: MIC, use: '話した内容を端末内で文字にして翻訳（AI 音声翻訳の端末内の認識）', file: 'src/lib/ai/ai-voice-recognition.ts', needle: 'on-device-speech', concept: null },
+   { key: SPEECH, use: '話した内容を端末内で文字にして翻訳（AI 音声翻訳の端末内の認識）', file: 'src/lib/ai/ai-voice-recognition.ts', needle: 'on-device-speech', concept: null },
+-  // PX-04 案B（A5）の会話の hook。マイクの許可を求める（端末内の認識の指定では音声認識の許可は求めないが、認識の module を読むので行は両方要る）
+-  { key: MIC, use: '話した内容を翻訳（AI 音声翻訳の会話：マイクの許可）', file: 'src/hooks/use-conversation-session.ts', needle: 'requestMicrophonePermissionsAsync', concept: null },
+-  { key: SPEECH, use: '話した内容を端末内で文字にして翻訳（AI 音声翻訳の会話）', file: 'src/hooks/use-conversation-session.ts', needle: 'expo-speech-recognition', concept: null },
++  // PX-04 案B（A5）の会話の hook。音声認識とマイクの許可を求める
++  { key: MIC, use: '話した内容を翻訳（AI 音声翻訳の会話：マイクの許可）', file: 'src/hooks/use-conversation-session.ts', needle: 'requestPermissionsAsync', concept: null },
++  { key: SPEECH, use: '話した内容を端末内で文字にして翻訳（AI 音声翻訳の会話）', file: 'src/hooks/use-conversation-session.ts', needle: 'requestPermissionsAsync', concept: null },
+   { key: LOCATION, use: '買い物マップで今の場所からの距離・買った場所の記録', file: 'src/lib/proplus/device-services.ts', needle: 'requestForegroundPermissionsAsync', concept: null },
+   { key: LOCATION, use: '現在地を出す画面（買い物マップ）', file: 'src/app/proplus/map.tsx', needle: 'getCurrentLocation', concept: null },
+   { key: LOCATION, use: '買った場所を記録する画面', file: 'src/hooks/use-place-location.ts', needle: 'getCurrentLocation', concept: null },
+diff --git a/src/hooks/use-conversation-session.ts b/src/hooks/use-conversation-session.ts
+index 2fb4d6fe41780577c1ff194080f28000e9803d38..b95a7d4a13974c9a7a7f4180eb95d9c1d4c8d4aa 100644
+--- a/src/hooks/use-conversation-session.ts
++++ b/src/hooks/use-conversation-session.ts
+@@ -28,11 +28,11 @@ import { getVoicePreferences } from '@/lib/tts-voice-preferences';
+ 
+ const TICK_MS = 250;
+ 
+-/** マイクの許可だけを求める（端末内の認識の指定では、音声認識の許可は使わない） */
++/** 音声認識とマイクの許可を求める（Apple は、Speech の API を使う前に許可を求めるよう書いている。端末内だけの例外は書いていない）。片方でも無ければ始めない */
+ async function requestMicPermission(): Promise<'granted' | 'denied' | 'unavailable'> {
+   try {
+     const { ExpoSpeechRecognitionModule } = await import('expo-speech-recognition');
+-    const res = await ExpoSpeechRecognitionModule.requestMicrophonePermissionsAsync();
++    const res = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+     return res.granted ? 'granted' : 'denied';
+   } catch {
+     return 'unavailable';
+diff --git a/src/lib/ai/ai-conversation-gateway.test.mjs b/src/lib/ai/ai-conversation-gateway.test.mjs
+index 91cdf8f40764165abec3d19d24fffaa54ec50dae..86730309c4b3b31ddb6f3027786366f26019d0a7 100644
+--- a/src/lib/ai/ai-conversation-gateway.test.mjs
++++ b/src/lib/ai/ai-conversation-gateway.test.mjs
+@@ -672,7 +672,7 @@ test('会話のファイルは、音声の口・音声の取り込み・サー
+   assert.deepEqual(tokens('hooks/use-conversation-session.ts').imports.filter((i) => i.startsWith('expo-speech')), ['expo-speech-recognition']);
+ });
+ 
+-test('hook が native の認識モジュールに頼むのは、マイクの許可だけ（認識を直接始めない）', () => {
++test('hook が依存の認識モジュールに頼むのは、音声認識とマイクの許可だけ（認識を直接始めない）', () => {
+   const file = 'hooks/use-conversation-session.ts';
+   const sf = ts.createSourceFile(file, readFileSync(new URL(file, SRC), 'utf8'), ts.ScriptTarget.Latest, true);
+   const uses = [];
+@@ -684,7 +684,7 @@ test('hook が native の認識モジュールに頼むのは、マイクの許
+     ts.forEachChild(n, walk);
+   };
+   walk(sf);
+-  assert.deepEqual(uses, ['import', 'requestMicrophonePermissionsAsync']);
++  assert.deepEqual(uses, ['import', 'requestPermissionsAsync']);
+ });
+ 
+ test('公開のフラグは偽。会話の hook を使う画面は AI 翻訳の画面だけ', () => {
+diff --git a/src/lib/ai/ai-conversation-hook.test.mjs b/src/lib/ai/ai-conversation-hook.test.mjs
+index ccb2f4c1b1f06160493a55d61a906d160312dfd9..09afaf51c455eb360b7b034f6735f153cf06eec9 100644
+--- a/src/lib/ai/ai-conversation-hook.test.mjs
++++ b/src/lib/ai/ai-conversation-hook.test.mjs
+@@ -31,7 +31,7 @@ doc.defaultView = globalThis;
+ const require = createRequire(import.meta.url);
+ const React = require('react');
+ const { createRoot } = require('react-dom/client');
+-const h = (globalThis.__hook = { app: 'active', appSubs: new Set(), log: [], consent: true, mic: null, Focus: React.createContext(true) });
++const h = (globalThis.__hook = { app: 'active', appSubs: new Set(), log: [], consent: true, granted: true, mic: null, Focus: React.createContext(true) });
+ const { useConversationSession } = await import('../../hooks/use-conversation-session.ts');
+ const { createMockGateway } = await import('./ai-gateway-mock.ts');
+ 
+@@ -144,6 +144,20 @@ test('同意が無ければ始めない', async () => {
+   await act(() => root.unmount());
+ });
+ 
++test('音声認識かマイクの許可が断られたら始めない：つながず、聞き取りも始めず、許可の文で終える', async () => {
++  Object.assign(h, { app: 'active', log: [], consent: true, mic: null, granted: false });
++  try {
++    const v = host(createMockGateway());
++    await v.render('ja', 'en');
++    await act(() => v.cur.start('ja', 'en'));
++    await eventually(() => assert.deepEqual([v.cur.state.link, v.cur.state.end?.reason, v.cur.state.end?.issue], ['ended', 'unavailable', 'mic_denied']));
++    assert.equal(h.mic, null);
++    await v.unmount();
++  } finally {
++    h.granted = true;
++  }
++});
++
+ /** 選んだ組・中継の種類を変えて描く */
+ function host(gateway) {
+   const view = {};
+diff --git a/src/lib/ai/ai-conversation-render-kit.test.mjs b/src/lib/ai/ai-conversation-render-kit.test.mjs
+index 424447056140fcf4a0364669dbac29bff29a22f1..1d8c5a21f815d7a84eda023e34e5ceed04e38665 100644
+--- a/src/lib/ai/ai-conversation-render-kit.test.mjs
++++ b/src/lib/ai/ai-conversation-render-kit.test.mjs
+@@ -31,7 +31,7 @@ const STUBS = {
+   '@/lib/ai/ai-voice-recognition': `export const abortStrictRecognition = async () => {}; export const checkStrictRecognitionAvailability = async (l) => ${G}.check(l); export const startStrictRecognition = async (l, cb) => { ${G}.log.push('mic ' + l); ${G}.mic = cb; return { ok: true, locale: l }; }; export const stopStrictRecognition = async () => { ${G}.log.push('mic-stop'); ${G}.mic?.onEnd(); };`,
+   '@/lib/speech-synthesis-service': "export const getSpeechSynthesisEnvironment = async () => ({ available: false, voices: [] }); export const speakText = async () => 'failed'; export const stopSpeaking = async () => {};",
+   '@/lib/tts-voice-preferences': 'export const getVoicePreferences = async () => ({});',
+-  'expo-speech-recognition': 'export const ExpoSpeechRecognitionModule = { requestMicrophonePermissionsAsync: async () => ({ granted: true }) };',
++  'expo-speech-recognition': 'export const ExpoSpeechRecognitionModule = { requestPermissionsAsync: async () => ({ granted: true }) };',
+ };
+ const COMPILED = ['app/proplus/ai-translate.tsx', 'components/proplus/conversation-panel.tsx', 'hooks/use-conversation-session.ts'];
+ 
+diff --git a/src/lib/ai/ai-conversation-screen-core.ts b/src/lib/ai/ai-conversation-screen-core.ts
+index 39e030ddfa39cabc34737c37b0f7b3cf3056acdd..870b0c4325b843e101f8d95a1483186ca0c4558f 100644
+--- a/src/lib/ai/ai-conversation-screen-core.ts
++++ b/src/lib/ai/ai-conversation-screen-core.ts
+@@ -40,7 +40,8 @@ export const ISSUE_KEYS: Record<ConversationIssue, MessageKey> = {
+   disabled: 'aiTranslate.voice.notReady',
+   language_pair: 'aiTranslation.error.unsupportedLanguage',
+   no_language_available: 'aiTranslate.conv.issue.noLanguage',
+-  mic_denied: 'aiTranslation.voiceIssue.micDenied',
++  // マイクか音声認識の許可が無い。文は翻訳タブの音声入力と同じ物（両方の許可を書いている）
++  mic_denied: 'translation.speechError.permissionDenied',
+   audio_unavailable: 'aiTranslation.voiceIssue.audioUnavailable',
+   recognition_network: 'aiTranslate.conv.issue.recognitionNetwork',
+   cannot_connect: 'aiTranslate.conv.issue.cannotConnect',
+diff --git a/src/lib/ai/ai-conversation-screen.test.mjs b/src/lib/ai/ai-conversation-screen.test.mjs
+index c6188090e5ba094ed1f2758a3a8a7b937d85e28a..54b8ff4d763380248ea35fd1de99cc6b71a38146 100644
+--- a/src/lib/ai/ai-conversation-screen.test.mjs
++++ b/src/lib/ai/ai-conversation-screen.test.mjs
+@@ -186,7 +186,7 @@ test('S-6 上限の文は「使い切った」と書かない（原価の上限
+   assert.equal(view(ended({ reason: 'error', code: 'not_entitled' })).recovery.kind, 'restore');
+   assert.equal(view(ended({ reason: 'error', code: 'provider_error' })).recovery.kind, 'retry');
+   assert.equal(view(ended({ reason: 'unavailable', issue: 'mic_denied' })).recovery, null);
+-  assert.ok(view(ended({ reason: 'unavailable', issue: 'mic_denied' })).error.includes('マイク'));
++  assert.equal(view(ended({ reason: 'unavailable', issue: 'mic_denied' })).error, 'マイクと音声認識の使用が許可されていません。設定から許可してください。');
+ });
+ 
+ test('S-7 始められない：公開フラグが偽・Pro+ が無い・中継が未設定・使えない組・同意の前', () => {
+diff --git a/src/lib/ai/conversation-hook-test-hook.mjs b/src/lib/ai/conversation-hook-test-hook.mjs
+index 0c3cd00cea46de7a7e7ac3620978c6bf63cb2528..93c5587bcff8c895b2aab1bbe1c557fec0e805eb 100644
+--- a/src/lib/ai/conversation-hook-test-hook.mjs
++++ b/src/lib/ai/conversation-hook-test-hook.mjs
+@@ -10,7 +10,7 @@ const STUBS = {
+   '@/lib/ai/ai-voice-recognition': `export const abortStrictRecognition = async () => { ${G}.log.push('abort'); }; export const checkStrictRecognitionAvailability = async (l) => ${G}.check ? ${G}.check(l) : ({ ok: true, locale: l, options: {} }); export const startStrictRecognition = async (l, cb) => { ${G}.log.push('mic ' + l); ${G}.mic = cb; return { ok: true, locale: l }; }; export const stopStrictRecognition = async () => { ${G}.log.push('mic-stop'); ${G}.mic?.onEnd(); };`,
+   '@/lib/speech-synthesis-service': `export const getSpeechSynthesisEnvironment = async () => ({ available: true, voices: [{ identifier: 'v', name: 'v', language: 'en-US', quality: 'Default' }] }); export const speakText = async (p) => { ${G}.log.push('speak ' + p.language); return 'started'; }; export const stopSpeaking = async () => { ${G}.log.push('speech-stop'); };`,
+   '@/lib/tts-voice-preferences': 'export const getVoicePreferences = async () => ({});',
+-  'expo-speech-recognition': 'export const ExpoSpeechRecognitionModule = { requestMicrophonePermissionsAsync: async () => ({ granted: true }) };',
++  'expo-speech-recognition': `export const ExpoSpeechRecognitionModule = { requestPermissionsAsync: async () => ({ granted: ${G}.granted }) };`,
+ };
+ 
+ export async function resolve(specifier, context, next) {

@@ -44,6 +44,8 @@ export const ISSUE_KEYS: Record<ConversationIssue, MessageKey> = {
   audio_unavailable: 'aiTranslation.voiceIssue.audioUnavailable',
   recognition_network: 'aiTranslate.conv.issue.recognitionNetwork',
   cannot_connect: 'aiTranslate.conv.issue.cannotConnect',
+  // 端末はいつも今のアプリの同意の版を送る。断られるのは版が古い時か、中継の登録表が新しい版をまだ知らない時（中継を先に出す）。同意し直しでは通らない
+  update_required: 'apple.newerVersion',
   busy_wait: 'aiTranslate.conv.issue.busyWait',
   permission_timeout: 'aiTranslate.conv.issue.permissionTimeout',
   last_reply_missing: 'aiTranslate.conv.issue.lastReplyMissing',
@@ -85,7 +87,7 @@ type Recovery = AiErrorInfo['recovery'];
 const ISSUE_RECOVERY: Record<ConversationIssue, Recovery> = {
   disabled: 'use_device_translation', language_pair: 'use_device_translation', no_language_available: 'use_device_translation',
   mic_denied: 'none', audio_unavailable: 'use_device_translation', recognition_network: 'use_device_translation',
-  cannot_connect: 'use_device_translation', busy_wait: 'none',
+  cannot_connect: 'use_device_translation', update_required: 'use_device_translation', busy_wait: 'none',
   permission_timeout: 'none', last_reply_missing: 'none', languages_lost: 'use_device_translation',
 };
 
@@ -223,6 +225,8 @@ export type ConversationViewInput = {
   regionRefused?: boolean;
   /** この回の後で、地域が使えるに戻った */
   regionBack?: boolean;
+  /** この回の終わりの後の照会で、中継がこの端末の同意の版を受けないと分かった（つなぎ直しの断りは通信の失敗にしか見えない） */
+  updateRefused?: boolean;
 };
 
 const PHASE_KEYS: Record<Exclude<ConversationLink, 'idle' | 'ended'>, MessageKey> = {
@@ -243,7 +247,8 @@ function recoveryButton(recovery: Recovery, t: TypedTranslator): ConversationVie
 function row(e: ConversationEntry, periodEnd: string | null, trial: boolean, t: TypedTranslator): ConversationRow {
   const status = e.status === 'translating' ? t('aiTranslate.text.translating')
     : e.status === 'lost' ? t('aiTranslate.conv.row.lost')
-      : e.status === 'failed' ? errorText(e.error ?? 'unknown', periodEnd, trial, t).message
+      // 発話ごとの断りは中継からだけ来る。同意の版の断りは、アプリの更新を案内する
+      : e.status === 'failed' ? (e.error === 'consent_required' ? t(ISSUE_KEYS.update_required) : errorText(e.error ?? 'unknown', periodEnd, trial, t).message)
         : null;
   const speech = e.speech === 'no_voice' ? t('aiTranslate.conv.row.noVoice') : e.speech === 'failed' ? t('translation.tts.failed') : null;
   return {
@@ -303,6 +308,7 @@ export function buildConversationView(input: ConversationViewInput, t: TypedTran
     const refused = input.regionRefused === true && isConnectionLoss(state.end);
     const ended = input.regionBack === true && (refused || state.end?.code === 'region_unavailable') ? null
       : refused ? { message: t('aiTranslate.text.regionUnavailable'), recovery: 'use_device_translation' as const }
+        : input.updateRefused === true && isConnectionLoss(state.end) ? { message: t(ISSUE_KEYS.update_required), recovery: ISSUE_RECOVERY.update_required }
         : describeConversationEnd(state, periodEnd, t, quota.trial);
     view.error = ended?.message ?? null;
     view.endedByUser = state.end?.reason === 'stopped' || state.end?.reason === 'left';

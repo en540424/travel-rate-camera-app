@@ -56,6 +56,8 @@ const realData = (world) => load('hooks/use-proplus.ts', {
   '@/lib/dev-plan-override': { useDevPlanOverride: () => null },
   ...PROPLUS_CORES,
   '@/stores/proplus-store': { useProPlusStore: Object.assign((sel) => (sel ? sel(storeOf(world)) : storeOf(world))) },
+  '@/lib/rights-settled-core': { rightsSettled: () => true },
+  '@/stores/purchases-store': { usePurchasesStore: () => true },
 }).useProPlusData;
 
 /** 本物の部品。`gateOpen` は公開の門・`world` は権利と読み込み */

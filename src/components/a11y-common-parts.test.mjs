@@ -108,6 +108,9 @@ test('Chip は上下 4 が既定（渡せば勝つ）・Row と LinkRow の本�
   const ui = k.part('components/proplus/proplus-ui.tsx', { 'expo-router': { router: {} } });
   await render(h(ui.Chip, { label: 'a', onPress: noop }));
   assert.deepEqual(k.of('Pressable').at(-1).hitSlop, { top: 4, bottom: 4 });
+  // `disabled` を渡さなければ押せる札（読み上げにも「使えない」を言わない）
+  assert.ok(!k.of('Pressable').at(-1).disabled);
+  assert.ok(!k.of('Pressable').at(-1).accessibilityState.disabled);
   await render(h(ui.Chip, { label: 'a', onPress: noop, hitSlop: 6 }));
   assert.equal(k.of('Pressable').at(-1).hitSlop, 6);
   assert.ok(ui.pp.chips.gap >= 8, '隣の行と重ならない間');
@@ -124,10 +127,13 @@ test('CurrentPlanCard：取得に失敗した時だけ外側を 1 つの要素�
     const k = kit();
     const { CurrentPlanCard } = k.part('components/domain/CurrentPlanCard.tsx', {
       'expo-router': { router: {} },
+      '@/config/feature-flags': { SHOW_PRO_PLUS: false, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false },
       '@/config/limits': { FREE_LIMITS: { saves: 1, trips: 1 } },
+      '@/lib/proplus/proplus-purchase-core': {},
       '@/hooks/use-purchases': {
         usePurchases: () => ({ isPro: false, isInitialized: true, isLoading: false, error: failed ? 'x' : null, refreshCustomerInfo: noop }),
         useProPlanDetails: () => ({ planPeriod: null }),
+        usePlanTier: () => 'free',
       },
     });
     await render(h(CurrentPlanCard));

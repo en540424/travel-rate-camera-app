@@ -14,7 +14,7 @@ import { FLAG_IMAGES } from '@/constants/flags';
 import type { HistoryRow } from '@/db/queries/history';
 import { useAllHistory } from '@/hooks/use-all-history';
 import { ProPlusShortcut } from '@/components/proplus/proplus-shortcut';
-import { useProPlusAccess, useProPlusEntryVisible } from '@/hooks/use-proplus';
+import { useProPlusAccess, useProPlusEntryVisible, useProPlusShortcutBodyKey } from '@/hooks/use-proplus';
 import { useTrips } from '@/hooks/use-trips';
 import { type TypedTranslator, useT } from '@/i18n';
 import { REGION_FORMAT } from '@/i18n/region-format';
@@ -81,6 +81,7 @@ export default function CalendarScreen() {
   const proPlusEntryVisible = useProPlusEntryVisible();
   // 予定の追加のボタンは Pro+ の時だけ（Free・Pro は「予定を見る」から案内・以前のデータは閲覧のみ）
   const proPlusCanAdd = useProPlusAccess() === 'full';
+  const proPlusBodyKey = useProPlusShortcutBodyKey('calendar.proPlus.body');
   const rateLabels = useRateLabels();
   const today = new Date();
   const todayKey = toDateKey(today);
@@ -249,7 +250,7 @@ export default function CalendarScreen() {
           {proPlusEntryVisible && (
             <ProPlusShortcut
               title={t('proplus.feature.schedule.title')}
-              body={t('calendar.proPlus.body')}
+              body={t(proPlusBodyKey)}
               actions={[
                 { label: t('calendar.proPlus.view'), onPress: () => router.push('/proplus/schedule') },
                 ...(proPlusCanAdd

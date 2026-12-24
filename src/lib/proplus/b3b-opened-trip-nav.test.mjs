@@ -543,9 +543,9 @@ test('B3b-13 予定・地図の画面：hook の後にだけ早い return を置
     assert.ok(lastHook > 0, `${path}: hook がある`);
     assert.ok(firstReturn > lastHook, `${path}: 最後の hook（${lastHook}）より前に return がある（${firstReturn}）`);
   }
-  // 予定の画面は、状態ごとに描き分けても return は最後の1つだけ
+  // 予定の画面の早い return は、権利もデータも無い人の「案内だけ」の1つ（全部の hook の後）。ほかの状態は最後の return で描き分ける
   const sched = readRepo(SCHED_PATH);
-  assert.equal(hookOrder(SCHED_PATH).firstReturn, sched.indexOf('return (\n    <ScrollView style={pp.screen}'), '予定の画面は早い return を持たない');
+  assert.equal(hookOrder(SCHED_PATH).firstReturn, sched.indexOf('return <ScrollView style={pp.screen} contentContainerStyle={pp.content}><AccessNotice access={access} /></ScrollView>;'), '予定の画面の早い return は案内だけの1つ');
 });
 
 test('B3b-S1 listPin（予定・地図）：実物は規則を守り、1か所ずつ壊すと止まる。予定・地図は一覧の4画面と別の入口（navScreen）で、状態を決める関数・経路の引数の取り方が決まっている', () => {

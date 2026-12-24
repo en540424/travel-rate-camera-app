@@ -40,39 +40,41 @@
 
 ### 文の行ごとの一覧（開ける commit で一緒に直す）
 
-今の設定（全部閉）では今の文のままでよい。**辞書と画面はまだ変えていない**。13 言語の案は `design/fx-release-copy-2026-12.md`（印はその中の見出し）。行の番号は 2026-12-25 の時点。
+今の設定（全部閉）では今の文のままでよい。**辞書と画面はまだ変えていない**。13 言語の案は `design/fx-release-copy-2026-12.md`（印はその中の見出し）。`ja.ts` の文はキーの名前で指す（行の番号は使わない。ほかのファイルの行の番号は 2026-12-25 の時点）。
 
 | 開ける設定 | 鍵・ファイルと行 | 今の文（ja） | 直した後の案 |
 |---|---|---|---|
-| `FX_RELAY_URL` | `help.faq.rate.a`（`src/i18n/dict/ja.ts:1229`・`src/app/help.tsx:37`） | 旅行ごとに手入力したレートで換算します。… | 付録の `rate` |
-| `FX_RELAY_URL` | `help.faq.network.a`（`ja.ts:1235`） | 為替の取得の行が無い | 付録の `net`。行が 8→9 になるので試験の行数も直す |
-| `FX_RELAY_URL` | `help.faq.plans.a`（`ja.ts:1233`・`help.tsx:39`） | 為替の自動取得が無い | 付録の `plansFx`（Pro+ も開いていれば `plansBoth`） |
+| `FX_RELAY_URL` | `help.faq.rate.a`（`src/app/help.tsx:37`） | 旅行ごとに手入力したレートで換算します。… | 付録の `rate` |
+| `FX_RELAY_URL` | `help.faq.network.a` | 為替の取得の行が無い | 付録の `net`。行が 8→9 になるので試験の行数も直す |
+| `FX_RELAY_URL` | `help.faq.plans.a`（`help.tsx:39`） | 為替の自動取得が無い | 付録の `plansFx`（Pro+ も開いていれば `plansBoth`） |
 | `FX_RELAY_URL` | 購入画面の `INCLUDED`（`src/app/purchase-confirm.tsx:40-46`） | 為替の行が無い（コメントの「未実装」も直す） | `{ labelKey: 'fx.settings.title', valueKey: 'plan.value.available' }` を足す |
-| `FX_RELAY_URL` | 購入の完了 `UNLOCKED`（`src/app/purchase-complete.tsx:11-16`）・`purchaseComplete.body`（`ja.ts:804`） | 為替が無い | 同じ項目を足す。本文に足すかは Human |
-| `FX_RELAY_URL` | Pro の紹介 `FEATURES`（`src/app/pro.tsx:37`）・比較表（`src/app/pro-features.tsx:23-29`）・Pro+ の比較表（`src/lib/proplus/proplus-purchase-core.ts:242-244`） | 為替の行が無い | `fx.settings.title` の行（無料は —、Pro 以上は ○） |
-| `FX_RELAY_URL` | `currentPlan.pro.body`・`bodyMonthly`・`bodyAnnual`（`ja.ts:858-860`） | 保存無制限・複数の旅行を同時に管理、カテゴリー分析・CSV | 為替を足すかは Human（漏れで、誤りではない） |
-| `FX_RELAY_URL` | `plan.scopeNote`（`ja.ts:729`） | 高性能OCRなどのクラウド機能は、今回のProには含まれません。 | 通信する為替が Pro に入るので、紛らわしくないかを Human が確認 |
-| `FX_RELAY_URL` が開で `SHOW_PRO_PLUS` が閉 | `fx.settings.periodicProPlusOnly`（`ja.ts:2138`・`src/lib/fx/fx-screen-core.ts:894`） | 定期的な自動更新は Pro+ で使えます。 | 買えないプランの案内になる。Pro の人に出さない形へ直すか、段 2 を先に開ける |
-| `SHOW_PRO_PLUS` | `help.faq.plans.q`・`.a`（`ja.ts:1232-1233`） | 無料版とProの違いは？（Pro+ が無い） | 付録の `plansPlusQ`・`plansPlus` |
-| `SHOW_PRO_PLUS` | `help.faq.network.a`（`ja.ts:1235`） | 地図・カレンダーの通信が無い | 案は未作成（どの通信が起きるかを確かめてから書く） |
-| `SHOW_PRO_PLUS` | `proFeatures.lead`（`ja.ts:794`）・`purchaseRestore.alert.restored.body`（`ja.ts:810`） | 無料版とProの違い／Proが有効になりました。 | Pro+ に触れるかは Human（誤りではないが Pro+ が出ない） |
-| `SHOW_PRO_PLUS` | `currentPlan.pro.title`・`.body*`（`ja.ts:857-860`・`src/components/domain/CurrentPlanCard.tsx`）・`pro.active.title`・`.body`（`ja.ts:782-783`・`src/app/pro.tsx:76`） | Proをご利用中／Proは有効です（Pro の説明） | どちらも `isPro` だけで分かれ、Pro+ の契約者にも同じ文が出る。Pro+ の表示を分ける（案は未作成） |
-| `AI_GATEWAY_URL` | `help.faq.data.a`・`.network.a`（`ja.ts:1231・1235`） | 値札の文字認識や翻訳も端末上で処理します。／AI の通信の行が無い | AI 翻訳は入力した文を中継へ送る事を書く（案は未作成） |
+| `FX_RELAY_URL` | 購入の完了 `UNLOCKED`（`src/app/purchase-complete.tsx:11-16`）・`purchaseComplete.body` | 為替が無い | 同じ項目を足す。本文に足すかは Human |
+| `FX_RELAY_URL` | Pro の紹介 `FEATURES`（`src/app/pro.tsx`）・比較表 `ROWS`（`src/app/pro-features.tsx`）・Pro+ の比較表 `planComparison`（`src/lib/proplus/proplus-purchase-core.ts`） | 為替の行が無い | `fx.settings.title` の行（無料は —、Pro 以上は ○） |
+| `FX_RELAY_URL` | `currentPlan.pro.body`・`bodyMonthly`・`bodyAnnual` | 保存無制限・複数の旅行を同時に管理、カテゴリー分析・CSV | 為替を足すかは Human（漏れで、誤りではない） |
+| `FX_RELAY_URL` | `plan.scopeNote` | 高性能OCRなどのクラウド機能は、今回のProには含まれません。 | 通信する為替が Pro に入るので、紛らわしくないかを Human が確認 |
+| `FX_RELAY_URL` が開で `SHOW_PRO_PLUS` が閉 | `fx.settings.periodicProPlusOnly`（`src/lib/fx/fx-screen-core.ts:894`） | 定期的な自動更新は Pro+ で使えます。 | 買えないプランの案内になる。Pro の人に出さない形へ直すか、段 2 を先に開ける |
+| `SHOW_PRO_PLUS` | `help.faq.plans.q`・`.a` | 無料版とProの違いは？（Pro+ が無い） | 付録の `plansPlusQ`・`plansPlus` |
+| `SHOW_PRO_PLUS` | `help.faq.network.a` | 地図・カレンダーの通信が無い | 案は未作成（どの通信が起きるかを確かめてから書く） |
+| `SHOW_PRO_PLUS` | `proFeatures.lead`・`purchaseRestore.alert.restored.body` | 無料版とProの違い／Proが有効になりました。 | 復元の知らせは直り済み（Pro+ は `purchaseRestore.alert.restored.bodyProPlus`）。`proFeatures.lead`（Pro の比較の画面の題）に Pro+ を触れるかは Human（誤りではない） |
+| `SHOW_PRO_PLUS` | `currentPlan.pro.*`・`pro.active.*`（`src/components/domain/CurrentPlanCard.tsx`・`src/app/pro.tsx`） | Proをご利用中／Proは有効です（Pro の説明） | **直り済み**：Pro+ の契約者には `currentPlan.proPlus.title`・`.body*`（本文は Pro+ の画面が開いている時だけ。閉じている間は Pro の本文）、`pro.active.proPlus.title` と `proplus.result.success.body` を出す |
+| `AI_GATEWAY_URL` | `help.faq.data.a`・`.network.a` | 値札の文字認識や翻訳も端末上で処理します。／AI の通信の行が無い | AI 翻訳は入力した文を中継へ送る事を書く（案は未作成） |
 | `SHOW_ITINERARY_IMPORT` | `help.faq.network.a`・`.data.a` | 旅程の読み取りの通信が無い | 貼り付けた文を中継へ送る事を足す（案は未作成） |
-| `SHOW_AI_ASSISTANT` | `help.faq.data.a`（`ja.ts:1231`）・`help.faq.network.a`（`ja.ts:1235`）・`dataManagement.note.local.body`（`ja.ts:1186`） | 旅行・記録…開発元のサーバーへは送りません。 | `network.a` には相談の通信の行を足す。相談では題・名前・選んだメモ・未分類の記録のメモの 1 行目を送る（`ja.ts:1026-1028`）。言い切りを直す（案は未作成） |
-| `SHOW_PRO_PLUS` | `purchaseRestore.body`（`ja.ts:814`） | 同じ Apple ID で購入した Pro を復元できます。 | Pro+ の復元にも触れる（案は未作成） |
-| `SHOW_PRO_PLUS` | `currentPlan.a11y.*`（`ja.ts:865-867`） | 旅レートカメラ Pro。… | Pro+ の契約者にも「Pro」と読み上げる。別の担当が `feat/proplus-current-plan` で直している |
-| `SHOW_PRO_PLUS` | `dataManagement.note.backup.body`・`.note.local.body`（`ja.ts:1186-1188`）・`help.faq.data.a`（`ja.ts:1231`） | 旅行・履歴・写真（記録）の話だけ | 予定や場所も端末の中に保存し、アプリを削除すると失われる事が抜けている（案は未作成） |
-| `SHOW_PRO_PLUS` | `proplus.avail.notRegistered`（`ja.ts:885`） | Pro+は現在準備中です。… | 公開の後も、商品が読めないと「準備中」と出る。文を分ける（案は未作成） |
+| `SHOW_AI_ASSISTANT` | `help.faq.data.a`・`help.faq.network.a`・`dataManagement.note.local.body` | 旅行・記録…開発元のサーバーへは送りません。 | `network.a` には相談の通信の行を足す。相談では題・名前・選んだメモ・未分類の記録のメモの 1 行目を送る（`proplus.assist.confirm.notSentRecords`）。言い切りを直す（案は未作成） |
+| `SHOW_PRO_PLUS` | `purchaseRestore.body` | 同じ Apple ID で購入した Pro を復元できます。 | Pro+ の復元にも触れる（案は未作成） |
+| `SHOW_PRO_PLUS` | `currentPlan.a11y.*` | 旅レートカメラ Pro。… | **直り済み**：Pro+ の契約者には `currentPlan.proPlus.a11y.withAction`・`.titleOnly` |
+| `SHOW_PRO_PLUS` | `dataManagement.note.backup.body`・`.note.local.body`・`help.faq.data.a` | 旅行・履歴・写真（記録）の話だけ | 予定や場所も端末の中に保存し、アプリを削除すると失われる事が抜けている（案は未作成） |
+| `SHOW_PRO_PLUS` | `proplus.avail.notRegistered` | Pro+は現在準備中です。… | 公開の後も、商品が読めないと「準備中」と出る。文を分ける（案は未作成） |
 | `AI_GATEWAY_URL` | 付録の `plansPlus`（`help.faq.plans.a`） | — | AI を開ける前の範囲（地図・予定）の文。AI も開ける時は AI を足す（案は未作成） |
-| `AI_GATEWAY_URL` | `aiTranslate.consent.body`（`ja.ts:1533`） | リアルタイム音声は準備中です。…通常の翻訳（翻訳タブ）は端末内で動き、送信しません。 | 音声の入口を隠した公開版でも「準備中」と出る。「送信しません」は、音声入力が Apple のサーバーで処理される事がある FAQ の文と食い違う（`src/lib/speech-recognition-service.ts:420-435`）。**同意の文なので、直すのは Human** |
-| `AI_CONVERSATION_READY` | `aiTranslate.consent.body`（`ja.ts:1533`） | 同上 | 音声の送り先を書く。**同意の文なので、直すのは Human** |
+| `AI_GATEWAY_URL` | `aiTranslate.consent.body` | リアルタイム音声は準備中です。…通常の翻訳（翻訳タブ）は端末内で動き、送信しません。 | 音声の入口を隠した公開版でも「準備中」と出る。「送信しません」は、音声入力が Apple のサーバーで処理される事がある FAQ の文と食い違う（`src/lib/speech-recognition-service.ts:420-435`）。**同意の文なので、直すのは Human** |
+| `AI_CONVERSATION_READY` | `aiTranslate.consent.body` | 同上 | 音声の送り先を書く。**同意の文なので、直すのは Human** |
 | `SHOW_ITINERARY_IMPORT`・`SHOW_AI_ASSISTANT` | Pro+ の比較表と機能の一覧（`src/lib/proplus/proplus-purchase-core.ts`） | 旅程の読み取り・相談の行が無い | 行を足す（案は未作成） |
-| `FX_RELAY_URL` | `fx.state.fresh`（`ja.ts:2062`） | 最新です | 取得から 36 時間以内・レート日付が 5 日以内で出るので言い過ぎ。言い方を直す（案は未作成） |
-| `FX_RELAY_URL` | `pro.hero.body`（`ja.ts:791`）・`pro.active.body`（`ja.ts:783`） | 保存件数の上限と複数の旅行だけ | 為替を足すかは Human（漏れで、誤りではない） |
-| `SHOW_MULTILINGUAL_UI` | `help.step2.title`・`.body`（`ja.ts:1215-1216`）・`appInfo.tagline`（`ja.ts:1179`） | 日本円で確認／円で見て | 基準通貨が円でない人に合わない（案は未作成） |
+| `FX_RELAY_URL` | `fx.state.fresh` | 最新です | 取得から 36 時間以内・レート日付が 5 日以内で出るので言い過ぎ。言い方を直す（案は未作成） |
+| `FX_RELAY_URL` | `pro.hero.body`・`pro.active.body` | 保存件数の上限と複数の旅行だけ | 為替を足すかは Human（漏れで、誤りではない） |
+| `SHOW_MULTILINGUAL_UI` | `help.step2.title`・`.body`・`appInfo.tagline` | 日本円で確認／円で見て | 基準通貨が円でない人に合わない（案は未作成） |
 
 `help.`・`plan`・`purchase`・`settings`・`rate` の鍵には、通貨の拡張の印で事実と違ってくる文は見つからなかった（読んだ範囲）。`help.step2.*` の「日本円」は、基準通貨の選択が公開フラグの後ろに無いので、設定を開ける前から合わない可能性がある（実機では確かめていない）。
+
+文の試験を置いていない設定（試験なし・理由）：`SHOW_PRO`（公開中で、直す文の行が無い）・`SHOW_REGIONAL_FORMATS`（書式だけで専用の文が無い。`SHOW_MULTILINGUAL_UI` と必ず同じ値なので、円の文は多言語の目印が見る）・`AI_VOICE_CAPTURE_READY`（開けない）・`OPEN_SPEC_CURRENCIES`（直す文の行が無い）。`AI_GATEWAY_URL` は「保存と通信の 4 つの文の根拠」の試験が閉を固定している。
 
 ## 3. 開ける時の手順（1 段ごと）
 
@@ -86,6 +88,7 @@
    |---|---|---|
    | Pro+（`SHOW_PRO_PLUS`） | `src/i18n/gx07g-screens.test.mjs` | 保存と通信の 4 つの文を事実に合わせて 13 言語で直し、試験の `SHOW_PRO_PLUS = false` の行を直す。「料金とレートの文と購入の画面の項目も直す」の試験も、料金の FAQ を直すまで落ちる |
    | | `src/i18n/region-format.test.mjs`・`src/lib/proplus/proplus-entry.test.mjs` | 「公開フラグは false」を固定している行を新しい値にする |
+   | 相談・旅程・会話・多言語（`SHOW_AI_ASSISTANT`・`SHOW_ITINERARY_IMPORT`・`AI_CONVERSATION_READY`・`SHOW_MULTILINGUAL_UI`） | `src/i18n/gx07g-screens.test.mjs` | 上の「文の行ごとの一覧」の文（相談：FAQ の保存と通信・`dataManagement.note.local.body`／旅程：FAQ の保存と通信／会話：`aiTranslate.consent.body` の「準備中」／多言語：`help.step2.*`・`appInfo.tagline` の円）を直すと通る。目印の語で見るので、言い方を変えたら意味を確かめる。`help.faq.network.a` に行を足す時は、同じファイルの「行数 8」（と `slice(1, 7)`）と ja の固定も直す（`help.faq.data.a` の ja も固定されている） |
    | 為替（`FX_RELAY_URL`） | `src/config/fx.test.mjs`・`src/hooks/use-fx-wiring-w10b.test.mjs`・`src/lib/fx/fx-static-w09.test.mjs` | 「URL は空」を固定している行を、決めた URL にする |
    | | `src/lib/fx/fx-source-w09.test.mjs`（2 件） | 同上。「URL が空なら通信しない」の試験は、空の URL を明示して渡す形にして残す |
    | | `src/i18n/gx07g-screens.test.mjs` | 「外部と通信する機能」の文に為替を足し（13 言語）、試験の行を直す。「料金とレートの文と購入の画面の項目も直す」の試験（2026-12-25 追加）も落ちる（文と `INCLUDED`・`UNLOCKED` を直すと通る）。同じファイルの、ja の `help.faq.rate.a`・`plans.q`・`plans.a`・`network.a` を丸ごと固定した行、行数 8 と `slice(1, 7)`、閉の値を固定した行も同じ commit で直す |
@@ -96,6 +99,7 @@
 4. Build（Human の GO）→ 表の実機の項目 → 結果を `TEST_CHECKLIST.md` へ
 5. 前の版からの更新で、記録・旅行・写真が残る事を実機で見る
 6. ストアの文・審査メモ・プライバシーポリシー・App Privacy が、開けた物と合う事を見る（T09・T12・T13・T14・T18）
+7. AI の同意の版を上げる時は、中継を先に出す（中継の登録表が新しい版を知らない間は、最新のアプリも `consent_required` で断られる。`src/lib/ai/ai-consent.ts` の冒頭）
 
 ## 4. 戻し方
 

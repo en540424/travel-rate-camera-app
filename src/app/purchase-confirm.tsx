@@ -52,7 +52,7 @@ export default function PurchaseConfirmScreen() {
   const [isRefreshingPrices, setIsRefreshingPrices] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<PlanKey>('annual');
 
-  // 初回MVPはPro未実装。ルート直接アクセスでも購入画面へ進めないようガードする（P0-02）
+  // SHOW_PRO が false の間は、ルート直接アクセスでも購入画面へ進めないようガードする（P0-02）
   if (!SHOW_PRO) {
     return <Redirect href="/(tabs)/settings" />;
   }

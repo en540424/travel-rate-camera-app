@@ -60,6 +60,15 @@ function quotaFromJson(q: Record<string, unknown> | undefined): Partial<AiQuota>
   };
 }
 
+/**
+ * `consent_versions.text`（中継が受ける同意の版。会話もこの版）に、この端末の版が無いと分かる時だけ true。
+ * 欄が無い（古い中継）・形が違う・空の時は false（今までどおり進め、中継の断りに任せる）
+ */
+function textConsentRefused(v: unknown): boolean {
+  const list = (v as { text?: unknown } | null | undefined)?.text;
+  return Array.isArray(list) && list.length > 0 && list.every((n) => Number.isSafeInteger(n) && n > 0) && !list.includes(AI_CONSENT_VERSION);
+}
+
 /** `services: { text: { available }, voice: { available } }` → 真偽だけ（形が違えば undefined＝不明） */
 function servicesFromJson(v: unknown): AiServices {
   const s = (v && typeof v === 'object' ? v : {}) as Record<string, { available?: unknown; reason?: unknown } | undefined>;
@@ -155,6 +164,8 @@ function createHttpGateway(base: string): AiGateway {
       // 403 not_entitled：商品の変更・再購読の後の古い取引のトークンかもしれない。そのトークンにつき1回だけ交換し直して送り直す
       if (r && shouldReexchangeAfterDenied(r.status, r.body?.error, attempt)) {
         const fresh = await reexchangeAfterDenied(base, id, tok.token);
+        // 交換し直せなかったが、拒否と確定していない（証拠・通信・一時停止など）：中継の「契約が無い」をそのまま出さない
+        if (fresh?.ok === false) return { early: fresh.code };
         if (fresh) {
           const again = await fetchJson(`${base}${path}`, {
             ...init,
@@ -180,7 +191,7 @@ function createHttpGateway(base: string): AiGateway {
         headers: { 'idempotency-key': key, 'x-ai-consent-version': String(AI_CONSENT_VERSION) },
         body: JSON.stringify({ text: req.text, source, target }),
       });
-      if ('early' in a) return { ok: false, code: a.early };
+      if ('early' in a) return { ok: false, code: a.early, sent: false };
       const r = a.response;
       if (!r) return { ok: false, code: 'offline' };
       if (r.status === 200 && typeof r.body.translation === 'string') {
@@ -196,7 +207,7 @@ function createHttpGateway(base: string): AiGateway {
         headers: { 'idempotency-key': key, 'x-ai-itinerary-consent-version': String(AI_ITINERARY_CONSENT_VERSION) },
         body: JSON.stringify({ lines: req.lines, lang: req.lang, ...(trip ? { trip } : {}) }),
       }, ITINERARY_TIMEOUT_MS);
-      if ('early' in a) return { ok: false, code: a.early };
+      if ('early' in a) return { ok: false, code: a.early, sent: false };
       return countedResult(a.response);
     },
     async askAssistant(req, key): Promise<AssistAskResult> {
@@ -205,7 +216,7 @@ function createHttpGateway(base: string): AiGateway {
         headers: { 'idempotency-key': key, 'x-ai-assistant-consent-version': String(AI_ASSISTANT_CONSENT_VERSION) },
         body: JSON.stringify(assistRequestOf(req)),
       }, ASSISTANT_TIMEOUT_MS);
-      if ('early' in a) return { ok: false, code: a.early };
+      if ('early' in a) return { ok: false, code: a.early, sent: false };
       return countedResult(a.response);
     },
     async getQuota() {
@@ -214,7 +225,10 @@ function createHttpGateway(base: string): AiGateway {
       const r = a.response;
       if (!r) return { ok: false, code: 'offline' };
       if (r.status !== 200) return { ok: false, code: normalizeErrorCode(r.body.error) };
-      return { ok: true, quota: quotaFromJson(r.body.quota as Record<string, unknown>), services: servicesFromJson(r.body.services), region: regionFromJson(r.body.region) };
+      return {
+        ok: true, quota: quotaFromJson(r.body.quota as Record<string, unknown>), services: servicesFromJson(r.body.services), region: regionFromJson(r.body.region),
+        ...(textConsentRefused(r.body.consent_versions) ? { textConsentRefused: true as const } : {}),
+      };
     },
     async openVoice(opts, h) {
       const id = appUserId();

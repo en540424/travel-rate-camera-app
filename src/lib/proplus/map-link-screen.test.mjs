@@ -198,7 +198,9 @@ test('予定の画面：2 つの地図の出し分け（§4-5 の 5 通り）・
     assert.deepEqual(m.mapLinkOpens.map((p) => p.id), ['link']);
     assert.deepEqual(m.pushes, [], '外の地図は画面の移動ではない');
   }
-  for (const closed of [{ access: 'upsell' }, { blocked: 'read_error' }]) {
+  // 期待の変更：権利もデータも無い人には案内だけ（予定の行そのものを出さない）
+  assert.equal(findAll(mountScreen(src, state({ access: 'upsell' })).render(), 'LinkRow').length, 0);
+  for (const closed of [{ blocked: 'read_error' }]) {
     const rows = findAll(mountScreen(src, state(closed)).render(), 'LinkRow');
     assert.ok(rows.length > 0);
     assert.ok(rows.every((r) => r.props.footer === undefined && r.props.note === undefined && r.props.action === undefined), JSON.stringify(closed));

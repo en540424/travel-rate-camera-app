@@ -22,6 +22,7 @@ import { findMapLinks, hasHttpMapLink, openableMapUrl, parseMapLink, type MapLin
 import type { OpenedTripGate } from './opened-trip-core';
 import { hasCoordinate, type CoordSource, type Place, type PlaceInput, type RecordPlaceLink } from './places-core';
 import type { ProPlusAccess } from './proplus-access-core';
+import { proPlusCapability } from './proplus-permissions-core';
 import { coordText, parsePickedCoord } from './proplus-nav-core';
 import { isLive, type ProPlusBlockedReason, type ProPlusLoadStatus } from './proplus-v2-core';
 import type { MessageKey } from '@/i18n';
@@ -296,6 +297,16 @@ export function linkRecordOf<R extends { id: number }>(records: readonly R[], li
 /** 記録のチップの数の上限（今までと同じ） */
 export const PLACE_RECORD_CHIPS_MAX = 60;
 
+/**
+ * 場所の画面に並べる記録。閲覧のみ（見られるが書けない）の人には、この場所に紐付いた物だけ（押せない札が並ぶと、全部が紐付いて見える）。
+ * ほかは今までどおり、旅行の記録の全部（上限まで）
+ */
+export function buildPlaceRecordsView<R extends { id: number }>(a: { access: ProPlusAccess; records: readonly R[]; linked: ReadonlySet<number> }): R[] {
+  const can = proPlusCapability(a.access, 'place');
+  const rows = can.view && !can.edit ? a.records.filter((h) => a.linked.has(h.id)) : a.records;
+  return rows.slice(0, PLACE_RECORD_CHIPS_MAX);
+}
+
 // ─── 部品の出し分け ───────────────────────────────────────────────────────────────────
 
 export type PlaceFormControls = {
@@ -329,11 +340,15 @@ export function placeFormControls(a: { mode: 'create' | 'edit'; editable: boolea
   };
 }
 
-/** 座標の下の説明の文（地図で選んだ → 現在地から → 設定済み。無ければ、書ける人には選び方・見るだけの人には「ありません」） */
-export function coordNoteKey(a: { chosen: boolean; pickedOnMap: boolean; coordSource: CoordSource | null; editable: boolean }): MessageKey {
+/**
+ * 座標の下の説明の文（地図で選んだ → 現在地から → 設定済み。無ければ、書ける人には選び方・見るだけの人には「ありません」）。
+ * 見るだけの人には、長押しで位置を変える事を言う文を出さない（null）
+ */
+export function coordNoteKey(a: { chosen: boolean; pickedOnMap: boolean; coordSource: CoordSource | null; editable: boolean }): MessageKey | null {
   if (!a.chosen) return a.editable ? 'proplus.place.coord.none' : 'proplus.place.coord.noneReadOnly';
-  if (a.pickedOnMap) return 'proplus.place.coord.fromMap';
-  return a.coordSource === 'device_gps' ? 'proplus.place.coordFromDevice' : 'proplus.place.coord.set';
+  if (!a.pickedOnMap && a.coordSource === 'device_gps') return 'proplus.place.coordFromDevice';
+  if (!a.editable) return null;
+  return a.pickedOnMap ? 'proplus.place.coord.fromMap' : 'proplus.place.coord.set';
 }
 
 /** 現在地を取った結果。`ok` なら座標・そうでなければ案内の題と本文の辞書のキー（許可されなかった時と、取れなかった時で題を変える） */

@@ -12,11 +12,14 @@ import { Platform } from 'react-native';
 
 import { REVENUECAT_PRO_PLUS_ANNUAL_PRODUCT_ID, REVENUECAT_PRO_PLUS_MONTHLY_PRODUCT_ID } from '@/config/revenuecat';
 
-import { exchangeOutcome, proofBody, proofUnavailableCode, reexchangeAllowed, tokenUsable, type GatewayToken } from './ai-auth-core';
+import { exchangeOutcome, proofBody, proofUnavailableCode, reexchangeAllowed, reexchangeWaitCode, tokenUsable, type GatewayToken } from './ai-auth-core';
 import type { StoreKitProof } from '../../../modules/storekit-proof';
 import type { AiErrorCode } from './ai-translation-core';
 
+/** 1 回の交換の全体の上限。証拠の取り出しと通信の合計（以前は証拠の後に通信だけで 20 秒。今は証拠に 9 秒かかれば通信は 11 秒） */
 const TIMEOUT_MS = 20_000;
+/** 証拠の取り出しの上限。会話のつなぎ直しの上限（6 秒）より長くする（そちらは先に通信の失敗で打ち切って送り直す） */
+const PROOF_TIMEOUT_MS = 10_000;
 
 let cached: { appUserId: string; token: GatewayToken } | null = null;
 let inflight: { appUserId: string; promise: Promise<TokenResult> } | null = null;
@@ -24,27 +27,46 @@ let inflight: { appUserId: string; promise: Promise<TokenResult> } | null = null
 let exchangeSeq = 0;
 let savedSeq = 0;
 
-export type TokenResult = { ok: true; token: string } | { ok: false; code: AiErrorCode };
+/** `unverified`：端末の証拠を確かめられず、交換を送っていない（契約が無いと分かったのではない） */
+export type TokenResult = { ok: true; token: string } | { ok: false; code: AiErrorCode; unverified?: true };
 
-async function proofOf(): Promise<{ ok: true; proof: StoreKitProof } | { ok: false; code: AiErrorCode }> {
+type ProofResult = { ok: true; proof: StoreKitProof } | { ok: false; code: AiErrorCode; unverified?: true };
+
+async function readProof(): Promise<ProofResult> {
   if (Platform.OS !== 'ios') return { ok: false, code: proofUnavailableCode('unsupported') };
   try {
     const { currentEntitlementProofs } = await import('../../../modules/storekit-proof');
     const list = await currentEntitlementProofs([REVENUECAT_PRO_PLUS_MONTHLY_PRODUCT_ID, REVENUECAT_PRO_PLUS_ANNUAL_PRODUCT_ID]);
     return list.length > 0 ? { ok: true, proof: list[0] } : { ok: false, code: proofUnavailableCode('no_transaction') };
   } catch {
-    return { ok: false, code: proofUnavailableCode('unsupported') };
+    return { ok: false, code: proofUnavailableCode('unsupported'), unverified: true };
+  }
+}
+
+/**
+ * 端末の証拠。返って来なければ `unknown`（もう一度押せば直り得る。契約が無いとは言わない・自動では送り直さない）。
+ * 遅れて届いた証拠は使わない（通信しないので、後の交換を上書きしない）
+ */
+async function proofOf(): Promise<ProofResult> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<ProofResult>((resolve) => {
+    t = setTimeout(() => resolve({ ok: false, code: proofUnavailableCode('error'), unverified: true }), PROOF_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([readProof(), late]);
+  } finally {
+    clearTimeout(t);
   }
 }
 
 /** `resume`：会話のつなぎ直し。本文を読めない 5xx を一時的な失敗にする */
 async function exchange(base: string, appUserId: string, resume = false): Promise<TokenResult> {
   const seq = ++exchangeSeq;
-  const proof = await proofOf();
-  if (!proof.ok) return proof;
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
+    const proof = await proofOf();
+    if (!proof.ok) return proof;
     const res = await fetch(`${base}/v1/auth/session`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-app-user-id': appUserId },
@@ -97,29 +119,45 @@ export async function getGatewayToken(base: string, appUserId: string, { force =
   return inflight.promise;
 }
 
-// 403 not_entitled の後の交換し直し（ai-auth-core の reexchangeAllowed）。確定して断られたトークン・前の時刻・進行中の交換
-let deniedFor: string | null = null;
-let lastReexchange: { appUserId: string; at: number } | null = null;
-let reinflight: { appUserId: string; promise: Promise<{ ok: true; token: string } | null> } | null = null;
+// 403 not_entitled の後の交換し直し（ai-auth-core の reexchangeAllowed）。前の交換し直し・進行中の交換
+// `failed`：その交換し直しが、確定した拒否でない失敗（通信・一時停止・混雑など）で終わった時の種類
+let lastReexchange: { appUserId: string; at: number; deniedToken: string; failed?: { code: AiErrorCode; at: number } } | null = null;
+type Reexchanged = { ok: true; token: string } | { ok: false; code: AiErrorCode } | null;
+let reinflight: { appUserId: string; promise: Promise<Reexchanged> } | null = null;
 
 /**
  * 中継が 403 `not_entitled` を返したトークンについて、新しい証拠で交換し直す（ai-auth-core の shouldReexchangeAfterDenied）。
- * 成功すれば新しいトークン、交換しない・断られた時は null（古いトークンを残す）。同時の呼び出しは進行中の交換を共有する
+ * 成功すれば新しいトークン。null（呼ぶ側は中継の not_entitled を出す）は、確定した拒否（交換が not_entitled）と、交換しない時だけ。
+ * 同時の呼び出しは進行中の交換を共有する。確定した拒否も覚え続けない：間隔の後の押しはもう一度確かめる
+ * （StoreKit の反映待ちなどで 1 度断られた人が、復元・購入の後に通るように）。
+ * `{ ok: false }`（呼ぶ側は中継の not_entitled を出さず、この種類の断りにする）：
+ * - 端末の証拠を確かめられず交換を送れなかった。間隔は使わない
+ * - 交換が拒否でない失敗（圏外・503・429・時間切れなど）。間隔は使う。間隔の中の呼び出しには reexchangeWaitCode の種類を返す
  */
-export async function reexchangeAfterDenied(base: string, appUserId: string, deniedToken: string): Promise<{ ok: true; token: string } | null> {
+export async function reexchangeAfterDenied(base: string, appUserId: string, deniedToken: string): Promise<Reexchanged> {
   if (reinflight && reinflight.appUserId === appUserId) return reinflight.promise;
   const now = Date.now();
   // 断られたトークンの後に、別の要求の交換し直しで新しいトークンが既にあれば、それで送り直す（交換しない。再検収 NV-2）
   if (cached && cached.appUserId === appUserId && cached.token.token !== deniedToken && tokenUsable(cached.token, now)) return { ok: true, token: cached.token.token };
   // 間隔は利用者ごと（利用者を切り替えた直後に前の利用者の間隔で止めない。再検収 NV-5）
   const lastAt = lastReexchange && lastReexchange.appUserId === appUserId ? lastReexchange.at : null;
-  if (!reexchangeAllowed({ deniedToken, deniedFor, lastAt, now })) return null;
-  lastReexchange = { appUserId, at: now };
+  if (!reexchangeAllowed({ lastAt, now })) {
+    const last = lastReexchange;
+    return last?.failed && last.deniedToken === deniedToken ? { ok: false, code: reexchangeWaitCode(last.failed.code, now - last.failed.at) } : null;
+  }
+  const before = lastReexchange;
+  const mine: NonNullable<typeof lastReexchange> = { appUserId, at: now, deniedToken };
+  lastReexchange = mine;
   const promise = exchange(base, appUserId)
-    .then((r) => {
+    .then((r): Reexchanged => {
       if (r.ok) return r;
-      if (r.code === 'not_entitled') deniedFor = deniedToken; // 確定した拒否だけ。圏外・503・429 は間隔の後にもう一度許す
-      return null;
+      if (r.unverified) {
+        if (lastReexchange === mine) lastReexchange = before;
+        return { ok: false, code: proofUnavailableCode('error') };
+      }
+      if (r.code === 'not_entitled') return null; // 確定した拒否
+      mine.failed = { code: r.code, at: Date.now() };
+      return { ok: false, code: r.code };
     })
     .finally(() => {
       if (reinflight?.promise === promise) reinflight = null;

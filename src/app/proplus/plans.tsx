@@ -26,6 +26,7 @@ import { classifyPlanChange, type PlanProduct } from '@/lib/plan-change-core';
 import { getPlanTier } from '@/lib/plan-tier';
 import {
   availabilityMessage,
+  contractPeriod,
   describeIntroOffer,
   describePurchaseResult,
   describeRestoreResult,
@@ -64,6 +65,7 @@ export default function ProPlusPlansScreen() {
   const planTier = usePlanTier();
   const simulated = useProPlusSimulated();
   const details = useProPlanDetails();
+  const currentPeriod = contractPeriod(planTier, details.productTier, details.productPeriod);
   const [selected, setSelected] = useState<PeriodLike>('annual');
   const [result, setResult] = useState<ResultMessage | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -159,7 +161,7 @@ export default function ProPlusPlansScreen() {
           <ThemedText style={styles.currentTitle}>{t('proplusPlans.current.title', { plan: tierLabel(planTier, t) })}</ThemedText>
           {planTier !== 'free' && (
             <>
-              {periodLabel(details.productPeriod, t) && <ThemedText style={styles.currentBody}>{t('proplusPlans.current.period', { period: periodLabel(details.productPeriod, t) ?? '' })}</ThemedText>}
+              {periodLabel(currentPeriod, t) && <ThemedText style={styles.currentBody}>{t('proplusPlans.current.period', { period: periodLabel(currentPeriod, t) ?? '' })}</ThemedText>}
               {expiration && (
                 <ThemedText style={styles.currentBody}>
                   {details.willRenew === true ? t('pro.contract.nextRenewal', { date: expiration }) : details.willRenew === false ? t('pro.contract.expiryAutoRenewOff', { date: expiration }) : t('pro.contract.expiry', { date: expiration })}

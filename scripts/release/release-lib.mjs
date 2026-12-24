@@ -243,6 +243,8 @@ export const FIXED = [
   ['AI_VOICE_HALF_DUPLEX', GATEWAY, 'true'],
   ['ASSIST_GATE_OPEN', 'src/config/assist-gate.ts', 'SHOW_AI_ASSISTANT || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA'],
   ['RESOLVED_AI_GATEWAY_URL', RESOLVED, 'AI_GATEWAY_URL ?? DEV_GATEWAY_URL_OVERRIDE ?? QA_GATEWAY_URL_OVERRIDE'],
+  // 値札の読み取りの入口の通貨。`OPEN_SPEC_CURRENCIES` を通さずに直接足すと公開の範囲が変わる
+  ['OCR_PRICE_READING_CURRENCIES', 'src/utils/extract-prices.ts', "[ 'USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY', ...OPEN_SPEC_CURRENCIES, ]"],
 ];
 /** 文ごと固定する物（空白をつめて比べる）：[名前, ファイル, 文]。export しない __DEV__・env の式も、ここに無ければ不合格 */
 export const FIXED_STATEMENTS = [
@@ -256,6 +258,13 @@ export const FIXED_STATEMENTS = [
     'QA_GATEWAY_URL_OVERRIDE',
     RESOLVED,
     'const QA_GATEWAY_URL_OVERRIDE: string | null = resolveQaGatewayUrl({ qa: PRO_PLUS_QA, isDev: __DEV__, variant: APP_VARIANT, raw: process.env.EXPO_PUBLIC_AI_GATEWAY_QA_URL, });',
+  ],
+  // 値札の読み取りの入口：固定した一覧から作った集まりと、判定の本体
+  ['OCR_PRICE_READING_SET', 'src/utils/extract-prices.ts', 'const OCR_PRICE_READING_SET: ReadonlySet<string> = new Set(OCR_PRICE_READING_CURRENCIES);'],
+  [
+    'ocrPriceReadingEnabled',
+    'src/utils/extract-prices.ts',
+    "export function ocrPriceReadingEnabled(currency: unknown): boolean { return typeof currency === 'string' && OCR_PRICE_READING_SET.has(currency); }",
   ],
 ];
 /** 名前は公開フラグに似るが、公開の範囲を変えない物 */
@@ -295,7 +304,7 @@ function checkFixed(source) {
   }
   for (const file of files.filter((f) => OTHER_APP_CONFIGS.includes(f))) problems.push(`${file}：app.config.js の代わりに読まれ得る設定があります（消す）`);
   for (const file of files) {
-    const side = /^src\/config\//.test(file) ? !/(?:\.test\.mjs|(?<!\.(?:ios|android|native|web))\.(?:ts|json))$/.test(file) : /^src\/utils\/price-reading-spec\.(?!ts$|test\.mjs$)/.test(file);
+    const side = /^src\/config\//.test(file) ? !/(?:\.test\.mjs|(?<!\.(?:ios|android|native|web))\.(?:ts|json))$/.test(file) : /^src\/utils\/(?:price-reading-spec|extract-prices)\.(?!ts$|test\.mjs$)/.test(file);
     if (side) problems.push(`${file}：設定の横のファイルがあります（.ios・.native・.android・.js などは、実機でそちらが使われ得る）。${HOW_TO_FIX}`);
     if (!/^src\/config\/.*(?<!\.test)\.ts$/.test(file)) continue;
     let body;

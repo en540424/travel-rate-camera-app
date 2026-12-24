@@ -122,7 +122,7 @@ const SETTLES: Record<AiErrorCode, boolean> = {
  */
 export function finishAssistRead(state: AssistReadState, result: AssistAskResult | null): AssistReadState {
   const code: AiErrorCode | null = result === null ? 'offline' : result.ok ? null : result.code;
-  const lost = state.lost || code === 'offline';
+  const lost = state.lost || (code === 'offline' && !unsentResult(result));
   const keep = code !== null && !SETTLES[code] && (lost || keepIdempotencyKey(code));
   return { sending: false, request: state.request, key: keep ? state.key : null, lost: keep && lost };
 }
@@ -187,13 +187,23 @@ export function judgeAssistFailure(failure: AssistFailure, counted: boolean | un
   }
 }
 
+const unsentResult = (result: AssistAskResult | null): boolean => result !== null && !result.ok && result.sent === false;
+
+/** 送っていない時に「減っていません」へ替える知らせ（画面が「減ったか分からない」を出す物） */
+const UNSENT_UNCHANGED: readonly AssistNotice[] = ['offline', 'busy', 'temporary', 'unknown'];
+
 export type AssistAnswer =
   | { ok: true; response: Extract<AssistReadResult, { ok: true }> }
   | ({ ok: false } & AssistJudgement);
 
 /** 中継のクライアントの結果を、答えと案か知らせにする。`input` は送った時の番号の表と今の状態、`sent` は `beginAssistRead` が返した状態 */
 export function readAssistResult(result: AssistAskResult, input: AssistReadInput, sent: Pick<AssistReadState, 'lost'>): AssistAnswer {
-  if (!result.ok) return { ok: false, ...judgeAssistFailure(result.code, result.counted, sent.lost) };
+  if (!result.ok) {
+    const j = judgeAssistFailure(result.code, result.counted, sent.lost);
+    // 中継が受け付けていないと分かり、前の結果も失っていなければ、「減ったか分からない」と言わない
+    const unchanged = unsentResult(result) && !sent.lost && j.quota === 'unsaid' && UNSENT_UNCHANGED.includes(j.notice);
+    return { ok: false, ...j, ...(unchanged ? { quota: 'unchanged' as const } : {}) };
+  }
   const read = readAssistAnswer(result.body, input);
   return read.ok ? { ok: true, response: read } : { ok: false, ...judgeAssistFailure('invalid_response', undefined, sent.lost) };
 }
@@ -202,7 +212,7 @@ export function readAssistResult(result: AssistAskResult, input: AssistReadInput
 
 export const ASSIST_NOTICE_KEYS: Record<AssistNotice, MessageKey> = {
   region: 'proplus.ask.blocked.region',
-  // 端末はいつも今のアプリの同意の版を送る。中継が断るのは版が古い時だけなので、同意し直しても通らない
+  // 端末はいつも今のアプリの同意の版を送る。断られるのは版が古い時か、中継の登録表が新しい版をまだ知らない時（中継を先に出す）。同意し直しでは通らない
   consent: 'proplus.assist.error.update',
   offline: 'proplus.itinerary.error.offline',
   busy: 'proplus.assist.error.busy',

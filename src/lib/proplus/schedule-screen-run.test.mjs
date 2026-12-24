@@ -144,7 +144,10 @@ test('門が閉じている時（Pro+ でない・読み込み停止）：params
         const v = view(s);
         const closed = !(access === 'full' || access === 'read_only') || blocked !== null;
         n += 1;
-        if (closed) {
+        // 期待の変更：権利もデータも無い人（読めている）には案内だけ（一覧も出さない。権限の表の `upsell`）
+        if (access === 'upsell' && blocked === null) {
+          assert.deepEqual([v.sections, v.chips, v.steps, v.highlighted, v.mapLinks], [[], [], [], [], 0], `${access}/${JSON.stringify(params)}`);
+        } else if (closed) {
           assert.deepEqual(v.sections, old(s).sections, `${access}/${blocked}/${JSON.stringify(params)}`);
           assert.deepEqual([v.chips, v.steps, v.highlighted, v.mapLinks], [[], [], [], 0], `${access}/${blocked}/${JSON.stringify(params)}`);
         } else {

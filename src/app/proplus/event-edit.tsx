@@ -256,7 +256,7 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
       )}
       <FormInput label={t('proplus.event.title.label')} value={draft.title} onChangeText={(v) => set({ title: v })} editable={controls.fieldsEditable} placeholder={t('proplus.event.title.placeholder')} maxLength={80} returnKeyType="done" inputAccessoryViewID={KEYBOARD_BAR_ID} />
       <View style={pp.chips}>
-        {EVENT_KINDS.map((k) => <Chip key={k} label={t(EVENT_KIND_KEYS[k])} selected={draft.kind === k} onPress={() => set({ kind: k })} />)}
+        {EVENT_KINDS.map((k) => <Chip key={k} label={t(EVENT_KIND_KEYS[k])} selected={draft.kind === k} disabled={!controls.fieldsEditable} onPress={() => set({ kind: k })} />)}
       </View>
       <View style={[pp.rowButtons, { alignItems: 'center' }]}>
         <ThemedText style={{ flex: 1 }}>{t('proplus.event.allDay')}</ThemedText>
@@ -272,16 +272,16 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
       <FormInput label={t('proplus.event.endDate.label')} accessibilityLabel={t('proplus.event.endDate.label')} value={draft.endDate} onChangeText={(v) => set({ endDate: v })} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" placeholder="YYYY-MM-DD" inputAccessoryViewID={KEYBOARD_BAR_ID} />
       <FormInput label={t('proplus.event.tz.label')} value={draft.tz} onChangeText={(v) => set({ tz: v })} editable={controls.fieldsEditable} autoCapitalize="none" placeholder={t('proplus.event.tz.placeholder')} inputAccessoryViewID={KEYBOARD_BAR_ID} />
       <View style={pp.chips}>
-        <Chip label={t('proplus.event.tz.device', { tz: deviceTz })} selected={draft.tz === deviceTz} onPress={() => set({ tz: deviceTz })} />
-        {previousZones.map((z) => <Chip key={z} label={t('proplus.event.tz.previous', { tz: z })} selected={draft.tz === z} onPress={() => set({ tz: z })} />)}
+        <Chip label={t('proplus.event.tz.device', { tz: deviceTz })} selected={draft.tz === deviceTz} disabled={!controls.fieldsEditable} onPress={() => set({ tz: deviceTz })} />
+        {previousZones.map((z) => <Chip key={z} label={t('proplus.event.tz.previous', { tz: z })} selected={draft.tz === z} disabled={!controls.fieldsEditable} onPress={() => set({ tz: z })} />)}
       </View>
       {showEndZone(draft) && (
         <>
           <FormInput label={t('proplus.event.endTz.label')} accessibilityLabel={t('proplus.event.endTz.label')} value={draft.endsTz} onChangeText={(v) => set({ endsTz: v })} editable={controls.fieldsEditable} autoCapitalize="none" placeholder={t('proplus.event.tz.placeholder')} inputAccessoryViewID={KEYBOARD_BAR_ID} />
           <View style={pp.chips}>
-            <Chip label={t('proplus.event.endTz.same')} selected={draft.endsTz === ''} onPress={() => set({ endsTz: '' })} />
-            <Chip label={t('proplus.event.tz.device', { tz: deviceTz })} accessibilityLabel={joinSubParts([t('proplus.event.endTz.label'), t('proplus.event.tz.device', { tz: deviceTz })], t)} selected={draft.endsTz === deviceTz} onPress={() => set({ endsTz: deviceTz })} />
-            {previousZones.map((z) => <Chip key={z} label={t('proplus.event.tz.previous', { tz: z })} accessibilityLabel={joinSubParts([t('proplus.event.endTz.label'), t('proplus.event.tz.previous', { tz: z })], t)} selected={draft.endsTz === z} onPress={() => set({ endsTz: z })} />)}
+            <Chip label={t('proplus.event.endTz.same')} selected={draft.endsTz === ''} disabled={!controls.fieldsEditable} onPress={() => set({ endsTz: '' })} />
+            <Chip label={t('proplus.event.tz.device', { tz: deviceTz })} accessibilityLabel={joinSubParts([t('proplus.event.endTz.label'), t('proplus.event.tz.device', { tz: deviceTz })], t)} selected={draft.endsTz === deviceTz} disabled={!controls.fieldsEditable} onPress={() => set({ endsTz: deviceTz })} />
+            {previousZones.map((z) => <Chip key={z} label={t('proplus.event.tz.previous', { tz: z })} accessibilityLabel={joinSubParts([t('proplus.event.endTz.label'), t('proplus.event.tz.previous', { tz: z })], t)} selected={draft.endsTz === z} disabled={!controls.fieldsEditable} onPress={() => set({ endsTz: z })} />)}
           </View>
         </>
       )}
@@ -290,8 +290,8 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
         <>
           <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.event.place.heading')}</ThemedText>
           <View style={pp.chips}>
-            <Chip label={t('proplus.event.place.none')} selected={draft.placeId === null} onPress={() => set({ placeId: null })} />
-            {places.map((p) => <Chip key={p.id} label={p.name} selected={draft.placeId === p.id} onPress={() => set({ placeId: p.id })} />)}
+            <Chip label={t('proplus.event.place.none')} selected={draft.placeId === null} disabled={!controls.fieldsEditable} onPress={() => set({ placeId: null })} />
+            {places.map((p) => <Chip key={p.id} label={p.name} selected={draft.placeId === p.id} disabled={!controls.fieldsEditable} onPress={() => set({ placeId: p.id })} />)}
           </View>
           {mapHref !== null && <GhostButton title={t('proplus.schedule.openMap')} tone="primary" onPress={() => router.push(internalHref(mapHref))} />}
           {linkPlace !== null && (

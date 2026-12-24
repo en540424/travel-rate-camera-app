@@ -61,7 +61,7 @@ const easText = (production = PRODUCTION, cli = {}, url = QA_URL) => JSON.string
 /** 固定の文の見本は道具の一覧から作る（一覧を直した時に、この試験の土台を直さなくてよい） */
 const FIXED_LINES = {};
 for (const [name, file, expression] of FIXED) (FIXED_LINES[file] ??= []).push(`export const ${name} = ${expression};`);
-for (const [name, file, statement] of FIXED_STATEMENTS) (FIXED_LINES[file] ??= []).push(/^(?:export )?const /.test(statement) ? statement : `export function ${name}() {\n  ${statement}\n}`);
+for (const [name, file, statement] of FIXED_STATEMENTS) (FIXED_LINES[file] ??= []).push(/^(?:(?:export )?const |export function )/.test(statement) ? statement : `export function ${name}() {\n  ${statement}\n}`);
 const devPreview = () => FIXED.find(([name]) => name === 'DEV_PRO_PLUS_PREVIEW')[2];
 /** 見本に値の無い設定が足されたら、形に合う「閉じた値」を使う */
 const valueOf = (name, shape) => (name in VALUES ? VALUES[name] : { bool: false, url: null, list: ['X'] }[shape]);
@@ -290,7 +290,7 @@ test('固定の文を変える・知らない公開フラグ・横のファイ�
   const add = (file, line) => (root) => put(root, file, `${existsSync(join(root, file)) ? get(root, file) : ''}${line}\n`);
   const cases = [
     ...FIXED.map(([name, file, expression]) => (root) => edit(root, file, `export const ${name} = ${expression};`, `export const ${name} = ${expression} || 1;`)),
-    ...FIXED_STATEMENTS.map(([, file, statement]) => (root) => edit(root, file, statement, statement.replace(/;$/, ' || 1;'))),
+    ...FIXED_STATEMENTS.map(([, file, statement]) => (root) => edit(root, file, statement, statement.replace(/;( \})?$/, ' || 1;$1'))),
     add('src/config/limits.ts', 'const x = process.env.Y;'),
     add('src/config/limits.ts', 'let y: boolean = __DEV__;'),
     add('src/config/limits.ts', 'export { a, b };'),
@@ -817,4 +817,32 @@ test('requireCommit が true でない・commit の src/utils の横のファイ
     for (const file of ['eas.json', 'app.json', 'scripts/release/release-scope.json', 'src/config/multilingual-ui-flag.json', 'src/config/feature-flags.ts']) put(root, file, `\ufeff${get(root, file)}`);
   });
   deepEqual(result([row()], bom).problems, []);
+});
+
+test('値札の読み取りの入口：実物の extract-prices.ts は固定の式と合い、通貨を直接足す・外す・横のファイルは不合格', () => {
+  const file = 'src/utils/extract-prices.ts';
+  const real = get(ROOT, file).replace(/\r\n/g, '\n');
+  const check = (change) => {
+    const root = fixture();
+    put(root, file, change(real));
+    return compareScope(root).problems.join('\n');
+  };
+  equal(check((s) => s), '');
+  const line = "'USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY',\n  ...OPEN_SPEC_CURRENCIES,";
+  ok(real.includes(line));
+  for (const to of ["'USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY', 'IDR',\n  ...OPEN_SPEC_CURRENCIES,", "'USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY',"]) {
+    match(check((s) => s.replace(line, to)), /OCR_PRICE_READING_CURRENCIES/);
+  }
+  // 一覧から Set にする文と、入口の判定の本体
+  for (const [from, to, name] of [
+    ['new Set(OCR_PRICE_READING_CURRENCIES);', "new Set([...OCR_PRICE_READING_CURRENCIES, 'IDR']);", /OCR_PRICE_READING_SET/],
+    ["return typeof currency === 'string' && OCR_PRICE_READING_SET.has(currency);", "return currency === 'IDR' || (typeof currency === 'string' && OCR_PRICE_READING_SET.has(currency));", /ocrPriceReadingEnabled/],
+  ]) {
+    ok(real.includes(from), from);
+    match(check((s) => s.replace(from, to)), name);
+  }
+  const side = fixture();
+  put(side, file, real);
+  put(side, 'src/utils/extract-prices.native.ts', '');
+  match(compareScope(side).problems.join('\n'), /extract-prices\.native\.ts/);
 });

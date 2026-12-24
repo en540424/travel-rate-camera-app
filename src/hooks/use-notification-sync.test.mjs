@@ -95,14 +95,11 @@ async function world(t, { bridge: present = true, access = 'full', storeAccess =
     if (trips.fail) throw new Error('db');
     return trips.rows;
   };
-  const apple = load('hooks/use-apple-companion.ts', Object.fromEntries(
-    [...readFileSync('src/hooks/use-apple-companion.ts', 'utf8').matchAll(/from '([^']+)'/g)].map((m) => [m[1], {}]),
-  ));
   const hook = load('hooks/use-notification-sync.ts', {
     'expo-router': { router: { push: (to) => calls.pushes.push(to) } },
     'react-native': { AppState: { currentState: 'active', addEventListener: (_n, cb) => { calls.subscribed++; appListeners.add(cb); return { remove: () => appListeners.delete(cb) }; } } },
     '@/app/+native-intent': intent,
-    '@/hooks/use-apple-companion': apple,
+    '@/lib/rights-settled-core': await import('../lib/rights-settled-core.ts'),
     '@/hooks/use-proplus': { useProPlusAccess: () => rights((s) => s.access) },
     '@/hooks/use-trip-reader': { useTripReader: () => ({ readAllTrips }) },
     '@/lib/proplus/notification-bridge': { notificationBridge: () => (present ? bridge : null) },

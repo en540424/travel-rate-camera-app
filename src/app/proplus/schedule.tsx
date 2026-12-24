@@ -49,7 +49,7 @@ import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
 import { openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, screenTripId } from '@/lib/proplus/opened-trip-core';
 import {
-  buildScheduleView, formatDayLabel, navGate, paramKey, resolveScheduleScreen, routeMapHref, scheduleAutoKey, scheduleOverlaps, scheduleRevealKey, scheduleRowExtras, scheduleTripSpan, todayInTimeZone, tripTimeZone,
+  buildScheduleView, formatDayLabel, navGate, navUpsellOnly, paramKey, resolveScheduleScreen, routeMapHref, scheduleAutoKey, scheduleOverlaps, scheduleRevealKey, scheduleRowExtras, scheduleTripSpan, todayInTimeZone, tripTimeZone,
   type DaySelection,
 } from '@/lib/proplus/schedule-nav-core';
 import { attachmentRowPart } from '@/lib/proplus/attachment-owner-core';
@@ -63,7 +63,7 @@ export default function ScheduleScreen() {
   const t = useT();
   const language = useAppLanguage();
   const access = useProPlusAccess();
-  const { data, blockedReason, status } = useProPlusData();
+  const { data, blockedReason, status, deleteIncomplete } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
   const activeTripId = activeTrip?.id ?? null;
   const params = useLocalSearchParams<{ date?: string | string[]; event?: string | string[]; tripId?: string | string[] }>();
@@ -263,6 +263,10 @@ export default function ScheduleScreen() {
       {flow.remindersFailed && <ThemedText style={pp.muted}>{t('proplus.schedule.reminders.failed')}</ThemedText>}
     </>
   );
+
+  if (navUpsellOnly({ access, status, blockedReason, deleteIncomplete })) {
+    return <ScrollView style={pp.screen} contentContainerStyle={pp.content}><AccessNotice access={access} /></ScrollView>;
+  }
 
   return (
     <ScrollView style={pp.screen} contentContainerStyle={pp.content}>

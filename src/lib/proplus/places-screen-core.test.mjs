@@ -196,7 +196,10 @@ test('座標の説明の文：昔の入れ子の式と全組で同じ', () => {
     ? pickedOnMap ? 'proplus.place.coord.fromMap' : coordSource === 'device_gps' ? 'proplus.place.coordFromDevice' : 'proplus.place.coord.set'
     : editable ? 'proplus.place.coord.none' : 'proplus.place.coord.noneReadOnly');
   for (const chosen of [false, true]) for (const pickedOnMap of [false, true]) for (const coordSource of [null, 'manual', 'device_gps']) for (const editable of [false, true]) {
-    assert.equal(S.coordNoteKey({ chosen, pickedOnMap, coordSource, editable }), old(chosen, pickedOnMap, coordSource, editable), `${chosen}/${pickedOnMap}/${coordSource}/${editable}`);
+    const was = old(chosen, pickedOnMap, coordSource, editable);
+    // 違うのは、見るだけの人に長押しを促していた2つの文だけ（出さない）
+    const now = !editable && (was === 'proplus.place.coord.set' || was === 'proplus.place.coord.fromMap') ? null : was;
+    assert.equal(S.coordNoteKey({ chosen, pickedOnMap, coordSource, editable }), now, `${chosen}/${pickedOnMap}/${coordSource}/${editable}`);
   }
 });
 
@@ -532,4 +535,11 @@ test('記録の紐付けの付け外し（検品 P8）：閲覧のみ・保存�
   assert.ok(/function toggleLink\(historyId: number\) \{\s*if \(placeId === null \|\| !controls\.toggleLinkEnabled\) return;\s*flow\.run\(buildToggleLinkOp\(/.test(code));
   // 保存中（busy）でも、書ける人の付け外しの部品は閉じない（二重の押下は流れの門が止める）
   assert.equal(S.placeFormControls({ mode: 'edit', editable: true, busy: true }).toggleLinkEnabled, true);
+});
+
+test('場所の記録の札：閲覧のみは紐付いた物を選んでから上限で切る（新しい順の上限より後の紐付きも出る）', () => {
+  const records = Array.from({ length: 70 }, (_, i) => ({ id: i + 1 }));
+  const ids = (access) => S.buildPlaceRecordsView({ access, records, linked: new Set([65]) }).map((r) => r.id);
+  assert.deepEqual(ids('read_only'), [65]);
+  assert.deepEqual(ids('full'), records.slice(0, S.PLACE_RECORD_CHIPS_MAX).map((r) => r.id));
 });

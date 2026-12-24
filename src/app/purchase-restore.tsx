@@ -6,6 +6,7 @@ import { PrimaryButton } from '@/components/ui';
 import { SHOW_PRO } from '@/config/feature-flags';
 import { usePurchases } from '@/hooks/use-purchases';
 import { useT } from '@/i18n';
+import { getPlanTier } from '@/lib/plan-tier';
 import { color, radius, shadow } from '@/theme/tokens';
 
 export default function PurchaseRestoreScreen() {
@@ -13,7 +14,7 @@ export default function PurchaseRestoreScreen() {
   // Hooksは早期returnより前に呼ぶ（SHOW_PRO=falseでも呼び出し順を変えない）
   const { isRestoring, restore } = usePurchases();
 
-  // 初回MVPはPro未実装。ルート直接アクセスでも購入復元画面へ進めないようガードする（P0-02）
+  // SHOW_PRO が false の間は、ルート直接アクセスでも購入復元画面へ進めないようガードする（P0-02）
   if (!SHOW_PRO) {
     return <Redirect href="/(tabs)/settings" />;
   }
@@ -28,7 +29,9 @@ export default function PurchaseRestoreScreen() {
       return;
     }
     if (outcome.hasEntitlement) {
-      Alert.alert(t('purchaseRestore.alert.restored.title'), t('purchaseRestore.alert.restored.body'), [{ text: t('common.ok'), onPress: () => router.back() }]);
+      // Pro+かは、復元後のCustomerInfoのEntitlementから決める（`hasEntitlement`はPro・Pro+のどちらでもtrue）
+      const restoredProPlus = getPlanTier(outcome.customerInfo) === 'pro_plus';
+      Alert.alert(t('purchaseRestore.alert.restored.title'), t(restoredProPlus ? 'purchaseRestore.alert.restored.bodyProPlus' : 'purchaseRestore.alert.restored.body'), [{ text: t('common.ok'), onPress: () => router.back() }]);
     } else {
       Alert.alert(
         t('purchaseRestore.alert.notFound.title'),

@@ -281,6 +281,60 @@ test('為替の自動取得・Pro+ を開けたら、料金とレートの文と
   }
 });
 
+// AI の相談・旅程の読み取り・AI の会話・多言語を開ける時に直す文。言語ごとの目印の語で見る（言い方を変えたら、意味が残っている事を見てから直す）
+const ITINERARY_WORD = { ja: '旅程', en: 'itinerar', ko: '일정 읽기', 'zh-Hant': '行程讀取', 'zh-Hans': '行程识别', th: 'อ่านกำหนดการ', es: 'itinerario', fr: 'itinéraire', de: 'Reiseplänen', pt: 'roteiro', id: 'itinerari', vi: 'đọc lịch trình', it: 'itinerario' };
+const VOICE_PREPARING = { ja: '準備中', en: 'coming soon', ko: '준비 중', 'zh-Hant': '準備中', 'zh-Hans': '准备中', th: 'อยู่ระหว่างเตรียม', es: 'en preparación', fr: 'en préparation', de: 'in Vorbereitung', pt: 'em preparação', id: 'masih disiapkan', vi: 'đang được chuẩn bị', it: 'in preparazione' };
+const YEN_WORD = { ja: '円', en: 'yen', ko: '엔', 'zh-Hant': '日圓', 'zh-Hans': '日元', th: 'เยน', es: 'yen', fr: 'yen', de: 'Yen', pt: 'ien', id: 'yen', vi: 'yên', it: 'yen' };
+
+/** `open`：開いている設定。返すのは、直っていない文（言語 鍵） */
+function staleReleaseTexts(open) {
+  const stale = [];
+  for (const lang of Object.keys(DICTIONARIES)) {
+    const text = (key) => translate(DICTIONARIES, lang, key).toLowerCase();
+    const has = (key, word) => text(key).includes(word.toLowerCase());
+    const need = (ok_, key) => { if (!ok_) stale.push(`${lang} ${key}`); };
+    if (open.assistant) {
+      for (const key of ['help.faq.data.a', 'help.faq.network.a', 'dataManagement.note.local.body']) need(has(key, text('proplus.assist.title')), key);
+    }
+    if (open.itinerary) {
+      for (const key of ['help.faq.data.a', 'help.faq.network.a']) need(has(key, ITINERARY_WORD[lang]), key);
+    }
+    if (open.conversation) need(!has('aiTranslate.consent.body', VOICE_PREPARING[lang]), 'aiTranslate.consent.body');
+    if (open.multilingual) {
+      for (const key of ['help.step2.title', 'help.step2.body', 'appInfo.tagline']) need(!has(key, YEN_WORD[lang]), key);
+    }
+  }
+  return stale;
+}
+
+test('AI の相談・旅程・会話・多言語を開けたら、一緒に直す文が前のままなら落ちる', () => {
+  for (const words of [ITINERARY_WORD, VOICE_PREPARING, YEN_WORD]) deepEqual(Object.keys(words).sort(), Object.keys(DICTIONARIES).sort());
+  const flag = (file, name) => {
+    const found = src(file).replaceAll('\r', '').match(new RegExp(`^export const ${name} = (true|false);$`, 'm'));
+    ok(found, `${file}：${name} の行が読めない`);
+    return found[1] === 'true';
+  };
+  deepEqual(staleReleaseTexts({
+    assistant: flag('../config/feature-flags.ts', 'SHOW_AI_ASSISTANT'),
+    itinerary: flag('../config/feature-flags.ts', 'SHOW_ITINERARY_IMPORT'),
+    conversation: flag('../config/ai-gateway.ts', 'AI_CONVERSATION_READY'),
+    multilingual: flag('../config/feature-flags.ts', 'SHOW_MULTILINGUAL_UI'),
+  }), []);
+});
+
+test('上の目印は、今の文のまま開けたと見なすと、13 言語の全部の鍵で落ちる', () => {
+  const languages = Object.keys(DICTIONARIES).length;
+  // 旅程の目印が、ふつうの「旅行の予定」の語に当たると、Pro+ を開けた時の直しだけで通ってしまう
+  for (const lang of Object.keys(DICTIONARIES)) {
+    for (const key of ['currentPlan.proPlus.body', 'proplus.result.success.body', 'nav.proplus.event']) {
+      ok(!translate(DICTIONARIES, lang, key).toLowerCase().includes(ITINERARY_WORD[lang].toLowerCase()), `${lang} ${key}`);
+    }
+  }
+  for (const [name, keys] of [['assistant', 3], ['itinerary', 2], ['conversation', 1], ['multilingual', 3]]) {
+    equal(staleReleaseTexts({ [name]: true }).length, keys * languages, name);
+  }
+});
+
 test('アプリについて：ja は従来の表示で、外部ページを開けない時の文は既存のキーを使う', () => {
   const info = src('../app/app-info.tsx');
   ok(info.includes("t('plan.alert.openFailed.title')") && info.includes("t('purchaseConfirm.openFailed.body', { label })"));
@@ -416,8 +470,8 @@ test('GX-07 G3：予定の画面の配線（部品は useT・日付の見出し�
   ok(!core.includes("from '@/i18n/") && !core.includes('useT(') && !core.includes('getT('), '処理部は useT・getT を呼ばない（型の import だけ）');
   ok(core.includes("import type { MessageKey, TypedTranslator } from '@/i18n';"));
   // 判定・計算用の Intl は表示の言語ではないので en-US のまま
-  ok(core.includes("new Intl.DateTimeFormat('en-US', { timeZone: tz })"));
-  ok(core.includes("const f = new Intl.DateTimeFormat('en-US', {"));
+  // 整形器は時刻帯ごとに 1 つ（作る所は 1 か所）
+  ok(core.split('new Intl.DateTimeFormat(').length === 2 && core.includes("f = new Intl.DateTimeFormat('en-US', {"));
   // 検証は clock.t で呼ぶ
   const store = src('../lib/proplus/proplus-store-core.ts');
   ok(store.includes('validateEventInput(input, clock.t, trip)'));

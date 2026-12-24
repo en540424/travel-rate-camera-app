@@ -1,0 +1,245 @@
+/**
+ * 節目の独立監査 4 の中-1：403 `not_entitled` の後の交換し直しが「確定した拒否でない失敗」の時に、画面が「契約が無い」と言わない。
+ * 本物の HTTP の口と本物の本人認証の通信を偽の fetch で動かし、4 つの道（文章の翻訳・会話・旅程の取り込み・相談）の画面に出る文まで見る。
+ *
+ * 実行: node --test src/lib/ai/ai-reexchange-screen.test.mjs
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire, register } from 'node:module';
+import { test } from 'node:test';
+
+register('../proplus/ts-resolve-hook.mjs', import.meta.url);
+register('./ai-auth-client-test-hook.mjs', import.meta.url);
+register('./gateway-client-test-hook.mjs', import.meta.url);
+// gateway-client-test-hook の偽の本人認証を本物に戻し、利用者の記号を試験ごとに替える
+register(`data:text/javascript,${encodeURIComponent(`export async function resolve(s, c, n) {
+  if (s === './ai-auth-client' && String(c.parentURL).endsWith('/ai-gateway-client.ts')) return { url: new URL('./ai-auth-client.ts', c.parentURL).href, shortCircuit: true };
+  if (s === '@/stores/purchases-store') return { url: 'data:text/javascript,' + encodeURIComponent('export const usePurchasesStore = { getState: () => ({ customerInfo: { originalAppUserId: globalThis.__user } }) };'), shortCircuit: true };
+  return n(s, c);
+}`)}`);
+globalThis.__DEV__ = false;
+
+const ts = createRequire(import.meta.url)('typescript');
+const C = await import('./ai-translation-core.ts');
+const { getAiGateway } = await import('./ai-gateway-client.ts');
+const { createConversationRunner } = await import('./ai-conversation-runner.ts');
+const { describeConversationEnd } = await import('./ai-conversation-screen-core.ts');
+const { readItineraryResult, judgeItineraryFailure } = await import('../proplus/itinerary-read-core.ts');
+const { itineraryNoticeView } = await import('../proplus/itinerary-screen-core.ts');
+const { judgeAssistFailure, ASSIST_NOTICE_KEYS } = await import('../proplus/assist-read-core.ts');
+const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
+const { createTranslator } = await import('../../i18n/i18n-core.ts');
+const t = createTranslator(DICTIONARIES, 'ja');
+
+const ASK = JSON.parse(readFileSync(new URL('../proplus/assist-contract-sample.json', import.meta.url), 'utf8')).pairs.find((p) => p.request.use === 'trip_question').request;
+const KEY = '0f8fad5b-d9cb-469f-a165-70867728950e';
+
+const FAIL = {
+  offline: () => { throw new Error('network'); },
+  budget_stop: () => ({ status: 503, body: { error: 'budget_stop' } }),
+  rate_limited: () => ({ status: 429, body: { error: 'rate_limited' } }),
+  unreadable: () => ({ status: 502, body: null }),
+  not_entitled: () => ({ status: 403, body: { error: 'not_entitled' } }),
+};
+let users = 0;
+/** 1 回目の交換は通る（古い取引のトークン）。中継はそのトークンを 403。2 回目からの交換は `world.mode` で失敗する */
+function world(ctx, mode) {
+  const w = { mode, now: 1_000_000, sessions: 0 };
+  users += 1;
+  globalThis.__user = `user-${users}`;
+  globalThis.__proofs = () => Promise.resolve([{ jws: 'j' }]);
+  ctx.mock.method(Date, 'now', () => w.now);
+  globalThis.fetch = async (url, init) => {
+    // 取り直した後のトークンで送り直せば「一時停止」（新しいトークンが使われた事が画面の文で分かる）
+    let reply = init.headers.authorization && init.headers.authorization !== `Bearer tok-${users}-1`
+      ? { status: 503, body: { error: 'budget_stop' } }
+      : { status: 403, body: { error: 'not_entitled' } };
+    if (String(url).endsWith('/v1/auth/session')) {
+      w.sessions += 1;
+      reply = w.sessions === 1 || w.mode === 'ok'
+        ? { status: 200, body: { token: `tok-${users}-${w.sessions}`, expires_at: new Date(w.now + 600_000).toISOString() } }
+        : FAIL[w.mode]();
+    }
+    return { status: reply.status, json: async () => { if (reply.body === null) throw new Error('html'); return reply.body; } };
+  };
+  return w;
+}
+
+// 画面の translate() をそのまま実行する（送り直しの方針は本物。待ちは 0）
+const SCREEN = ts.createSourceFile('s.tsx', readFileSync(new URL('../../app/proplus/ai-translate.tsx', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+let TRANSLATE = null;
+const find = (node) => { if (ts.isFunctionDeclaration(node) && node.name?.text === 'translate') TRANSLATE = node.getText(); ts.forEachChild(node, find); };
+find(SCREEN);
+async function pressTranslate(patch = {}) {
+  let error = null;
+  let result = null;
+  const scope = {
+    aiBlocked: false, text: 'hello', direction: 'from_ja', partner: 'en', requestPair: null, aiIdempotencyBody: (a) => a.text,
+    validateTextRequest: () => [], t, Alert: { alert: () => {} }, consent: true, setError: (e) => { error = e; }, inFlightRef: { current: false },
+    keyRef: { current: null }, newLocalId: () => KEY, voiceActive: false, stopSpeech: () => {}, setBusy: () => {}, setResult: (r) => { result = r; },
+    conversationRef: { current: { started: 0, live: false } }, usableRef: { current: true }, consentRefusedRef: { current: false }, gateway: getAiGateway(),
+    setQuota: () => {}, mergeQuota: (q) => q, withoutVoice: (q) => q, keepIdempotencyKey: C.keepIdempotencyKey, shouldRetryText: C.shouldRetryText,
+    shouldRecheckService: C.shouldRecheckService, refreshQuota: () => {}, textRetryDelayMs: () => 0, ...patch,
+  };
+  const js = ts.transpileModule(`const run = ${TRANSLATE};`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  await new Function(...Object.keys(scope), `${js}\nreturn run;`)(...Object.values(scope))();
+  return error === null ? result : C.describeAiError(error, t).message;
+}
+
+async function conversationText() {
+  const http = getAiGateway();
+  const runner = createConversationRunner({
+    gateway: { kind: 'http', getQuota: () => http.getQuota(), openConversation: (o, h) => http.openConversation(o, h) },
+    enabled: true, now: () => Date.now(), randomId: () => 'seed', hasConsent: async () => true,
+    checkRecognition: async (l) => ({ ok: true, locale: l, options: {} }), requestMicPermission: async () => 'granted',
+    recognition: { start: async (l) => ({ ok: true, locale: l }), stop: async () => {}, abort: async () => {} },
+    speech: { speak: async () => {}, stop: async () => {} },
+  });
+  runner.start('ja', 'en');
+  for (let i = 0; i < 40; i += 1) await new Promise((r) => setImmediate(r));
+  return describeConversationEnd(runner.getState(), null, t)?.message ?? null;
+}
+
+async function itineraryText() {
+  const r = await getAiGateway().extractItinerary({ lines: ['1月5日', '18:30 夕食'], lang: 'ja', trip: { start: '2027-01-05', end: '2027-01-09' } }, KEY);
+  const a = readItineraryResult(r, 2, { lost: false });
+  return t(itineraryNoticeView(a, { remaining: null, periodEnd: null }).key);
+}
+
+async function assistText() {
+  const r = await getAiGateway().askAssistant(ASK, KEY);
+  return t(ASSIST_NOTICE_KEYS[judgeAssistFailure(r.code, r.counted, false).notice]);
+}
+
+const NO_CONTRACT = [t('aiTranslation.error.notEntitled'), t('proplus.itinerary.error.proPlus')];
+
+const RESENT = ['aiTranslation.error.budgetStop', 'proplus.itinerary.error.unavailable', 'proplus.ask.blocked.unavailable'];
+
+// [道, 押す, 交換の失敗 → [1 回目の文, 間隔の中の文]]
+const ROADS = [
+  ['文章の翻訳', pressTranslate, {
+    // 画面は圏外を送り直す。送り直しは間隔の中でも、最初の失敗の種類（圏外）のまま
+    offline: ['aiTranslation.error.offline', 'aiTranslation.error.rateLimited'],
+    budget_stop: ['aiTranslation.error.budgetStop', 'aiTranslation.error.budgetStop'],
+    rate_limited: ['aiTranslation.error.rateLimited', 'aiTranslation.error.rateLimited'],
+  }],
+  ['会話', conversationText, {
+    offline: ['aiTranslation.error.offline', 'aiTranslation.error.rateLimited'],
+    budget_stop: ['aiTranslation.error.budgetStop', 'aiTranslation.error.budgetStop'],
+    unreadable: ['aiTranslation.error.unknown', 'aiTranslation.error.rateLimited'],
+  }],
+  ['旅程の取り込み', itineraryText, {
+    offline: ['proplus.itinerary.error.offline', 'proplus.itinerary.error.rateLimited'],
+    budget_stop: ['proplus.itinerary.error.unavailable', 'proplus.itinerary.error.unavailable'],
+    rate_limited: ['proplus.itinerary.error.rateLimited', 'proplus.itinerary.error.rateLimited'],
+  }],
+  ['相談', assistText, {
+    offline: ['proplus.itinerary.error.offline', 'proplus.itinerary.error.rateLimited'],
+    budget_stop: ['proplus.ask.blocked.unavailable', 'proplus.ask.blocked.unavailable'],
+    rate_limited: ['proplus.itinerary.error.rateLimited', 'proplus.itinerary.error.rateLimited'],
+  }],
+];
+
+for (const [road, press, cases] of ROADS) {
+  test(`${road}：交換し直しが通信などで失敗した時と、間隔の中で押し直した時は、「契約が無い」と出さない`, async (ctx) => {
+    for (const [mode, [first, again]] of Object.entries(cases)) {
+      const w = world(ctx, mode);
+      const one = await press();
+      w.now += 5_000;
+      const two = await press();
+      assert.deepEqual([one, two], [t(first), t(again)], `${mode}`);
+      for (const text of [one, two]) assert.ok(!NO_CONTRACT.includes(text), mode);
+      assert.equal(w.sessions, 2, `${mode}：間隔は使ったまま`);
+      // 間隔が過ぎて通信が直れば、もう一度交換する
+      w.now += 60_000;
+      w.mode = 'ok';
+      const later = await press();
+      assert.equal(w.sessions, 3, mode);
+      assert.ok(RESENT.map((key) => t(key)).includes(later), `${mode}：新しいトークンで送り直す（${later}）`);
+    }
+  });
+
+  test(`${road}：確定した拒否と、その後の間隔の中は、今までどおり「契約が無い」`, async (ctx) => {
+    const w = world(ctx, 'not_entitled');
+    const one = await press();
+    w.now += 5_000;
+    const two = await press();
+    for (const text of [one, two]) assert.ok(NO_CONTRACT.includes(text), text);
+    assert.equal(w.sessions, 2);
+    // 復元・購入の後（交換が通る）：60 秒の間隔の後の押しは、同じトークンでももう一度確かめて通る
+    w.now += 60_000;
+    w.mode = 'ok';
+    const later = await press();
+    assert.equal(w.sessions, 3);
+    assert.ok(RESENT.map((key) => t(key)).includes(later), later);
+  });
+}
+
+test('画面が先に残量を照会して間隔を使った後の 1 回目の押しも、「契約が無い」と出さない（取り込み・相談）', async (ctx) => {
+  for (const [press, key] of [[itineraryText, 'proplus.itinerary.error.rateLimited'], [assistText, 'proplus.itinerary.error.rateLimited']]) {
+    const w = world(ctx, 'offline');
+    const q = await getAiGateway().getQuota();
+    assert.deepEqual(q, { ok: false, code: 'offline' });
+    assert.notEqual(judgeItineraryFailure(q.code, undefined, false).notice, 'pro_plus');
+    w.now += 6_000;
+    assert.equal(await press(), t(key));
+  }
+});
+
+test('文章の翻訳：圏外の 1 回の押しは自動の送り直しの後も圏外の文で終わり、同じ Idempotency-Key で送る', async (ctx) => {
+  const w = world(ctx, 'offline');
+  const keys = [];
+  const relay = globalThis.fetch;
+  globalThis.fetch = (url, init) => {
+    if (String(url).endsWith('/v1/text/translate')) keys.push(init.headers['idempotency-key']);
+    return relay(url, init);
+  };
+  // 送り直しの待ちの分だけ、偽の時計を進める
+  const text = await pressTranslate({ textRetryDelayMs: (attempt) => { w.now += C.textRetryDelayMs(attempt); return 0; } });
+  assert.equal(text, t('aiTranslation.error.offline'));
+  assert.deepEqual(keys, [KEY, KEY, KEY]);
+  assert.equal(w.sessions, 2);
+});
+
+// 1 回の押し。送り直しの待ちと中継の往復の分だけ偽の時計を進める
+async function slowPress(w, roundTrip, patch = {}) {
+  const relay = globalThis.fetch;
+  globalThis.fetch = (url, init) => { w.now += roundTrip; return relay(url, init); };
+  return pressTranslate({ textRetryDelayMs: (attempt) => { w.now += C.textRetryDelayMs(attempt); return 0; }, ...patch });
+}
+
+test('文章の翻訳：往復が遅く送り直しが 5 秒を越えても、1 回の押しは最初の失敗の文で終わる', async (ctx) => {
+  for (const roundTrip of [1_100, 4_000, 20_000]) {
+    const w = world(ctx, 'offline');
+    assert.equal(await slowPress(w, roundTrip), t('aiTranslation.error.offline'), String(roundTrip));
+  }
+});
+
+test('文章の翻訳：送り直しの途中で中継そのものが 429 を返したら、それを出す', async (ctx) => {
+  const w = world(ctx, 'offline');
+  let sends = 0;
+  const relay = globalThis.fetch;
+  globalThis.fetch = (url, init) => {
+    if (String(url).endsWith('/v1/text/translate') && ++sends > 1) return Promise.resolve({ status: 429, json: async () => ({ error: 'rate_limited' }) });
+    return relay(url, init);
+  };
+  assert.equal(await slowPress(w, 100), t('aiTranslation.error.rateLimited'));
+  assert.equal(sends, 2);
+});
+
+/** 答えを順に返す偽の中継の口 */
+const answering = (...answers) => ({ translateText: async () => answers.shift() });
+
+test('文章の翻訳：送り直しの後が「少し待って」でない失敗（送っていない）なら、その失敗を出す', async () => {
+  const gateway = answering({ ok: false, code: 'offline', sent: false }, { ok: false, code: 'budget_stop', sent: false });
+  assert.equal(await pressTranslate({ gateway }), t('aiTranslation.error.budgetStop'));
+});
+
+test('文章の翻訳：版の印を立てるのは中継の断りだけ（送る前の端末の失敗では立てない）', async () => {
+  for (const [sent, expected] of [[{}, 'by_send'], [{ sent: false }, false]]) {
+    const consentRefusedRef = { current: false };
+    await pressTranslate({ consentRefusedRef, gateway: answering({ ok: false, code: 'consent_required', ...sent }) });
+    assert.equal(consentRefusedRef.current, expected);
+  }
+});

@@ -498,3 +498,29 @@ test('日ごとのまとめは複数日に広げない（「すべて」と重�
   assert.deepEqual(list.map((e) => e.id), ['e1']);
   assert.deepEqual(T.findOverlaps(list), []);
 });
+
+test('時刻帯の整形器は時刻帯ごとに 1 回だけ作る（相談の振り分けは同じ予定を何度も直す。作り直しが重い）', async () => {
+  const E = await import('./trip-events-core.ts');
+  const real = Intl.DateTimeFormat;
+  let made = 0;
+  Intl.DateTimeFormat = function counted(...args) { made += 1; return new real(...args); };
+  try {
+    const got = [];
+    for (let i = 0; i < 50; i += 1) got.push(E.localToDate('2027-01-05T10:00', 'Asia/Kathmandu').toISOString(), E.isValidTimeZone('Asia/Kathmandu'));
+    assert.equal(made, 1);
+    assert.deepEqual([...new Set(got)], ['2027-01-05T04:15:00.000Z', true]);
+    // 読めない時刻帯は覚えない（今までどおり false）
+    assert.deepEqual([E.isValidTimeZone('Bad/Zone'), E.isValidTimeZone('Bad/Zone'), E.isValidTimeZone('')], [false, false, false]);
+  } finally {
+    Intl.DateTimeFormat = real;
+  }
+});
+
+test('0 時台の予定は、その日のまま（整形器の 24 時間の書き方は h23）', async () => {
+  const E = await import('./trip-events-core.ts');
+  assert.equal(E.localToDate('2027-01-05T00:00', 'Asia/Tokyo').toISOString(), '2027-01-04T15:00:00.000Z');
+  assert.equal(E.localToDate('2027-01-05T00:30', 'Europe/Paris').toISOString(), '2027-01-04T23:30:00.000Z');
+  // 前後 1 日の時差を調べる時刻が、現地の 0 時台になる形（ここで 24 時と書くと 1 日ずれる）
+  assert.equal(E.localToDate('2027-01-05T15:00', 'Asia/Tokyo').toISOString(), '2027-01-05T06:00:00.000Z');
+  assert.equal(E.localToDate('2027-01-05T23:30', 'Europe/Paris').toISOString(), '2027-01-05T22:30:00.000Z');
+});

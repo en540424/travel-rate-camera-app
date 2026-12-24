@@ -57,6 +57,7 @@ async function world(t, { companion = true, ...init } = {}) {
     '@/lib/proplus/proplus-storage': { proPlusPlatform: { kv: {} } },
     '@/lib/proplus/widget-bridge': { appleCompanion: () => (companion ? bridge : null) },
     '@/stores/proplus-store': { useProPlusStore: proplus },
+    '@/lib/rights-settled-core': await import('../lib/rights-settled-core.ts'),
     '@/stores/purchases-store': { usePurchasesStore: purchases },
     '@/stores/trip-store': { useTripStore: trip },
   });

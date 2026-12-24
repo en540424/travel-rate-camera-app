@@ -1,0 +1,84 @@
+diff --git a/src/lib/live-text-core.ts b/src/lib/live-text-core.ts
+index 9e5814b..1b795e8 100644
+--- a/src/lib/live-text-core.ts
++++ b/src/lib/live-text-core.ts
+@@ -1698,6 +1698,13 @@ export function excludeForeignCurrencyLines<T extends { text: string }>(lines: r
+ /** 価格ではない数字（日付・時刻・割合・量・電話番号）を空白に置き換える */
+ function maskNonPriceNumbers(text: string): string {
+   return text
++    // 千の区切りの在る額の途中から始まる単価（$1,299.00/100g の 299.00/100）は日付ではない。分母の数は値段にしないので消し、/ は残す。
++    // 2,026.12/25 の形は年の書き方なので、日付のまま
++    .replace(/(\d{3}\.\d{1,2}\/)(\d+)/g, (found: string, amount: string, unit: string, offset: number, whole: string) =>
++      /\d,$/.test(whole.slice(0, offset)) && !/^(?:19|20)\d\d$/.test(unit)
++        && !/^[\/.,-]\d/.test(whole.slice(offset + found.length))
++        && !/(?:^|\D)2,0\d\d\.(?:0[1-9]|1[0-2])\/(?:0[1-9]|[12]\d|3[01])$/.test(whole.slice(Math.max(0, offset - 3), offset) + found)
++        ? `${amount} ` : found)
+     .replace(/\d{1,4}[./-]\d{1,2}[./-]\d{1,4}/g, ' ')
+     .replace(/\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?(?:\s*[ap]\.?m\.?)?/gi, ' ')
+     .replace(/\d[\d.,]*\s*%/g, ' ')
+diff --git a/src/lib/translation-price.test.mjs b/src/lib/translation-price.test.mjs
+index 3edbafd..c8eefed 100644
+--- a/src/lib/translation-price.test.mjs
++++ b/src/lib/translation-price.test.mjs
+@@ -333,3 +333,38 @@ test('曖昧な価格は、スマートカメラ・翻訳画面で円換算を
+     assert.deepEqual(prices('Pasta €12,50', 'EUR'), [12.5]);
+   });
+ });
++
++test('H-X75 ①：千の区切りの在る単価（1,299.00/100g）は、途中の 1 でなく全額', () => {
++  for (const [currency, mark] of [['USD', '$'], ['EUR', '€'], ['GBP', '£'], ['TWD', 'NT$'], ['THB', '฿']]) {
++    assert.deepEqual(prices(`${mark}1,299.00/100g`, currency), [1299], currency);
++  }
++  for (const text of ['$12,345.00/100g', '$12,345.00/10000g']) assert.deepEqual(prices(text, 'USD'), [12345], text);
++  assert.deepEqual(prices('$1,299.0/100g', 'USD'), [1299]);
++  // 20xx の額は、月と日の形でなければ年ではない
++  assert.deepEqual(prices('$2,050.50/12', 'USD'), [2050.5]);
++  assert.deepEqual(prices('$2,050.10/100g', 'USD'), [2050.1]);
++  // 印の無い単価
++  assert.deepEqual(prices('1,299.00/100g', 'USD'), [1299]);
++  // 分母の数は値段に出さない（後ろに印や単位が続いても）
++  assert.deepEqual(prices('€1,299.00/100 €', 'EUR'), [1299]);
++  assert.deepEqual(prices('£1,299.00/12 £4.50', 'GBP'), [1299, 4.5]);
++  assert.deepEqual(prices('฿1,299.00/12 ฿1,499', 'THB'), [1299, 1499]);
++  assert.deepEqual(prices('RM1,299.00/12 MYR', 'MYR'), [1299]);
++  assert.deepEqual(prices('₱1,299.00/12 pesos', 'PHP'), [1299]);
++  assert.deepEqual(prices('NT$1,299.00/100元', 'TWD'), [1299]);
++  // 5 桁の分母も、残りの 1 桁を値段にしない
++  assert.deepEqual(prices('NT$1,299.00/75119元', 'TWD'), [1299]);
++  // 単位でない形（年・日付の続き・2 つの値段・後ろの数）は、前と同じ
++  for (const text of ['$1,299.00/2026', '$1,299.00/1999', '$1,299.00/12/2026', '$1,299.00/12-25', '$1,299.00/12.99', '$1,299.00/12,500']) {
++    assert.deepEqual(prices(text, 'USD'), [1], text);
++  }
++  assert.deepEqual(prices('$1,299.00/1,499.00', 'USD'), [1, 499]);
++  // 千の区切りの形でない物は、前と同じ
++  assert.deepEqual(prices('$299.00/100g', 'USD'), []);
++  assert.deepEqual(prices('$ ,299.00/12', 'USD'), []);
++  assert.deepEqual(prices('$1,1234.50/100g', 'USD'), [1]);
++  assert.deepEqual(prices('$1.299.00/100g', 'USD'), [1]);
++  // 年の書き方（2,026.12/25）は値段にしない
++  assert.deepEqual(prices('$2,026.12/25', 'USD'), [2]);
++  assert.deepEqual(prices('$12,026.12/25', 'USD'), [12026.12]);
++});
+diff --git a/scripts/gx19-mutation-check.mjs b/scripts/gx19-mutation-check.mjs
+index 485a29c..aa438bf 100644
+--- a/scripts/gx19-mutation-check.mjs
++++ b/scripts/gx19-mutation-check.mjs
+@@ -18,7 +18,7 @@ const PANEL = 'src/components/live-text/PhotoTranslationPanel.tsx';
+ const NOTE = 'src/utils/price-unit-note.ts';
+ const STRICT = 'src/utils/price-reading-strict.ts';
+ 
+-const TESTS = ['src/utils/price-reading-spec.test.mjs', 'src/utils/extract-prices-gate.test.mjs', 'src/utils/price-reading-unit2.test.mjs', 'src/utils/price-reading-unit3.test.mjs', 'src/utils/price-reading-unit4.test.mjs'];
++const TESTS = ['src/utils/price-reading-spec.test.mjs', 'src/utils/extract-prices-gate.test.mjs', 'src/utils/price-reading-unit2.test.mjs', 'src/utils/price-reading-unit3.test.mjs', 'src/utils/price-reading-unit4.test.mjs', 'src/lib/translation-price.test.mjs'];
+ 
+ /** @type {{ id: string, file: string, find: string, replace: string }[]} */
+ const MUTANTS = [
+@@ -355,6 +355,9 @@ const MUTANTS = [
+   { id: "GX19-U3-48 コロンの前の 4〜5 桁", file: STRICT, find: ")?|\\\\d{4,5}):", replace: ")?):" },
+   { id: "GX19-U3-49 同じ形の値段が続く行", file: STRICT, find: "|(?=${HS}*\\\\d{1,5}:\\\\d{2}${HS}?${KRONA}))", replace: ")" },
+   { id: "GX19-U3-50 翻訳タブで時刻より先にコンマにする", file: CORE, find: "maskNonPriceNumbers(specColonText(text, tripCurrency))", replace: "maskNonPriceNumbers(text)" },
++  { id: "H-X75-1a 単価の途中を日付として消す（前の不具合）", file: CORE, find: "? `${amount} ` : found)", replace: "? found : found)" },
++  { id: "H-X75-1c 単価の分母の 5 桁目を値段に残す", file: CORE, find: "\\/)(\\d+)/g", replace: "\\/)(\\d{1,4})/g" },
++  { id: "H-X75-1b 年の分母も単位と見る", file: CORE, find: " && !/^(?:19|20)\\d\\d$/.test(unit)", replace: "" },
+   { id: "GX19-U3-51 ほかの通貨の文も変える", file: SPEC, find: "(STRICT[currency]?.colonDecimal === true ? colonAsDecimal(text) : text)", replace: "colonAsDecimal(text)" },
+   { id: "GX19-U3-52 細い空白の桁", file: SPEC, find: "const COMMA_GROUP_SPACE = /^[ \\u00a0\\u2009", replace: "const COMMA_GROUP_SPACE = /^[ \\u00a0" },
+   { id: "GX19-U3-53 全角の空白の桁", file: SPEC, find: "\\u202f\\u3000]$/;", replace: "\\u202f]$/;" },

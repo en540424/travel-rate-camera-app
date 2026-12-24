@@ -16,7 +16,7 @@
  * - **証拠の方式（StoreKit の JWS を使うか）の採用は Human の判断**（2026-11-25 時点で未決定）。中継が方式を登録していなければ
  *   交換は unconfigured になり、AI 翻訳は「準備中」のまま動かない
  */
-import { normalizeErrorCode, type AiErrorCode } from './ai-translation-core';
+import { normalizeErrorCode, textRetryDelayMs, type AiErrorCode } from './ai-translation-core';
 
 export type GatewayToken = { token: string; expiresAtMs: number };
 
@@ -58,14 +58,31 @@ export function shouldReexchangeAfterDenied(status: number, error: unknown, atte
 export const REEXCHANGE_MIN_INTERVAL_MS = 60_000;
 
 /**
- * 403 の後に交換し直してよいか。`deniedFor` は交換が not_entitled で確定して断られたトークン、`lastAt` は前の交換し直しの時刻
+ * 403 の後に交換し直してよいか。`lastAt` は前の交換し直しの時刻。結果（確定した拒否を含む）によらず、間隔の後はもう一度許す。
+ * 交換し直しだけなら、押し続けても 10 分のトークンの寿命の間に 10 回。トークンの取り直し（`getGatewayToken`）の交換はこの数に含まないので、
+ * 総数は中継の上限（10 分で 20 回）を越え得る。越えた分は「少し待って」（rate_limited）になる
  */
-export function reexchangeAllowed(p: { deniedToken: string; deniedFor: string | null; lastAt: number | null; now: number; minIntervalMs?: number }): boolean {
-  if (p.deniedFor !== null && p.deniedFor === p.deniedToken) return false;
+export function reexchangeAllowed(p: { lastAt: number | null; now: number; minIntervalMs?: number }): boolean {
   return p.lastAt === null || p.now - p.lastAt >= (p.minIntervalMs ?? REEXCHANGE_MIN_INTERVAL_MS);
 }
 
-/** 証拠が取れない時の扱い（端末に Pro+ の取引が無い・StoreKit が使えない）：Pro+ ではないものとして案内する */
+/** 失敗からこの時間の内の呼び出しは、同じ 1 回の押しの自動の送り直しとして扱う（送り直し 2 回の待ちの合計＋通信の余裕＝5 秒） */
+export const REEXCHANGE_SAME_PRESS_MS = textRetryDelayMs(0) + textRetryDelayMs(1) + 2_000;
+
+/**
+ * 交換し直しが拒否でない失敗で終わった後、間隔の中の呼び出しに返す種類。`elapsedMs`＝失敗してからの時間。
+ * 同じ押しの送り直し（`REEXCHANGE_SAME_PRESS_MS` 未満）は最初の失敗のまま。それより後と、時計が戻った時（負）は、
+ * 通信は直っているかもしれないので、圏外・事業者の失敗・不明を「少し待って」（rate_limited）にする。一時停止などはそのまま
+ */
+export function reexchangeWaitCode(code: AiErrorCode, elapsedMs: number): AiErrorCode {
+  if (elapsedMs >= 0 && elapsedMs < REEXCHANGE_SAME_PRESS_MS) return code;
+  return code === 'offline' || code === 'provider_error' || code === 'unknown' ? 'rate_limited' : code;
+}
+
+/**
+ * 証拠が取れない時の語。Pro+ の取引が無い＝`not_entitled`（契約が無いとして案内する）。StoreKit が使えない＝`unconfigured`（準備中の文）。
+ * 返って来ないなど確かめられない＝`unknown`（もう一度。契約が無いとは言わない）
+ */
 export function proofUnavailableCode(reason: 'no_transaction' | 'unsupported' | 'error'): AiErrorCode {
   if (reason === 'no_transaction') return 'not_entitled';
   if (reason === 'unsupported') return 'unconfigured';
