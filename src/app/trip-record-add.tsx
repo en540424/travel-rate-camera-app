@@ -20,6 +20,7 @@ import { useTripRecordAdd } from '@/hooks/use-trip-record-add';
 import { useT } from '@/i18n';
 import { deviceDecimalSeparator } from '@/i18n/device-number-format';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
+import { showCameraDeniedAlert } from '@/lib/camera-denied-alert';
 import { color, radius, shadow } from '@/theme/tokens';
 import { acceptAmountTextChange, formatNumberForInput } from '@/utils/decimal-input';
 import { amountKeyboard, formatHomeAmount, formatManualRate } from '@/utils/format';
@@ -216,7 +217,10 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
   async function takePhoto() {
     if (add.saving || saveRunningRef.current) return;
     const perm = await ImagePicker.requestCameraPermissionsAsync();
-    if (!perm.granted) return;
+    if (!perm.granted) {
+      showCameraDeniedAlert(t, perm.canAskAgain);
+      return;
+    }
     const picked = await ImagePicker.launchCameraAsync({ quality: 0.8 });
     if (picked.canceled || !picked.assets[0]) return;
     await adoptDraftPhoto(picked.assets[0].uri);

@@ -103,6 +103,9 @@ export async function getHistoryCountWithoutTrip(db: SQLiteDatabase): Promise<nu
 /** 無料版の最大保存件数（config/limits.ts の FREE_LIMITS.saves を正とする） */
 export const FREE_HISTORY_LIMIT = FREE_LIMITS.saves;
 
+/** 履歴のタブが読む行の上限（新しい順）。画面はこの数まで読んだ時だけ「切れている」と知らせる */
+export const HISTORY_LIST_LIMIT = 500;
+
 /** 履歴を新しい順で取得（`limit`件まで。表示用） */
 export async function getHistory(
   db: SQLiteDatabase,

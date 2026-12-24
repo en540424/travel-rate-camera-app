@@ -3,7 +3,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { router, useFocusEffect } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Keyboard, Linking, Modal, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, Keyboard, Modal, Platform, ScrollView, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CameraPreview } from '@/components/camera/CameraPreview';
@@ -29,6 +29,7 @@ import { FREE_LIMITS, canSaveEntry } from '@/config/limits';
 import { SHOW_PRO } from '@/config/feature-flags';
 import { translateMemoLines } from '@/lib/translation-service';
 import { runMemoTranslation } from '@/lib/memo-translation-flow';
+import { showCameraDeniedAlert } from '@/lib/camera-denied-alert';
 import { memoTranslationRequests, resolveSmartCameraWiring } from '@/lib/translation-plan-core';
 import { getSmartCameraEnabled, SMART_CAMERA_DEFAULT_ENABLED, setSmartCameraEnabled } from '@/lib/smart-camera-preferences';
 import type { MemoCandidate } from '@/lib/translation-types';
@@ -488,16 +489,10 @@ export default function CameraScreen() {
   async function handleTakeProductPhoto() {
     try {
       // 撮影前にカメラ権限を確認する（未許可のままlaunchCameraAsyncを呼ぶとSDK側で拒否され、無反応に見える）。
-      // 拒否時は設定アプリへの導線を出す（item-edit.tsxのtakePhotoと同じ確認方式）
+      // 拒否時は設定アプリへの導線を出す（item-edit.tsx・trip-record-add.tsxのtakePhotoと同じ案内）
       const perm = await ImagePicker.requestCameraPermissionsAsync();
       if (!perm.granted) {
-        Alert.alert(
-          t('home.alert.cameraDenied.title'),
-          t('home.alert.cameraDenied.body'),
-          perm.canAskAgain
-            ? [{ text: t('common.ok') }]
-            : [{ text: t('home.alert.cameraDenied.later'), style: 'cancel' }, { text: t('home.alert.cameraDenied.openSettings'), onPress: () => { void Linking.openSettings(); } }],
-        );
+        showCameraDeniedAlert(t, perm.canAskAgain);
         return;
       }
       const captured = await ImagePicker.launchCameraAsync({

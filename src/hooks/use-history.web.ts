@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { canSaveEntry } from '@/config/limits';
 import type { CurrencyCode } from '@/constants/currencies';
-import type { HistoryRow, StoredHistoryRow } from '@/db/queries/history';
+import { HISTORY_LIST_LIMIT, type HistoryRow, type StoredHistoryRow } from '@/db/queries/history';
 import { runSaveEntryFlow } from '@/hooks/use-history-core';
 import {
   buildWebHistoryRow,
@@ -84,7 +84,7 @@ export function useHistory() {
       activeTrip ? budgetTotalsForHome(rows, homeCurrencyOfTrip(activeTrip.id, tripHomes)) : sumBudgetTotals(rows),
     );
     // 初回MVPは保存上限を露出しない方針のため、表示件数はFREE_HISTORY_LIMIT（FREE_LIMITS.saves）で切らない（P0-04）。
-    const limit = 500;
+    const limit = HISTORY_LIST_LIMIT;
     setHistoryState(
       attachHomeCurrencyFromTrips(rows.slice(0, limit), tripHomes),
     );
