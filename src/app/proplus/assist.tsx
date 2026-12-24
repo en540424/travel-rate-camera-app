@@ -1,16 +1,19 @@
 /**
- * PP-09「AI に相談」（設計書 design/pp09-consult-screen-design-2026-12.md §2・§3-1〜3-6・§3-8。案を選んで保存するのは次の単位）。
+ * PP-09「AI に相談」（設計書 design/pp09-consult-screen-design-2026-12.md §2・§3-1〜3-8）。
  * - 状態・通信・同意・回数・冪等キーは `use-assistant`、何を出すかは `lib/proplus/assist-screen-core.ts`。ここは配線と描くだけ
  * - 経路の引数は `tripId` だけ。問い・用途を経路で受けない。旅行の決め方は「貼り付けて追加」と同じ
  * - 門が閉じている・権利が無い時は `/proplus` へ戻す。旅行・記録を読む部品は、その後でだけ置く（閉じた Build では何も読まない）
  * - 記録のメモは「相談する」を押した文だけを読む（打っている途中は読まない）。読み終えてから（遅ければ読み込み中のまま）`submit` へ渡す
  * - 問い・答え・送る内容を、端末に保存しない・ログに出さない・経路に入れない
+ * - 案の保存・取り消しは hook（`use-assistant`）が操作を作る。ここは `useApplyFlow` の `run` を渡すだけで、自分では流さない（離れる動きも付けない）
  */
 import { Redirect, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Keyboard, ScrollView, View } from 'react-native';
 
-import { AssistAskBox, AssistConsentBox, AssistDraftList, AssistLines, AssistOfferBox, AssistPreviewList, AssistSendBox } from '@/components/proplus/assist-parts';
+import {
+  AssistAskBox, AssistConsentBox, AssistDraftList, AssistLines, AssistOfferBox, AssistPreviewList, AssistSaveConfirm, AssistSavedBox, AssistSendBox,
+} from '@/components/proplus/assist-parts';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, joinSubParts, Notice, pp, Row } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
@@ -23,6 +26,7 @@ import { SectionCard } from '@/components/ui/SectionCard';
 import { SettingRow } from '@/components/ui/SettingRow';
 import { ASSIST_GATE_OPEN } from '@/config/assist-gate';
 import { useAllTripNames } from '@/hooks/use-all-trip-names';
+import { useApplyFlow } from '@/hooks/use-apply-flow';
 import { useAssistant } from '@/hooks/use-assistant';
 import { useDiscardGuard } from '@/hooks/use-discard-guard';
 import { useHistoryMemoSearch } from '@/hooks/use-history-memo-search';
@@ -31,12 +35,13 @@ import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { useTripHub } from '@/hooks/use-trip-hub';
-import { useAppLanguage, useT } from '@/i18n';
+import { useAppLanguage, useT, type MessageKey } from '@/i18n';
 import { REGION_FORMAT } from '@/i18n/region-format';
 import { matchRule, routeConsult } from '@/lib/proplus/ask-route-core';
 import {
-  assistOpenedKind, assistScreenGate, assistTripOf, blocksAsk, blockText, draftViews, failureView, handoffRow, leaveKeys, linkLines, localView, noteChoices,
-  noticeText, offerBlock, previewView, remainingText, sendView, startHead, startUseRows, type AssistStartUse, type AssistViewContext,
+  appliedLines, assistOpenedKind, assistScreenGate, assistTripOf, blocksAsk, blockText, draftViews, dropKeys, failureView, handoffRow, leaveKeys, linkLines,
+  localView, noteChoices, noticeText, offerBlock, previewView, remainingText, saveLabelKey, savedDestinations, sendView, startHead, startUseRows, undoneLines,
+  writeBlockText, type AssistStartUse, type AssistViewContext,
 } from '@/lib/proplus/assist-screen-core';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
 import { EDIT_WRITE_NOTICE_KEYS } from '@/lib/proplus/edit-screen-common-core';
@@ -50,8 +55,6 @@ import { formatEventTimeLocal } from '@/utils/locale-date-core';
 const KEYBOARD_BAR_ID = 'proplus-assist';
 /** 記録のメモの読み取りを待つ上限。越えたら「読み込み中」のまま端末の答えを出す */
 const HISTORY_WAIT_MS = 1500;
-/** この単位では案を保存しない（`askSave`・`confirmSave` を呼ばないので、呼ばれない） */
-const noSave = () => {};
 
 export default function AssistScreen() {
   const t = useT();
@@ -103,6 +106,7 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
   const rateLabels = useRateLabels();
   const now = useNow();
   const nowMs = now.getTime();
+  const flow = useApplyFlow();
 
   // 押した文。記録のメモの読み取りはこの文だけ
   const [asked, setAsked] = useState<{ text: string; n: number } | null>(null);
@@ -110,7 +114,7 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
   const [slow, setSlow] = useState<number | null>(null);
   const [unread, setUnread] = useState(false);
   const [capped, setCapped] = useState(false);
-  const [draft, setDraft] = useState('');
+  const [typed, setTyped] = useState('');
   const [destination, setDestination] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [consentFailed, setConsentFailed] = useState(false);
@@ -125,8 +129,8 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
   }, [hub.base, tripId, data.events, nowMs]);
   const ended = hub.base.kind === 'trip' && hub.base.trip.ended;
   const assistant = useAssistant({
-    access, loadStatus, deleteIncomplete, data, tripId, trip, tripEnded: ended, editable: access === 'full' && !saveUnknown,
-    records: [], hub, history, saving: false, save: noSave,
+    access, loadStatus, deleteIncomplete, data, tripId, trip, tripEnded: ended, editable: access === 'full' && !saveUnknown, saveUnknown,
+    records: [], hub, history, saving: flow.busy, save: flow.run,
   });
   const { stage } = assistant;
 
@@ -160,7 +164,7 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
 
   const asks = useRef(0);
   function ask() {
-    const text = draft.trim();
+    const text = typed.trim();
     if (text === '') return;
     Keyboard.dismiss();
     asks.current += 1;
@@ -173,40 +177,56 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
   const [seenRoute, setSeenRoute] = useState(localRoute);
   if (seenRoute !== localRoute) {
     setSeenRoute(localRoute);
-    if (localRoute !== null) setDraft('');
+    if (localRoute !== null) setTyped('');
   }
 
   const scroll = useRef<ScrollView>(null);
-  const place = `${stage.at}:${stage.at === 'local' ? stage.question : ''}:${assistant.consentOpen}`;
+  const place = `${stage.at}:${stage.at === 'local' ? stage.question : ''}:${assistant.consentOpen}:${assistant.saveConfirm}`;
   useEffect(() => { scroll.current?.scrollTo({ y: 0, animated: false }); }, [place]);
 
-  useDiscardGuard(assistant.needsLeaveConfirm, leaveKeys(stage.at));
+  // 案や段が替わったら、前の保存の失敗の理由を消す
+  const { clearErrors } = flow;
+  useEffect(() => { clearErrors(); }, [stage, clearErrors]);
+  // 結果が不明だった保存は、読み直しで決まる。入っていた・戻っていた時は、前の失敗の文を残さない
+  const { lost } = assistant;
+  useEffect(() => { if (!saveUnknown && !lost) clearErrors(); }, [saveUnknown, lost, clearErrors]);
+
+  // 保存の途中は、離れる確認を重ねない
+  useDiscardGuard(assistant.needsLeaveConfirm && !flow.busy, leaveKeys(stage.at));
 
   function reset() {
     assistant.reset();
     setAsked(null);
     setPending(null);
-    setDraft('');
+    setTyped('');
     setDestination(null);
     setPicking(false);
   }
-  /** 答えは残らないので、捨てる前に 1 回確かめる */
-  function another() {
-    if (!assistant.needsLeaveConfirm) {
-      reset();
-      return;
-    }
-    const keys = leaveKeys(stage.at);
+  function confirmDrop(keys: { title: MessageKey; body: MessageKey; keep: MessageKey; leave: MessageKey }, run: () => void) {
     Alert.alert(t(keys.title), t(keys.body), [
       { text: t(keys.keep), style: 'cancel' },
-      { text: t(keys.leave), style: 'destructive', onPress: reset },
+      { text: t(keys.leave), style: 'destructive', onPress: run },
     ]);
+  }
+  /** 答えは残らないので、捨てる前に 1 回確かめる */
+  function another() {
+    if (stage.at === 'matches' && assistant.canUndo) confirmDrop(dropKeys(assistant.chosenCount > 0, true), reset);
+    else if (assistant.needsLeaveConfirm) confirmDrop(leaveKeys(stage.at), reset);
+    else reset();
   }
 
   /** ほかの道を押したら、待っている質問は取り下げる */
   function leaveAsk(run: () => void) {
     setPending(null);
     run();
+  }
+
+  /** 名前の一致の後の「残りを AI に聞く」は、選びを捨てる */
+  function askRest() {
+    const run = () => leaveAsk(assistant.escalate);
+    // 送る物が無ければ、何も捨てないので確かめない
+    if (assistant.restReady() && (assistant.chosenCount > 0 || assistant.canUndo)) confirmDrop(dropKeys(assistant.chosenCount > 0, assistant.canUndo), run);
+    else run();
   }
 
   function start(use: AssistStartUse) {
@@ -227,11 +247,13 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
   const tripName = hub.base.kind === 'trip' ? hub.base.trip.name : null;
   const today = hub.plus.kind === 'ready' ? hub.plus.today?.date ?? null : null;
   const { categories } = hub;
+  // 案と保存の結果は、hook が見ているデータで描く（書いている間は、押した時の物）
+  const shown = assistant.data;
   const view = useMemo<AssistViewContext>(() => ({
-    data, tripId, activeTripId, t, language, deviceTz, nowMs, rateLabels, names: { status: names.status, trips: names.trips },
+    data: shown, tripId, activeTripId, t, language, deviceTz, nowMs, rateLabels, names: { status: names.status, trips: names.trips },
     timeOf: (e: Parameters<typeof formatEventTimeLocal>[0]) => formatEventTimeLocal(e, t, REGION_FORMAT.clock, language),
     tripName, today, hubRate, categories,
-  }), [data, tripId, activeTripId, t, language, deviceTz, nowMs, rateLabels, names.status, names.trips, tripName, today, hubRate, categories]);
+  }), [shown, tripId, activeTripId, t, language, deviceTz, nowMs, rateLabels, names.status, names.trips, tripName, today, hubRate, categories]);
   // 打つたびには作り直さない
   const answerView = useMemo(
     () => (stage.at === 'local' && stage.route.kind === 'local' ? localView(view, stage.question, stage.route.answer, unread) : null),
@@ -260,9 +282,43 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
   // 質問の欄のある段は、欄の近くに出す
   const askShown = !assistant.consentOpen && (stage.at === 'start' || stage.at === 'local');
   const askBox = (label: string) => (
-    <AssistAskBox label={label} value={draft} onChange={setDraft} onAsk={ask} busy={pending !== null} blank={draft.trim() === ''} keyboardBarId={KEYBOARD_BAR_ID} />
+    <AssistAskBox label={label} value={typed} onChange={setTyped} onAsk={ask} busy={pending !== null} blank={typed.trim() === ''} keyboardBarId={KEYBOARD_BAR_ID} />
   );
-  const again = <GhostButton title={t('proplus.assist.another')} tone="primary" onPress={another} />;
+  const again = <GhostButton title={t('proplus.assist.another')} tone="primary" onPress={another} disabled={flow.busy} />;
+  // 保存の結果が不明の間は、知らせは画面の上の 1 つだけ
+  const saveErrors = saveUnknown ? null : flow.errors.map((e) => (
+    <Notice key={e} tone="danger">{assistant.undoing && e === t('proplus.error.saveFailed') ? t('proplus.assist.undo.failed') : e}</Notice>
+  ));
+  // 書いている間・結果が不明の間は、入ったとも戻ったとも言わない
+  const unsettled = saveUnknown || flow.busy;
+
+  /** 案の一覧と、その下の保存の道（答え・名前の一致で同じ） */
+  function proposals() {
+    const rows = assistant.drafts;
+    const views = draftViews(view, rows, unsettled);
+    const selectable = views.some((v) => v.selectable);
+    const reason = selectable || assistant.savedCount > 0 ? writeBlockText(assistant.writeBlock, t) : null;
+    const { listed, undone } = assistant;
+    return (
+      <>
+        {!unsettled && (
+          <AssistSavedBox
+            added={listed === null ? [] : appliedLines(view, listed)}
+            canUndo={assistant.canUndo}
+            destinations={savedDestinations(rows, tripId, t)}
+            undone={undone === null ? [] : undoneLines(view, undone)}
+            onUndo={() => { clearErrors(); assistant.undo(); }}
+          />
+        )}
+        {saveErrors}
+        <AssistDraftList drafts={views} onToggle={(key) => { clearErrors(); assistant.toggle(key); }} />
+        {reason !== null && <Notice tone="danger">{reason}</Notice>}
+        {selectable && (
+          <PrimaryButton title={t('proplus.assist.save.review', { count: assistant.chosenCount })} onPress={() => { clearErrors(); assistant.askSave(); }} disabled={!assistant.canAsk} />
+        )}
+      </>
+    );
+  }
 
   function body() {
     if (assistant.consentOpen) {
@@ -272,6 +328,25 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
           onAgree={() => { void assistant.agree().then((ok) => setConsentFailed(!ok)); }}
           onDecline={() => { setConsentFailed(false); assistant.closeConsent(); }}
         />
+      );
+    }
+    if (assistant.saveConfirm) {
+      const rows = assistant.drafts.filter((r) => r.draft.selected && r.savable && !r.saved);
+      return (
+        <>
+          {openedBanner === null && tripId !== activeTripId && tripName !== null && <Notice>{t('proplus.openedTrip.other', { name: tripName })}</Notice>}
+          {saveErrors}
+          <AssistSaveConfirm
+            drafts={draftViews(view, rows, unsettled)}
+            saveLabel={t(saveLabelKey(rows))}
+            canSave={assistant.canSave}
+            busy={flow.busy}
+            keyboardBarId={KEYBOARD_BAR_ID}
+            onEdit={(key, patch) => { clearErrors(); assistant.edit(key, patch); }}
+            onSave={assistant.confirmSave}
+            onBack={() => { clearErrors(); assistant.cancelSave(); }}
+          />
+        </>
       );
     }
     switch (stage.at) {
@@ -357,8 +432,8 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
         return (
           <>
             <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.assist.matches.heading')}</ThemedText>
-            <AssistDraftList drafts={draftViews(view, assistant.drafts.map((r) => r.draft))} />
-            <AssistOfferBox button={t('proplus.assist.matches.rest')} untouched={untouched} reason={reason} disabled={offerDisabled} onPress={() => leaveAsk(assistant.escalate)} />
+            {proposals()}
+            <AssistOfferBox button={t('proplus.assist.matches.rest')} untouched={untouched} reason={reason} disabled={offerDisabled || flow.busy} onPress={askRest} />
             {again}
           </>
         );
@@ -412,7 +487,7 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
                 <SectionCard><AssistLines lines={links} /></SectionCard>
               </>
             )}
-            <AssistDraftList drafts={draftViews(view, assistant.drafts.map((r) => r.draft))} />
+            {proposals()}
             {stage.discarded > 0 && <ThemedText style={pp.muted}>{t('proplus.assist.answer.discarded', { count: stage.discarded })}</ThemedText>}
             <ThemedText style={pp.muted}>{t('proplus.assist.answer.mayBeWrong')}</ThemedText>
             {again}

@@ -236,7 +236,9 @@ for (const [use, startArgs, probe] of CASES) {
     await w.do((a) => a.undo());
     assert.deepEqual(probe(w.args.data), before);
     assert.deepEqual([w.view().savedCount, w.view().canUndo, w.view().undone.undone, w.view().saveConfirm], [0, false, 1, false], '取り消しで確認は開き直さない');
-    // 取り消した後は、また保存できる
+    // 保存した案の選びは外れている。取り消した後は、選び直せばまた保存できる
+    assert.deepEqual([w.view().drafts[0].draft.selected, w.view().canSave], [false, false]);
+    await w.do((a) => a.toggle(row.draft.key));
     assert.equal(w.view().canSave, true);
     w.state.nowMs += 1000;
     await w.do((a) => a.askSave());
@@ -618,7 +620,9 @@ test('保存：相手が変わった案は保存できない。保存の途中�
   await w.do((a) => a.askSave());
   w.args.data = { ...w.args.data, events: w.args.data.events.map((e) => ({ ...e, updatedAt: '2026-12-01T00:00:00.000Z' })) };
   await w.do((a) => a.confirmSave());
-  assert.deepEqual([w.view().canSave, w.view().saveConfirm, w.runs.length], [false, false, 0]);
+  // 単位 B：確認の画面は開いたままにして、行のエラーを見せる（直すための画面なので、エラーでは閉じない）。追加は押せず、書かない
+  assert.deepEqual([w.view().canSave, w.view().saveConfirm, w.runs.length], [false, true, 0]);
+  assert.deepEqual(w.view().drafts[0].check.errors, [t('proplus.assist.error.changed')]);
 });
 
 test('取り消し：端末に書けなければ「取り消した」と出さない。次の答えには前の結果を出さない', async () => {
@@ -788,7 +792,8 @@ test('保存：押した後、書く前に書けない状態になったら書�
   const before = w.args.data;
   w.env.deferSave[0]();
   assert.equal(w.args.data, before);
-  assert.deepEqual([w.runs[0].ok, w.runs[0].errors], [false, [t('proplus.error.readOnly')]]);
+  // 権利が在って書けないのは、保存の結果が不明の時。「契約が有効でない」と言わない
+  assert.deepEqual([w.runs[0].ok, w.runs[0].errors], [false, [t('proplus.notes.saveUnknown')]]);
   w.args.editable = true;
   await w.settle();
   assert.deepEqual([w.view().canSave, w.view().saveConfirm], [true, false], '確認は閉じたまま');
@@ -920,4 +925,180 @@ test('中3：保存の結果が不明の間に送っても、案は捨てない�
   await ro.do((a) => a.start('packing_missing'));
   assert.equal(ro.view().offered, false);
   assert.equal(ro.view().stage.at, 'start');
+});
+
+// ─── 単位 B：直す・書けない理由・保存の途中・取り消しの直前の確かめ ──────────────
+
+const addDraft = (key, o = {}) => ({ key, selected: true, reason: '', change: { kind: 'add_item', title: '傘', category: null }, ...o });
+const noteDraft = { key: 'ai:1', selected: true, reason: '', change: { kind: 'add_note', fromNoteId: 'n1', title: '題', body: '本文' } };
+const moveDraft = {
+  key: 'ai:2', selected: true, reason: '',
+  change: { kind: 'move_event', eventId: 'e1', before: { startsLocal: 'a', endsLocal: null }, after: { startsLocal: 'b', endsLocal: null }, baseUpdatedAt: AT },
+};
+const editing = (drafts, saveConfirm = true) => ({ ...real.Flow.ASSIST_FLOW_START, saveConfirm, stage: { at: 'answer', drafts } });
+
+test('editDraft：確認が開いている時の、選んだ未保存の持ち物とメモの欄だけ。key と選びは変えない', () => {
+  const { editDraft } = real.Flow;
+  const s = editing([addDraft('ai:0'), noteDraft, moveDraft, addDraft('ai:3', { selected: false })]);
+  const item = editDraft(s, 'ai:0', { title: '', category: '', body: '混ぜない' }).stage.drafts[0];
+  assert.deepEqual(item, { key: 'ai:0', selected: true, reason: '', change: { kind: 'add_item', title: '', category: null } });
+  assert.equal(editDraft(s, 'ai:0', { category: 'clothes' }).stage.drafts[0].change.category, 'clothes');
+  assert.equal(editDraft(s, 'ai:0', { category: 'clothes' }).stage.drafts[0].change.title, '傘');
+  const note = editDraft(s, 'ai:1', { body: '直した', category: 'clothes' }).stage.drafts[1];
+  assert.deepEqual(note.change, { kind: 'add_note', fromNoteId: 'n1', title: '題', body: '直した' });
+  assert.equal(editDraft(s, 'ai:2', { title: 'x' }), s, '予定の案は直せない');
+  assert.equal(editDraft(s, 'ai:3', { title: 'x' }), s, '選んでいない案は直せない');
+  assert.equal(editDraft(s, 'ai:9', { title: 'x' }), s);
+  assert.equal(editDraft(s, 'ai:0', { title: 'x' }, new Set(['ai:0'])), s, '保存した案は直せない');
+  const closed = editing([addDraft('ai:0')], false);
+  assert.equal(editDraft(closed, 'ai:0', { title: 'x' }), closed, '確認の外では直せない');
+});
+
+test('書けない理由は、権利・読めない・旅行が無い・保存の結果が不明の順に 1 つ', () => {
+  const { assistWriteBlock } = real.Flow;
+  const ok = { access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, tripGone: false, saveUnknown: false, tripReady: true };
+  assert.equal(assistWriteBlock(ok), null);
+  const all = { ...ok, access: 'read_only', loadStatus: { status: 'blocked', reason: 'read_error' }, tripGone: true, saveUnknown: true, tripReady: false };
+  assert.equal(assistWriteBlock(all), 'entitlement');
+  assert.equal(assistWriteBlock({ ...all, access: 'full' }), 'unreadable');
+  assert.equal(assistWriteBlock({ ...ok, loadStatus: { status: 'loading' } }), 'unreadable');
+  assert.equal(assistWriteBlock({ ...ok, deleteIncomplete: true }), 'unreadable');
+  assert.equal(assistWriteBlock({ ...ok, tripGone: true, saveUnknown: true }), 'tripGone');
+  assert.equal(assistWriteBlock({ ...ok, saveUnknown: true, tripReady: false }), 'saveUnknown');
+  assert.equal(assistWriteBlock({ ...ok, tripReady: false }), 'unreadable');
+});
+
+test('保存の確認で直した内容が保存される。題を空にしても確認は残り、直せば追加できる', async () => {
+  const w = await answered();
+  const key = w.view().drafts[0].draft.key;
+  await w.do((a) => a.toggle(key));
+  await w.do((a) => a.askSave());
+  await w.do((a) => a.edit(key, { title: '' }));
+  assert.deepEqual([w.view().saveConfirm, w.view().canSave, w.view().drafts[0].check.errors.length > 0], [true, false, true]);
+  await w.do((a) => a.confirmSave());
+  assert.equal(w.runs.length, 0, 'エラーが在ると書かない');
+  await w.do((a) => a.cancelSave());
+  await w.do((a) => a.askSave());
+  assert.equal(w.view().saveConfirm, true, 'エラーのままでも開き直して直せる');
+  await w.do((a) => a.edit(key, { title: '直した題' }));
+  w.state.nowMs += 1000;
+  await w.do((a) => { a.edit(key, { title: '直した題 2' }); a.confirmSave(); });
+  assert.equal(w.args.data.listItems.at(-1).title, '直した題 2', '描き直す前に押しても、今の内容を保存する');
+});
+
+test('答えが替わった後の、前の描画からの直しは捨てる', async () => {
+  const w = await answered();
+  const key = w.view().drafts[0].draft.key;
+  await w.do((a) => a.toggle(key));
+  await w.do((a) => a.askSave());
+  const old = w.view().edit;
+  await w.do((a) => a.start('packing_missing'));
+  await w.do((a) => a.send());
+  await w.do((a) => a.toggle(key));
+  await w.do((a) => a.askSave());
+  const before = w.view().drafts[0].draft.change.title;
+  await w.do(() => old(key, { title: '前の答えの直し' }));
+  assert.equal(w.view().drafts[0].draft.change.title, before);
+});
+
+test('保存の途中は、案も段も動かさない。書く時に「内容が変わりました」にならない', async () => {
+  const w = await answered();
+  const key = w.view().drafts[0].draft.key;
+  await w.do((a) => a.toggle(key));
+  await w.do((a) => a.askSave());
+  w.env.deferSave = [];
+  await w.do((a) => a.confirmSave());
+  w.args.saving = true;
+  await w.settle();
+  const { stage } = w.view();
+  for (const act of [(a) => a.toggle(key), (a) => a.edit(key, { title: 'x' }), (a) => a.cancelSave(), (a) => a.reset(), (a) => a.start('packing_missing'), (a) => a.undo()]) {
+    w.state.nowMs += 1000;
+    await w.do(act);
+  }
+  assert.equal(w.view().stage, stage);
+  assert.equal(w.view().saveConfirm, true);
+  w.env.deferSave[0]();
+  assert.deepEqual([w.runs.length, w.runs[0].ok, w.env.deferSave.length], [1, true, 1]);
+});
+
+for (const [name, change, key] of [
+  ['権利が切れた', (w) => { w.args.access = 'read_only'; }, 'proplus.error.readOnly'],
+  ['読み込めない', (w) => { w.args.loadStatus = { status: 'blocked', reason: 'read_error' }; }, 'proplus.ask.unreadable'],
+  ['旅行が消えた', (w) => { w.deleted.ids = new Set([1]); }, 'proplus.error.tripGone'],
+  ['保存の結果が不明', (w) => { w.args.editable = false; }, 'proplus.notes.saveUnknown'],
+  ['旅行が替わった', (w) => { w.args.tripId = 2; }, 'proplus.assist.error.changed'],
+]) {
+  test(`保存の途中に${name}：書かず、その理由を言う（追加・取り消し）`, async () => {
+    for (const undoing of [false, true]) {
+      const w = await answered();
+      const draft = w.view().drafts[0].draft.key;
+      await w.do((a) => a.toggle(draft));
+      await w.do((a) => a.askSave());
+      if (undoing) {
+        await w.do((a) => a.confirmSave());
+        w.state.nowMs += 1000;
+        w.env.deferSave = [];
+        await w.do((a) => a.undo());
+      } else {
+        w.env.deferSave = [];
+        await w.do((a) => a.confirmSave());
+      }
+      change(w);
+      await w.settle();
+      const before = w.args.data;
+      w.env.deferSave[0]();
+      assert.equal(w.args.data, before, String(undoing));
+      assert.deepEqual(w.runs.at(-1).errors, [t(key)], String(undoing));
+    }
+  });
+}
+
+test('保存の途中に答えが届き直すことは無い。書けない間は取り消せず、押しても流さない', async () => {
+  const w = await answered();
+  await w.save(w.view().drafts[0].draft.key);
+  w.args.editable = false;
+  await w.settle();
+  assert.deepEqual([w.view().canUndo, w.view().writeBlock, w.view().canAsk], [false, 'saveUnknown', false]);
+  w.state.nowMs += 1000;
+  await w.do((a) => a.undo());
+  assert.equal(w.runs.length, 1);
+});
+
+test('終了した旅行でも、ほかの Pro+ の画面と同じく保存できる（断りの文は出ない）', async () => {
+  const w = world({ consented: true });
+  w.args.tripEnded = true;
+  await w.do((a) => a.start('packing_missing'));
+  await w.do((a) => a.send());
+  await w.save(w.view().drafts[0].draft.key);
+  assert.deepEqual([w.view().writeBlock, w.runs[0].ok, w.view().savedCount], [null, true, 1]);
+});
+
+test('保存していない選びが在る間は、離れる前に確かめる（名前の一致も）。保存した後の一致は確かめない', async () => {
+  const w = world({ consented: true });
+  await w.do((a) => a.start('place_link'));
+  assert.equal(w.view().needsLeaveConfirm, false);
+  const key = w.view().drafts[0].draft.key;
+  await w.do((a) => a.toggle(key));
+  assert.equal(w.view().needsLeaveConfirm, true);
+  await w.do((a) => a.askSave());
+  await w.do((a) => a.confirmSave());
+  assert.equal(w.view().needsLeaveConfirm, false);
+  assert.equal(w.view().drafts[0].draft.selected, false, '保存した案の選びは外す');
+  await w.do((a) => a.toggle(key));
+  assert.equal(w.view().drafts[0].draft.selected, false, '保存した案は選び直せない');
+});
+
+test('別の案の確認を開いたまま取り消したら、確認を閉じる（戻った案を足した一覧で開き直さない）', async () => {
+  const w = await twoRows();
+  const [first, second] = w.view().drafts.map((r) => r.draft.key);
+  await w.do((a) => a.toggle(first));
+  await w.do((a) => a.askSave());
+  await w.do((a) => a.confirmSave());
+  assert.equal(w.view().savedCount, 1);
+  await w.do((a) => a.toggle(second));
+  await w.do((a) => a.askSave());
+  assert.equal(w.view().saveConfirm, true);
+  w.state.nowMs += 1000;
+  await w.do((a) => a.undo());
+  assert.deepEqual([w.view().savedCount, w.view().saveConfirm], [0, false]);
 });

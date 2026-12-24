@@ -17,6 +17,7 @@ import type { ConversionDirection, CurrencyCode } from '@/constants/currencies';
 import { CURRENCIES } from '@/constants/currencies';
 import { FREE_LIMITS, canSaveEntry } from '@/config/limits';
 import { useHistory } from '@/hooks/use-history';
+import { useDiscardUnsavedPhoto } from '@/hooks/use-discard-unsaved-photo';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useRates } from '@/hooks/use-rates';
 import { useTrips } from '@/hooks/use-trips';
@@ -64,6 +65,7 @@ export default function ConverterScreen() {
   const { rates } = useRates();
   const { setPendingCameraAmount } = useSettingsStore();
   const { totalCount, addEntry } = useHistory();
+  const discardUnsavedPhoto = useDiscardUnsavedPhoto();
   // 保存処理中（連打防止）。refで即時に弾き、stateでボタンを止める
   const [isSaving, setIsSaving] = useState(false);
   const savingRef = useRef(false);
@@ -171,9 +173,13 @@ export default function ConverterScreen() {
       const saveOutcome = await addEntry(v.currency, v.foreignAmount, v.jpyAmount, v.rate, undefined, savedUri, saveAsPurchased, undefined, resolved.basis.home, v.provenance);
       if (saveOutcome.blocked) {
         setShowSaveLimitSheet(true);
+        await discardUnsavedPhoto(savedUri); // 保存されなかった写しは残さない（H-X66）
         return; // 入力値を保持したまま終了
       }
-      if (saveOutcome.busy) return; // 別の保存が進行中。成功扱いにしない
+      if (saveOutcome.busy) {
+        await discardUnsavedPhoto(savedUri);
+        return; // 別の保存が進行中。成功扱いにしない
+      }
     } catch (e) {
       console.warn('[converter save error]', e);
       Alert.alert(
@@ -182,6 +188,7 @@ export default function ConverterScreen() {
         pickSaveFailureMessage(e, t('converter.alert.saveFailed.body'), t('homeCurrency.saveBlocked')),
         [{ text: t('common.ok') }],
       );
+      await discardUnsavedPhoto(savedUri); // 記録が入っていれば消さない（中で確かめる）
       return; // 入力値を保持したまま終了
     }
     if (Platform.OS !== 'web') {

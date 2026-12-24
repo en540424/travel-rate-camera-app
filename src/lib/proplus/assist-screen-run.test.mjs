@@ -17,11 +17,17 @@ for (const spec of [
   '@/lib/proplus/assist-context-core', '@/lib/proplus/assist-flow-core', '@/lib/proplus/assist-read-core', '@/lib/proplus/assist-screen-core',
   '@/lib/proplus/opened-trip-core', '@/lib/proplus/proplus-store-core', '@/lib/proplus/screen-flow-core', '@/lib/proplus/search-screen-core',
   '@/lib/proplus/trip-hub-core', '@/lib/proplus/edit-screen-common-core', '@/utils/locale-date-core', '@/lib/proplus/schedule-nav-core',
+  '@/config/proplus-limits',
 ]) {
   REAL[spec] = await import(new URL(`../../${spec.slice(2)}.ts`, import.meta.url));
 }
 const { EMPTY_PROPLUS_STATE_V2 } = await import('./proplus-v2-core.ts');
 const REAL_EVENTS = await import('./trip-events-core.ts');
+const { clock } = await import('./proplus-v2-fixtures.mjs');
+const Engine = await import('./proplus-engine-core.ts');
+const { readSource, stripComments } = await import('./proplus-static-sources.mjs');
+const StorageCore = await import('./proplus-storage-core.ts');
+const { createFakeEnv } = await import('./proplus-fake-io.mjs');
 const Mock = await import('../ai/ai-gateway-mock.ts');
 const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
 const { createTranslator } = await import('../../i18n/i18n-core.ts');
@@ -45,13 +51,69 @@ const TRIP_ROW = {
   auto_rate_home: null, auto_rate_date: null, auto_rate_provider: null, auto_rate_fetched_at: null,
 };
 
-async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 'ok' }, activeTripId = 7, data = DATA(), params = {}, consented = false, search = null, names = NAMES, saveUnknown = false, tripFails = false, tripGate = null } = {}) {
-  const log = { press: new Map(), inputs: new Map(), views: 0, pushes: [], redirects: [], reads: [], opened: 0, searches: [], sent: [], quota: 0, guard: null, alerts: [] };
-  const env = { consented, saveFails: false, ask: null, quota: null, expanded: new Map() };
+async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 'ok' }, activeTripId = 7, data = DATA(), params = {}, consented = false, search = null, names = NAMES, saveUnknown = false, tripFails = false, tripGate = null, engine: useEngine = false, tripRow = {}, answer = null } = {}) {
+  const log = { press: new Map(), inputs: new Map(), views: 0, pushes: [], redirects: [], reads: [], opened: 0, searches: [], sent: [], quota: 0, guard: null, alerts: [], writes: [], refused: [] };
+  const env = { consented, saveFails: false, ask: null, quota: null, expanded: new Map(), hold: null, outcome: 'ok' };
+  // 書き換えて描き直せる偽の store（本物の `apply` と同じく、失敗なら元のまま・結果が不明なら `saveUnknown`）
+  const store = { data, access, loadStatus, saveUnknown, activeTrip: null, focus: 0, deleted: NONE, version: 0, listeners: new Set() };
+  const subscribe = (run) => { store.listeners.add(run); return () => store.listeners.delete(run); };
+  const useStore = () => { React.useSyncExternalStore(subscribe, () => store.version); return store; };
+  const change = (patch) => { Object.assign(store, patch); store.version += 1; store.listeners.forEach((run) => run()); };
+  const time = clock();
+  // `engine: true`：本物の engine（ファイルだけ偽物）。書き込みの失敗・結果が不明・書いている途中は、こちらで流す
+  let real = null;
+  if (useEngine) {
+    const fake = createFakeEnv();
+    const layout = StorageCore.makeNativeLayout('file:///doc/');
+    fake.put(layout.v2.main, JSON.stringify(data));
+    let ms = Date.parse('2026-12-28T06:00:00.000Z');
+    let made = 0;
+    const io = { ...fake.io, writeText: async (p, x) => {
+      if (env.holdWrite) await env.holdWrite;
+      // 書き込みの失敗。`unknown` は、その後の読み取りもできない（結果が分からない）
+      if (env.failWrite && env.failWrite !== 'landed') { const unknown = env.failWrite === 'unknown'; env.failWrite = false; if (unknown) for (const f of [layout.v2.main, layout.v2.tmp]) fake.ctl.failRead.add(f); throw new Error('EIO'); }
+      return fake.io.writeText(p, x);
+    },
+    // `landed`＝書き込みは届くが、結果が分からない（本体へ移す所で落ちる。読み直すと新しい方が読める）
+    move: async (a, b) => {
+      if (env.failWrite === 'landed' && b === layout.v2.main) { env.failWrite = false; fake.ctl.failRead.add(layout.v2.tmp); throw new Error('EIO'); }
+      return fake.io.move(a, b);
+    } };
+    const engine = Engine.createProPlusEngine({
+      io, kv: fake.kv, layout, attachmentsEnabled: true, now: () => new Date((ms += 1000)), newId: () => `new-${(made += 1)}`, getT: () => t, hooks: {},
+    });
+    await engine.load();
+    engine.setAccess(access);
+    const mirror = () => { const e = engine.getState(); change({ data: e.data, loadStatus: e.loadStatus, saveUnknown: e.saveUnknown }); };
+    mirror();
+    engine.subscribe(mirror);
+    real = { engine, fake, layout };
+  }
+  const apply = async (op) => {
+    if (real) { const r = await real.engine.apply(op); log.writes.push(r); return r; }
+    if (env.hold) await env.hold;
+    // 本物の `apply`（proplus-engine-core の gate）と同じ入口の断り。画面が外れた後でも、ここは今の状態を見る
+    if (store.saveUnknown || store.loadStatus.status === 'blocked') { log.refused.push(t('proplus.error.notLoaded')); return { ok: false, errors: [t('proplus.error.notLoaded')] }; }
+    if (store.access !== 'full') { log.refused.push(t('proplus.error.readOnly')); return { ok: false, errors: [t('proplus.error.readOnly')] }; }
+    const r = op(store.data, { ...time, t });
+    log.writes.push(r);
+    if (!r.ok) return r;
+    if (env.outcome === 'unknown') { change({ saveUnknown: true }); return { ok: false, errors: [t('proplus.error.saveFailed')] }; }
+    if (env.outcome === 'failed') return { ok: false, errors: [t('proplus.error.saveFailed')] };
+    change({ data: r.state });
+    return r;
+  };
   const mock = Mock.createMockGateway({});
   const gateway = {
     async getQuota() { log.quota += 1; return env.quota ? env.quota(mock) : mock.getQuota(); },
-    async askAssistant(req, key) { log.sent.push({ req, key }); return env.ask ? env.ask(req, key, mock) : mock.askAssistant(req, key); },
+    async askAssistant(req, key) {
+      log.sent.push({ req, key });
+      if (answer !== null) {
+        const r = await mock.askAssistant(req, key);
+        const blank = { ref: 0, ref2: 0, title: '', date: '', start: '', end: '', category: '', text: '', reason: '' };
+        return { ...r, body: { ...r.body, refs: [], proposals: answer.map((x) => ({ ...blank, ...x })) } };
+      }
+      return env.ask ? env.ask(req, key, mock) : mock.askAssistant(req, key); },
   };
   const press = (name, fn, disabled) => log.press.set(name, disabled || !fn ? null : fn);
   const button = ({ title, onPress, disabled }) => { press(title, onPress, disabled); return h('button', null, title); };
@@ -65,26 +127,28 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
     Notice: host('notice'),
     LinkRow: ({ title, sub, onPress }) => { press(title, onPress); return h('row', null, `${title}|${sub}`); },
     Row: ({ title, onPress }) => { press(title, onPress); return h('row', null, title); },
+    Chip: ({ label, accessibilityLabel, selected, onPress }) => { press(accessibilityLabel ?? label, onPress); return h('chip', null, selected ? `[*${label}]` : `[${label}]`); },
     joinSubParts: (parts) => parts.filter(Boolean).join(' · '),
   };
   const shared = load('hooks/use-trip-hub-shared.ts', {
     ...REAL,
-    'expo-router': { useFocusEffect: (run) => React.useEffect(() => run(), [run]) },
+    // `store.focus` を進めると、画面に戻った時と同じく読み直す
+    'expo-router': { useFocusEffect: (run) => { const { focus } = useStore(); React.useEffect(() => run(), [run, focus]); } },
     '@/config/feature-flags': { SHOW_PRO: true },
     '@/config/limits': { isTripReadOnly: () => false },
     '@/hooks/use-now': { useNow: () => NOW },
-    '@/hooks/use-proplus': { useProPlusAccess: () => access },
+    '@/hooks/use-proplus': { useProPlusAccess: () => useStore().access },
     '@/hooks/use-purchases': { useIsPro: () => true },
     '@/hooks/use-trip-reader': { useTripReader: () => ({ readAllTrips: ALL_TRIPS }) },
     '@/lib/proplus/device-services': { deviceTimeZone: () => 'Asia/Tokyo' },
-    '@/stores/deleted-trips-store': { useDeletedTripsStore: (sel) => sel({ ids: NONE }) },
+    '@/stores/deleted-trips-store': { useDeletedTripsStore: (sel) => sel({ ids: useStore().deleted }) },
     '@/stores/fx-store': { useStaleConfirmed: () => false },
-    '@/stores/proplus-store': { useProPlusStore: (sel) => sel({ data, loadStatus, deleteIncomplete: false, saveUnknown: false }) },
-    '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip }) },
+    '@/stores/proplus-store': { useProPlusStore: (sel) => sel({ ...useStore(), deleteIncomplete: false, saveUnknown: false }) },
+    '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: useStore().activeTrip }) },
   });
-  const activeTrip = activeTripId === null ? null : { id: activeTripId, name: 'パリの旅', archived_at: null };
+  store.activeTrip = activeTripId === null ? null : { id: activeTripId, name: 'パリの旅', archived_at: null };
   const readers = {
-    readTrip: async (id) => { log.reads.push(id); if (tripFails) throw new Error('x'); if (tripGate) await tripGate; return id === 7 ? TRIP_ROW : id === 9 ? { ...TRIP_ROW, id: 9, name: 'ローマの旅' } : null; },
+    readTrip: async (id) => { log.reads.push(id); if (tripFails || env.rowFails) throw new Error('x'); if (tripGate) await tripGate; return id === 7 ? { ...TRIP_ROW, ...tripRow } : id === 9 ? { ...TRIP_ROW, id: 9, name: 'ローマの旅' } : null; },
     readTotals: async () => ({ purchasedCount: 1, candidateCount: 0, purchasedTotalJpy: 3000, candidateTotalJpy: 0 }),
     readCategoryTotals: async () => null,
   };
@@ -112,7 +176,18 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
     },
     '@/lib/ai/ai-gateway-client': { getAiGateway: () => gateway },
     '@/lib/proplus/ask-count-storage': { recordAskCount: async () => {} },
-    '@/stores/deleted-trips-store': { useDeletedTripsStore: (sel) => sel({ ids: NONE }) },
+    '@/stores/deleted-trips-store': { useDeletedTripsStore: (sel) => sel({ ids: useStore().deleted }) },
+  });
+  const applyFlow = load('hooks/use-apply-flow.ts', {
+    ...REAL,
+    'expo-router': {
+      router: { back: () => log.pushes.push('back'), replace: (x) => log.pushes.push(x) },
+      useFocusEffect: (run) => React.useEffect(() => run(), [run]),
+      useNavigation: () => NAVIGATION,
+    },
+    '@/hooks/use-trip-reader': { useTripReader: () => ({ readAllTrips: TRIPS }) },
+    '@/i18n': i18n,
+    '@/stores/proplus-store': { useProPlusStore: (sel) => sel({ apply }) },
   });
   const parts = load('components/proplus/assist-parts.tsx', {
     ...REAL,
@@ -147,26 +222,37 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
     '@/components/ui/SettingRow': { SettingRow: ({ label, onPress, expanded }) => { press(label, onPress); env.expanded.set(label, expanded); return h('row', null, label); } },
     '@/config/assist-gate': gate,
     '@/hooks/use-all-trip-names': { useAllTripNames: () => names },
+    '@/hooks/use-apply-flow': applyFlow,
     '@/hooks/use-assistant': assistantHook,
     '@/hooks/use-discard-guard': { useDiscardGuard: (active, keys) => { log.guard = { active, keys }; } },
     '@/hooks/use-history-memo-search': searchHook,
     '@/hooks/use-now': { useNow: () => NOW },
-    '@/hooks/use-opened-trip': { useOpenedTrip: (route) => { log.opened += 1; const c = REAL['@/lib/proplus/opened-trip-core']; return route.kind === 'id' && route.id !== 7 ? { status: 'ready', trip: { id: route.id, name: 'ローマの旅', ended: false, started_at: null, ended_at: null } } : c.OPENED_TRIP_IDLE; } },
-    '@/hooks/use-proplus': { useProPlusAccess: () => access, useProPlusData: () => ({ data, loadStatus, deleteIncomplete: false, saveUnknown }) },
+    '@/hooks/use-opened-trip': { useOpenedTrip: (route) => { log.opened += 1; const c = REAL['@/lib/proplus/opened-trip-core']; return route.kind === 'id' && (route.id !== 7 || activeTripId !== 7) ? { status: 'ready', trip: { id: route.id, name: route.id === 7 ? 'パリの旅' : 'ローマの旅', ended: false, started_at: null, ended_at: null } } : c.OPENED_TRIP_IDLE; } },
+    '@/hooks/use-proplus': {
+      useProPlusAccess: () => useStore().access,
+      useProPlusData: () => { const x = useStore(); return { data: x.data, loadStatus: x.loadStatus, deleteIncomplete: false, saveUnknown: x.saveUnknown }; },
+    },
     // 本物はメモ化している（同じ物を返す）
     '@/hooks/use-rate-labels': { useRateLabels: () => RATE_LABELS },
     '@/hooks/use-trip-hub': { useTripHub: (id, options) => shared.useTripHubFrom(readers, id, options) },
     '@/i18n': i18n,
     '@/i18n/region-format': { REGION_FORMAT: { clock: '24h' } },
     '@/lib/proplus/device-services': { deviceTimeZone: () => 'Asia/Tokyo' },
-    '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip }) },
+    '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: useStore().activeTrip }) },
     '@/theme/tokens': { spacing: {} },
   }).default;
   const app = await render(h(screen));
   await flush();
   const shown = () => app.text();
   return {
-    log, env,
+    log, env, store, real,
+    /** 押せる物を、今描かれている物だけにする（前の描画の押す口を残さない） */
+    fresh: async () => { log.press.clear(); log.inputs.clear(); await app.rerender(h(screen)); await flush(); },
+    /** 利用者の別の操作（engine を通して書く） */
+    edit: async (next) => { await app.act(async () => { const r = await real.engine.apply((st) => ({ ok: true, state: next(st), value: null })); assert.equal(r.ok, true, JSON.stringify(r)); }); await flush(); },
+    reload: async () => { await app.act(async () => { await real.engine.load(); }); await flush(); },
+    change: async (patch) => { await app.act(() => change(patch)); await flush(); },
+    unmount: () => app.unmount(),
     text: shown,
     has: (part) => shown().includes(part),
     rerender: async () => { await app.rerender(h(screen)); await flush(); },
@@ -186,6 +272,8 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
 const RATE_LABELS = { noConversion: '変換なし', rateUnset: 'レート未設定' };
 const NONE = new Set();
 const ALL_TRIPS = async () => [];
+const TRIPS = async () => [{ id: 7 }, { id: 9 }];
+const NAVIGATION = { isFocused: () => true, getState: () => ({ index: 1 }) };
 const NAMES = { status: 'ready', trips: [{ id: 7, name: 'パリの旅', ended: false }] };
 
 const ASK = 'proplus.assist.ask.button';
@@ -685,4 +773,631 @@ test('本当に停止中の時は「AI に聞く」を押せず、理由を出�
   await ask(s, '次の予定は？');
   assert.equal(s.canTap(t('proplus.assist.offer.button')), false, s.text());
   assert.ok(s.has(t('proplus.ask.blocked.unavailable')), s.text());
+});
+
+// ─── 単位 B：選ぶ・直す・保存する・取り消す ──────────────────────────────────
+const SELECT = t('proplus.assist.draft.select');
+const SELECTED = t('proplus.assist.draft.selected');
+const UNDO = t('proplus.assist.saved.undo');
+const ADD = t('proplus.assist.save.add');
+const review = (count) => t('proplus.assist.save.review', { count });
+/** 案の印の読み上げの名前は「印の文 · 何をする案 · 名前」 */
+const markName = (s, label) => [...s.log.press.keys()].find((k) => k.startsWith(`${label} · `));
+const pick = (s) => s.tap(markName(s, SELECT));
+const answered = async (use = 'packing_missing', options = {}) => {
+  const s = await mount({ consented: true, ...options });
+  await s.tap(t(`proplus.assist.use.${use}`));
+  if (use === 'note_tidy') await s.tap('買う物');
+  await s.tap(t('proplus.assist.send'));
+  assert.ok(s.has(t('proplus.assist.answer.heading')), s.text());
+  return s;
+};
+const toConfirm = async (s) => { await pick(s); await s.tap(review(1)); assert.ok(s.has(t('proplus.assist.save.heading')), s.text()); };
+const items = (s) => s.store.data.listItems.filter((x) => x.deletedAt === null);
+
+test('選ぶ → 確認 → 直す → 追加 → 行き先 → 取り消す（自分で離れない）', async () => {
+  const s = await answered();
+  assert.equal(markName(s, SELECTED), undefined, '初めは全部外れ');
+  assert.equal(s.canTap(review(0)), false);
+  assert.equal(s.has(UNDO), false);
+  await toConfirm(s);
+  assert.equal(s.log.writes.length, 0, '確認を開いただけでは書かない');
+  await s.type(t('proplus.lists.field.title'), '直した傘');
+  await s.tap(ADD);
+  assert.deepEqual(items(s).map((x) => x.title), ['直した傘']);
+  assert.ok(s.has(t('proplus.assist.saved.items', { count: 1 })), s.text());
+  assert.ok(s.has(t('proplus.assist.draft.added')), s.text());
+  assert.ok(s.has(t('proplus.assist.saved.undoNote')), s.text());
+  assert.equal(markName(s, SELECT) ?? markName(s, SELECTED), undefined, '保存した案は選べない');
+  assert.deepEqual(s.log.pushes, [], '保存しても画面を離れない');
+  await s.tap(t('proplus.assist.saved.openPacking'));
+  assert.deepEqual(s.log.pushes, [{ pathname: '/proplus/lists', params: { tripId: '7', kind: 'packing', scope: 'trip' } }]);
+  assert.equal(s.log.alerts.length, 0, '行き先を開く時は確かめない');
+  await sleep(750);
+  await s.rerender();
+  await s.tap(UNDO);
+  assert.deepEqual(items(s), []);
+  assert.ok(s.has(t('proplus.assist.undo.done', { count: 1 })), s.text());
+  assert.equal(s.has(t('proplus.assist.draft.added')), false, s.text());
+  assert.equal(s.has(UNDO), false);
+});
+
+test('二重に押しても 1 回だけ書く', async () => {
+  const s = await answered();
+  await toConfirm(s);
+  const add = s.log.press.get(ADD);
+  await s.run(() => { add(); add(); });
+  assert.equal(s.log.writes.length, 1);
+  assert.equal(items(s).length, 1);
+});
+
+test('題を空にしても確認は残り、追加は押せない。戻ってから直し直せる', async () => {
+  const s = await answered();
+  await toConfirm(s);
+  await s.type(t('proplus.lists.field.title'), '');
+  assert.ok(s.has(t('proplus.assist.save.heading')), s.text());
+  assert.ok(s.has(t('proplus.lists.error.titleRequired')), s.text());
+  assert.equal(s.canTap(ADD), false);
+  await s.tap(t('proplus.assist.save.back'));
+  assert.ok(s.canTap(review(1)), 'エラーが在っても開き直せる');
+  await s.tap(review(1));
+  await s.type(t('proplus.lists.field.title'), '傘');
+  assert.ok(s.canTap(ADD));
+  assert.equal(s.log.writes.length, 0);
+});
+
+test('メモ：題と本文を直して足す。元のメモは残る', async () => {
+  const s = await answered('note_tidy');
+  assert.ok(s.has(t('proplus.assist.draft.keepSource')), s.text());
+  await toConfirm(s);
+  await s.type(t('proplus.notes.field.body'), '直した本文');
+  await s.tap(ADD);
+  assert.deepEqual(s.store.data.notes.filter((n) => n.deletedAt === null).map((n) => n.body), ['パン屋へ行く', '直した本文']);
+  assert.ok(s.has(t('proplus.assist.saved.notes', { count: 1 })), s.text());
+  assert.ok(s.canTap(t('proplus.assist.saved.openNotes')));
+});
+
+test('予定：変える → ほかで直すと、「取り消す」と予定の行き先は消える', async () => {
+  const s = await answered('schedule_improve');
+  await pick(s);
+  await s.tap(review(1));
+  await s.tap(t('proplus.assist.save.change'));
+  assert.ok(s.has(t('proplus.assist.saved.times', { count: 1 })), s.text());
+  assert.ok(s.has(t('proplus.assist.draft.changed')), s.text());
+  await s.change({ data: { ...s.store.data, events: s.store.data.events.map((e) => ({ ...e, updatedAt: '2027-01-01T00:00:00.000Z' })) } });
+  await s.fresh();
+  assert.equal(s.canTap(UNDO), false, '直した予定は取り消せない');
+  assert.equal(s.canTap(t('proplus.assist.saved.openSchedule')), false, s.text());
+});
+
+test('取り消しで残した物は、名前と理由を出す', async () => {
+  const s = await answered('note_tidy');
+  await toConfirm(s);
+  await s.tap(ADD);
+  const made = s.store.data.notes.at(-1);
+  await s.change({ data: { ...s.store.data, attachments: [{ id: 'at9', tripId: 7, owner: { type: 'note', id: made.id }, kind: 'url', title: 'u', relPath: null, url: 'https://a.example', mime: null, byteSize: null, ...meta }] } });
+  await sleep(750);
+  await s.rerender();
+  await s.tap(UNDO);
+  assert.ok(s.has(t('proplus.assist.undo.done', { count: 0 })), s.text());
+  assert.ok(s.has(`${made.title} · ${t('proplus.assist.undo.keptAttached')}`) || s.has(t('proplus.ui.listJoin', { a: made.title, b: t('proplus.assist.undo.keptAttached') })), s.text());
+});
+
+test('予定が案の後に直されたら、前の日時を見せず、押せない理由を出す。消えた予定の案も行が残り、外せる', async () => {
+  const s = await answered('schedule_improve');
+  await pick(s);
+  await s.change({ data: { ...s.store.data, events: s.store.data.events.map((e) => ({ ...e, updatedAt: '2027-01-01T00:00:00.000Z' })) } });
+  assert.ok(s.has(t('proplus.assist.error.changed')), s.text());
+  assert.equal(s.has(' → '), false, s.text());
+  await s.tap(review(1));
+  assert.equal(s.canTap(t('proplus.assist.save.change')), false, s.text());
+  await s.tap(t('proplus.assist.save.back'));
+  await s.change({ data: { ...s.store.data, events: s.store.data.events.map((e) => ({ ...e, deletedAt: meta.createdAt })) } });
+  assert.ok(s.has(t('proplus.event.error.notFound')), s.text());
+  await s.tap(markName(s, SELECTED));
+  assert.equal(s.canTap(review(0)), false);
+  assert.equal(s.log.writes.length, 0);
+});
+
+test('保存の結果が不明になったら、確認を閉じ、「入った」とも言わず、「契約」の文も出さない。戻っても確認は勝手に開かない', async () => {
+  const s = await answered();
+  await toConfirm(s);
+  await s.change({ saveUnknown: true });
+  assert.equal(s.has(t('proplus.assist.save.heading')), false, s.text());
+  assert.ok(s.has(t('proplus.notes.saveUnknown')), s.text());
+  assert.equal(s.has(t('proplus.error.readOnly')), false, s.text());
+  assert.equal(s.canTap(review(1)), false);
+  await s.change({ saveUnknown: false });
+  assert.equal(s.has(t('proplus.assist.save.heading')), false, '勝手に開き直さない');
+  assert.ok(s.canTap(review(1)));
+});
+
+test('保存して結果が不明：追加済み・件数・失敗の文を出さない', async () => {
+  const s = await answered();
+  await toConfirm(s);
+  s.env.outcome = 'unknown';
+  await s.tap(ADD);
+  assert.ok(s.has(t('proplus.notes.saveUnknown')), s.text());
+  for (const key of ['proplus.assist.draft.added', 'proplus.error.saveFailed', 'proplus.error.readOnly']) assert.equal(s.has(t(key)), false, key);
+  assert.equal(s.has(t('proplus.assist.saved.items', { count: 1 })), false, s.text());
+});
+
+test('保存できなかった：理由を出して確認に残る。入った表示にしない', async () => {
+  const s = await answered();
+  await toConfirm(s);
+  s.env.outcome = 'failed';
+  await s.tap(ADD);
+  assert.ok(s.has(t('proplus.error.saveFailed')), s.text());
+  assert.ok(s.has(t('proplus.assist.save.heading')), s.text());
+  assert.equal(s.has(t('proplus.assist.saved.items', { count: 1 })), false, s.text());
+  await s.tap(t('proplus.assist.save.back'));
+  assert.equal(s.has(t('proplus.error.saveFailed')), false, '戻ったら前の理由は消す');
+});
+
+test('権利が切れたら戻し、読めなければ読めないと言う（どちらも確認は残らない）', async () => {
+  const s = await answered();
+  await toConfirm(s);
+  await s.change({ access: 'read_only' });
+  assert.deepEqual([...new Set(s.log.redirects)], ['/proplus']);
+  assert.equal(s.has(t('proplus.assist.save.heading')), false);
+  const o = await answered();
+  await toConfirm(o);
+  await o.change({ loadStatus: { status: 'blocked', reason: 'read_error' } });
+  assert.ok(o.has('(blocked:read_error)'), o.text());
+  assert.equal(o.has(t('proplus.assist.save.heading')), false);
+});
+
+test('旅行が消えたら、確認を閉じて前の答えを残さない', async () => {
+  const s = await answered();
+  await toConfirm(s);
+  await s.change({ deleted: new Set([7]) });
+  assert.equal(s.has(t('proplus.assist.save.heading')), false, s.text());
+  assert.equal(s.log.writes.length, 0);
+});
+
+test('保存の途中：選び直し・戻る・別の相談が効かず、誤報が出ず、離れる確認を重ねない', async () => {
+  const s = await answered();
+  await toConfirm(s);
+  let release;
+  s.env.hold = new Promise((r) => { release = r; });
+  await s.tap(ADD);
+  assert.equal(s.log.guard.active, false);
+  assert.equal(s.canTap(t('proplus.assist.save.back')), false);
+  assert.ok(s.has(t('proplus.assist.save.heading')), s.text());
+  await s.run(() => release());
+  assert.equal(s.has(t('proplus.assist.error.changed')), false, s.text());
+  assert.equal(items(s).length, 1);
+  assert.equal(s.log.guard.active, true, '答えは残っている');
+});
+
+test('保存の途中に画面を離れても、押した追加はそのまま入る', async () => {
+  const s = await answered();
+  await toConfirm(s);
+  let release;
+  s.env.hold = new Promise((r) => { release = r; });
+  await s.tap(ADD);
+  await s.unmount();
+  await React.act(async () => { release(); await new Promise((r) => setTimeout(r, 10)); });
+  assert.equal(items(s).length, 1);
+  assert.deepEqual(s.log.pushes, []);
+});
+
+test('保存の途中に保存の結果が不明になった：書かない', async () => {
+  const s = await answered();
+  await toConfirm(s);
+  let release;
+  s.env.hold = new Promise((r) => { release = r; });
+  await s.tap(ADD);
+  await s.change({ saveUnknown: true });
+  await s.run(() => release());
+  assert.deepEqual(s.log.refused, [t('proplus.error.notLoaded')]);
+  assert.equal(items(s).length, 0);
+});
+
+test('名前の一致：選びがあると、離れる確認と「残りを AI に聞く」の確認を 1 回出す', async () => {
+  const data = DATA();
+  data.places = [{ id: 'pl1', tripId: 7, name: 'ルーブル', lat: null, lng: null, coordSource: null, applePlaceId: null, memo: '', ...meta }];
+  data.events.push(event('e2', '朝食', '2026-12-30T08:00'));
+  const s = await mount({ consented: true, data });
+  await s.tap(t('proplus.assist.use.place_link'));
+  assert.equal(s.log.guard.active, false);
+  await pick(s);
+  assert.equal(s.log.guard.active, true);
+  assert.equal(s.log.guard.keys.title, 'proplus.assist.leave.draftsTitle');
+  await s.tap(t('proplus.assist.matches.rest'));
+  assert.equal(s.log.alerts.length, 1);
+  assert.equal(s.log.alerts[0].body, t('proplus.assist.leave.draftsBody'));
+  assert.equal(s.canTap(t('proplus.assist.send')), false);
+  await s.run(() => s.log.alerts[0].buttons[1].onPress());
+  assert.ok(s.canTap(t('proplus.assist.send')), s.text());
+});
+
+/** 保存（または取り消し）を流し、書く直前で止めて、その間に起こす */
+async function during(s, label, happen) {
+  let release;
+  s.env.hold = new Promise((r) => { release = r; });
+  await s.tap(label);
+  await happen();
+  await React.act(async () => { release(); await new Promise((r) => setTimeout(r, 10)); });
+  s.env.hold = null;
+}
+for (const [name, patch, reason] of [
+  ['権利が切れた', { access: 'read_only' }, 'proplus.error.readOnly'],
+  ['読み込めなくなった', { loadStatus: { status: 'blocked', reason: 'read_error' } }, 'proplus.error.notLoaded'],
+]) {
+  test(`保存の途中に${name}（画面の本体が外れる）：追加も取り消しも書かない`, async () => {
+    const s = await answered();
+    await toConfirm(s);
+    await during(s, ADD, () => s.change(patch));
+    assert.deepEqual([items(s).length, s.log.refused], [0, [t(reason)]]);
+    const u = await answered();
+    await toConfirm(u);
+    await u.tap(ADD);
+    await sleep(750);
+    await u.rerender();
+    await during(u, UNDO, () => u.change(patch));
+    assert.deepEqual([items(u).length, u.log.refused], [1, [t(reason)]]);
+  });
+}
+
+test('保存の途中に使用中の旅行が替わった：画面は開いた旅行のまま。確認した旅行へ入る', async () => {
+  const s = await answered();
+  await toConfirm(s);
+  await during(s, ADD, () => s.change({ activeTrip: { id: 9, name: 'ローマの旅', archived_at: null } }));
+  assert.deepEqual(items(s).map((x) => x.tripId), [7]);
+  assert.ok(s.has(t('proplus.assist.saved.items', { count: 1 })), s.text());
+});
+
+// ─── 静的な約束 ──────────────────────────────────────────────────────────
+test('検品 M28：書き込みを流すのは追加と取り消しの 2 か所で、どちらも旅行の確かめ付き', () => {
+  const hook = stripComments(readSource('src/hooks/use-assistant.ts'));
+  assert.equal([...hook.matchAll(/args\.save\(/g)].length, 2);
+  assert.equal([...hook.matchAll(/\{ requireTripId: [\w.]+ \}/g)].length, 2);
+});
+
+// ─── 単位 B の独立検品の直し（書き込みの失敗と途中は、本物の engine） ──────────
+const items2 = [1, 2, 3].map((n) => ({ kind: 'add_item', title: `物${n}`, category: 'other', reason: `理由${n}` }));
+const chipNames = (s, label) => [...s.log.press].filter(([k, f]) => f && k.startsWith(`${label} · `)).map(([k]) => k);
+const nth = async (s, n, label = SELECT) => { await s.fresh(); await s.tap(chipNames(s, label)[n]); };
+const openSave = async (s) => { await s.fresh(); await s.tap([...s.log.press.keys()].find((k) => k === review(1) || k === review(2) || k === review(3))); };
+const wait = async (s) => { await sleep(750); await s.fresh(); };
+const saveNth = async (s, ...ns) => {
+  await s.fresh();
+  const names = chipNames(s, SELECT);
+  for (const n of ns) { await s.fresh(); await s.tap(names[n]); }
+  await openSave(s);
+  await s.tap(s.has(t('proplus.assist.save.change')) ? t('proplus.assist.save.change') : ADD);
+  await wait(s);
+};
+const attach = (s, title) => s.edit((st) => ({
+  ...st,
+  attachments: [...st.attachments, { id: `at-${title}`, tripId: 7, owner: { type: 'listItem', id: st.listItems.find((x) => x.title === title).id }, kind: 'url', title: 'u', relPath: null, url: 'https://a.example', mime: null, byteSize: null, ...meta }],
+}));
+const real = (options = {}) => answered('packing_missing', { engine: true, answer: items2, ...options });
+const alive = (s) => items(s).map((x) => x.title);
+const breakWrite = (s) => { s.env.failWrite = true; };
+const unknownWrite = (s) => { s.env.failWrite = 'unknown'; };
+const held = async (s, label, happen) => {
+  let release;
+  s.env.holdWrite = new Promise((r) => { release = r; });
+  await s.tap(label);
+  await s.fresh();
+  await happen();
+  await s.run(async () => { release(); await sleep(20); });
+  s.env.holdWrite = null;
+  await s.fresh();
+};
+const saidItems = (s, count) => s.has(t('proplus.assist.saved.items', { count }));
+const noResultWords = (s) => {
+  assert.equal(s.has(t('proplus.assist.draft.added')), false, s.text());
+  for (const count of [1, 2, 3]) assert.equal(saidItems(s, count), false, s.text());
+  assert.equal(s.canTap(UNDO), false, s.text());
+};
+
+test('検品 中-1：一部だけ取り消せた後は、残った物だけを数え、次の「取り消す」は前の保存へ進む', async () => {
+  const s = await real();
+  await saveNth(s, 0);
+  await saveNth(s, 0, 1);
+  await attach(s, '物2');
+  await s.tap(UNDO);
+  await wait(s);
+  assert.deepEqual(alive(s), ['物1', '物2']);
+  assert.ok(s.has(t('proplus.assist.undo.done', { count: 1 })), s.text());
+  assert.ok(saidItems(s, 1) && !saidItems(s, 2), s.text());
+  await s.tap(UNDO);
+  await wait(s);
+  assert.deepEqual(alive(s), ['物2'], s.text());
+  assert.equal(s.has(t('proplus.assist.undo.keptGone')), false, s.text());
+  assert.ok(saidItems(s, 1), '残した 1 件は数える');
+  assert.equal(s.canTap(UNDO), false, s.text());
+});
+
+test('検品 中-1・小-4：取り消しの書き込みが失敗したら「取り消す」は残り、元に戻せなかったと言う', async () => {
+  const s = await real();
+  await saveNth(s, 0, 1);
+  await attach(s, '物2');
+  breakWrite(s);
+  await s.tap(UNDO);
+  await wait(s);
+  assert.deepEqual(alive(s), ['物1', '物2']);
+  assert.ok(s.has(t('proplus.assist.undo.failed')), s.text());
+  assert.equal(s.has(t('proplus.error.saveFailed')), false, s.text());
+  assert.equal(s.has(t('proplus.assist.undo.done', { count: 1 })), false, s.text());
+  assert.ok(s.canTap(UNDO), s.text());
+  await s.tap(UNDO);
+  await wait(s);
+  assert.deepEqual(alive(s), ['物2']);
+  assert.equal(s.has(t('proplus.assist.undo.failed')), false, s.text());
+});
+
+test('検品 中-2：追加を書いている途中は確認の画面のまま。失敗したら直した内容と選びが残り、理由が出る', async () => {
+  const s = await real();
+  await nth(s, 0);
+  await openSave(s);
+  await s.type(t('proplus.lists.field.title'), '直した物');
+  await s.fresh();
+  breakWrite(s);
+  await held(s, ADD, async () => {
+    assert.ok(s.has(t('proplus.assist.save.heading')), s.text());
+    noResultWords(s);
+  });
+  assert.ok(s.has(t('proplus.assist.save.heading')), s.text());
+  assert.ok(s.has(t('proplus.error.saveFailed')), s.text());
+  assert.ok(s.has(`[${t('proplus.lists.field.title')}:直した物]`), s.text());
+  assert.ok(s.canTap(ADD), s.text());
+  noResultWords(s);
+  // 二重押しの門（700ms）の後で、もう一度押す
+  await wait(s);
+  await held(s, ADD, async () => { noResultWords(s); });
+  assert.deepEqual(alive(s), ['直した物']);
+  assert.ok(saidItems(s, 1), s.text());
+});
+
+test('検品 中-2：取り消しを書いている途中は、追加済み・件数・「取り消す」・結果を出さない', async () => {
+  for (const fail of [false, true]) {
+    const s = await real();
+    await saveNth(s, 0);
+    if (fail) breakWrite(s);
+    await held(s, UNDO, async () => {
+      noResultWords(s);
+      assert.equal(s.has(t('proplus.assist.undo.done', { count: 1 })), false, s.text());
+    });
+    assert.equal(s.has(t('proplus.assist.undo.done', { count: 1 })), !fail, s.text());
+    assert.equal(saidItems(s, 1), fail, s.text());
+  }
+});
+
+test('検品 小-3：保存した物を後で消しても「選択中」に戻さない', async () => {
+  const s = await real();
+  await saveNth(s, 0);
+  await s.edit((st) => ({ ...st, listItems: st.listItems.map((x) => ({ ...x, deletedAt: meta.createdAt })) }));
+  await s.fresh();
+  assert.deepEqual([chipNames(s, SELECTED).length, chipNames(s, SELECT).length], [0, 3], s.text());
+  assert.ok(s.canTap(review(0)) === false, s.text());
+});
+
+test('検品 小-3：保存した予定を後で直したら、一度保存した事を言う。選びは戻さない', async () => {
+  const s = await answered('schedule_improve', { engine: true, answer: [{ kind: 'move_event', ref: 1, start: '12:00' }] });
+  await saveNth(s, 0);
+  await s.edit((st) => ({ ...st, events: st.events.map((e) => ({ ...e, updatedAt: '2027-01-01T00:00:00.000Z' })) }));
+  await s.fresh();
+  assert.ok(s.has(t('proplus.assist.error.changedAfterSave')), s.text());
+  assert.equal(s.has(t('proplus.assist.error.changed')), false, s.text());
+  assert.equal(chipNames(s, SELECTED).length, 0, s.text());
+});
+
+for (const [mode, landed] of [['landed', true], ['unknown', false]]) {
+  const name = landed ? '入っていたら失敗の文を消す' : '入っていなければ失敗の文を残す';
+  test(`検品 小-4：追加の結果が不明 → 読み直して、${name}`, async () => {
+    const s = await real();
+    await nth(s, 0);
+    await openSave(s);
+    await s.fresh();
+    await held(s, ADD, async () => { s.env.failWrite = mode; });
+    assert.ok(s.has(t('proplus.notes.saveUnknown')), s.text());
+    assert.equal(s.has(t('proplus.error.saveFailed')), false, s.text());
+    s.real.fake.ctl.failRead.clear();
+    await s.reload();
+    await s.fresh();
+    assert.equal(s.has(t('proplus.notes.saveUnknown')), false, s.text());
+    assert.deepEqual(alive(s), landed ? ['物1'] : []);
+    assert.equal(s.has(t('proplus.error.saveFailed')), !landed, s.text());
+    assert.equal(saidItems(s, 1), landed, s.text());
+  });
+  test(`検品 小-4：取り消しの結果が不明 → 読み直して、${landed ? '戻っていたら戻したと言う' : '戻っていなければ戻せなかったと言う'}`, async () => {
+    const s = await real();
+    await saveNth(s, 0);
+    await held(s, UNDO, async () => { s.env.failWrite = mode; });
+    s.real.fake.ctl.failRead.clear();
+    await s.reload();
+    await s.fresh();
+    assert.deepEqual(alive(s), landed ? [] : ['物1']);
+    assert.equal(s.has(t('proplus.assist.undo.done', { count: 1 })), landed, s.text());
+    assert.equal(s.has(t('proplus.assist.undo.failed')), !landed, s.text());
+    assert.equal(s.has(t('proplus.error.saveFailed')), false, s.text());
+  });
+}
+
+test('検品 M21・M20：確認の画面は選んだ案だけ。メモの題の直しは題に入る', async () => {
+  const s = await real();
+  await nth(s, 1);
+  await openSave(s);
+  assert.ok(s.has('理由2') && !s.has('理由1') && !s.has('理由3'), s.text());
+  const n = await answered('note_tidy');
+  await toConfirm(n);
+  await n.type(t('proplus.notes.field.title'), '直した題');
+  assert.ok(n.has(`[${t('proplus.notes.field.title')}:直した題]`), n.text());
+  assert.equal(n.has(`[${t('proplus.notes.field.body')}:直した題]`), false, n.text());
+});
+
+test('検品 M18・M19：分類を選び直す・外すと、その分類で入る', async () => {
+  for (const [chip, category] of [[t('proplus.lists.category.clothes'), 'clothes'], [t('proplus.lists.category.none'), null]]) {
+    const s = await answered();
+    await toConfirm(s);
+    await s.tap(chip);
+    await s.tap(ADD);
+    assert.deepEqual(items(s).map((x) => x.category), [category]);
+  }
+});
+
+test('検品 M11：行き先は使用中の旅行でなく、開いた旅行。確認の画面に、入れる旅行を言う', async () => {
+  const s = await answered('packing_missing', { activeTripId: 9, params: { tripId: '7' } });
+  await toConfirm(s);
+  assert.ok(s.has(t('proplus.openedTrip.other', { name: 'パリの旅' })), s.text());
+  assert.equal(s.has(t('proplus.openedTrip.other', { name: 'ローマの旅' })), false, s.text());
+  await s.tap(ADD);
+  await s.tap(t('proplus.assist.saved.openPacking'));
+  assert.equal(s.log.pushes.at(-1).params.tripId, '7');
+});
+
+test('使用中の旅行が開いた後に替わった時も、確認の画面に入れる旅行を言う', async () => {
+  const s = await answered();
+  await pick(s);
+  await s.change({ activeTrip: { id: 9, name: 'ローマの旅', archived_at: null } });
+  await s.tap(review(1));
+  assert.ok(s.has(t('proplus.openedTrip.other', { name: 'パリの旅' })), s.text());
+});
+
+const move = [{ kind: 'move_event', ref: 1, start: '12:00' }];
+const withReminder = () => {
+  const d = DATA();
+  d.events[0].startsLocal = '2026-12-29T10:00';
+  d.reminders = [{ id: 'r1', tripId: 7, target: { type: 'event', eventId: 'e1' }, title: 'r', trigger: { kind: 'relative', minutesBefore: 30 }, enabled: true, doneAt: null, ...meta }];
+  return d;
+};
+
+test('検品 M12：終了した旅行では、通知の印を出さない', async () => {
+  const open = await answered('schedule_improve', { data: withReminder() });
+  assert.ok(open.has(t('proplus.assist.warn.reminderMoves')), open.text());
+  const ended = await answered('schedule_improve', { data: withReminder(), tripRow: { archived_at: '2027-01-04T00:00:00Z' } });
+  assert.equal(ended.has(t('proplus.assist.warn.reminderMoves')), false, ended.text());
+});
+
+test('検品 M13・M24：旅行の期間の外・同じ持ち物は、案に警告を出す', async () => {
+  const d = DATA();
+  d.events[0].startsLocal = '2027-01-10T10:00';
+  const s = await answered('schedule_improve', { data: d });
+  assert.ok(s.has(t('proplus.event.warning.afterTrip')), s.text());
+  const p = DATA();
+  p.listItems = [{ id: 'i1', listKind: 'packing', tripId: 7, title: '[mock] item', quantity: null, category: null, phase: null, checked: false, checkedAt: null, placeId: null, memo: '', sortKey: 1, sourceItemId: null, ...meta }];
+  const q = await answered('packing_missing', { engine: true, data: p, answer: items2 });
+  await nth(q, 0);
+  await openSave(q);
+  await q.type(t('proplus.lists.field.title'), '[mock] item');
+  assert.ok(q.has(t('proplus.assist.error.duplicateItem')), q.text());
+});
+
+test('検品 小：同じ予定への 2 案は、読み上げの名前で区別できる。片方を保存して取り消すと、もう片方も使える', async () => {
+  const two = [{ kind: 'move_event', ref: 1, start: '12:00' }, { kind: 'move_event', ref: 1, start: '14:00' }];
+  const s = await answered('schedule_improve', { engine: true, answer: two });
+  await s.fresh();
+  const names = chipNames(s, SELECT);
+  assert.equal(new Set(names).size, 2, names.join(' | '));
+  await saveNth(s, 0);
+  await s.tap(UNDO);
+  await wait(s);
+  assert.equal(s.has(t('proplus.assist.error.changed')), false, s.text());
+  await saveNth(s, 1);
+  assert.equal(s.real.engine.getState().data.events[0].startsLocal.slice(11), '14:00', s.text());
+});
+
+const matched = () => {
+  const d = DATA();
+  d.places = [{ id: 'pl1', tripId: 7, name: 'ルーブル', lat: null, lng: null, coordSource: null, applePlaceId: null, memo: '', ...meta }];
+  return d;
+};
+
+test('検品 小：名前の一致で、送る残りが無ければ確認を出さず、選びは残す', async () => {
+  const s = await mount({ consented: true, data: matched() });
+  await s.tap(t('proplus.assist.use.place_link'));
+  await pick(s);
+  await s.tap(t('proplus.assist.matches.rest'));
+  assert.equal(s.log.alerts.length, 0);
+  assert.ok(s.has(t('proplus.assist.error.nothingToSend')), s.text());
+  await s.fresh();
+  assert.equal(chipNames(s, SELECTED).length, 1, s.text());
+});
+
+test('検品 小：名前の一致で保存した後の「残りを AI に聞く」「別の相談をする」は、取り消すが消える事を確かめる', async () => {
+  for (const label of ['proplus.assist.matches.rest', 'proplus.assist.another']) {
+    const d = matched();
+    d.events.push(event('e2', '朝食', '2026-12-30T08:00'));
+    const s = await mount({ consented: true, data: d });
+    await s.tap(t('proplus.assist.use.place_link'));
+    await pick(s);
+    await s.tap(review(1));
+    await s.tap(t('proplus.assist.save.change'));
+    await wait(s);
+    await s.tap(t(label));
+    assert.equal(s.log.alerts.length, 1, label);
+    assert.equal(s.log.alerts[0].title, t('proplus.assist.leave.undoTitle'), label);
+    await s.fresh();
+    assert.ok(s.canTap(UNDO), label);
+  }
+});
+
+test('検品 M25：答えの後で旅行の行を読めなくなったら、保存できない理由を一覧に出す', async () => {
+  const s = await answered();
+  await pick(s);
+  assert.equal(s.has(t('proplus.ask.unreadable')), false, s.text());
+  s.env.rowFails = true;
+  await s.change({ focus: 1 });
+  await s.fresh();
+  assert.ok(s.has(t('proplus.assist.answer.heading')), s.text());
+  assert.ok(s.has(t('proplus.ask.unreadable')), s.text());
+  assert.equal(s.canTap(review(1)), false, s.text());
+});
+
+const check = (s, title) => s.edit((st) => ({
+  ...st, listItems: st.listItems.map((x) => (x.title === title ? { ...x, checked: true, checkedAt: '2027-01-01T00:00:00.000Z', updatedAt: '2027-01-01T00:00:00.000Z' } : x)),
+}));
+const done1 = () => t('proplus.assist.undo.done', { count: 1 });
+
+test('確認の検品：取り消しの書き込みが失敗した後に、その物にチェックを付けても「元に戻しました」と言わない。後で消しても言わない', async () => {
+  const s = await real();
+  await saveNth(s, 0);
+  breakWrite(s);
+  await s.tap(UNDO);
+  await wait(s);
+  await check(s, '物1');
+  await s.fresh();
+  assert.deepEqual(alive(s), ['物1']);
+  assert.equal(s.has(done1()), false, s.text());
+  await s.edit((st) => ({ ...st, listItems: st.listItems.map((x) => ({ ...x, deletedAt: meta.createdAt })) }));
+  await s.fresh();
+  assert.equal(s.has(done1()), false, s.text());
+});
+
+test('確認の検品：予定の取り消しの書き込みが失敗した後に、その予定を直しても「元に戻しました」と言わない', async () => {
+  const s = await answered('schedule_improve', { engine: true, answer: [{ kind: 'move_event', ref: 1, start: '12:00' }] });
+  await saveNth(s, 0);
+  breakWrite(s);
+  await s.tap(UNDO);
+  await wait(s);
+  await s.edit((st) => ({ ...st, events: st.events.map((e) => ({ ...e, updatedAt: '2027-01-01T00:00:00.000Z' })) }));
+  await s.fresh();
+  assert.equal(s.has(done1()), false, s.text());
+});
+
+test('N11：取り消しの後の追加の失敗は「元に戻せませんでした」と言わない', async () => {
+  const s = await real();
+  await saveNth(s, 0);
+  await s.tap(UNDO);
+  await wait(s);
+  await nth(s, 0);
+  await openSave(s);
+  breakWrite(s);
+  await s.tap(ADD);
+  await s.fresh();
+  assert.ok(s.has(t('proplus.error.saveFailed')), s.text());
+  assert.equal(s.has(t('proplus.assist.undo.failed')), false, s.text());
+});
+
+test('N16：取り消しを書いている間は、取り消しを押した時のデータを見せる（前の追加の時の物ではない）', async () => {
+  const s = await real();
+  await saveNth(s, 0);
+  await held(s, UNDO, async () => {
+    // 押した時には 1 件目は保存済みで、選ぶ印は残り 2 件だけ
+    assert.equal(chipNames(s, SELECT).length, 2, s.text());
+  });
 });
