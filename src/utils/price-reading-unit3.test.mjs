@@ -51,10 +51,7 @@ const SAMPLES = [
   ['./price-reading-unit3-samples-a.json', 320, 'ac08d8c4a5e952f1bc648842b0a163b49dce37693b6f1e42e5ec79093e73bb29'],
   ['./price-reading-unit3-menus-a.json', 24, 'e49e79c62b2d1fa7988b57705f06ffdae7fc477521bbc8774bd59dfaf13344c4'],
 ];
-/** 証拠の無い画面の、旅行の通貨と違う国の `kr`（設計 §8-2 の 4。`SE`・`NO`・`DK` の 2 字の国の札は証拠の表に無い） */
-const KNOWN_WRONG = [['SEK', 149], ['SEK', 229], ['NOK', 299], ['DKK', 379], ['DKK', 399]];
-
-test('渡す組：中身が固定した時のままで、値札の読み取りの間違いの確かは §8-2 の 4 だけ', () => {
+test('渡す組：中身が固定した時のままで、値札の読み取りの間違いの確かは 0', () => {
   const wrong = [];
   for (const [name, count, sha] of SAMPLES) {
     const rows = json(name);
@@ -65,7 +62,21 @@ test('渡す組：中身が固定した時のままで、値札の読み取り�
       for (const r of S.readSpecPrices(text, currency)) if (!r.uncertain && !want.has(Number(r.value))) wrong.push([currency, Number(r.value)]);
     }
   }
-  deepEqual(wrong.sort(), [...KNOWN_WRONG].sort());
+  deepEqual(wrong, []);
+});
+
+test('§6：2 字の国の札が kr の額のすぐ前に在れば、分け合う印の額は確かにしない（親の決定 2026-12-24）', () => {
+  // 渡す組で見つけた 3 枚
+  for (const [currency, text] of [['SEK', 'SE 199 kr\nNO 229 kr\nDK 149 kr'], ['NOK', 'SE 299 kr\nNO 349 kr\nFI 29,95 €'], ['DKK', 'DK 249,95 kr\nSE 379 kr\nNO 399 kr']]) {
+    deepEqual(shown(text, currency).filter((v) => v.startsWith('◎')), [], text);
+  }
+  for (const text of ['NO: 229 kr', 'NO kr 229', 'IS 1 299 kr', 'DK 19:90 kr']) {
+    deepEqual(shown(`99 kr\n${text}`, 'SEK').filter((v) => v.startsWith('◎')), [], text);
+  }
+  // 自分の国の札・番号・札だけの行は証拠にしない
+  deepEqual(shown('SE 199 kr', 'SEK'), ['◎199']);
+  deepEqual(shown('NO 229 kr', 'NOK'), ['◎229']);
+  for (const text of ['NO 5', 'DK', 'no 5 kr', 'UNO 5 kr', 'NOx 5 kr']) ok(shown(`99 kr\n${text}`, 'SEK').includes('◎99'), text);
 });
 
 test('§4-4 の 7：読む順は入れる順に依らない・unitNote は両方の順で見る・broken は読む順', () => {

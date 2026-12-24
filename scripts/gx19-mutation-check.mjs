@@ -334,12 +334,15 @@ const MUTANTS = [
   { id: "GX19-U3-14 1 リットルあたり", file: STRICT, find: "s.token !== HUF_TOKEN && /\\.\\d{3}$/.test(a.digits) && COMMA_PER_LITRE.test(a.rest)", replace: "false" },
   { id: "GX19-U3-15 整数の後ろの数", file: STRICT, find: "return !/^[^\\S\\r\\n]*\\d/.test(a.rest) || s.nextAmount!.test(a.rest);", replace: "return true;" },
   { id: "GX19-U3-16 後ろの印の弱い印", file: STRICT, find: "comma && s.weak.test(a.rawSuffix) ? '' : a.suffix", replace: "a.suffix" },
-  { id: "GX19-U3-17 NOK のコロンの kr の証拠", file: STRICT, find: "krRival('SEK|DKK|ISK', '[sdi]', `${SWEDISH}|${DANISH}|${ICELANDIC}`), COLON_KR]", replace: "krRival('SEK|DKK|ISK', '[sdi]', `${SWEDISH}|${DANISH}|${ICELANDIC}`)]" },
+  { id: "GX19-U3-17 NOK のコロンの kr の証拠", file: STRICT, find: "`${SWEDISH}|${DANISH}|${ICELANDIC}`, 'SE|DK|IS'), COLON_KR]", replace: "`${SWEDISH}|${DANISH}|${ICELANDIC}`, 'SE|DK|IS')]" },
   { id: "GX19-U3-18 単位 3 の値札だけの行の範囲", file: SPEC, find: "if (isComma(m)) text = text.replace(RANGE_AFTER_MARK, '$1 ');", replace: "" },
   { id: "GX19-U3-19 読む順の並べ替え", file: CORE, find: "return sortLinesInReadingOrder([...lines].sort((a, b) => a.box.y - b.box.y || a.box.x - b.box.x));", replace: "return sortLinesInReadingOrder(lines);" },
   { id: "GX19-U3-20 unitNote を読む順だけで見る", file: NOTE, find: "return { ...read, unitNote: read.unitNote || screenHasUnitNote(tracked, currency) };", replace: "return read;" },
   { id: "GX19-U3-21 写真の broken の和", file: NOTE, find: "broken: new Set([...joined.broken, ...raw.broken]),", replace: "broken: joined.broken," },
   { id: "GX19-U3-22 コロンの小数を証拠の前に置き換えない", file: STRICT, find: "if (s.colonDecimal === true) lines = lines.map(colonAsDecimal);", replace: "" },
+  { id: "GX19-U3-23 2 字の国の札を見ない", file: STRICT, find: "krRival('NOK|DKK|ISK', '[ndi]', `${NORWEGIAN}|${DANISH}|${ICELANDIC}`, 'NO|DK|IS')", replace: "krRival('NOK|DKK|ISK', '[ndi]', `${NORWEGIAN}|${DANISH}|${ICELANDIC}`, '(?!)')" },
+  { id: "GX19-U3-24 自分の国の札も証拠にする", file: STRICT, find: "`${NORWEGIAN}|${DANISH}|${ICELANDIC}`, 'NO|DK|IS')", replace: "`${NORWEGIAN}|${DANISH}|${ICELANDIC}`, 'SE|NO|DK|IS')" },
+  { id: "GX19-U3-25 kr の無い番号も証拠にする", file: STRICT, find: "${HS}?[Kk][Rr](?![${LETTER}]))`),", replace: "${HS}?(?:[Kk][Rr](?![${LETTER}]))?)`)," },
 ];
 
 runMutations({ root: ROOT, tests: TESTS, mutants: MUTANTS });

@@ -272,8 +272,12 @@ function comma({ explicit, shared, symbol, before, behind, scale, minor, heads, 
   };
 }
 
-/** `kr` の国違い（設計 単位 3 §6）：よその国のコード・国の字の付いた `kr`・国の形容詞＋通貨の語 */
-const krRival = (codes: string, short: string, adjectives: string): RegExp[] => [
+/**
+ * `kr` の国違い（設計 単位 3 §6）：よその国のコード・国の字の付いた `kr`・国の形容詞＋通貨の語・
+ * 同じ行で `kr` の付いた額のすぐ前の、2 字の国の札（`NO 229 kr`・`NO: 229 kr`・`NO kr 229`。大文字だけ）
+ */
+const krRival = (codes: string, short: string, adjectives: string, tags: string): RegExp[] => [
+  new RegExp(`(?:^|[^${LETTER}])(?:${tags})(?![${LETTER}])${HS}*:?${HS}*(?:[Kk][Rr]\\.?${HS}*\\d|\\d(?:[\\d.,:]|${HS}(?=\\d{3}))*${HS}?[Kk][Rr](?![${LETTER}]))`),
   new RegExp(`(?:^|[^A-Za-z])(?:${codes})(?![A-Za-z])`),
   new RegExp(`\\d${HS}?(?:${short})kr(?![${LETTER}])|(?:^|[^${LETTER}])(?:${short})kr\\.?${HS}?\\d`, 'i'),
   new RegExp(`(?:^|[^${LETTER}])(?:${adjectives})${HS}+(?:kronor|kronur|kroner|krona|krone|krónur|króna|kr)(?![${LETTER}])`, 'i'),
@@ -453,19 +457,19 @@ export const STRICT: Readonly<Record<string, Strict>> = {
     ...comma({
       explicit: /^sek$/, shared: /^(?:kr\.?|kronor)$/, symbol: /^(?:kr\.?|kronor)$/, before: 'SEK', behind: String.raw`kr\.?|SEK|kronor`,
       scale: 'tusen|miljon|miljoner|miljard|miljarder|tkr|mnkr|mdkr|mkr|kkr|gkr', minor: 'öre', heads: false,
-      rival: krRival('NOK|DKK|ISK', '[ndi]', `${NORWEGIAN}|${DANISH}|${ICELANDIC}`),
+      rival: krRival('NOK|DKK|ISK', '[ndi]', `${NORWEGIAN}|${DANISH}|${ICELANDIC}`, 'NO|DK|IS'),
     }),
     colonDecimal: true,
   },
   NOK: comma({
     explicit: /^nok$/, shared: /^(?:kr\.?|kroner)$/, symbol: /^(?:kr\.?|kroner)$/, before: String.raw`kr\.?|NOK`, behind: String.raw`kr\.?|NOK|kroner`,
     scale: 'tusen|mill|million|millioner|milliard|milliarder|mrd', minor: 'øre', heads: true,
-    rival: [...krRival('SEK|DKK|ISK', '[sdi]', `${SWEDISH}|${DANISH}|${ICELANDIC}`), COLON_KR],
+    rival: [...krRival('SEK|DKK|ISK', '[sdi]', `${SWEDISH}|${DANISH}|${ICELANDIC}`, 'SE|DK|IS'), COLON_KR],
   }),
   DKK: comma({
     explicit: /^dkk$/, shared: /^(?:kr\.?|kroner)$/, symbol: /^(?:kr\.?|kroner)$/, before: String.raw`kr\.?|DKK`, behind: String.raw`kr\.?|DKK|kroner`,
     scale: String.raw`tusind|mio|mia|million|millioner|milliard|milliarder|t\.? ?kr`, minor: 'øre', heads: true,
-    rival: [...krRival('SEK|NOK|ISK', '[sni]', `${SWEDISH}|${NORWEGIAN}|${ICELANDIC}`), COLON_KR],
+    rival: [...krRival('SEK|NOK|ISK', '[sni]', `${SWEDISH}|${NORWEGIAN}|${ICELANDIC}`, 'SE|NO|IS'), COLON_KR],
   }),
   CZK: comma({
     explicit: /^(?:kč|kc|czk|korun)$/, symbol: /^(?:kč|kc|korun)$/, before: 'Kč|CZK', behind: 'Kč|Kc|CZK|korun',

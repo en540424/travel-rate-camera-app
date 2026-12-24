@@ -305,6 +305,7 @@ CLDR 48.0.0〔C1〕の決め：
 | 国の字が付いた `kr` | 数に接した `Skr` `Nkr` `Dkr` `Ikr` のうち自分でない物 |
 | 国の形容詞＋通貨の語 | 下の形容詞（自分の国でない物。完全な語）のすぐ後ろに `kronor` `kronur` `kroner` `krona` `krone` `krónur` `króna` `kr` |
 | 相手の国だけの書き方（NOK・DKK の旅行） | §5-4 の条件を満たす `19:90 kr`（後ろに数が続かない）だけ |
+| 2 字の国の札（2026-12-24・親の決定・渡した見本で見つけた） | `SE` `NO` `DK` `IS` のうち自分の国でない物（大文字だけ・前後に字が続かない）が、同じ行で `kr` の付いた額のすぐ前に在る（`NO 229 kr`・`NO: 229 kr`・`NO kr 229`）。`NO 5` のような番号や、`DK` だけの行は証拠にしない |
 
 形容詞（これで全部）：スウェーデン `svenska` `svensk` `svenske` `svenskt` `swedish`／ノルウェー `norska` `norsk` `norske` `norskt` `norwegian`／デンマーク `danska` `dansk` `danske` `danskt` `danish`／アイスランド `isländska` `isländsk` `isländskt` `islandske` `islandsk` `íslenskar` `íslensk` `icelandic`。
 
