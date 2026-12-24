@@ -249,12 +249,17 @@ export function checkIpa({ buf, root }) {
     const declared = info.CFBundleLocalizations;
     const lproj = zip.names.filter((n) => n.startsWith(dir)).map((n) => /^([^/]+)\.lproj\/InfoPlist\.strings$/.exec(n.slice(dir.length))?.[1]).filter(Boolean);
     if (multilingual) {
-      need(Array.isArray(declared) && JSON.stringify([...declared].sort()) === JSON.stringify(languages), '言語の宣言が公開の範囲（13 言語）と違います', declared);
-      need(lproj.every((l) => languages.includes(l)), '知らない言語の InfoPlist.strings があります', lproj);
+      // app.config.js は locales（13 言語の InfoPlist.strings）を足す。CFBundleLocalizations を本番で宣言するかは未決（RELEASE_PREP）
+      const all = (list) => Array.isArray(list) && JSON.stringify([...list].sort()) === JSON.stringify(languages);
+      need(all(lproj), 'InfoPlist.strings が 13 言語そろっていません', lproj);
+      need(declared === undefined || all(declared), '言語の宣言（CFBundleLocalizations）が 13 言語と違います', declared);
     } else {
-      need(declared === undefined || (Array.isArray(declared) && declared.every((l) => l === 'ja')), '多言語を閉じているのに言語の宣言があります', declared);
-      need(lproj.every((l) => l === 'ja'), '多言語を閉じているのに日本語以外の InfoPlist.strings があります', lproj);
+      // 閉じている時の本番の Build は、app.config.js が locales も CFBundleLocalizations も足さない
+      need(declared === undefined, '多言語を閉じているのに言語の宣言があります', declared);
+      need(lproj.length === 0, '多言語を閉じているのに InfoPlist.strings があります', lproj);
     }
+    // 内部配布（ad hoc）の profile には端末の一覧がある。preview・開発の Build は設定が本番と同じことがある
+    if (zip.read(`${dir}embedded.mobileprovision`)?.includes('<key>ProvisionedDevices</key>')) notes.push('注意：内部配布（ad hoc）の ipa です（preview・開発の Build かもしれない）。審査に出す物ではありません');
 
     const config = zip.read(`${dir}EXConstants.bundle/app.config`);
     if (config === null) notes.push('参考：埋め込みの設定 app.config はありません（appVariant は見ていません）');
@@ -272,11 +277,9 @@ export function checkIpa({ buf, root }) {
     } catch {
       url = undefined;
     }
-    if (typeof url !== 'string' || !url.startsWith('https://')) notes.push('参考（合否に入れない）：eas.json から検証用の接続先が読めないので、束は見ていません');
-    else {
-      const hit = bundle.includes(url) || bundle.includes(Buffer.from(url, 'utf16le'));
-      notes.push(`参考（合否に入れない・実物の束で確かめていない方法）：検証用の接続先の URL は束に${hit ? '見つかった。出す前に必ず profile を確かめてください' : '見つからない（検証用でない証拠にはなりません）'}`);
-    }
+    if (typeof url !== 'string' || !url.startsWith('https://')) problems.push('eas.json から検証用の接続先が読めないので、束を確かめられません');
+    else if (bundle.includes(url) || bundle.includes(Buffer.from(url, 'utf16le'))) problems.push('検証用の接続先の URL が JS の束に見つかった（検証用の Build です）');
+    else notes.push('参考：検証用の接続先の URL は束に見つからない（検証用でない証拠にはなりません）');
   } catch (e) {
     problems.push(`読めません：${e.message}`);
   }

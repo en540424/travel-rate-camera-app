@@ -40,7 +40,7 @@
 
 ## 3. 開ける時の手順（1 段ごと）
 
-1. 設定を 1 つ変えた commit を作る（ほかの直しを混ぜない）
+1. 設定を 1 つ変えた commit を作る（ほかの直しを混ぜない）。同じ commit で決めの表 `scripts/release/release-scope.json` の値も直し、Human の承認を取り直す（Build の前に commit・push。提出の前の検査は Build の commit の中身を読む。`RELEASE_PREP.md` §3-1）
 2. `npm test`。**設定を開けると落ちる試験が在る**：「端末内だけ」などの文が事実と合わなくなると知らせる試験・2 つの設定の組の試験・写しの試験。落ちた試験は消さず、文や写しを直す
 3. 全体の試験・型・lint（基準 19）
 4. Build（Human の GO）→ 表の実機の項目 → 結果を `TEST_CHECKLIST.md` へ

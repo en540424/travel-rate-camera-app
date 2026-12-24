@@ -107,13 +107,23 @@ App Storeは、**同一`version`内で`buildNumber`（CFBundleVersion）が一�
 
 | いつ | 流す物 |
 |---|---|
-| Build の前（commit・push の後） | `npm run check:release`（公開の設定が `scripts/release/release-scope.json` と合うか・未 commit なし・push 済み・Human の承認） |
-| 提出の前 | `npx eas-cli build:list -p ios --json > <一覧.json>`（Human。Git Bash か cmd で。50 件まで・続きは `--offset`）→ `node scripts/release/check-build-number.mjs <一覧.json> --build <番号> --version <版>` |
+| 版を作る前 | Human の承認を `scripts/release/release-scope.json` の `humanApproval` に書き、**commit・push する**（指紋は `check:release` が出す。`by` は 2 文字以上・`date` は在る日付。版か値を変えると取り直し） |
+| Build の直前（同じ作業フォルダーで） | `git fetch` → `npm test` → `npm run check:release` |
+| 提出の前 | `git fetch` → `npx eas-cli build:list -p ios --json > <一覧.json>`（Human。Git Bash か cmd で。50 件まで・続きは `--offset 50`）→ `node scripts/release/check-build-number.mjs <一覧.json> --build <番号> --version <版>` |
 | ipa が手元にある時 | `node scripts/release/check-ipa.mjs <ipa>`（出た `CFBundleVersion` が `check-build-number` に渡した番号と同じ事も見る） |
 
+見る物：
+
+- `check:release`：公開の設定 11 個が決めの表と一致・開発と検証用でだけ開く物が固定の式のまま・`src/config/` に知らない公開フラグや `.native` などの横のファイルが無い・`eas.json` の production が決まった形・版と bundle ID・未 commit や隠れた変更（skip-worktree・assume-unchanged・`.git/info/exclude`）が無い・push 済み・承認
+- `check-build-number`：一覧の行（production・store・完了）に加えて、**その Build の commit の中身に `check:release` と同じ中身の検査**（承認を含む）を通す。この道具が入る前の commit の Build は不合格になる
+- `check-ipa`：bundle ID・版・表示の名前・言語・背景の動作・開発の版の印・JS の束の中の検証用の接続先（在れば不合格）
+
+結果の読み方：
+
 - 不合格（終了コード 1）なら、その Build は作らない・出さない。理由の行を直して流し直す。「読めない」「不明」も不合格
-- `check-ipa` は検証用の Build を見分けられない（bundle ID・名前・設定が同じ。束の中の接続先は参考だけ）。見分けるのは `check-build-number`
-- 承認は Human が `humanApproval` に書く（指紋は `check:release` が出す）。版か値を変えると取り直し
+- `check-build-number` の合格に「未 commit の変更が入っていない証拠ではない（E10）」の注意が出たら、Build の直前の `git status` が空だった事を Human が別に確かめる
+- 固定の一覧で落ちた時（普段の開発）：わざと変えたなら `scripts/release/release-lib.mjs` の `FIXED`（eas.json の欄は `productionProblem`）を直す。公開の範囲が変わるなら Human の決定のうえで表も
+- `check-ipa` の合格は、検証用・preview の Build ではない証拠ではない。見分けるのは `check-build-number`
 - **全部合格でも、審査に出すのは Human**（TestFlight の実機の確認も省かない）
 
 ## 4. RevenueCat（コード側の定義・実設定はHuman確認）

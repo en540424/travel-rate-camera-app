@@ -1,11 +1,11 @@
 /**
  * 公開の前の検査（T32）の本体。読むだけで、何も書かず、外部へ接続しない。
  * 「分からない」は全部「よい」にしない（読めない・欄が無い・git が失敗 → problems に入る）。
- * よい、は problems が空の時だけ。最後に審査へ出すかを決めるのは Human。
+ * よい、は problems が空の時だけ。warnings は合格でも目立つ形で出す。最後に審査へ出すかを決めるのは Human。
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -35,6 +35,24 @@ const isPushed = (git, rev) => {
   const r = git(['branch', '-r', '--contains', rev]);
   return r.ok && r.out.trim() !== '';
 };
+const NOT_PUSHED = '（手元の origin の記録で見ている。git fetch してから流し直す）';
+
+/** 検査が読む元：作業フォルダーか、ある commit の中身。読めない時は投げる */
+const workSource = (root) => ({
+  read: (file) => readText(root, file),
+  list: () => ['src/config', 'src/utils'].flatMap((dir) => readdirSync(join(root, dir), { recursive: true }).map((n) => `${dir}/${n.replaceAll('\\', '/')}`)),
+});
+const commitSource = (git, hash) => {
+  const run = (args) => {
+    const r = git(args);
+    if (!r.ok || r.out === '') throw new Error('commit の中身が読めません');
+    return r.out;
+  };
+  return {
+    read: (file) => run(['show', `${hash}:${file}`]).replace(/^\uFEFF/, ''),
+    list: () => run(['ls-tree', '-r', '-z', '--name-only', hash, '--', 'src/config', 'src/utils']).split('\0').filter(Boolean),
+  };
+};
 
 // ---- 1. Build 番号 ----
 
@@ -57,7 +75,8 @@ function versionKey(v) {
 export function checkBuildNumber({ list, build, version, git }) {
   const problems = [];
   const notes = [];
-  const done = (row) => ({ problems, notes, row });
+  const warnings = [];
+  const done = (row) => ({ problems, notes, warnings, row });
   const want = buildNumber(build);
   const wantVersion = versionKey(version);
   if (want === null || wantVersion === null) {
@@ -68,30 +87,42 @@ export function checkBuildNumber({ list, build, version, git }) {
     problems.push('一覧の形が違います（eas build:list --json の配列ではありません）');
     return done();
   }
+  if (list.length === 50) notes.push('注意：一覧がちょうど 50 件です。続きがあるかもしれません（--offset 50 でも同じ番号が無いか確かめる）');
 
+  // 内部配布・失敗・取り消しの Build は審査に出せない
+  const cannotSubmit = (r) => lower(r.distribution) === 'internal' || ['errored', 'canceled'].includes(lower(r.status));
   const found = [];
-  let unclear = 0;
+  const unclear = [];
   for (const row of list) {
     if (lower(row.platform) === 'android') continue;
     const n = buildNumber(row.appBuildVersion);
     const v = versionKey(row.appVersion);
     if (n === want && v === wantVersion) found.push(row);
     else if ((n === null || n === want) && (v === null || v === wantVersion)) {
-      // 失敗・取り消しの Build には成果物が無いので、審査に出せない
-      if (!['errored', 'canceled'].includes(lower(row.status))) unclear += 1;
+      if (!['errored', 'canceled'].includes(lower(row.status))) unclear.push(row);
     } else if (n === want) notes.push(`同じ番号で別の版の Build があります（版 ${row.appVersion}・profile ${row.buildProfile}）。審査の画面で版を取り違えないこと`);
   }
-  if (unclear > 0) problems.push(`番号か版が読めない行が ${unclear} つあり、指定の Build と区別できません`);
+  const main = found.filter((r) => !cannotSubmit(r));
+  const single = main.length === 1 && lower(main[0].distribution) === 'store';
+  // 出せる STORE の行がちょうど 1 つの時だけ、内部配布の「読めない行」を外す
+  const blocking = unclear.filter((r) => !(single && lower(r.distribution) === 'internal'));
+  if (blocking.length > 0) problems.push(`番号か版が読めない行が ${blocking.length} つあり、指定の Build と区別できません`);
   if (found.length === 0) {
     problems.push(`Build ${build}（版 ${version}）は一覧に無い（もっと前の Build かもしれない。--offset で続きを書き出してください）`);
     return done();
   }
-  if (found.length > 1) {
-    problems.push(`番号と版の合う行が ${found.length} つあります（profile：${found.map((r) => r.buildProfile ?? '不明').join('、')}）`);
+  if (main.length === 0) {
+    problems.push('番号と版の合う行は、内部配布・失敗・取り消しの Build だけです');
     return done();
   }
+  if (main.length > 1) {
+    problems.push(`番号と版の合う行が ${main.length} つあります（profile：${main.map((r) => r.buildProfile ?? '不明').join('、')}）`);
+    return done();
+  }
+  const others = found.length - main.length + unclear.length - blocking.length;
+  if (others > 0) notes.push(`注意：同じ番号の内部配布・失敗・取り消しの Build が ${others} つあります（審査には出せない物）`);
 
-  const row = found[0];
+  const row = main[0];
   const need = (ok, label, value) => {
     if (!ok) problems.push(`${label}（今の値：${value === undefined || value === null || value === '' ? '不明' : JSON.stringify(value)}）`);
   };
@@ -108,17 +139,24 @@ export function checkBuildNumber({ list, build, version, git }) {
   if (typeof hash !== 'string' || !/^[0-9a-f]{40}$/i.test(hash)) need(false, 'gitCommitHash が読めません', hash);
   else if (!git(['cat-file', '-e', `${hash}^{commit}`]).ok) need(false, 'gitCommitHash の commit がこの repo に在りません', hash);
   else {
-    let env;
-    try {
-      const shown = git(['show', `${hash}:eas.json`]);
-      if (shown.ok) env = JSON.parse(shown.out).build.production.env;
-    } catch {
-      env = undefined;
-    }
-    need(env?.EXPO_PUBLIC_PRO_PLUS_QA === '0' && env?.EXPO_PUBLIC_AI_GATEWAY_QA_URL === 'off', 'その commit の eas.json の production が中立（"0"・"off"）だと確かめられません', hash);
-    need(isPushed(git, hash), 'その commit が push 済みだと確かめられません', hash);
+    // その commit の中身に、check:release と同じ検査を通す
+    const source = commitSource(git, hash);
+    const release = checkRelease(source);
+    for (const p of release.problems) problems.push(`Build の commit ${hash.slice(0, 7)}：${p}`);
+    if (release.scope && release.scope.version !== String(version).trim()) problems.push(`Build の commit の決めの版 ${release.scope.version} が --version ${version} と違います`);
+    need(isPushed(git, hash), `その commit が push 済みだと確かめられません${NOT_PUSHED}`, hash);
+    if (requiresCommit(source)) notes.push('確かめた：その commit の eas.json に cli.requireCommit: true があります（未 commit の変更が在ると Build できない設定）');
+    else warnings.push('この合格は、未 commit の変更が入っていない証拠ではない（E10）。eas.json に cli.requireCommit が無い commit の Build は、手元の作業フォルダーの中身がそのまま送られる');
   }
   return done(row);
+}
+
+function requiresCommit(source) {
+  try {
+    return JSON.parse(source.read('eas.json')).cli?.requireCommit === true;
+  } catch {
+    return false;
+  }
 }
 
 // ---- 2. 公開の設定 ----
@@ -149,15 +187,23 @@ const SHAPE = {
 
 const canon = (v) => JSON.stringify(Array.isArray(v) ? [...v].sort() : v);
 
-/** TypeScript を実行せずに `export const NAME = <直書き>;` を読む。直書きでない・1 回でない時は undefined（読めない） */
-export function readSetting(source, name) {
-  const body = source
-    .replace(/\r\n/g, '\n')
-    .replace(/('(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`)|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (_, str) => str ?? '');
+/** TypeScript を実行せずに `export const NAME = <式>;` の式を読む。1 回でない時は undefined */
+function declaration(source, name) {
+  const body = stripComments(source);
   const declared = [...body.matchAll(new RegExp(`export\\s+(?:const|let|var)\\s+${name}\\b`, 'g'))];
   const m = new RegExp(`^export const ${name}\\b[^=\\n]*=([^;]*);[ \\t]*$`, 'm').exec(body);
-  if (declared.length !== 1 || !m) return undefined;
-  const text = m[1].trim();
+  return declared.length === 1 && m ? m[1].trim() : undefined;
+}
+
+const stripComments = (source) =>
+  source
+    .replace(/\r\n/g, '\n')
+    .replace(/('(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`)|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (_, str) => str ?? '');
+
+/** 直書き（true・false・null・'文字'・['文字']）だけを値にする。ほかは undefined（読めない） */
+export function readSetting(source, name) {
+  const text = declaration(source, name);
+  if (text === undefined) return undefined;
   if (text === 'true' || text === 'false' || text === 'null') return JSON.parse(text);
   const str = "'[^'\\\\\\n]*'";
   if (new RegExp(`^${str}$`).test(text)) return text.slice(1, -1);
@@ -165,38 +211,158 @@ export function readSetting(source, name) {
   return undefined;
 }
 
-/** 決めの表とコードの値の比べ（承認と git は見ない。npm test でも走る） */
-export function compareScope(root) {
+const RESOLVED = 'src/config/ai-gateway-resolved.ts';
+
+/**
+ * 11 個の外で、公開の範囲を変え得る物の固定の一覧：[名前, ファイル, 式]。式を変える時・公開フラグを足す時は、ここを直す
+ * （公開の範囲そのものなら、SETTINGS・release-scope.json・design/t05 の表も）。
+ */
+export const FIXED = [
+  ['DEV_BYPASS_FREE_LIMITS', FLAGS, '__DEV__'],
+  ['DEV_PRO_PLUS_PREVIEW', FLAGS, '__DEV__'],
+  ['DEV_MULTILINGUAL_PREVIEW', FLAGS, '__DEV__'],
+  ['PRO_PLUS_QA', FLAGS, "process.env.EXPO_PUBLIC_PRO_PLUS_QA === '1'"],
+  ['FX_SOURCE', 'src/config/fx.ts', "fxSourceFor(typeof __DEV__ !== 'undefined' ? __DEV__ : undefined)"],
+  ['FRANKFURTER_RATES_URL', 'src/config/fx.ts', "'https://api.frankfurter.dev/v2/rates'"],
+  ['AI_VOICE_HALF_DUPLEX', GATEWAY, 'true'],
+  ['ASSIST_GATE_OPEN', 'src/config/assist-gate.ts', 'SHOW_AI_ASSISTANT || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA'],
+  ['RESOLVED_AI_GATEWAY_URL', RESOLVED, 'AI_GATEWAY_URL ?? DEV_GATEWAY_URL_OVERRIDE ?? QA_GATEWAY_URL_OVERRIDE'],
+];
+/** 文ごと固定する物（空白をつめて比べる）：[名前, ファイル, 文]。export しない __DEV__・env の式も、ここに無ければ不合格 */
+export const FIXED_STATEMENTS = [
+  ['fxSourceFor', 'src/config/fx.ts', "return isDev === true ? 'mock' : 'relay';"],
+  [
+    'DEV_GATEWAY_URL_OVERRIDE',
+    RESOLVED,
+    'const DEV_GATEWAY_URL_OVERRIDE: string | null = resolveDevGatewayUrl({ isDev: __DEV__, variant: APP_VARIANT, raw: process.env.EXPO_PUBLIC_AI_GATEWAY_DEV_URL, });',
+  ],
+  [
+    'QA_GATEWAY_URL_OVERRIDE',
+    RESOLVED,
+    'const QA_GATEWAY_URL_OVERRIDE: string | null = resolveQaGatewayUrl({ qa: PRO_PLUS_QA, isDev: __DEV__, variant: APP_VARIANT, raw: process.env.EXPO_PUBLIC_AI_GATEWAY_QA_URL, });',
+  ],
+];
+/** 名前は公開フラグに似るが、公開の範囲を変えない物 */
+const NOT_A_GATE = ['DEV_ISOLATED_VARIANT'];
+const GATE_NAME = /^(?:SHOW|DEV|ENABLE|PREVIEW)_|_(?:READY|OPEN|QA|ENABLED|SOURCE|URL|PREVIEW)$/;
+const HOW_TO_FIX = 'わざと変えたのなら scripts/release/release-lib.mjs の FIXED（固定の一覧）を直す。公開の範囲が変わるなら Human の決定のうえで release-scope.json と design/t05 の表も';
+
+/** 固定の式・知らない公開フラグ・設定ファイルの横のファイル（.native などは実機でそちらが使われる） */
+function checkFixed(source) {
   const problems = [];
+  let files;
+  try {
+    files = source.list();
+  } catch {
+    return ['src/config の一覧が読めません'];
+  }
+  const known = new Set([...SETTINGS, ...FIXED].map(([name, file]) => `${file}:${name}`));
+  for (const [name, file, expected] of FIXED) {
+    let text;
+    try {
+      text = declaration(source.read(file), name);
+    } catch {
+      text = undefined;
+    }
+    if (text?.replace(/\s+/g, ' ') !== expected) problems.push(`${name}：${file} の式が固定の「${expected}」と違うか読めません。${HOW_TO_FIX}`);
+  }
+  for (const [name, file, statement] of FIXED_STATEMENTS) {
+    known.add(`${file}:${name}`);
+    let body = '';
+    try {
+      body = stripComments(source.read(file)).replace(/\s+/g, ' ');
+    } catch {
+      // 読めない時は、下の「違う」に入る
+    }
+    if (!body.includes(statement)) problems.push(`${name}：${file} の文が固定と違うか読めません。${HOW_TO_FIX}`);
+  }
+  for (const file of files) {
+    const side = /^src\/config\//.test(file) ? !/(?:\.test\.mjs|(?<!\.(?:ios|android|native|web))\.(?:ts|json))$/.test(file) : /^src\/utils\/price-reading-spec\.(?!ts$|test\.mjs$)/.test(file);
+    if (side) problems.push(`${file}：設定の横のファイルがあります（.ios・.native・.android・.js などは、実機でそちらが使われ得る）。${HOW_TO_FIX}`);
+    if (!/^src\/config\/.*(?<!\.test)\.ts$/.test(file)) continue;
+    let body;
+    try {
+      body = stripComments(source.read(file));
+    } catch {
+      problems.push(`${file} が読めません`);
+      continue;
+    }
+    for (const [, exported, name, rest] of body.matchAll(/^(export\s+)?(?:const|let|var)\s+(\w+)([^;]*)/gm)) {
+      if (known.has(`${file}:${name}`) || NOT_A_GATE.includes(name)) continue;
+      // export しない物は __DEV__・env を読む時だけ（手元の状態の変数は数えない）
+      if (/__DEV__|process\.env/.test(rest) || (exported && (GATE_NAME.test(name) || /=\s*(?:true|false)\s*$/.test(rest)))) problems.push(`${name}：${file} に知らない公開フラグがあります。${HOW_TO_FIX}`);
+    }
+  }
+  return problems;
+}
+
+const SCOPE = 'scripts/release/release-scope.json';
+
+/** 決めの表とコードの値の比べと固定の一覧（承認と git は見ない。npm test でも走る） */
+export function compareScope(root) {
+  return compareSource(workSource(root));
+}
+
+function compareSource(source) {
+  const json = (file) => JSON.parse(source.read(file));
   let scope;
   try {
-    scope = readJson(root, 'scripts/release/release-scope.json');
+    scope = json(SCOPE);
   } catch {
     return { problems: ['決めのファイル release-scope.json が読めません'], scope: null };
   }
   const table = scope?.settings;
   if (typeof scope?.version !== 'string' || table === null || typeof table !== 'object') return { problems: ['release-scope.json に version か settings がありません'], scope: null };
+  const problems = [];
   const names = SETTINGS.map(([name]) => name);
   for (const key of Object.keys(table)) if (!names.includes(key)) problems.push(`release-scope.json に知らない設定 ${key} があります`);
   const actual = {};
   for (const [name, file, shape] of SETTINGS) {
     let value;
     try {
-      value = readSetting(readText(root, file), name);
+      value = readSetting(source.read(file), name);
     } catch {
       value = undefined;
     }
     actual[name] = value;
     if (value === undefined || !SHAPE[shape](value)) problems.push(`${name}：${file} の値が読めません`);
     else if (!Object.hasOwn(table, name) || !SHAPE[shape](table[name])) problems.push(`${name}：release-scope.json に正しい形の値がありません`);
-    else if (canon(value) !== canon(table[name])) problems.push(`${name}：決め ${canon(table[name])} とコード ${canon(value)} が違います`);
+    else if (canon(value) !== canon(table[name])) problems.push(`${name}：決め（${SCOPE}）${canon(table[name])} とコード（${file}）${canon(value)} が違います`);
   }
   try {
-    if (readJson(root, 'src/config/multilingual-ui-flag.json').SHOW_MULTILINGUAL_UI !== actual.SHOW_MULTILINGUAL_UI) problems.push('写し multilingual-ui-flag.json の値が SHOW_MULTILINGUAL_UI と違います');
+    if (json('src/config/multilingual-ui-flag.json').SHOW_MULTILINGUAL_UI !== actual.SHOW_MULTILINGUAL_UI) problems.push('写し multilingual-ui-flag.json の値が SHOW_MULTILINGUAL_UI と違います');
   } catch {
     problems.push('写し multilingual-ui-flag.json が読めません');
   }
+  problems.push(...checkFixed(source));
   return { problems, scope };
+}
+
+/** eas.json の build.production は、知っている欄だけ。違えば理由 */
+function productionProblem(source) {
+  const only = (o, keys) => o !== null && typeof o === 'object' && Object.keys(o).every((k) => keys.includes(k));
+  let p;
+  try {
+    p = JSON.parse(source.read('eas.json')).build.production;
+  } catch {
+    p = undefined;
+  }
+  const ok =
+    only(p, ['distribution', 'autoIncrement', 'env', 'ios']) &&
+    p.distribution === 'store' &&
+    (p.ios === undefined || only(p.ios, ['resourceClass'])) &&
+    only(p.env, ['EXPO_PUBLIC_PRO_PLUS_QA', 'EXPO_PUBLIC_AI_GATEWAY_QA_URL']) &&
+    p.env.EXPO_PUBLIC_PRO_PLUS_QA === '0' &&
+    p.env.EXPO_PUBLIC_AI_GATEWAY_QA_URL === 'off';
+  return ok
+    ? null
+    : 'eas.json の production が決まった形ではありません（distribution "store"・env は QA の 2 つが "0" と "off" だけ・知らない欄は不可。欄を足すのなら scripts/release/release-lib.mjs の productionProblem を直す）';
+}
+
+function isDate(text) {
+  if (typeof text !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const date = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(text);
 }
 
 /** 承認した中身の指紋。版か値を変えると、前の承認は使えない */
@@ -205,27 +371,52 @@ export function scopeFingerprint(scope) {
   return createHash('sha256').update([scope.version, ...values].join('\n')).digest('hex').slice(0, 16);
 }
 
-export function checkReleaseConfig({ root, git }) {
-  const { problems, scope } = compareScope(root);
-  const notes = [];
+/** 公開の中身の検査（作業フォルダーにも、Build の commit にも同じ物を通す） */
+function checkRelease(source) {
+  const { problems, scope } = compareSource(source);
   try {
-    const app = readJson(root, 'app.json').expo;
+    const app = JSON.parse(source.read('app.json')).expo;
     if (scope && app.version !== scope.version) problems.push(`app.json の版 ${app.version} が決めの版 ${scope.version} と違います`);
     if (app.ios.bundleIdentifier !== BUNDLE_ID) problems.push(`app.json の bundle ID が ${BUNDLE_ID} ではありません`);
   } catch {
     problems.push('app.json が読めません');
   }
+  const production = productionProblem(source);
+  if (production) problems.push(production);
+  if (scope && SETTINGS.every(([name]) => Object.hasOwn(scope.settings, name))) {
+    const a = scope.humanApproval;
+    const print = scopeFingerprint(scope);
+    const approved = a?.status === '済' && typeof a.by === 'string' && [...a.by.trim()].length >= 2 && isDate(a.date) && a.fingerprint === print;
+    if (!approved) problems.push(`${problems.length === 0 ? '合っているが、' : ''}まだ Human の承認が無い（承認する時は humanApproval を status "済"・by（2 文字以上）・date（在る日付）・fingerprint "${print}" にする）`);
+  }
+  return { problems, scope };
+}
+
+export function checkReleaseConfig({ root, git }) {
+  const notes = [];
+  const problems = [];
 
   const status = git(['status', '--porcelain', '--untracked-files=all']);
   if (!status.ok) problems.push('git status が失敗しました');
   else if (status.out.trim() !== '') problems.push(`未 commit・未追跡の変更があります（${status.out.trim().split('\n').length} 件）`);
-  if (!isPushed(git, 'HEAD')) problems.push('HEAD が push 済みだと確かめられません');
-  const files = git(['ls-files', '-z']);
+  if (!isPushed(git, 'HEAD')) problems.push(`HEAD が push 済みだと確かめられません${NOT_PUSHED}`);
+  const files = git(['ls-files', '-v', '-z']);
   if (!files.ok || files.out === '') problems.push('git の追跡ファイルの一覧が読めません');
   else {
+    const tracked = files.out.split('\0').filter(Boolean);
+    // 小文字の印は assume-unchanged、S は skip-worktree（どちらも git status に変更が出ない）
+    const hidden = tracked.filter((line) => /^[a-zS] /.test(line)).map((line) => line.slice(2));
+    if (hidden.length > 0) problems.push(`変更が隠れる印（skip-worktree・assume-unchanged）の付いたファイルがあります：${hidden.join('、')}（git update-index --no-skip-worktree / --no-assume-unchanged）`);
     // 名前だけを見る（中身は読まない）。.env.example は意図して追跡している見本
-    const env = files.out.split('\0').filter((f) => /(^|\/)\.env[^/]*(\/|$)/i.test(f) && !/(^|\/)\.env\.example$/.test(f));
+    const env = tracked.map((line) => line.slice(2)).filter((f) => /(^|\/)\.env[^/]*(\/|$)/i.test(f) && !/(^|\/)\.env\.example$/.test(f));
     if (env.length > 0) problems.push(`.env のファイルが追跡されています：${env.join('、')}`);
+  }
+  // .gitignore に無いのに git status に出ない物（.git/info/exclude・手元の除外の設定）。eas-cli は Build に送り得る
+  const others = git(['ls-files', '--others', '--exclude-per-directory=.gitignore', '-z']);
+  if (!others.ok) problems.push('隠れたファイルの有無が確かめられません');
+  else {
+    const names = others.out.split('\0').filter(Boolean);
+    if (names.length > 0 && status.ok && status.out.trim() === '') problems.push(`除外の設定で隠れた未追跡のファイルがあります（.git/info/exclude か core.excludesFile）：${names.slice(0, 5).join('、')}${names.length > 5 ? ` ほか ${names.length - 5} 件` : ''}`);
   }
   try {
     if (readJson(root, 'eas.json').cli?.requireCommit !== true) notes.push('注意：eas.json に cli.requireCommit がありません（未 commit の変更が Build に入り得る。入れるかは Human＝E10）');
@@ -233,11 +424,9 @@ export function checkReleaseConfig({ root, git }) {
     problems.push('eas.json が読めません');
   }
 
-  if (scope && SETTINGS.every(([name]) => Object.hasOwn(scope.settings, name))) {
-    const a = scope.humanApproval;
-    const print = scopeFingerprint(scope);
-    const approved = a?.status === '済' && typeof a.by === 'string' && a.by.trim() !== '' && /^\d{4}-\d{2}-\d{2}$/.test(a.date) && a.fingerprint === print;
-    if (!approved) problems.push(`${problems.length === 0 ? '合っているが、' : ''}まだ Human の承認が無い（承認する時は humanApproval を status "済"・by・date・fingerprint "${print}" にする）`);
-  }
+  // git の問題が無く中身も合う時だけ「合っているが」と言う
+  const release = checkRelease(workSource(root)).problems;
+  if (problems.length > 0) for (let i = 0; i < release.length; i += 1) release[i] = release[i].replace(/^合っているが、/, '');
+  problems.push(...release);
   return { problems, notes };
 }

@@ -1,6 +1,6 @@
 // 使い方：node scripts/release/check-build-number.mjs <一覧.json> --build <Build 番号> --version <版>
 // 一覧は Human が Git Bash か cmd で `eas build:list -p ios --json > <一覧.json>` と書き出す（50 件まで。続きは --offset）。
-// この命令は読むだけ。push 済みは手元の origin の記録で判断する。commit の一致は、未 commit の変更が Build に入っていない証拠ではない。
+// この命令は読むだけ。push 済みは手元の origin の記録で判断する（先に git fetch）。commit の一致は、未 commit の変更が Build に入っていない証拠ではない。
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 

@@ -5,7 +5,7 @@
  */
 import { deepEqual, equal, match, ok, throws } from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
@@ -13,6 +13,7 @@ import { crc32, deflateRawSync } from 'node:zlib';
 
 import { checkIpa, openZip, parsePlist } from '../../scripts/release/ipa-lib.mjs';
 import { checkBuildNumber, checkReleaseConfig, compareScope, decodeText, gitRunner, readSetting, ROOT, scopeFingerprint, SETTINGS } from '../../scripts/release/release-lib.mjs';
+import { run } from '../../scripts/release/report.mjs';
 
 const temps = [];
 const temp = () => {
@@ -53,17 +54,40 @@ const VALUES = {
 };
 const QA_URL = 'https://qa.example.invalid';
 const NEUTRAL = { EXPO_PUBLIC_PRO_PLUS_QA: '0', EXPO_PUBLIC_AI_GATEWAY_QA_URL: 'off' };
-const EAS = JSON.stringify({ build: { production: { env: NEUTRAL }, 'testflight-proplus-qa': { env: { EXPO_PUBLIC_PRO_PLUS_QA: '1', EXPO_PUBLIC_AI_GATEWAY_QA_URL: QA_URL } } } });
+const PRODUCTION = { distribution: 'store', autoIncrement: true, env: NEUTRAL, ios: { resourceClass: 'default' } };
+const easText = (production = PRODUCTION, cli = {}, url = QA_URL) => JSON.stringify({ cli, build: { production, 'testflight-proplus-qa': { env: { EXPO_PUBLIC_PRO_PLUS_QA: '1', EXPO_PUBLIC_AI_GATEWAY_QA_URL: url } } } });
+/** 固定の文（開発・検証用でだけ開く物） */
+const FIXED_LINES = {
+  'src/config/feature-flags.ts': [
+    'export const DEV_BYPASS_FREE_LIMITS = __DEV__;',
+    'export const DEV_PRO_PLUS_PREVIEW = __DEV__;',
+    'export const DEV_MULTILINGUAL_PREVIEW = __DEV__;',
+    "export const PRO_PLUS_QA = process.env.EXPO_PUBLIC_PRO_PLUS_QA === '1';",
+  ],
+  'src/config/fx.ts': [
+    "export function fxSourceFor(isDev: boolean | undefined): FxSourceKind {\n  return isDev === true ? 'mock' : 'relay';\n}",
+    "export const FX_SOURCE: FxSourceKind = fxSourceFor(typeof __DEV__ !== 'undefined' ? __DEV__ : undefined);",
+    "export const FRANKFURTER_RATES_URL = 'https://api.frankfurter.dev/v2/rates';",
+  ],
+  'src/config/ai-gateway.ts': ['export const AI_VOICE_HALF_DUPLEX = true;'],
+  'src/config/assist-gate.ts': ['export const ASSIST_GATE_OPEN = SHOW_AI_ASSISTANT || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA;'],
+  'src/config/ai-gateway-resolved.ts': [
+    'const DEV_GATEWAY_URL_OVERRIDE: string | null = resolveDevGatewayUrl({\n  isDev: __DEV__,\n  variant: APP_VARIANT,\n  raw: process.env.EXPO_PUBLIC_AI_GATEWAY_DEV_URL,\n});',
+    'const QA_GATEWAY_URL_OVERRIDE: string | null = resolveQaGatewayUrl({\n  qa: PRO_PLUS_QA,\n  isDev: __DEV__,\n  variant: APP_VARIANT,\n  raw: process.env.EXPO_PUBLIC_AI_GATEWAY_QA_URL,\n});',
+    'export const RESOLVED_AI_GATEWAY_URL: string | null = AI_GATEWAY_URL ?? DEV_GATEWAY_URL_OVERRIDE ?? QA_GATEWAY_URL_OVERRIDE;',
+  ],
+};
 const literal = (v) => (Array.isArray(v) ? `[${v.map(literal).join(', ')}]` : typeof v === 'string' ? `'${v}'` : String(v));
 
 function fixture() {
   const root = temp();
   put(root, 'app.json', '{ "expo": { "name": "旅レートカメラ", "version": "1.0.0", "ios": { "bundleIdentifier": "com.estep.travelratecamera" } } }');
-  put(root, 'eas.json', EAS);
+  put(root, 'eas.json', easText());
   put(root, 'scripts/release/release-scope.json', JSON.stringify({ version: '1.0.0', humanApproval: { status: '未', by: '', date: '', fingerprint: '' }, settings: VALUES }, null, 1));
   put(root, 'src/config/multilingual-ui-flag.json', '{ "SHOW_MULTILINGUAL_UI": false }');
-  for (const file of new Set(SETTINGS.map(([, f]) => f))) {
-    put(root, file, SETTINGS.filter(([, f]) => f === file).map(([name]) => `export const ${name} = ${literal(VALUES[name])};\n`).join(''));
+  for (const file of new Set([...SETTINGS.map(([, f]) => f), ...Object.keys(FIXED_LINES)])) {
+    const lines = SETTINGS.filter(([, f]) => f === file).map(([name]) => `export const ${name} = ${literal(VALUES[name])};`);
+    put(root, file, [...lines, ...(FIXED_LINES[file] ?? []), ''].join('\n'));
   }
   for (const lang of LANGUAGES) put(root, `locales/ios/${lang}.json`, '{}');
   return root;
@@ -77,12 +101,27 @@ function approve(root, over = {}) {
   putScope(root, scope);
 }
 
-/** git の命令の偽物。上書きしない命令は「きれいで push 済み」 */
-const fakeGit = (over = {}) => (args) => {
-  const answers = { status: '', branch: '  origin/main\n', 'ls-files': 'app.json\0.env.example\0', 'cat-file': '', show: EAS, ...over };
-  const out = answers[args[0]];
-  return typeof out === 'string' ? { ok: true, out } : { ok: false, out: '' };
+/** git の命令の偽物。上書きしない命令は「きれいで push 済み」。commit の中身は `root` のファイル */
+const fakeGit = (over = {}, root = COMMIT) => (args) => {
+  const key = args[0] === 'ls-files' && args.includes('--others') ? 'others' : args[0];
+  if (key in over) return typeof over[key] === 'string' ? { ok: true, out: over[key] } : { ok: false, out: '' };
+  try {
+    if (key === 'show') return { ok: true, out: get(root, args[1].slice(args[1].indexOf(':') + 1)) };
+    if (key === 'ls-tree') return { ok: true, out: ['src/config', 'src/utils'].flatMap((d) => readdirSync(join(root, d)).map((n) => `${d}/${n}`)).join('\0') };
+  } catch {
+    return { ok: false, out: '' };
+  }
+  return { ok: true, out: { status: '', branch: '  origin/main\n', 'ls-files': 'H app.json\0H .env.example\0', others: '', 'cat-file': '' }[key] ?? '' };
 };
+
+/** 承認まで済んだ commit の見本。`change` で中身を変える */
+function committed(change) {
+  const root = fixture();
+  approve(root);
+  change?.(root);
+  return root;
+}
+const COMMIT = committed();
 
 // ---- 決めの表 ----
 
@@ -133,7 +172,7 @@ test('直書きの読み方：型の注釈・文字の中の //・コメント�
 
 // ---- 版を作る前の検査 ----
 
-const config = (root, over) => checkReleaseConfig({ root, git: fakeGit(over) }).problems;
+const config = (root, over) => checkReleaseConfig({ root, git: fakeGit(over, root) }).problems;
 
 test('承認が未の間は不合格。指紋まで合う承認がある時だけ合格', () => {
   const root = fixture();
@@ -142,7 +181,7 @@ test('承認が未の間は不合格。指紋まで合う承認がある時だ�
   match(problems[0], /^合っているが、まだ Human の承認が無い/);
   approve(root);
   deepEqual(config(root), []);
-  for (const over of [{ status: '未' }, { status: true }, { by: '' }, { date: '' }, { fingerprint: '' }]) {
+  for (const over of [{ status: '未' }, { status: true }, { by: '' }, { by: ' x ' }, { date: '' }, { date: '2026-02-30' }, { date: '2026-13-01' }, { fingerprint: '' }]) {
     approve(root, over);
     match(config(root).join(), /承認が無い/, JSON.stringify(over));
   }
@@ -168,7 +207,10 @@ test('版・bundle ID・git の状態・追跡された .env', () => {
   match(config(root, { branch: null }).join(), /push 済み/);
   match(config(root, { 'ls-files': null }).join(), /一覧が読めません/);
   match(config(root, { 'ls-files': '' }).join(), /一覧が読めません/);
-  for (const name of ['.env', 'sub/.env.local', '.ENV.production', '.env.example.local', '.env.d/key']) match(config(root, { 'ls-files': `app.json\0${name}\0` }).join(), /追跡されています/, name);
+  for (const name of ['.env', 'sub/.env.local', '.ENV.production', '.env.example.local', '.env.d/key']) match(config(root, { 'ls-files': `H app.json\0H ${name}\0` }).join(), /追跡されています/, name);
+  for (const tag of ['S', 'h', 's']) match(config(root, { 'ls-files': `H app.json\0${tag} src/config/fx.ts\0` }).join(), /隠れ/, tag);
+  match(config(root, { others: 'src/config/local.ts\0' }).join(), /除外の設定で隠れた/);
+  match(config(root, { others: null }).join(), /隠れたファイル/);
   edit(root, 'app.json', '"version": "1.0.0"', '"version": "1.0.1"');
   match(config(root).join(), /版 1\.0\.1/);
   edit(root, 'app.json', '"com.estep.travelratecamera"', '"com.estep.travelratecamera.dev"');
@@ -178,7 +220,7 @@ test('版・bundle ID・git の状態・追跡された .env', () => {
 test('requireCommit が無いのは注意（合否に入れない）', () => {
   const root = fixture();
   approve(root);
-  const r = checkReleaseConfig({ root, git: fakeGit() });
+  const r = checkReleaseConfig({ root, git: fakeGit({}, root) });
   deepEqual(r.problems, []);
   match(r.notes.join(), /requireCommit/);
 });
@@ -198,16 +240,64 @@ test('本物の git：未追跡と push していない HEAD を見つける', (
     g('init', '-q');
     g('add', '--', 'app.json', 'eas.json', 'locales', 'scripts', 'src');
     g('commit', '-q', '-m', 'x');
-    match(run(), /push 済み/);
+    match(run(), /push 済み.*git fetch/);
     g('update-ref', 'refs/remotes/origin/main', 'HEAD');
     equal(run(), '');
+    // 本物の git show・ls-tree で、commit の中身に同じ検査が通る
+    const head = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    deepEqual(checkBuildNumber({ list: [row({ gitCommitHash: head })], build: '12', version: '1.0.0', git: gitRunner(root) }).problems, []);
+    for (const [set, unset] of [['--skip-worktree', '--no-skip-worktree'], ['--assume-unchanged', '--no-assume-unchanged']]) {
+      g('update-index', set, 'src/config/fx.ts');
+      match(run(), /隠れ/, set);
+      g('update-index', unset, 'src/config/fx.ts');
+    }
+    put(root, '.git/info/exclude', 'hidden.txt\n');
+    put(root, 'hidden.txt', 'x');
+    match(run(), /除外の設定で隠れた.*hidden\.txt/s);
+    rmSync(join(root, 'hidden.txt'));
+    equal(run(), '');
     put(root, 'new.txt', 'x');
-    match(run(), /未追跡/);
+    match(run(), /未 commit・未追跡の変更/);
   } finally {
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
     Object.assign(process.env, saved);
   }
   equal(gitRunner(join(root, 'no-such'))(['status']).ok, false);
+});
+
+// ---- 11 個の外の、公開の範囲を変える物 ----
+
+test('固定の文を変える・知らない公開フラグ・横のファイル・production の知らない欄は不合格（直す場所も言う）', () => {
+  const add = (file, line) => (root) => put(root, file, `${existsSync(join(root, file)) ? get(root, file) : ''}${line}\n`);
+  const cases = [
+    ...Object.entries(FIXED_LINES).flatMap(([file, lines]) => lines.filter((l) => !l.startsWith('const ')).map((line) => (root) => edit(root, file, line, line.replace(/__DEV__;|=== '1';|'relay';|: undefined\);|_OVERRIDE;|PRO_PLUS_QA;|rates';|= true;/, (m) => `${m.slice(0, -1)} || 1;`)))),
+    (root) => edit(root, 'src/config/ai-gateway-resolved.ts', 'isDev: __DEV__,\n  variant: APP_VARIANT,\n  raw: process.env.EXPO_PUBLIC_AI_GATEWAY_DEV_URL', 'isDev: true,\n  variant: APP_VARIANT,\n  raw: process.env.EXPO_PUBLIC_AI_GATEWAY_DEV_URL'),
+    (root) => edit(root, 'src/config/ai-gateway-resolved.ts', 'qa: PRO_PLUS_QA', 'qa: true'),
+    add('src/config/limits.ts', 'const x = process.env.Y;'),
+    add('src/config/limits.ts', 'let y: boolean = __DEV__;'),
+    add('src/config/feature-flags.ts', 'export const SHOW_NEW_THING = false;'),
+    add('src/config/limits.ts', 'export const NEW_GATE_OPEN = a || b;'),
+    add('src/config/limits.ts', 'export const paywallOff = true;'),
+    add('src/config/limits.ts', 'export const another = __DEV__;'),
+    add('src/config/limits.ts', 'export const fromEnv = process.env.X;'),
+    add('src/config/feature-flags.native.ts', ''),
+    add('src/config/fx.js', ''),
+    add('src/config/limits.ios.ts', ''),
+    add('src/utils/price-reading-spec.android.ts', ''),
+  ];
+  cases.forEach((change, i) => {
+    const root = fixture();
+    put(root, 'src/config/limits.ts', 'export const FREE = 1;\n');
+    deepEqual(compareScope(root).problems, [], `case ${i} の前`);
+    change(root);
+    match(compareScope(root).problems.join('\n'), /release-lib\.mjs/, `case ${i}`);
+  });
+  for (const production of [
+    { ...PRODUCTION, developmentClient: true }, { ...PRODUCTION, distribution: 'internal' }, { ...PRODUCTION, extends: 'development' }, { ...PRODUCTION, channel: 'x' },
+    { ...PRODUCTION, ios: { simulator: true } }, { ...PRODUCTION, env: { ...NEUTRAL, TABIRATE_APP_VARIANT: 'dev-isolated' } },
+  ]) {
+    match(config(committed((r) => put(r, 'eas.json', easText(production)))).join(), /eas\.json の production/, JSON.stringify(production));
+  }
 });
 
 // ---- Build 番号 ----
@@ -228,6 +318,7 @@ const row = (over = {}) => ({
 });
 const qa = (over = {}) => row({ id: 'id-qa', buildProfile: 'testflight-proplus-qa', appBuildVersion: '11', ...over });
 const build = (list, git = fakeGit(), want = '12', version = '1.0.0') => checkBuildNumber({ list, build: want, version, git }).problems;
+const result = (list, root) => checkBuildNumber({ list, build: '12', version: '1.0.0', git: fakeGit({}, root) });
 
 test('production と検証用が同じ番号の列に並ぶ：production だけよい', () => {
   const list = [row(), qa(), row({ platform: 'ANDROID' })];
@@ -268,15 +359,68 @@ test('番号か版が読めない別の行があれば不合格（失敗・取�
   deepEqual(build([row(), qa({ appBuildVersion: undefined, status: 'ERRORED' })]), []);
 });
 
-test('commit：repo に無い・eas.json が中立でない・push していない・git の失敗', () => {
+test('commit：repo に無い・中身が読めない・push していない・git の失敗', () => {
   match(build([row()], fakeGit({ 'cat-file': null })).join(), /この repo に在りません/);
-  match(build([row()], fakeGit({ show: null })).join(), /中立/);
-  match(build([row()], fakeGit({ show: '{' })).join(), /中立/);
-  for (const env of [undefined, {}, { ...NEUTRAL, EXPO_PUBLIC_PRO_PLUS_QA: '1' }, { ...NEUTRAL, EXPO_PUBLIC_AI_GATEWAY_QA_URL: 'https://x.example' }, { EXPO_PUBLIC_PRO_PLUS_QA: '0' }]) {
-    match(build([row()], fakeGit({ show: JSON.stringify({ build: { production: { env } } }) })).join(), /中立/, JSON.stringify(env));
-  }
-  match(build([row()], fakeGit({ branch: '' })).join(), /push 済み/);
+  for (const over of [{ show: null }, { show: '{' }, { 'ls-tree': null }, { 'ls-tree': '' }]) ok(build([row()], fakeGit(over)).length > 0, JSON.stringify(over));
+  match(build([row()], fakeGit({ branch: '' })).join(), /push 済み.*git fetch/);
   match(build([row()], fakeGit({ branch: null })).join(), /push 済み/);
+});
+
+test('commit の中身が決めと違えば不合格（値・写し・版・承認・production の env）', () => {
+  const scoped = (change) => (root) => {
+    const scope = scopeOf(root);
+    change(scope);
+    putScope(root, scope);
+  };
+  const cases = [
+    [(r) => edit(r, 'src/config/feature-flags.ts', 'SHOW_PRO_PLUS = false', 'SHOW_PRO_PLUS = true'), /SHOW_PRO_PLUS：決め（scripts\/release\/release-scope\.json）/],
+    [(r) => edit(r, 'src/config/multilingual-ui-flag.json', 'false', 'true'), /写し/],
+    [scoped((s) => (s.humanApproval.status = '未')), /承認が無い/],
+    [scoped((s) => (s.settings.SHOW_PRO = false)), /SHOW_PRO：/],
+    [(r) => edit(r, 'app.json', '1.0.0', '1.0.1'), /版 1\.0\.1/],
+    [scoped((s) => (s.version = '1.0.1')), /版/],
+    [(r) => edit(r, 'src/config/feature-flags.ts', 'DEV_PRO_PLUS_PREVIEW = __DEV__', 'DEV_PRO_PLUS_PREVIEW = true'), /DEV_PRO_PLUS_PREVIEW/],
+    [(r) => rmSync(join(r, 'scripts/release/release-scope.json')), /release-scope\.json が読めません/],
+  ];
+  for (const [change, expected] of cases) match(result([row()], committed(change)).problems.join('\n'), expected);
+  // 版も承認も commit の中では合っていても、指定の版と違えば不合格
+  const other = committed((r) => {
+    edit(r, 'app.json', '1.0.0', '1.0.1');
+    scoped((s) => (s.version = '1.0.1'))(r);
+    approve(r);
+  });
+  match(result([row()], other).problems.join(), /--version/);
+  for (const env of [undefined, {}, { ...NEUTRAL, EXPO_PUBLIC_PRO_PLUS_QA: '1' }, { ...NEUTRAL, EXPO_PUBLIC_AI_GATEWAY_QA_URL: 'https://x.example' }, { EXPO_PUBLIC_PRO_PLUS_QA: '0' }]) {
+    match(result([row()], committed((r) => put(r, 'eas.json', easText({ ...PRODUCTION, env })))).problems.join(), /eas\.json の production/, JSON.stringify(env));
+  }
+});
+
+test('requireCommit が無い commit は、合格でも目立つ注意を出す', () => {
+  const without = result([row()], COMMIT);
+  deepEqual(without.problems, []);
+  match(without.warnings.join(), /未 commit の変更が入っていない証拠ではない（E10）/);
+  const withIt = result([row()], committed((r) => put(r, 'eas.json', easText(PRODUCTION, { requireCommit: true }))));
+  deepEqual(withIt.warnings, []);
+  match(withIt.notes.join(), /確かめた/);
+});
+
+test('STORE の行がちょうど 1 つなら、内部配布・失敗・取り消しの同じ番号は注意にする', () => {
+  const dev = (over) => qa({ appBuildVersion: '12', buildProfile: 'development', distribution: 'INTERNAL', ...over });
+  for (const other of [dev(), qa({ appBuildVersion: '12', status: 'ERRORED' }), qa({ appBuildVersion: '12', status: 'CANCELED' }), dev({ appBuildVersion: undefined })]) {
+    const r = result([row(), other], COMMIT);
+    deepEqual(r.problems, [], JSON.stringify(other));
+    ok(r.notes.length > 0);
+  }
+  match(build([dev()]).join(), /内部配布・失敗・取り消し/);
+  match(build([row({ status: 'ERRORED' }), dev()]).join(), /内部配布・失敗・取り消し/);
+  match(build([row(), qa({ appBuildVersion: '12' }), dev()]).join(), /2 つあります/);
+  match(build([row(), qa({ appBuildVersion: '12', distribution: undefined })]).join(), /2 つあります/);
+});
+
+test('一覧がちょうど 50 件なら、続きがあるかもしれないと言う', () => {
+  const fill = (n) => [row(), ...Array.from({ length: n - 1 }, (_, i) => qa({ appBuildVersion: String(100 + i) }))];
+  match(result(fill(50), COMMIT).notes.join(), /50 件/);
+  ok(!result(fill(49), COMMIT).notes.join().includes('50 件'));
 });
 
 test('一覧や指定の形が違う・文字の形', () => {
@@ -412,17 +556,19 @@ test('plist の値が違う・無いと不合格', () => {
   for (const plist of bad) for (const encode of [binaryPlist, xmlPlist]) ok(inspect(ipa({ plist, encode })).problems.length > 0, JSON.stringify(plist));
 });
 
-test('言語：閉じている時の lproj・開いた時は 13 言語の宣言', () => {
-  match(inspect(ipa({ extra: [[`${APP}en.lproj/InfoPlist.strings`, 'x']] })).problems.join(), /InfoPlist\.strings/);
+test('言語：閉じている時は宣言も lproj も無い。開いた時は 13 言語の lproj がそろい、宣言は無いか 13 言語', () => {
+  for (const lang of ['en', 'ja']) match(inspect(ipa({ extra: [[`${APP}${lang}.lproj/InfoPlist.strings`, 'x']] })).problems.join(), /InfoPlist\.strings/);
+  match(inspect(ipa({ plist: info({ CFBundleLocalizations: ['ja'] }) })).problems.join(), /言語の宣言/);
   const root = fixture();
   const scope = scopeOf(root);
   scope.settings.SHOW_MULTILINGUAL_UI = true;
   putScope(root, scope);
-  const languages = LANGUAGES;
-  deepEqual(inspect(ipa({ plist: info({ CFBundleLocalizations: languages }) }), root).problems, []);
-  for (const CFBundleLocalizations of [undefined, ['ja'], languages.slice(1)]) {
-    const p = CFBundleLocalizations ? info({ CFBundleLocalizations }) : info();
-    match(inspect(ipa({ plist: p }), root).problems.join(), /13 言語/);
+  const lproj = (list) => list.map((l) => [`${APP}${l}.lproj/InfoPlist.strings`, 'x']);
+  const check = (localizations, list) => inspect(ipa({ plist: localizations ? info({ CFBundleLocalizations: localizations }) : info(), extra: lproj(list) }), root).problems;
+  deepEqual(check(undefined, LANGUAGES), []);
+  deepEqual(check(LANGUAGES, LANGUAGES), []);
+  for (const [localizations, list] of [[undefined, []], [LANGUAGES, []], [undefined, LANGUAGES.slice(1)], [undefined, [...LANGUAGES, 'ar']], [['ja'], LANGUAGES], [LANGUAGES.slice(1), LANGUAGES]]) {
+    ok(check(localizations, list).length > 0, JSON.stringify([localizations, list]));
   }
 });
 
@@ -434,12 +580,16 @@ test('埋め込みの設定と JS の束', () => {
   deepEqual(none.problems, []);
   match(none.notes.join(), /app\.config はありません/);
   match(inspect(ipa({ bundle: null })).problems.join(), /main\.jsbundle/);
-  for (const bundle of [`..${QA_URL}..`, Buffer.from(QA_URL, 'utf16le')]) {
-    const r = inspect(ipa({ bundle }));
-    deepEqual(r.problems, [], '参考は合否に入れない');
-    match(r.notes.join(), /束に見つかった/);
-  }
+  for (const bundle of [`..${QA_URL}..`, Buffer.from(QA_URL, 'utf16le')]) match(inspect(ipa({ bundle })).problems.join(), /束に見つかった/);
   match(inspect(ipa()).notes.join(), /見つからない/);
+  for (const url of ['off', null]) {
+    const root = fixture();
+    put(root, 'eas.json', easText(PRODUCTION, {}, url));
+    match(inspect(ipa(), root).problems.join(), /接続先が読めない/);
+  }
+  const adhoc = inspect(ipa({ extra: [[`${APP}embedded.mobileprovision`, 'junk<key>ProvisionedDevices</key>junk']] }));
+  match(adhoc.notes.join(), /注意.*preview/);
+  ok(!inspect(ipa({ extra: [[`${APP}embedded.mobileprovision`, 'store']] })).notes.join().includes('preview'));
 });
 
 test('壊れた zip・不審な名前・大きすぎる物・2 つの app', () => {
@@ -508,6 +658,22 @@ test('命令は、引数なし・読めないファイル・余分な引数で�
   const app = JSON.parse(get(ROOT, 'app.json')).expo;
   const open = JSON.parse(get(ROOT, 'scripts/release/release-scope.json')).settings.SHOW_MULTILINGUAL_UI;
   const plist = info({ CFBundleShortVersionString: app.version, CFBundleDisplayName: app.name, ...(open ? { CFBundleLocalizations: LANGUAGES } : {}) });
-  writeFileSync(join(dir, 'good.ipa'), ipa({ plist }));
+  const extra = open ? LANGUAGES.map((l) => [`${APP}${l}.lproj/InfoPlist.strings`, 'x']) : [];
+  writeFileSync(join(dir, 'good.ipa'), ipa({ plist, extra }));
   equal(cli('check-ipa.mjs', join(dir, 'good.ipa')).status, 0);
+});
+
+test('合格でも warnings は画面に目立つ形で出る。problems があれば合格の文を出さない', async (t) => {
+  const printed = [];
+  t.mock.method(console, 'log', (line) => printed.push(line));
+  const before = process.exitCode;
+  await run(() => ({ problems: [], notes: [], warnings: ['証拠ではない'] }), '合格');
+  const passed = { code: process.exitCode, text: printed.splice(0).join('\n') };
+  await run(() => ({ problems: ['だめ'], notes: [] }), '合格');
+  const failed = { code: process.exitCode, text: printed.join('\n') };
+  process.exitCode = before;
+  equal(passed.code, 0);
+  match(passed.text, /合格\n[\s\S]*注意[\s\S]*証拠ではない/);
+  equal(failed.code, 1);
+  ok(!failed.text.includes('合格：') && !/^合格$/m.test(failed.text));
 });
