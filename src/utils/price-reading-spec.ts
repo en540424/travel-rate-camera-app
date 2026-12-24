@@ -1358,6 +1358,7 @@ export function readSpecPrices(text: string, currency: string, options: SpecRead
     rival: options.rival === true || own.rival,
     splitCents: options.splitCents === true || own.splitCents,
     splitWhole: options.splitWhole === true || own.splitWhole,
+    splitColon: options.splitColon === true || own.splitColon,
   };
   for (const [i, raw] of lines.entries()) {
     const line = m.strict?.colonDecimal === true ? colonAsDecimal(raw) : raw;
@@ -1372,6 +1373,10 @@ export function readSpecPrices(text: string, currency: string, options: SpecRead
   }
   return [...byValue.values()];
 }
+
+/** コロンを小数に使う通貨（SEK）の、自分の印の付いた `29:90 kr` を `29,90 kr` にする。ほかの通貨の文は変えない */
+export const specColonText = (text: string, currency: string): string =>
+  (STRICT[currency]?.colonDecimal === true ? colonAsDecimal(text) : text);
 
 /** 値札だけの行（印と数・倍の語・飾りだけ）。表に無い通貨は偽 */
 export function isSpecPriceOnlyLine(line: string, currency: string): boolean {

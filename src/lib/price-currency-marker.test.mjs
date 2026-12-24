@@ -656,7 +656,7 @@ test('静的：旧い印の検査（detectCurrencyMarkers）は src に無い。
   deepEqual(hits, []);
   const raw = read('./live-text-core.ts');
   deepEqual(raw.replace(/\r\n/g, '\n').match(/^\s*import\s.*$/gm)?.map((l) => l.trim()), [
-    "import { isSpecCurrency, stripSpecPriceMarks } from '../utils/price-reading-spec';",
+    "import { isSpecCurrency, specColonText, stripSpecPriceMarks } from '../utils/price-reading-spec';",
   ]);
   const code = strip(raw);
   equal(code.includes('(?<'), false, '後読みを使っている');

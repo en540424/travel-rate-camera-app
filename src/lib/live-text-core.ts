@@ -16,7 +16,7 @@
  * 座標はすべて「正立画像に対する0〜1の比率・左上原点」で扱う。
  */
 
-import { isSpecCurrency, stripSpecPriceMarks } from '../utils/price-reading-spec';
+import { isSpecCurrency, specColonText, stripSpecPriceMarks } from '../utils/price-reading-spec';
 
 // MARK: - 型
 
@@ -1750,7 +1750,8 @@ const BROKEN_DECIMAL = new RegExp(
  */
 export function extractTranslationPrices(text: string, tripCurrency: string, extractPrices: PriceExtractor): number[] {
   if (lineHasForeignCurrencyMarker(text, tripCurrency, TRANSLATION_TAB_MARKER_OPTIONS)) return [];
-  const masked = maskNonPriceNumbers(text);
+  // SEK の `29:90 kr` は時刻ではないので、時刻を消す前にコンマの小数にする
+  const masked = maskNonPriceNumbers(specColonText(text, tripCurrency));
   if (!/\d/.test(masked) || BROKEN_DECIMAL.test(masked)) return [];
   const tokenValues = numericTokenValues(masked);
   // 値札の仕様の通貨は、行の全文でも確かな額だけ（量を消すと `$6 99 kg` が `$6` に見える）
