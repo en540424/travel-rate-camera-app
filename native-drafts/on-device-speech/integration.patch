@@ -1,0 +1,492 @@
+diff --git a/scripts/i18n/permission-uses-core.mjs b/scripts/i18n/permission-uses-core.mjs
+index 38b83483da77c542efac2b6491209d4864b5bc3b..5704fa401f2e34c2fdffa13eeb13c0058381017f 100644
+--- a/scripts/i18n/permission-uses-core.mjs
++++ b/scripts/i18n/permission-uses-core.mjs
+@@ -75,8 +75,8 @@ export const PERMISSION_USES = [
+   { key: MIC, use: '話した内容を翻訳（リアルタイム音声の取り込み）', file: 'src/lib/ai/voice-audio.native.ts', needle: 'AudioRecorder', concept: null },
+   { key: SPEECH, use: '話した内容を文字にして翻訳', file: 'src/lib/speech-recognition-service.ts', needle: 'requestPermissionsAsync', concept: null },
+   // PX-04 案B（A1）の厳格な端末内の認識の入口。権限の要求は呼び出し側（A5）が行う＝この2行は「この入口が権限を使う」ことの記録（権限の文は変えない）
+-  { key: MIC, use: '話した内容を端末内で文字にして翻訳（AI 音声翻訳の端末内の認識）', file: 'src/lib/ai/ai-voice-recognition.ts', needle: 'expo-speech-recognition', concept: null },
+-  { key: SPEECH, use: '話した内容を端末内で文字にして翻訳（AI 音声翻訳の端末内の認識）', file: 'src/lib/ai/ai-voice-recognition.ts', needle: 'expo-speech-recognition', concept: null },
++  { key: MIC, use: '話した内容を端末内で文字にして翻訳（AI 音声翻訳の端末内の認識）', file: 'src/lib/ai/ai-voice-recognition.ts', needle: 'on-device-speech', concept: null },
++  { key: SPEECH, use: '話した内容を端末内で文字にして翻訳（AI 音声翻訳の端末内の認識）', file: 'src/lib/ai/ai-voice-recognition.ts', needle: 'on-device-speech', concept: null },
+   // PX-04 案B（A5）の会話の hook。マイクの許可を求める（端末内の認識の指定では音声認識の許可は求めないが、認識の module を読むので行は両方要る）
+   { key: MIC, use: '話した内容を翻訳（AI 音声翻訳の会話：マイクの許可）', file: 'src/hooks/use-conversation-session.ts', needle: 'requestMicrophonePermissionsAsync', concept: null },
+   { key: SPEECH, use: '話した内容を端末内で文字にして翻訳（AI 音声翻訳の会話）', file: 'src/hooks/use-conversation-session.ts', needle: 'expo-speech-recognition', concept: null },
+@@ -159,12 +159,18 @@ export const BACKGROUND_LOCATION_MODULES = ['expo-task-manager'];
+ /** 写真の許可を求める呼び出し（フルアクセスの確認が出る）。アプリは使わない＝写真の選択は PHPicker で確認が出ない見込み（#149 確認⑧） */
+ export const PHOTO_PERMISSION_REQUEST_APIS = ['requestMediaLibraryPermissionsAsync', 'useMediaLibraryPermissions'];
+ 
+-/** 自作のネイティブ（`modules/`）が直に使うと権限が要る iOS の API（今は無い） */
++/** 自作のネイティブ（`modules/`）が直に使うと権限が要る iOS の API。使ってよいのは `NATIVE_PERMISSION_FILES` のファイルと名前の組だけ */
+ export const NATIVE_PERMISSION_APIS = [
+   'AVCaptureDevice\\.requestAccess', 'PHPhotoLibrary', 'PHPickerViewController', 'CLLocationManager', 'EKEventStore', 'SFSpeechRecognizer',
+   'requestRecordPermission', 'AVAudioSession', 'CNContactStore', 'requestWhenInUseAuthorization', 'UNUserNotificationCenter',
+ ];
+ 
++/** 用途の表（マイク・音声認識の行）と権限の文を合わせ済みの、自作のネイティブ。会話の翻訳の端末内の認識（PX-04 A2） */
++export const NATIVE_PERMISSION_FILES = {
++  'modules/on-device-speech/ios/TabirateOnDeviceRecognizer.swift': ['SFSpeechRecognizer'],
++  'modules/on-device-speech/ios/TabirateOnDeviceSpeechEngine.swift': ['SFSpeechRecognizer', 'AVAudioSession'],
++};
++
+ /** コメントを除く（`/* … *\/` と、行の頭の `//`）。文字列の中の `/*` までは見ない（簡易） */
+ export function stripComments(text) {
+   const hit = STRIP_CACHE.get(text);
+@@ -310,10 +316,10 @@ export function checkPermissionUses({ appJson, expectedKeys, strings, langs, sou
+   }
+ 
+   // ⑩e 自作のネイティブが権限の API を直に使わない
+-  const nativeRx = new RegExp(`\\b(?:${NATIVE_PERMISSION_APIS.join('|')})\\b`);
++  const nativeRx = new RegExp(`\\b(?:${NATIVE_PERMISSION_APIS.join('|')})\\b`, 'g');
+   for (const [file, text] of Object.entries(stripped)) {
+     if (!file.startsWith('modules/') || !/\.(swift|kt|m|mm|java)$/.test(file)) continue;
+-    const m = nativeRx.exec(text);
++    const m = [...text.matchAll(nativeRx)].find((x) => !(NATIVE_PERMISSION_FILES[file] ?? []).includes(x[0]));
+     if (m) push(problems, '⑩', null, null, `${file}：自作のネイティブが権限の API（${m[0]}）を直に使う（用途の表・権限の文に足す）`);
+   }
+ 
+diff --git a/scripts/px04a-mutation-check.mjs b/scripts/px04a-mutation-check.mjs
+index d75d0c9ddd5357508517cd4e36099e6f8a5f9b2f..922a0a266dd7fb14809079b9a3e9050a4a21e81a 100644
+--- a/scripts/px04a-mutation-check.mjs
++++ b/scripts/px04a-mutation-check.mjs
+@@ -14,8 +14,8 @@
+  *   落ちた試験の題を `by` と照らし合わせて分ける：`stopped`＝`by` の試験が落ちた／`OTHER`＝別の試験で止まった（`by` か試験を見直す。終了コード 4）。
+  * - **この表の `by` は、書いた時点では `--check`（from の一意と試験の id の存在）だけを確かめ、全件は流していない**（書いた者が流したのは一部の番号だけ。親が全件を流す）。
+  *   初めて流して「別の試験で止まった」（OTHER）が出たら、`by` を実際に落ちた試験へ直す。
+- * - 範囲：偽の native で動かす試験（`ai-voice-recognition.test.mjs`）は、本物の `expo-speech-recognition` 56.0.3・実機の端末内の認識を動かさない。locale ごとの確認の native（A2）が入ったら、
+- *   `onDeviceLocaleProbe` の字面（`= null`）を前提にした試験（R-14・R-20）と、変異 PA24・PA46〜PA51 を見直す（CLAUDE.md の「規則を変えたら」と同じ考え方）。
++ * - 範囲：偽の native で動かす試験（`ai-voice-recognition.test.mjs`）は、自作の native（`modules/on-device-speech`）・実機の端末内の認識を動かさない。
++ *   Swift の作りは `on-device-speech.test.mjs` が見る（壊し方の表もそのファイルの中）。
+  * - R-15（依存の前提の固定）は `node_modules` の中身を読む試験なので、この表の対象にならない（依存を書き換えて走らせない）。依存が変わった時に落ちる事を、変異では確かめていない。
+  * - 入口（`ai-voice-recognition.ts`）の `end` 待ち・停止の見張り・確認の時間切れ（PA64〜PA110）は、偽の時計で動かす試験（R-16・R-27〜R-37）が止める。
+  *   試験は1本ごとに時間切れ（8秒）を持つ：`end` を待ったまま固まる変異でも、そのファイルの後の試験を巻き込まず、「止まった」と数えられる。
+@@ -136,10 +136,10 @@ const M = [
+   ['PA45 error の購読の中で、同じオプションで start し直す', ENTRY, [['            callbacks.onError(normalizeStrictRecognitionError(event.error));\n', '            callbacks.onError(normalizeStrictRecognitionError(event.error));\n            speech.start(options);\n']], { by: ['R-13', 'R-23'] }],
+ 
+   // ── 入口：A2 の差し込み口（確認の代用を作らない） ──
+-  ['PA46 確認を `supportsOnDeviceRecognition()`（端末の既定 locale の答え）で代用する', ENTRY, [['export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = null;', 'export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = async () => (await loadNative())?.ExpoSpeechRecognitionModule.supportsOnDeviceRecognition() ?? null;']], { by: ['R-11', 'R-14', 'R-20'] }],
+-  ['PA47 確認を `isRecognitionAvailable()`（端末の既定 locale の答え）で代用する', ENTRY, [['export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = null;', 'export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = async () => (await loadNative())?.ExpoSpeechRecognitionModule.isRecognitionAvailable() ?? null;']], { by: ['R-11', 'R-14', 'R-20'] }],
+-  ['PA48 確認を `getSupportedLocales().installedLocales`（iOS では対応の一覧と同じ）で代用する', ENTRY, [['export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = null;', 'export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = async (locale) => (await (await loadNative())?.ExpoSpeechRecognitionModule.getSupportedLocales({}))?.installedLocales.includes(locale) ?? null;']], { by: ['R-11', 'R-14', 'R-20'] }],
+-  ['PA49 確認を常に true にする（確認なしで始める）', ENTRY, [['export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = null;', 'export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = () => true;']], { by: ['R-14', 'R-20'] }],
++  ['PA46 確認を `supportsOnDeviceRecognition()`（端末の既定 locale の答え）で代用する', ENTRY, [['export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = probeOnDeviceLocale;', 'export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = async () => (await import(\'expo-speech-recognition\')).ExpoSpeechRecognitionModule.supportsOnDeviceRecognition();']], { by: ['R-10', 'R-11', 'R-14', 'R-20'] }],
++  ['PA47 確認を `isRecognitionAvailable()`（端末の既定 locale の答え）で代用する', ENTRY, [['export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = probeOnDeviceLocale;', 'export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = async () => (await import(\'expo-speech-recognition\')).ExpoSpeechRecognitionModule.isRecognitionAvailable();']], { by: ['R-10', 'R-11', 'R-14', 'R-20'] }],
++  ['PA48 確認を `getSupportedLocales().installedLocales`（iOS では対応の一覧と同じ）で代用する', ENTRY, [['export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = probeOnDeviceLocale;', 'export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = async (locale) => (await (await import(\'expo-speech-recognition\')).ExpoSpeechRecognitionModule.getSupportedLocales({})).installedLocales.includes(locale);']], { by: ['R-10', 'R-11', 'R-14', 'R-20'] }],
++  ['PA49 確認を常に true にする（確認なしで始める）', ENTRY, [['export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = probeOnDeviceLocale;', 'export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = () => true;']], { by: ['R-14', 'R-20'] }],
+   ['PA50 開始が OS を固定の iOS で渡す（入口の配線）', ENTRY, [['      platform: Platform.OS,\n      probe: onDeviceLocaleProbe,\n      clock: recognitionClock,\n      begin:', "      platform: 'ios',\n      probe: onDeviceLocaleProbe,\n      clock: recognitionClock,\n      begin:"]], { by: ['R-20'] }],
+   ['PA51 可否の確認（画面用）が確認を常に true にする', ENTRY, [['  return gateStrictRecognition({ platform: Platform.OS, languageCode, probe: onDeviceLocaleProbe, clock: recognitionClock });', '  return gateStrictRecognition({ platform: Platform.OS, languageCode, probe: () => true, clock: recognitionClock });']], { by: ['R-14', 'R-20'] }],
+ 
+@@ -198,7 +198,7 @@ const M = [
+   ['PA93 可否の確認が OS を固定の iOS で渡す', ENTRY, [['  return gateStrictRecognition({ platform: Platform.OS, languageCode, probe: onDeviceLocaleProbe, clock: recognitionClock });', "  return gateStrictRecognition({ platform: 'ios', languageCode, probe: onDeviceLocaleProbe, clock: recognitionClock });"]], { by: ['R-35'] }],
+   ['PA94 可否の確認が言語を固定する', ENTRY, [['  return gateStrictRecognition({ platform: Platform.OS, languageCode, probe: onDeviceLocaleProbe, clock: recognitionClock });', "  return gateStrictRecognition({ platform: Platform.OS, languageCode: 'ja', probe: onDeviceLocaleProbe, clock: recognitionClock });"]], { by: ['R-35'] }],
+   ['PA95 native が無い時の結果を cancelled にする', ENTRY, [["    if (!native) return 'native_unavailable';", "    if (!native) return 'cancelled';"]], { by: ['R-35'] }],
+-  ['PA96 native の読み込みの失敗を握りつぶさない（始める時に投げ、start_failed になる）', ENTRY, [["  nativeModulePromise = import('expo-speech-recognition').catch(() => null);", "  nativeModulePromise = import('expo-speech-recognition');"]], { by: ['R-35'] }],
++  ['PA96 native の読み込みの失敗を握りつぶさない（始める時に投げ、start_failed になる）', ENTRY, [["  nativeModulePromise = import('../../../modules/on-device-speech').catch(() => null);", "  nativeModulePromise = import('../../../modules/on-device-speech');"]], { by: ['R-35'] }],
+   ['PA97 end が来る前に AVAudioSession を解放する（解放を end 待ちの前へ移す）', ENTRY, [['    abortNativeAndWaitForEnd(session.native);\n    await closing;\n    releaseAudioSession(session.native);\n    return;', '    abortNativeAndWaitForEnd(session.native);\n    releaseAudioSession(session.native);\n    await closing;\n    return;']], { by: ['R-28'] }],
+   ['PA98 畳んだセッションを現在のセッションから外さない（自分で終えたセッションを、次の開始が abort する）', ENTRY, [['  if (activeSession?.id === session.id) activeSession = null;\n', '']], { by: ['R-27'] }],
+   // ── 入口：stop の見張りの後の end 待ちの間の離脱・次の開始／callback が投げた時の記録／離脱の native の abort（確認の検品の小1〜小3の直し） ──
+diff --git a/src/hooks/use-conversation-session.ts b/src/hooks/use-conversation-session.ts
+index 2b3211c977423a2771aaced09e9159f1ae510a42..2fb4d6fe41780577c1ff194080f28000e9803d38 100644
+--- a/src/hooks/use-conversation-session.ts
++++ b/src/hooks/use-conversation-session.ts
+@@ -5,7 +5,7 @@
+  * - 公開のフラグ `AI_CONVERSATION_READY` が偽の間は、開発の模擬の中継でだけ始まる（模擬は `getAiGateway` が __DEV__ の時だけ選ぶ）
+  * - 始める前に、両方の言語の端末内の認識を確かめて返す（`availability`。認識は始めない・許可を求めない）。画面を離れた後・言語を替えた後の答えは使わない
+  * - 開発の Build の模擬の中継では、見本の認識（`ai-conversation-dev-recognition.ts`）を使う
+- * - 端末内の認識の確認（A2）が入るまで、認識はどの言語も始まらない（`on_device_unverified`）
++ * - 端末内の認識の native（`modules/on-device-speech`・A2）が無い Build では、認識はどの言語も始まらない（`on_device_unverified`）
+  * - 画面が隠れた（blur・タブの切り替え・画面を閉じる）・背面に回った：認識を破棄して読み上げを止め、会話を終える。戻っても自動で再開しない
+  * **実機での動作は未確認。**
+  */
+diff --git a/src/i18n/permission-strings.test.mjs b/src/i18n/permission-strings.test.mjs
+index 00a3ff115580ed002381aa1bf97fe63384ac3991..c82d316544c160008845f466339fd6585917599a 100644
+--- a/src/i18n/permission-strings.test.mjs
++++ b/src/i18n/permission-strings.test.mjs
+@@ -489,6 +489,10 @@ test('(B)⑩ 自作のネイティブ（modules/）：権限の API の名前を
+     const p = native(`import Foundation\nfunc f() { _ = ${api}(nil) }\n`);
+     ok(isNative(p).some((x) => x.message.includes('ZzNew.swift') && x.message.includes(api)), `${api}: ${JSON.stringify(p)}`);
+   }
++  // 表にあるファイルは、表の名前だけ通る（別の API・表に無いファイルは指摘される）
++  const engine = 'modules/on-device-speech/ios/TabirateOnDeviceSpeechEngine.swift';
++  deepEqual(isNative(native('func f() { _ = AVAudioSession.sharedInstance() }\n', engine)), []);
++  ok(isNative(native('func f() { _ = AVAudioSession.sharedInstance(); session.requestRecordPermission { _ in } }\n', engine)).some((x) => x.message.includes('requestRecordPermission')));
+   // 見ない：コメント・modules/ の外の Swift・modules/ の中の TypeScript（アプリの src/ のコードは別の走査）
+   deepEqual(isNative(native('// PHPhotoLibrary CLLocationManager\nfunc f() {}\n')), []);
+   deepEqual(isNative(native('func f() { _ = PHPhotoLibrary.shared() }\n', 'src/native/ZzNew.swift')), []);
+diff --git a/src/lib/ai/ai-voice-recognition-core.test.mjs b/src/lib/ai/ai-voice-recognition-core.test.mjs
+index c047e143e8f5103779e5206b73b9c24b356d428b..56e810189db9927a2770265447619bba615c1ca1 100644
+--- a/src/lib/ai/ai-voice-recognition-core.test.mjs
++++ b/src/lib/ai/ai-voice-recognition-core.test.mjs
+@@ -9,7 +9,7 @@
+  *   - この入口と core が `openVoice`・`voice-audio`・中継の音声の口・通信・翻訳タブの認識（サーバーへ落とす道）を import しない
+  *   - 確認が返らない時は、時間切れで始めない（R-16。偽の時計）
+  *   - 依存 `expo-speech-recognition` の前提（56.0.3・端末内に未対応の locale は黙ってサーバーの認識になる Swift の1か所・`abort` が `end` を後から送る）が変わったら落ちる（R-15。A2 の見直しの合図）
+- * 範囲：**実機の端末内の認識・locale ごとの確認（A2・native）は検証していない**（今の依存 56.0.3 に locale ごとの確認が無いので、今の Build では入口は始めない）。
++ * 範囲：**実機の端末内の認識は検証していない**。自作の native（`modules/on-device-speech`）の作りは `on-device-speech.test.mjs` が見る。
+  * 入口を実際に動かす試験は `ai-voice-recognition.test.mjs`（偽の native）。
+  * R-15 は `node_modules` の中身を読むので、変異検査（`px04a-mutation-check.mjs`）の対象にならない（依存を書き換えられない）。
+  */
+@@ -235,7 +235,7 @@ function namesOf(sourceFile) {
+   return { identifiers, strings };
+ }
+ 
+-const BANNED_IMPORT = /voice-audio|use-voice-session|speech-recognition-service|ai-gateway|voice-protocol|voice-pcm|ai-consent|ai-auth|react-native-audio-api|expo-speech$|speech-synthesis/;
++const BANNED_IMPORT = /expo-speech-recognition|voice-audio|use-voice-session|speech-recognition-service|ai-gateway|voice-protocol|voice-pcm|ai-consent|ai-auth|react-native-audio-api|expo-speech$|speech-synthesis/;
+ /** 入口・core のどちらにも出てはいけない名前（サーバーへ落とす道・PCM の音声の口・通信・端末の既定 locale の確認・音声の保存） */
+ const BANNED_IDENTIFIERS = [
+   'openVoice', 'fetch', 'WebSocket', 'XMLHttpRequest',
+@@ -244,12 +244,12 @@ const BANNED_IDENTIFIERS = [
+   'recordingOptions', 'audioSource', 'androidRecognitionServicePackage', 'iosCategory',
+ ];
+ 
+-test('R-10 import の固定：core は会話の locale の表だけ・入口は react-native・認識の累積・core だけ＋動的に expo-speech-recognition だけ（音声の口・通信・翻訳タブの認識を持ち込まない）', () => {
++test('R-10 import の固定：core は会話の locale の表だけ・入口は react-native・認識の累積・core だけ＋動的に modules/on-device-speech だけ（依存の認識・音声の口・通信・翻訳タブの認識を持ち込まない）', () => {
+   const core = importsOf(CORE);
+   assert.deepEqual(core, { static: ['@/config/speech-locales'], dynamic: [], required: [] });
+   const entry = importsOf(ENTRY);
+   assert.deepEqual(entry.static.slice().sort(), ['../speech-transcript-accumulator', './ai-voice-recognition-core', 'react-native']);
+-  assert.deepEqual(entry.dynamic.slice().sort(), ['expo-speech-recognition', 'type:expo-speech-recognition']);
++  assert.deepEqual(entry.dynamic.slice().sort(), ['../../../modules/on-device-speech', 'type:../../../modules/on-device-speech']);
+   assert.deepEqual(entry.required, []);
+   for (const specifier of [...core.static, ...entry.static, ...entry.dynamic]) assert.doesNotMatch(specifier, BANNED_IMPORT, specifier);
+ });
+@@ -319,11 +319,14 @@ test('R-13 start は入口に1か所だけ：ゲートの options をそのま
+   assert.equal(findAll(runner, (n) => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'runStrictRecognitionStart').length, 0);
+ });
+ 
+-test('R-14 A2 の差し込み口：今は null の字面＝確認できない（今の Build では入口は始めない）。入口が確認の代わりに使う物が無い', () => {
++test('R-14 A2 の差し込み口：native の canRecognizeOnDevice の答えだけ（native が無ければ投げる＝確認できない）。入口が確認の代わりに使う物が無い', () => {
+   const decls = findAll(ENTRY, (n) => ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === 'onDeviceLocaleProbe');
+   assert.equal(decls.length, 1);
+-  // A2（locale を受ける自作の native）を入れる時は、ここと変異（px04a-mutation-check.mjs）を一緒に見直す
+-  assert.equal(decls[0].initializer?.kind, ts.SyntaxKind.NullKeyword);
++  assert.equal(decls[0].initializer?.getText(), 'probeOnDeviceLocale');
++  const probe = findAll(ENTRY, (n) => ts.isFunctionDeclaration(n) && n.name?.text === 'probeOnDeviceLocale');
++  assert.equal(probe.length, 1);
++  assert.deepEqual(findAll(probe[0], (n) => ts.isReturnStatement(n)).map((n) => n.getText()), ['return native.canRecognizeOnDevice(locale);']);
++  assert.equal(findAll(probe[0], (n) => ts.isIfStatement(n) && n.expression.getText() === '!native' && ts.isThrowStatement(n.thenStatement)).length, 1);
+   // ゲートへ渡す確認は、この差し込み口だけ（入口の中で probe を別に作らない）
+   const probeUses = findAll(ENTRY, (n) => ts.isPropertyAssignment(n) && n.name.getText() === 'probe');
+   assert.ok(probeUses.length >= 1);
+diff --git a/src/lib/ai/ai-voice-recognition-core.ts b/src/lib/ai/ai-voice-recognition-core.ts
+index 56941d41aa8b4131b1e9d9321426ab7160e964e4..cd968d482843e8123673b9f6adb3021bb7cdd77f 100644
+--- a/src/lib/ai/ai-voice-recognition-core.ts
++++ b/src/lib/ai/ai-voice-recognition-core.ts
+@@ -8,12 +8,10 @@
+  *  3. 始められない時に、**別の方式へ黙って行かない**（クラウドの認識・音声の中継・`requiresOnDeviceRecognition: false` でのやり直し）。
+  *     始めない理由を返すだけ。始める呼び出しは**1回だけ**で、失敗しても繰り返さない（`runStrictRecognitionStart`）。
+  *
+- * ■ なぜ locale ごとの確認が要るか（依存 `expo-speech-recognition` 56.0.3 の native の読み〈導入済みのソース〉）
++ * ■ なぜ自作の native（`modules/on-device-speech`）か（依存 `expo-speech-recognition` 56.0.3 の native の読み〈導入済みのソース〉）
+  *  - `ExpoSpeechRecognizer.swift:579-581`：その locale の recognizer が端末内に未対応だと、`requiresOnDeviceRecognition: true` を**黙って付けず**、
+- *    サーバーの認識になる。だから `true` を渡すだけでは足りない。
+- *  - `supportsOnDeviceRecognition()`・`isRecognitionAvailable()` は引数が無く、**端末の既定の locale** の recognizer（`SFSpeechRecognizer()`）で答える。
+- *    選んだ locale の答えではないので、確認に使わない。`getSupportedLocales().installedLocales` も iOS では `locales` と同じ（端末内の印ではない）。
+- *  → **今の依存には、locale ごとの端末内の確認が無い**。A2（自作の native。Human の Build が要る別の単位）が入るまで、確認は「できない」を返し、**この入口は始めない**。
++ *    サーバーの認識になる。端末内の確認も、端末の既定の locale の答えしか無い。だから、この入口は依存を使わない（翻訳タブの音声入力は今までどおり依存を使う）。
++ *  - 自作の native は、対応していない locale では始めない。サーバーの認識へ替える枝を持たない。
+  */
+ import {
+   isConversationSpeechLocale,
+@@ -79,7 +77,7 @@ export const SYSTEM_STRICT_CLOCK: StrictClock = {
+ 
+ /**
+  * locale ごとの確認が返らない時に、始めない（`on_device_unverified`）と決めるまでの時間。**暫定の値（実機で確かめていない）**。
+- * 確認は native の同期の呼び出しの想定で、通常は一瞬で返る。返らない確認を待ち続けると、画面が「確認中」のまま固まる。
++ * 確認は native の別の queue で動き、通常は一瞬で返る。返らない確認を待ち続けると、画面が「確認中」のまま固まる。
+  */
+ export const STRICT_PROBE_TIMEOUT_MS = 3000;
+ 
+@@ -100,7 +98,7 @@ export const STRICT_STOP_WATCHDOG_MS = 5000;
+ /**
+  * locale ごとの端末内の確認（A2・native）の型。**`true` を返した時だけ**「その locale は端末内で認識できる」と読む
+  * （`SFSpeechRecognizer(locale: Locale(identifier: locale))?.supportsOnDeviceRecognition`）。同期でも非同期でもよい。投げた・拒否された・
+- * `STRICT_PROBE_TIMEOUT_MS` までに返らない時は「確認できない」。今の依存（56.0.3）にこの確認は無い（上の注）。
++ * `STRICT_PROBE_TIMEOUT_MS` までに返らない時は「確認できない」。
+  */
+ export type OnDeviceLocaleProbe = (locale: string) => boolean | Promise<boolean>;
+ 
+diff --git a/src/lib/ai/ai-voice-recognition-test-hook.mjs b/src/lib/ai/ai-voice-recognition-test-hook.mjs
+index 86305de1852b969e19d97209eb8c1d6d6ec2a6be..dc573cf8e5f3f7708a7ebe37d29e306098f993c0 100644
+--- a/src/lib/ai/ai-voice-recognition-test-hook.mjs
++++ b/src/lib/ai/ai-voice-recognition-test-hook.mjs
+@@ -1,17 +1,19 @@
+ // テスト専用：`ai-voice-recognition.ts`（端末内の認識の入口）を `node --test` で読むための差し替え（Node の解決・読み込みフック）。
+-// 1. `react-native`（`Platform.OS`）と `expo-speech-recognition`（native）を、`globalThis` の値を読む偽の部品に替える（本物の native・マイク・通信は使わない）。
+-//    読み込む URL に `native=missing` が付いた入口だけは、`expo-speech-recognition` の読み込みが失敗する（native を持たない Build の再現）。
++// 1. `react-native`（`Platform.OS`）と `modules/on-device-speech`（native の口）を、`globalThis` の値を読む偽の部品に替える（本物の native・マイク・通信は使わない）。
++//    読み込む URL に `native=missing` が付いた入口だけは、その読み込みが失敗する（native を持たない Build の再現）。
+ // 2. 入口の `recognitionClock`（待ち時間の時計。実際のファイルでは実際の `setTimeout`）の宣言を、`globalThis.__px04aClock` を呼び出しの時に読む偽の時計へ替える
+ //    （入口の読み込み**すべて**で。時間を進める試験のため）。
+-// 3. 読み込む URL に `?probe=delegate` が付いた時だけ、`onDeviceLocaleProbe`（A2 の差し込み口。実際のファイルでは `null`＝確認できない）の宣言を、
+-//    `globalThis.__px04aProbeImpl` へ渡す関数に替える（`any-pair-build-test-hook.mjs` と同じ方式。実際のファイルは変えない）。**付けない URL は、実際のファイルのまま（`null`）**。
++// 3. 読み込む URL に `?probe=delegate` が付いた時だけ、`onDeviceLocaleProbe`（A2 の差し込み口）の宣言を、
++//    `globalThis.__px04aProbeImpl` へ渡す関数に替える（`any-pair-build-test-hook.mjs` と同じ方式。実際のファイルは変えない）。付けない URL は、実際のファイルのまま（偽の native の `canRecognizeOnDevice` に聞く）。
+ // どの差し替えも、元の宣言の行が**ちょうど1回**ある時だけ当てる（無い・複数なら投げる＝入口を書き換えたのに試験が古いまま通る、を防ぐ）。
+ // `ts-resolve-hook.mjs` の後に register する（後から register した物が先に呼ばれる）。`ai-voice-recognition.test.mjs` だけが使う。
++const NATIVE = '../../../modules/on-device-speech';
+ const STUBS = {
+   'react-native': 'export const Platform = { get OS() { return globalThis.__px04aPlatformOS; } };',
+-  'expo-speech-recognition': [
++  [NATIVE]: [
+     'const n = () => globalThis.__px04aNative;',
+-    'export const ExpoSpeechRecognitionModule = {',
++    'export const canRecognizeOnDevice = (locale) => n().canRecognizeOnDevice(locale);',
++    'export const OnDeviceSpeech = {',
+     '  start: (options) => n().start(options),',
+     '  stop: () => n().stop(),',
+     '  abort: () => n().abort(),',
+@@ -20,10 +22,10 @@ const STUBS = {
+     '};',
+   ].join('\n'),
+ };
+-/** native を持たない Build の再現：読み込みの評価で投げる（入口の `import('expo-speech-recognition').catch(() => null)` が `null` になる） */
+-const MISSING_NATIVE = "throw new Error('expo-speech-recognition is not installed in this build');";
++/** native を持たない Build の再現：読み込みの評価で投げる（入口の `import(…).catch(() => null)` が `null` になる） */
++const MISSING_NATIVE = "throw new Error('on-device speech is not installed in this build');";
+ 
+-const PROBE_FROM = 'export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = null;';
++const PROBE_FROM = 'export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = probeOnDeviceLocale;';
+ const PROBE_TO = 'export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = (locale: string) => globalThis.__px04aProbeImpl(locale);';
+ 
+ const CLOCK_FROM = 'const recognitionClock: StrictClock = SYSTEM_STRICT_CLOCK;';
+@@ -40,7 +42,7 @@ function replaceOnce(text, from, to, what) {
+ export async function resolve(specifier, context, next) {
+   let code = STUBS[specifier];
+   if (code !== undefined) {
+-    if (specifier === 'expo-speech-recognition' && typeof context.parentURL === 'string' && context.parentURL.includes('native=missing')) code = MISSING_NATIVE;
++    if (specifier === NATIVE && typeof context.parentURL === 'string' && context.parentURL.includes('native=missing')) code = MISSING_NATIVE;
+     return { url: `data:text/javascript,${encodeURIComponent(code)}`, shortCircuit: true };
+   }
+   return next(specifier, context);
+diff --git a/src/lib/ai/ai-voice-recognition.test.mjs b/src/lib/ai/ai-voice-recognition.test.mjs
+index 3603f0740f3634b56a1493e8fa0a61c55711938f..25bdbc14f80eb80f6bbd4fe77043e593425c8333 100644
+--- a/src/lib/ai/ai-voice-recognition.test.mjs
++++ b/src/lib/ai/ai-voice-recognition.test.mjs
+@@ -2,10 +2,10 @@
+  * PX-04 案B（A1）：厳格な端末内の音声認識の入口（`ai-voice-recognition.ts`）を、**偽の native** で実際に動かす。
+  *
+  * 実行: node --test src/lib/ai/ai-voice-recognition.test.mjs
+- * 偽の部品：`react-native`（`Platform.OS`）と `expo-speech-recognition`（`start`・`addListener` など）を `ai-voice-recognition-test-hook.mjs` が差し替える。
+- *   - 「実際のファイル」（REAL）：`onDeviceLocaleProbe` は `null` のまま＝**今の Build と同じ**（locale ごとの確認が無い）。
++ * 偽の部品：`react-native`（`Platform.OS`）と `modules/on-device-speech`（`start`・`addListener` など）を `ai-voice-recognition-test-hook.mjs` が差し替える。
++ *   - 「実際のファイル」（REAL）：`onDeviceLocaleProbe` は、偽の native の `canRecognizeOnDevice` に聞く。
+  *   - 「確認つき」（WIRED）：URL に `?probe=delegate` を付けて読み、確認の差し込み口だけを試験の関数へ替える（A2 が入った後の動きの想定）。
+- *   - 「native 無し」（MISSING）：`native=missing` を付けて読み、`expo-speech-recognition` の読み込みが失敗する Build を再現する。
++ *   - 「native 無し」（MISSING・NO_NATIVE）：`native=missing` を付けて読み、native の読み込みが失敗する Build を再現する（NO_NATIVE は確認も実際のファイルのまま）。
+  *   - 待ち時間（確認の時間切れ・`abort` の `end` 待ち・`stop` の見張り）の時計は、どの読み込みでも偽の時計（`ai-voice-recognition-test-clock.mjs`）。時間は試験が進める。
+  * 偽の native は、`abort()`・`stop()` の後に `error: aborted`・`end` を**後から**送る（本物の `ExpoSpeechRecognitionModule.swift` の `abort` と同じ。送る時機は試験が選ぶ：
+  *   `auto`＝次の周回で／`manual`＝試験が `release()` するまで／`sync`＝呼び出しの中で／`never`＝送らない）。`abort()` は、保留中の `stop()` の `end` を打ち切る（Swift の `reset` の読み。実機は未確認）。
+@@ -30,6 +30,7 @@ const K = await import('./ai-voice-recognition-core.ts');
+ const REAL = await import('./ai-voice-recognition.ts');
+ const WIRED = await import(new URL('./ai-voice-recognition.ts?probe=delegate', import.meta.url).href);
+ const MISSING = await import(new URL('./ai-voice-recognition.ts?probe=delegate&native=missing', import.meta.url).href);
++const NO_NATIVE = await import(new URL('./ai-voice-recognition.ts?native=missing', import.meta.url).href);
+ 
+ const ALL_LANGUAGES = [...C.AI_RELAY_LANGUAGES];
+ /**
+@@ -70,7 +71,7 @@ function track(promise) {
+ const count = (log, entry) => log.filter((e) => e === entry).length;
+ 
+ /** 偽の native：呼ばれた順の記録（log）と、`start` に渡されたオプション（starts）を持つ */
+-function makeNative({ onStart, onStop, abortDelivery = 'auto', stopDelivery = 'auto', abortKeepsStop = false, leakyRemove = false } = {}) {
++function makeNative({ canRecognizeOnDevice = async () => true, onStart, onStop, abortDelivery = 'auto', stopDelivery = 'auto', abortKeepsStop = false, leakyRemove = false } = {}) {
+   const log = [];
+   const starts = [];
+   const sessionCalls = [];
+@@ -90,6 +91,7 @@ function makeNative({ onStart, onStop, abortDelivery = 'auto', stopDelivery = 'a
+     log,
+     starts,
+     sessionCalls,
++    canRecognizeOnDevice,
+     start(options) {
+       log.push('start');
+       starts.push(options);
+@@ -153,7 +155,7 @@ function setup({ os = 'ios', probe, ...nativeOptions } = {}) {
+ 
+ /** 動いているセッション・`end` 待ちを片付ける（`abort` は `end` か上限まで戻らないので、時計を進めながら待つ）。試験の終わりに必ず呼ぶ */
+ async function teardown() {
+-  const finished = Promise.all([REAL.abortStrictRecognition(), WIRED.abortStrictRecognition(), MISSING.abortStrictRecognition()]);
++  const finished = Promise.all([REAL.abortStrictRecognition(), NO_NATIVE.abortStrictRecognition(), WIRED.abortStrictRecognition(), MISSING.abortStrictRecognition()]);
+   const state = track(finished);
+   for (let i = 0; i < 12 && !state.done; i += 1) {
+     await settle();
+@@ -165,31 +167,51 @@ async function teardown() {
+   await settle();
+ }
+ 
+-test('R-20 今の Build（実際のファイル・確認が null）：13言語のどれも始めない。native に一切触れない・コールバックも呼ばない・時計も使わない', HANG_GUARD, async () => {
++test('R-20 native の無い Build（実際のファイル）：13言語のどれも始めない。native に一切触れない・コールバックも呼ばない・時計は外れる', HANG_GUARD, async () => {
+   const { native, callbacks, events, clock } = setup();
+   try {
+-    assert.equal(REAL.onDeviceLocaleProbe, null, '今の依存（56.0.3）に locale ごとの確認が無い＝確認できない');
+     for (const code of ALL_LANGUAGES) {
+-      assert.deepEqual(await REAL.startStrictRecognition(code, callbacks), { ok: false, reason: 'on_device_unverified' }, code);
+-      assert.deepEqual(await REAL.checkStrictRecognitionAvailability(code), { ok: false, reason: 'on_device_unverified' }, code);
++      assert.deepEqual(await NO_NATIVE.startStrictRecognition(code, callbacks), { ok: false, reason: 'on_device_unverified' }, code);
++      assert.deepEqual(await NO_NATIVE.checkStrictRecognitionAvailability(code), { ok: false, reason: 'on_device_unverified' }, code);
+     }
+     // OS・言語の断りは、確認より先
+     globalThis.__px04aPlatformOS = 'android';
+-    assert.deepEqual(await REAL.startStrictRecognition('ja', callbacks), { ok: false, reason: 'platform_unsupported' });
++    assert.deepEqual(await NO_NATIVE.startStrictRecognition('ja', callbacks), { ok: false, reason: 'platform_unsupported' });
+     globalThis.__px04aPlatformOS = 'ios';
+-    assert.deepEqual(await REAL.startStrictRecognition('pt-PT', callbacks), { ok: false, reason: 'language_not_defined' });
+-    assert.deepEqual(await REAL.startStrictRecognition('', callbacks), { ok: false, reason: 'language_not_defined' });
++    assert.deepEqual(await NO_NATIVE.startStrictRecognition('pt-PT', callbacks), { ok: false, reason: 'language_not_defined' });
++    assert.deepEqual(await NO_NATIVE.startStrictRecognition('', callbacks), { ok: false, reason: 'language_not_defined' });
+     // 停止・破棄は、始めていなければ何もしない（native の stop・abort も呼ばない）
+-    await REAL.stopStrictRecognition();
+-    await REAL.abortStrictRecognition();
++    await NO_NATIVE.stopStrictRecognition();
++    await NO_NATIVE.abortStrictRecognition();
+     assert.deepEqual(native.log, [], 'native の呼び出しが1つも無い（購読・start・stop・abort・AVAudioSession）');
+     assert.deepEqual(events, []);
+-    assert.equal(clock.pending, 0, '確認の手段が無い時は、待ち時間の時計も使わない');
++    assert.equal(clock.pending, 0, '確認が投げたら、確認の時間切れの時計は外れている');
+   } finally {
+     await teardown();
+   }
+ });
+ 
++test('R-20b 実際のファイルの確認：native の canRecognizeOnDevice に、表の locale で1回だけ聞く。true の時だけ始める（13言語）・false なら on_device_unsupported・投げたら on_device_unverified', HANG_GUARD, async () => {
++  for (const code of ALL_LANGUAGES) {
++    const locale = S.resolveConversationSpeechLocale(code);
++    for (const [answer, expected] of [
++      [async () => true, { ok: true, locale }],
++      [async () => false, { ok: false, reason: 'on_device_unsupported' }],
++      [async () => { throw new Error('boom'); }, { ok: false, reason: 'on_device_unverified' }],
++    ]) {
++      const asked = [];
++      const { native, callbacks } = setup({ canRecognizeOnDevice: (l) => (asked.push(l), answer()) });
++      try {
++        assert.deepEqual(await REAL.startStrictRecognition(code, callbacks), expected, code);
++        assert.deepEqual(asked, [locale]);
++        assert.equal(native.starts.length, expected.ok ? 1 : 0);
++      } finally {
++        await teardown();
++      }
++    }
++  }
++});
++
+ test('R-21 確認が true：購読を付けてから start を1回・オプションは requiresOnDeviceRecognition: true・locale は表のもの（13言語）', HANG_GUARD, async () => {
+   for (const code of ALL_LANGUAGES) {
+     const asked = [];
+diff --git a/src/lib/ai/ai-voice-recognition.ts b/src/lib/ai/ai-voice-recognition.ts
+index 1fdb7efb452c2958dabaa12bc934c3480e2bdb52..99166d4f4e1a619a5e11533c1135f88665adf864 100644
+--- a/src/lib/ai/ai-voice-recognition.ts
++++ b/src/lib/ai/ai-voice-recognition.ts
+@@ -1,5 +1,5 @@
+ /**
+- * PX-04 案B（A1・A2 の入口）：AI 音声翻訳の「厳格な端末内の音声認識」。`expo-speech-recognition` を、**端末内の認識だけ**で動かす入口。
++ * PX-04 案B（A1・A2 の入口）：AI 音声翻訳の「厳格な端末内の音声認識」。自作の `modules/on-device-speech`（端末の中の認識しか持たない native）を動かす入口。
+  * 純粋な判定は `ai-voice-recognition-core.ts`（ここは、native の読み込み・購読・AVAudioSession の後片付け・待ち時間だけ）。設計 `PX04案B_AI音声翻訳とH-X09暫定枠_設計_2026-12-06` §2-3・§2-4。
+  *
+  * ■ 翻訳タブの音声入力（`src/lib/speech-recognition-service.ts`）とは**別の入口**。そちらは変えない。この入口は、そちらにある
+@@ -8,33 +8,34 @@
+  *
+  * ■ 守ること（詳しくは core の冒頭）
+  *  - 始める前に、**選んだ locale ごとの端末内の確認**（`onDeviceLocaleProbe`・A2）が `true` を返した時だけ `start` を呼ぶ。
+- *    **今の依存（`expo-speech-recognition` 56.0.3）には、その確認が無い**ので、確認は「できない」（`null`）＝**今の Build では、この入口は始めない**。
+- *    `supportsOnDeviceRecognition()`・`isRecognitionAvailable()`（端末の既定の locale の答え）・`getSupportedLocales()` を、確認の代わりに使わない（試験が固定する）。
++ *    確認と開始は、native の同じ関数（`TabirateOnDeviceRecognizer.make`）が答える。確認の後に端末の状態が変わっても、native が始める時に自分でもう一度見て、
++ *    対応していなければ始めない（サーバーの認識へ替える枝が native に無い。`on-device-speech.test.mjs` が Swift の文字で固定する）。
++ *    native の無い Build では、確認が「できない」（`on_device_unverified`）になり、始めない。
+  *  - `start` に渡すオプションは、core がゲートを通した物を**そのまま**渡す（端末内の指定のプロパティ名は、このファイルのコードに出てこない）。
+  *  - `start` は**1か所だけ**（購読の中では呼ばない）。error の後に再び `start` しない・別のオプションで始め直さない。
+- *  - 権限（マイク・音声認識）は**要求しない**。要求は呼び出し側（A5 の hook）が行う（端末内の指定の時、native は音声認識の権限の確認を飛ばすが、マイクの権限は要る）。
++ *  - 権限（マイク・音声認識）は**要求しない**。要求は呼び出し側（A5 の hook）が行う（native はマイクの権限だけを見る。音声認識の権限が要るかは実機で確かめる）。
+  *    権限が無ければ `permission_denied` の error になる。
+  *
+  * ■ 呼び出し側（A5・A6）が知っておくこと
+  *  - `startStrictRecognition` の `{ ok: true }` は「開始を**要求した**」で、「認識が始まった」ではない。権限が無い・native が locale を知らない・端末内のモデルが無い、は
+  *    **その後**に `error`（と `end`）で届く。`error` を伴わない `end` もありうる。**終わりは `end`（`onEnd`）で扱う**。
+- *  - native のイベント（`result`・`error`・`end`）は、`expo-speech-recognition` を使う全部の場所へ同じ物が届き、**どの認識の物かを区別できない**。
++ *  - native のイベントは、固有の名前と認識の番号つきで届く（翻訳タブの `expo-speech-recognition` の物とは混ざらない）。ただしマイクは1つなので、
+  *    翻訳タブの認識（`speech-recognition-service.ts`）と、この入口の認識を、**同時に動かさない**。画面を離れる・タブを替える時（blur）は、A5 が必ず
+- *    `abortStrictRecognition()` を呼ぶ（呼ばないと、相手の認識の `end` が、ここのセッションを閉じる）。
++ *    `abortStrictRecognition()` を呼ぶ。
+  *  - 新しい開始・断られた開始は、動いている前のセッションを**先に畳む**（前のセッションの `onEnd` は呼ばない＝呼び出し側が、自分で新しい開始を始めたので分かる）。
+  *  - **`stopStrictRecognition()` の後は、`onEnd` を待ってから次を始める**。待たずに次を始めると、止めた側の最後の確定結果を捨てる
+- *    （次の開始が前のセッションを `abort` で畳む）うえに、止めた側の `end` と `abort` の `end` が重なって届く窓（下の「範囲」）を開く。
++ *    （次の開始が前のセッションを `abort` で畳む）。
+  *
+- * ■ 古い `end` が新しいセッションを閉じない（native の `abort` は `error: aborted` と `end` を**後から**送る。`ExpoSpeechRecognitionModule.swift` の `abort`・`ExpoSpeechRecognizer.swift` の `reset`）
+- *  - イベントに世代の印が無いので、`abort` した後は、その `end`（または上限 `STRICT_END_WAIT_MS`）が来るまで**新しい購読を付けない**・次の `start` を呼ばない（`closing`）。
++ * ■ 古い `end` が新しいセッションを閉じない（native の `abort` は `end` を**後から**送る）
++ *  - `modules/on-device-speech` の口が、今の番号と違う通知を捨てる。それとは別に、`abort` した後は、その `end`（または上限 `STRICT_END_WAIT_MS`）が来るまで
++ *    **新しい購読を付けない**・次の `start` を呼ばない（`closing`。前の認識がマイクを放してから始めるため）。
+  *  - `stop` は購読を付けたまま `end` を待つ（最後の確定結果が来るため）。`end` が `STRICT_STOP_WATCHDOG_MS` までに来ない時は見切って `abort` で畳む
+  *    （その `end` 待ちの間に離脱・次の開始が入ったら、解放だけして `onFinal`・`onEnd` は呼ばない）。
+- *  - 範囲：**実機で確かめていない**。上限を超えて遅れた `end`・`stop` の `end` が JS へ届く前に次の開始が入り、`abort` の `end` と**2回**届く場合（Swift の読みでは狭い時間の窓）は、
+- *    新しいセッションを JS の上で閉じてしまうのを**防げない**。その後 `activeSession` が無いので `stop`・`abort` は動いているセッションを見つけられないが、
+- *    `abortStrictRecognition()` は（`start` を出した後で `abort` の `end` を確かめていなければ）native の `abort` を出すので、**画面を離れた時にはマイクが必ず止まる**（`nativeMayBeRunning`）。
++ *  - 範囲：**実機で確かめていない**。`end` が来ないまま JS だけが閉じた時も、`abortStrictRecognition()` は（`start` を出した後で `abort` の `end` を確かめていなければ）
++ *    native の `abort` を出すので、**画面を離れた時にはマイクが必ず止まる**（`nativeMayBeRunning`）。
+  *
+- * ■ AVAudioSession：認識が始まると `playAndRecord` / `measurement` で active になり、package は `setActive(false)` を呼ばない。
+- *   直後の読み上げが小さくなる・マイクの表示が残るので、`end`・停止・破棄の**どれでも**ここで非活性化する（冪等）。呼び出し側の callback が投げても、解放と `onEnd` は行う。
++ * ■ AVAudioSession：認識が始まると `playAndRecord` / `measurement` で active になる。native が終わる時に自分で放すが、放せなかった時のために、
++ *   `end`・停止・破棄の**どれでも**ここからもう一度頼む（冪等）。呼び出し側の callback が投げても、解放と `onEnd` は行う。
+  */
+ import { Platform } from 'react-native';
+ 
+@@ -60,34 +61,33 @@ import {
+   type StrictStartResult,
+ } from './ai-voice-recognition-core';
+ 
+-type SpeechRecognitionNative = typeof import('expo-speech-recognition');
+-type SpeechModule = SpeechRecognitionNative['ExpoSpeechRecognitionModule'];
++type OnDeviceSpeechNative = typeof import('../../../modules/on-device-speech');
++type SpeechModule = OnDeviceSpeechNative['OnDeviceSpeech'];
+ 
+ /** `addListener` の戻り値。`remove` だけを使う */
+ type Subscription = { remove: () => void };
+ 
+ /**
+- * A2 の差し込み口：locale ごとの端末内の確認。**今は `null`＝確認できない**（今の依存 56.0.3 に、locale を受ける確認が無い）。
+- * A2（自作の native。設計 §6-2 A2・別の単位・Human の Build が要る）が入ったら、ここを
+- * `(locale) => TabirateOnDeviceSpeech.supportsOnDeviceRecognition(locale)`（`SFSpeechRecognizer(locale:)?.supportsOnDeviceRecognition ?? false`）に替える。
+- * **端末の既定の locale の `supportsOnDeviceRecognition()` で代用しない。**
+- *
+- * **確認の口だけでは、窓が残る**：`start` が端末内の指定（`requiresOnDeviceRecognition`）を付けるか落とすかは、確認の答えではなく、**依存が持つ別の認識器**
+- * （`ExpoSpeechRecognitionModule.swift` の `start` が1つだけ持ち、locale が変わるまで**同じ物を使い回す**）の `supportsOnDeviceRecognition` で決まる
+- * （`ExpoSpeechRecognizer.swift` 579〜581 行。未対応なら黙って落とし、サーバーの認識になる）。自作の確認が `true` でも、この認識器の答えと一致する保証は無い。
+- * だから A2 は、確認の口を足すだけで終えず、**579〜581 行の patch か、自作の認識（依存を使わない）**を、**機内モードの実機確認と一緒に**行う（試験 R-15 が、その行の本文と版を固定している）。
++ * A2 の差し込み口：locale ごとの端末内の確認。native の無い Build では投げる＝「確認できない」（`on_device_unverified`）で、始めない。
++ * **端末の既定の locale の答え（`expo-speech-recognition` の引数の無い確認）で代用しない。**
+  */
+-export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = null;
++export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = probeOnDeviceLocale;
++
++async function probeOnDeviceLocale(locale: string): Promise<boolean> {
++  const native = await loadNative();
++  if (!native) throw new Error('on-device speech native module is not in this build');
++  return native.canRecognizeOnDevice(locale);
++}
+ 
+ /** 待ち時間の時計（ゲートの確認の時間切れ・`abort` の `end` 待ち・`stop` の見張り）。試験は `ai-voice-recognition-test-hook.mjs` で偽の時計へ替える */
+ const recognitionClock: StrictClock = SYSTEM_STRICT_CLOCK;
+ 
+-let nativeModulePromise: Promise<SpeechRecognitionNative | null> | undefined;
++let nativeModulePromise: Promise<OnDeviceSpeechNative | null> | undefined;
+ 
+ /** native を遅延読み込みする（読めない Build では `null`。成否を問わず1回だけ確定させる） */
+-function loadNative(): Promise<SpeechRecognitionNative | null> {
++function loadNative(): Promise<OnDeviceSpeechNative | null> {
+   if (nativeModulePromise) return nativeModulePromise;
+-  nativeModulePromise = import('expo-speech-recognition').catch(() => null);
++  nativeModulePromise = import('../../../modules/on-device-speech').catch(() => null);
+   return nativeModulePromise;
+ }
+ 
+@@ -283,7 +283,7 @@ export async function startStrictRecognition(
+       begin: async (options: StrictRecognitionOptions): Promise<StrictBeginOutcome> => {
+         const native = await loadNative();
+         if (!native) return 'native_unavailable';
+-        const speech = native.ExpoSpeechRecognitionModule;
++        const speech = native.OnDeviceSpeech;
+ 
+         // 確認（probe）を待つ間に、後の開始・離脱が入っていたら、古いこの呼び出しは何もしない。
+         // 先にこれを確かめないと、次の `abortActiveSession()` が**後から始まった生きているセッション**を壊す
