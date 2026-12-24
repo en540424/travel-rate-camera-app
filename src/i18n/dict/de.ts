@@ -1408,7 +1408,7 @@ export const de: Record<MessageKey, DictValue> = {
   'proplus.map.noCoord': 'Keine Koordinaten (zur Navigation nach Namen suchen)',
   'proplus.map.navApple': 'Mit Apple Maps navigieren',
   'proplus.map.navGoogle': 'Mit Google Maps navigieren',
-  'proplus.map.notice': 'Suchergebnisse der Karte werden nicht gespeichert. Gespeichert werden nur der von dir eingegebene Ladenname und Koordinaten, die aus deinem aktuellen Standort stammen.',
+  'proplus.map.notice': 'Suchergebnisse der Karte werden nicht gespeichert. Gespeichert werden Ladenname, Standort, Notiz und Kartenlink, die du hinzufügst.',
   'proplus.map.canvas.unavailable': { one: 'Die Karte kann in dieser Umgebung nicht angezeigt werden ({count} Pin). Orte lassen sich aus der Liste in einer externen Karten-App öffnen.', other: 'Die Karte kann in dieser Umgebung nicht angezeigt werden ({count} Pins). Orte lassen sich aus der Liste in einer externen Karten-App öffnen.' },
   'proplus.map.card.edit': 'Ort bearbeiten',
   'proplus.map.card.editA11y': '{name}. Name, Notiz, Standort und verknüpfte Einträge des Ortes bearbeiten',

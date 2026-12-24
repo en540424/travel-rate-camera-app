@@ -1411,7 +1411,7 @@ export const it: Record<MessageKey, DictValue> = {
   'proplus.map.noCoord': 'Nessuna coordinata (cerca per nome del negozio per avere le indicazioni)',
   'proplus.map.navApple': 'Indicazioni con Apple Maps',
   'proplus.map.navGoogle': 'Indicazioni con Google Maps',
-  'proplus.map.notice': 'I risultati di ricerca della mappa non vengono salvati. Vengono salvati solo il nome del negozio che inserisci e le coordinate ricavate dalla posizione attuale.',
+  'proplus.map.notice': 'I risultati di ricerca della mappa non vengono salvati. Vengono salvati il nome del negozio, la posizione, la nota e il link della mappa che registri.',
   'proplus.map.canvas.unavailable': { one: 'Impossibile mostrare la mappa in questo ambiente ({count} segnaposto). Dall’elenco puoi aprire i luoghi in un’app di mappe esterna.', other: 'Impossibile mostrare la mappa in questo ambiente ({count} segnaposto). Dall’elenco puoi aprire i luoghi in un’app di mappe esterna.' },
   'proplus.map.card.edit': 'Modifica luogo',
   'proplus.map.card.editA11y': '{name}. Modifica nome, nota, posizione e registrazioni collegate del luogo',

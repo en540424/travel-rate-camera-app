@@ -29,7 +29,7 @@ export const TARGETS = {
   'appstore-iphone-6.3': {
     kind: 'store', store: 'apple', width: 1206, height: 2622,
     label: 'iPhone 6.3"（1206×2622）', required: false,
-    note: '実機の撮影の大きさ',
+    note: '実機の撮影の大きさ。6.1" と同じ区分で、どちらかで必須を満たす',
   },
   'appstore-ipad-13': {
     kind: 'store', store: 'apple', width: 2064, height: 2752,

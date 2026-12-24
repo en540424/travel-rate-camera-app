@@ -1408,7 +1408,7 @@ export const pt: Record<MessageKey, DictValue> = {
   'proplus.map.noCoord': 'Sem coordenadas (busque pelo nome para navegar)',
   'proplus.map.navApple': 'Navegar com o Apple Maps',
   'proplus.map.navGoogle': 'Navegar com o Google Maps',
-  'proplus.map.notice': 'Os resultados de busca do mapa não são salvos. Só são salvos o nome da loja que você digitar e as coordenadas obtidas da sua localização atual.',
+  'proplus.map.notice': 'Os resultados de busca do mapa não são salvos. O que é salvo são o nome da loja, a posição, a nota e o link do mapa que você cadastrar.',
   'proplus.map.canvas.unavailable': { one: 'Não é possível exibir o mapa neste ambiente ({count} pino). Você pode abrir os locais em um app de mapas externo pela lista.', other: 'Não é possível exibir o mapa neste ambiente ({count} pinos). Você pode abrir os locais em um app de mapas externo pela lista.' },
   'proplus.map.card.edit': 'Editar local',
   'proplus.map.card.editA11y': '{name}. Edita o nome, a nota, a posição e os registros vinculados do local',

@@ -1410,7 +1410,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.map.noCoord': 'Không có tọa độ (tìm theo tên để dẫn đường)',
   'proplus.map.navApple': 'Dẫn đường bằng Apple Maps',
   'proplus.map.navGoogle': 'Dẫn đường bằng Google Maps',
-  'proplus.map.notice': 'Kết quả tìm kiếm trên bản đồ không được lưu. Chỉ lưu tên cửa hàng bạn nhập và tọa độ lấy từ vị trí hiện tại của bạn.',
+  'proplus.map.notice': 'Kết quả tìm kiếm trên bản đồ không được lưu. Những gì được lưu là tên cửa hàng, vị trí, ghi chú và liên kết bản đồ bạn thêm.',
   'proplus.map.canvas.unavailable': { other: 'Không thể hiển thị bản đồ trong môi trường này ({count} ghim). Bạn có thể mở bằng ứng dụng bản đồ bên ngoài từ danh sách.' },
   'proplus.map.card.edit': 'Sửa địa điểm',
   'proplus.map.card.editA11y': '{name}. Sửa tên, ghi chú, vị trí và các bản ghi liên kết của địa điểm',

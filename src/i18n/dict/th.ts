@@ -1408,7 +1408,7 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.map.noCoord': 'ไม่มีพิกัด (ค้นหาด้วยชื่อร้านเพื่อนำทาง)',
   'proplus.map.navApple': 'นำทางด้วย Apple Maps',
   'proplus.map.navGoogle': 'นำทางด้วย Google Maps',
-  'proplus.map.notice': 'ผลการค้นหาบนแผนที่จะไม่ถูกบันทึก จะบันทึกเฉพาะชื่อร้านที่คุณป้อนและพิกัดที่ได้จากตำแหน่งปัจจุบัน',
+  'proplus.map.notice': 'ผลการค้นหาบนแผนที่จะไม่ถูกบันทึก สิ่งที่บันทึกคือชื่อร้าน ตำแหน่ง โน้ต และลิงก์แผนที่ที่คุณเพิ่มไว้',
   'proplus.map.canvas.unavailable': { other: 'แสดงแผนที่ในสภาพแวดล้อมนี้ไม่ได้ (หมุด {count} จุด) เปิดในแอปแผนที่ภายนอกได้จากรายการ' },
   'proplus.map.card.edit': 'แก้ไขสถานที่',
   'proplus.map.card.editA11y': '{name} แก้ไขชื่อ โน้ต ตำแหน่ง และการเชื่อมรายการของสถานที่',

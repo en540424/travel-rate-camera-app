@@ -1408,7 +1408,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.map.noCoord': '좌표 없음(가게 이름으로 검색해 안내)',
   'proplus.map.navApple': 'Apple 지도로 길 안내',
   'proplus.map.navGoogle': 'Google 지도로 길 안내',
-  'proplus.map.notice': '지도 검색 결과는 저장하지 않습니다. 저장되는 것은 직접 입력한 가게 이름과 현재 위치에서 가져온 좌표뿐입니다.',
+  'proplus.map.notice': '지도 검색 결과는 저장하지 않습니다. 저장되는 것은 직접 등록한 가게 이름·위치·메모·지도 링크입니다.',
   'proplus.map.canvas.unavailable': { other: '이 환경에서는 지도를 표시할 수 없습니다(핀 {count}개). 목록에서 외부 지도 앱으로 열 수 있습니다.' },
   'proplus.map.card.edit': '장소 편집',
   'proplus.map.card.editA11y': '{name}. 장소의 이름·메모·위치·기록 연결을 편집합니다',

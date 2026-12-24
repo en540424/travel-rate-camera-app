@@ -254,7 +254,7 @@ test('保存と通信の 4 つの文の根拠：公開の設定では、AI と�
 
 // 「一緒に直す物」の文（design/t05-release-switches-2026-12.md の「文の行ごとの一覧」。13 言語の案は design/fx-release-copy-2026-12.md）。
 // 設定が閉じている間は文を見ない。開けたのに文が前のままなら落ちる。言い方を変えたら、意味が残っている事を見てから直す
-test('為替の自動取得・Pro+ を開けたら、料金とレートの文と購入画面の項目も直す', () => {
+test('為替の自動取得・Pro+ を開けたら、料金とレートの文と購入の画面の項目も直す', () => {
   const flag = (file, pattern) => {
     const found = src(file).replaceAll('\r', '').match(pattern);
     ok(found, `${file}：設定の行が読めない`);
@@ -262,14 +262,17 @@ test('為替の自動取得・Pro+ を開けたら、料金とレートの文と
   };
   const fxOpen = flag('../config/fx.ts', /^export const FX_RELAY_URL = '([^']*)';$/m) !== '';
   const proPlusOpen = flag('../config/feature-flags.ts', /^export const SHOW_PRO_PLUS = (true|false);$/m) === 'true';
-  const included = src('../app/purchase-confirm.tsx').replaceAll('\r', '').match(/^const INCLUDED\b[^=]*= \[\n([\s\S]*?)^\];$/m);
-  ok(included, '購入画面の「含まれる機能」の並びが読めない');
-  if (fxOpen) ok(/^\s*\{ labelKey: '(fx\.settings\.title|plan\.feature\.fx\w*)'/m.test(included[1]), '購入画面の「含まれる機能」に為替の自動取得が無い');
+  for (const [file, name, screen] of [['../app/purchase-confirm.tsx', 'INCLUDED', '購入画面の「含まれる機能」'], ['../app/purchase-complete.tsx', 'UNLOCKED', '購入の完了の一覧']]) {
+    const list = src(file).replaceAll('\r', '').match(new RegExp(`^const ${name}\\b[^=]*= \\[\\n([\\s\\S]*?)^\\];$`, 'm'));
+    ok(list, `${screen}の並びが読めない`);
+    if (fxOpen) ok(/^\s*\{ labelKey: '(fx\.settings\.title|plan\.feature\.fx\w*)'/m.test(list[1]), `${screen}に為替の自動取得が無い`);
+  }
   for (const lang of Object.keys(DICTIONARIES)) {
     const text = (key) => translate(DICTIONARIES, lang, key, { saves: 10, trips: 1 });
     if (fxOpen) {
       const feature = text('fx.settings.title').toLowerCase();
-      ok(text('help.faq.rate.a').includes('Pro'), `${lang} help.faq.rate.a：手入力だけの文のまま`);
+      // 「レート設定」の項目名は大文字小文字も合わせる（es の項目名は、本文の小文字の語と同じ綴り）
+      for (const word of ['Pro', text('settings.row.rateSetup')]) ok(text('help.faq.rate.a').includes(word), `${lang} help.faq.rate.a：手入力だけの文のまま（${word} が無い）`);
       for (const key of ['help.faq.plans.a', 'help.faq.network.a']) ok(text(key).toLowerCase().includes(feature), `${lang} ${key}：為替の自動取得が無い`);
     }
     if (proPlusOpen) {

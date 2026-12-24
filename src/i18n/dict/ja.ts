@@ -1411,7 +1411,7 @@ export const ja = {
   'proplus.map.noCoord': '座標なし（店名で検索して案内）',
   'proplus.map.navApple': 'Appleマップで案内',
   'proplus.map.navGoogle': 'Googleマップで案内',
-  'proplus.map.notice': '地図の検索結果は保存しません。保存するのは、あなたが入力した店名と、現在地から取った座標だけです。',
+  'proplus.map.notice': '地図の検索結果は保存しません。保存するのは、あなたが登録した店名・位置・メモ・地図のリンクです。',
   'proplus.map.canvas.unavailable': { other: 'この環境では地図を表示できません（ピン {count}件）。一覧から外部の地図アプリで開けます。' },
   'proplus.map.card.edit': '場所を編集',
   'proplus.map.card.editA11y': '{name}。場所の名前・メモ・位置・記録の紐付けを編集します',

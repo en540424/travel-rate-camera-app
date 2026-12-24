@@ -1408,7 +1408,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'proplus.map.noCoord': '无坐标（按店名搜索并导航）',
   'proplus.map.navApple': '用 Apple 地图导航',
   'proplus.map.navGoogle': '用 Google 地图导航',
-  'proplus.map.notice': '不会保存地图的搜索结果。只会保存你输入的店名和根据当前位置获取的坐标。',
+  'proplus.map.notice': '不会保存地图的搜索结果。保存的是你登记的店名、位置、备注和地图链接。',
   'proplus.map.canvas.unavailable': { other: '此环境无法显示地图（{count} 个标记）。可从列表用外部地图 App 打开。' },
   'proplus.map.card.edit': '编辑地点',
   'proplus.map.card.editA11y': '{name}。编辑地点的名称、备注、位置以及记录的关联',

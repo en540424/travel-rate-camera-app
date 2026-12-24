@@ -1411,7 +1411,7 @@ export const en: Record<MessageKey, DictValue> = {
   'proplus.map.noCoord': 'No coordinates (search by name to navigate)',
   'proplus.map.navApple': 'Navigate with Apple Maps',
   'proplus.map.navGoogle': 'Navigate with Google Maps',
-  'proplus.map.notice': 'Map search results aren’t saved. Only the shop name you enter and coordinates taken from your current location are saved.',
+  'proplus.map.notice': 'Map search results aren’t saved. What gets saved is the shop name, location, note, and map link you add.',
   'proplus.map.canvas.unavailable': { one: 'The map can’t be shown in this environment ({count} pin). You can open places in an external maps app from the list.', other: 'The map can’t be shown in this environment ({count} pins). You can open places in an external maps app from the list.' },
   'proplus.map.card.edit': 'Edit place',
   'proplus.map.card.editA11y': '{name}. Edit the place’s name, note, location and linked records',
