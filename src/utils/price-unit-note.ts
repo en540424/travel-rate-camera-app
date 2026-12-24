@@ -57,14 +57,25 @@ export function screenEvidence(lines: readonly string[], currency: string): { un
  * 写真翻訳の証拠。単位 2 の通貨は、段落へつなぐ前の行（先頭の数だけに切る前の全部）でも見る：`JUTA` の行が次の行とつながると、行の形が消える。
  * ほかの通貨は段落だけを見る
  */
-export function photoScreenEvidence(blocks: readonly string[], lines: readonly string[], currency: string): { unitNote: boolean } & StrictScreen {
+export function photoScreenEvidence(blocks: readonly string[], lines: readonly string[], currency: string, orderedLines: readonly string[] = lines): { unitNote: boolean } & StrictScreen {
   const joined = screenEvidence(blocks, currency);
   if (STRICT[currency] === undefined) return joined;
-  const raw = screenEvidence(lines, currency);
+  const raw = orderedScreenEvidence(lines, orderedLines, currency);
   return {
     unitNote: joined.unitNote || raw.unitNote,
     rival: joined.rival || raw.rival,
     splitCents: joined.splitCents || raw.splitCents,
     splitWhole: joined.splitWhole || raw.splitWhole,
+    cents: joined.cents || raw.cents,
+    broken: new Set([...joined.broken, ...raw.broken]),
   };
+}
+
+/**
+ * 3 画面の証拠の行の順（設計 単位 3 §4-4 の 7）：`ordered`＝読む順。
+ * 断り書きと倍の語（`unitNote`）は今までの順（`tracked`）でも見て、どちらかで当たれば在る。ほかの証拠は読む順
+ */
+export function orderedScreenEvidence(tracked: readonly string[], ordered: readonly string[], currency: string): { unitNote: boolean } & StrictScreen {
+  const read = screenEvidence(ordered, currency);
+  return { ...read, unitNote: read.unitNote || screenHasUnitNote(tracked, currency) };
 }

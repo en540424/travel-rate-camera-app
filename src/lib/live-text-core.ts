@@ -1941,6 +1941,14 @@ export function sortLinesInReadingOrder(lines: readonly RecognizedLine[]): Recog
   });
 }
 
+/**
+ * 値札の画面の証拠へ渡す行の順（GX-19 単位 3 の設計 §4-4 の 7）：先に y（同じなら x）で並べてから読む順にする。
+ * じかに読む順にすると、段違いの行が入れる順で違う並びになる。画面に出す順・追跡・翻訳の順は変えない
+ */
+export function linesInEvidenceOrder(lines: readonly RecognizedLine[]): RecognizedLine[] {
+  return sortLinesInReadingOrder([...lines].sort((a, b) => a.box.y - b.box.y || a.box.x - b.box.x));
+}
+
 const SENTENCE_END = /[.!?。！？:：]$/;
 const NO_SPACE_SCRIPT = /[぀-ヿ㐀-䶿一-鿿豈-﫿฀-๿]/;
 

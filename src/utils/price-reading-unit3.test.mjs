@@ -1,0 +1,214 @@
+// GX-19 単位 3（TRY・BRL・SEK・NOK・DKK・CZK・PLN・HUF）：設計 `design/gx19-unit3-price-reading-design-2026-12.md`
+import { register } from 'node:module';
+import { test } from 'node:test';
+import { deepEqual, equal, ok } from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+
+globalThis.__DEV__ = false;
+register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
+const S = await import('./price-reading-spec.ts');
+const E = await import('./extract-prices.ts');
+const U = await import('./price-unit-note.ts');
+const L = await import('../lib/live-text-core.ts');
+
+const UNIT3 = ['TRY', 'BRL', 'SEK', 'NOK', 'DKK', 'CZK', 'PLN', 'HUF'];
+const json = (name) => JSON.parse(fs.readFileSync(new URL(name, import.meta.url), 'utf8'));
+/** ◎＝確か・△＝候補だけ。値の `.00` は落として順を問わず比べる */
+const shown = (text, currency) => S.readSpecPrices(text, currency).map((r) => `${r.uncertain ? '△' : '◎'}${Number(r.value)}`).sort();
+const wanted = (list) => list.map((v) => v[0] + Number(v.slice(1))).sort();
+
+test('§9-1・§9-2・§13：設計の表の形 302 の固定の期待', () => {
+  const { rows } = json('./price-reading-unit3-forms.json');
+  equal(rows.length, 302);
+  const bad = rows.filter(([currency, text, want]) => JSON.stringify(shown(text, currency)) !== JSON.stringify(wanted(want)))
+    .map(([currency, text, want]) => [currency, text, want, shown(text, currency)]);
+  deepEqual(bad, []);
+});
+
+test('§5-4・§5-6：`kl` の後ろのコロンは時刻・区切りの在る整数の後ろに数が続けば候補だけ', () => {
+  deepEqual(shown('Öppet kl 19:30 kr', 'SEK'), []);
+  deepEqual(shown('2.500 Ft 50', 'HUF'), ['△2500']);
+});
+
+test('§10：門は 8 通貨とも閉じたまま（対象外の案内が出る）', () => {
+  for (const currency of UNIT3) {
+    equal(S.isSpecCurrency(currency), false, currency);
+    equal(E.ocrPriceReadingEnabled(currency), false, currency);
+    deepEqual(E.extractPriceReadings('99 kr 12,90 zł 690 Ft ₺125 R$ 12,90 100 Kč', currency), [], currency);
+  }
+});
+
+test('H-X73：通貨名の無い横線の札は候補だけ', () => {
+  for (const [currency, text] of [['SEK', '699:-'], ['NOK', '895,-'], ['DKK', '299.-'], ['CZK', '1 190,–'], ['PLN', '279,-']]) {
+    const read = S.readSpecPrices(text, currency);
+    ok(read.length === 1 && read[0].uncertain, `${currency} ${text}`);
+  }
+});
+
+// 渡す組の見本。行を足さず・直さず・外さない（ハッシュは `JSON.stringify` した中身の sha256）
+const SAMPLES = [
+  ['./price-reading-unit3-samples-a.json', 320, 'ac08d8c4a5e952f1bc648842b0a163b49dce37693b6f1e42e5ec79093e73bb29'],
+  ['./price-reading-unit3-menus-a.json', 24, 'e49e79c62b2d1fa7988b57705f06ffdae7fc477521bbc8774bd59dfaf13344c4'],
+];
+/** 証拠の無い画面の、旅行の通貨と違う国の `kr`（設計 §8-2 の 4。`SE`・`NO`・`DK` の 2 字の国の札は証拠の表に無い） */
+const KNOWN_WRONG = [['SEK', 149], ['SEK', 229], ['NOK', 299], ['DKK', 379], ['DKK', 399]];
+
+test('渡す組：中身が固定した時のままで、値札の読み取りの間違いの確かは §8-2 の 4 だけ', () => {
+  const wrong = [];
+  for (const [name, count, sha] of SAMPLES) {
+    const rows = json(name);
+    equal(rows.length, count, name);
+    equal(crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex'), sha, name);
+    for (const [currency, text, truth] of rows) {
+      const want = new Set(truth.map(([value]) => Number(value)));
+      for (const r of S.readSpecPrices(text, currency)) if (!r.uncertain && !want.has(Number(r.value))) wrong.push([currency, Number(r.value)]);
+    }
+  }
+  deepEqual(wrong.sort(), [...KNOWN_WRONG].sort());
+});
+
+test('§4-4 の 7：読む順は入れる順に依らない・unitNote は両方の順で見る・broken は読む順', () => {
+  const line = (text, x, y) => ({ text, confidence: 1, box: { x, y, width: 0.3, height: 0.04 } });
+  // 段違いで、じかに読む順にすると A→C（高さ）・C→B→A（左右）の輪になる
+  const three = [line('A', 0.5, 0.1), line('B', 0.3, 0.115), line('C', 0.1, 0.13)];
+  const orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
+    .map((order) => L.linesInEvidenceOrder(order.map((i) => three[i])).map((l) => l.text).join(''));
+  equal(new Set(orders).size, 1, orders.join(' '));
+  equal(U.orderedScreenEvidence(['RM 1', 'juta sahaja'], ['RM 1', 'Teh', 'juta sahaja'], 'MYR').unitNote, true);
+  equal(U.orderedScreenEvidence(['RM 1', 'Teh', 'juta sahaja'], ['RM 1', 'juta sahaja', 'Teh'], 'MYR').unitNote, true);
+  deepEqual([...U.orderedScreenEvidence(['99 kr', 'Ser 24'], ['Ser 24', '99 zł'], 'PLN').broken], ['99']);
+});
+
+test('§4-4 の 7：写真翻訳は、段落につなぐ前の行の cents・broken も見る', () => {
+  equal(U.photoScreenEvidence(['RM4'], ['RM4', '50 sen'], 'MYR').cents, true);
+  deepEqual([...U.photoScreenEvidence(['x'], ['99 zł', 'Ser 24'], 'PLN', ['Ser 24', '99 zł']).broken], ['99']);
+  const hook = fs.readFileSync(new URL('../hooks/use-photo-translation.ts', import.meta.url), 'utf8');
+  ok(hook.includes('linesInEvidenceOrder(recognized.lines).map((line) => line.text)'));
+});
+
+test('§7：値札だけの行はメモに残さない・品名から印と /単位を消す', () => {
+  const only = [['TRY', '54,90 TL/kg'], ['TRY', '299 TL!'], ['TRY', '100 - 150 TL'], ['BRL', 'R$ 12,90/un'], ['SEK', '699:-'], ['SEK', '19:90 kr'],
+    ['SEK', '85 kr – 110 kr'], ['NOK', 'kr 500,–'], ['DKK', '12,50 kr.'], ['CZK', '59 Kč/ks'], ['PLN', '199zł/szt.'], ['HUF', '750 Ft/dkg']];
+  for (const [currency, text] of only) equal(S.isSpecPriceOnlyLine(text, currency), true, `${currency} ${text}`);
+  equal(S.isSpecPriceOnlyLine('Kaffe 99 kr', 'SEK'), false);
+  equal(S.stripSpecPriceMarks('Kaffe 199 kr/st', 'SEK'), 'Kaffe 199');
+  equal(S.stripSpecPriceMarks('Kompas 25 K', 'CZK'), 'Kompas 25 K');
+  equal(S.stripSpecPriceMarks('Seria TL kr', 'TRY'), 'Seria TL kr');
+});
+
+test('長い行（2,000 字・2 行）でも固まらない', { timeout: 120_000 }, () => {
+  const fill = (unit) => unit.repeat(Math.ceil(2000 / unit.length)).slice(0, 2000);
+  const units = ['1 ', '1 000 ', '000 000 ', '1.000', '12 ', 'kr ', '99 kr ', 'kr 99 ', '12,90 zł ', 'R$ 1', 'a 1 ', '12:90 ', '1 - ', '9 l ', '99 kr – ', '₺1'];
+  for (const currency of [...UNIT3, 'MYR', 'PHP']) {
+    for (const unit of units) {
+      const text = `${fill(unit)}x\nkr ${fill('000 ')}1\n299`;
+      const started = performance.now();
+      S.readSpecPrices(text, currency);
+      S.isSpecPriceOnlyLine(fill(unit), currency);
+      S.stripSpecPriceMarks(fill(unit), currency);
+      ok(performance.now() - started < 5_000, `${currency} ${unit}`);
+    }
+  }
+});
+
+test('§5-4・§5-5：コロンの小数は、行が分かれた形の証拠を見る前にも置き換える', () => {
+  deepEqual(shown('Fotel 1\n299:50 kr', 'SEK'), ['△299.5']);
+  deepEqual(shown('12\n19:90 kr', 'SEK'), ['△19.9']);
+});
+
+/** 固定の期待値を作った時の、`currency ===` の数（spec・strict・unit-note）と §3 の共有の物の要約値 */
+const CURRENCY_BRANCHES = [13, 0, 2];
+const SHARED_SHA = '89d691e9763f22274367524161fe6acd704e9a1e45ac4872f11cf32809a83c62';
+
+// ── §9-3 の 1・2：総当たりと性質 ──
+const MARKS = {
+  TRY: { before: ['₺', 'TRY '], after: ['₺', ' TL', ' lira'] }, BRL: { before: ['R$ ', 'BRL '], after: [' reais', ' BRL'] },
+  SEK: { before: ['SEK '], after: [' kr', ' SEK', ':-'] }, NOK: { before: ['kr ', 'NOK '], after: [' kr', ',-'] },
+  DKK: { before: ['kr. ', 'DKK '], after: [' kr.', ' kroner', '.-'] }, CZK: { before: ['Kč ', 'CZK '], after: [' Kč', ' korun', ',–'] },
+  PLN: { before: ['PLN '], after: [' zł', 'zł', ',-'] }, HUF: { before: ['HUF '], after: [' Ft', ',-'] },
+};
+/** 種を固定した乱数（mulberry32） */
+const random = (seed) => () => {
+  let t = (seed += 0x6d2b79f5);
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+/** 文字の中の 1 つのまとまりの全部（桁の区切り・小数・空白の桁）を読んだ値。端を切った部分は入れない */
+const wholeNumbers = (text) => {
+  const values = new Set();
+  for (const line of text.split('\n')) {
+    for (const [run] of line.matchAll(/\d+(?:[.,:'’]\d+|[^\S\r\n]\d{3}(?!\d))*/g)) {
+      for (const part of [run, ...run.split(/\s/).length > 1 && !/^\d{1,3}(?:\s\d{3})+(?:[.,]\d+)?$/.test(run) ? run.split(/\s/) : []]) {
+        const joined = part.replace(/\s/g, '');
+        const decimal = /^(.*)[.,:](\d{1,2})$/.exec(joined);
+        values.add(Number(decimal ? `${decimal[1].replace(/\D/g, '')}.${decimal[2]}` : joined.replace(/\D/g, '')));
+        values.add(Number(joined.replace(/\D/g, '')));
+      }
+    }
+  }
+  return values;
+};
+
+test('§9-3 の 1・2：総当たり（種は固定）で、確かな値は文字の中の 1 つのまとまりの全部と一致する', () => {
+  const next = random(20261224);
+  const pick = (list) => list[Math.floor(next() * list.length)];
+  const forms = ['5', '12', '129', '299', '1299', '12990', '12,90', '12.90', '12,9', '1.299', '1.299,90', '1,299.90', '12,900', '0,250', '1 299', '22 990', '2 499 899', '19:90'];
+  const left = ['', '', 'Kaffe ', '1. ', '4 ', '4/', '/', 'M2 ', 'x', '(', '-30% ', 'Nr 41 '];
+  const right = ['', '', ' kg', ' 50', ' Kaffe', ' %', '/l', '.', ' 2', ' mil', ' 12', '-'];
+  const bad = [];
+  for (const [currency, marks] of Object.entries(MARKS)) {
+    for (let i = 0; i < 1500; i++) {
+      const value = pick(forms);
+      const tag = next() < 0.5 ? `${pick(marks.before)}${value}` : `${value}${pick(marks.after)}`;
+      let text = `${pick(left)}${tag}${pick(right)}`;
+      if (next() < 0.3) text = `${text}\n${pick(left)}${pick(forms)}${pick(['', ...marks.after])}`;
+      const whole = wholeNumbers(text);
+      for (const r of S.readSpecPrices(text, currency)) if (!r.uncertain && !whole.has(Number(r.value))) bad.push([currency, text, r.value]);
+    }
+  }
+  deepEqual(bad.slice(0, 10), []);
+});
+
+/** 区切り・印の境目で改行と空白を入れた形。確かになるのは元の額だけ。桁の組の途中で切る形は §8-2 の 9 として分ける */
+test('§9-3 の 1：桁の区切り・小数・印の境目で改行と空白を入れても、違う額は確かにならない（§8-2 の 8 の名指しのほか）', () => {
+  const amounts = [['1 299', 1299], ['22 990', 22990], ['12,90', 12.9], ['1.299,90', 1299.9], ['1.299', 1299], ['129,00', 129]];
+  const bad = [];
+  for (const [currency, marks] of Object.entries(MARKS)) {
+    for (const [value, truth] of amounts) {
+      for (const tag of [...marks.before.map((m) => `${m}${value}`), ...marks.after.map((m) => `${value}${m}`)]) {
+        for (let at = 1; at < tag.length; at++) {
+          // 数字と数字の間は「桁の組の途中」（§8-2 の 9）
+          if (/\d/.test(tag[at - 1]) && /\d/.test(tag[at])) continue;
+          for (const gap of ['\n', '\n ', ' \n', ' ']) {
+            const text = `${tag.slice(0, at)}${gap}${tag.slice(at)}`;
+            for (const r of S.readSpecPrices(text, currency)) if (!r.uncertain && Number(r.value) !== truth) bad.push(`${currency} ${JSON.stringify(text)} ${r.value}`);
+          }
+        }
+      }
+    }
+  }
+  // HUF は `cents` の証拠を持たない（設計 §5-5。fillér の値札は無い）。小数の印の前で切ると整数が確かになる
+  deepEqual(bad.sort(), [
+    'HUF "HUF 1.299 \\n,90" 1299', 'HUF "HUF 1.299\\n ,90" 1299', 'HUF "HUF 1.299\\n,90" 1299',
+    'HUF "HUF 12 \\n,90" 12', 'HUF "HUF 12\\n ,90" 12', 'HUF "HUF 12\\n,90" 12',
+  ]);
+});
+
+test('§9-3 の 2：後読みを使わない・`currency ===` を足さない・§3 の共有の物が変わっていない', () => {
+  const source = (name) => fs.readFileSync(new URL(name, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const spec = source('./price-reading-spec.ts');
+  const strict = source('./price-reading-strict.ts');
+  const note = source('./price-unit-note.ts');
+  for (const text of [spec, strict, note]) equal(/\(\?<[=!]/.test(text), false);
+  deepEqual([spec, strict, note].map((text) => text.split("currency === '").length - 1), CURRENCY_BRANCHES);
+  const shared = (text, name) => new RegExp(`^const ${name}\\b[^]*?;$`, 'm').exec(text)[0];
+  const list = [
+    ...['CURRENCY_SIGNS', 'CURRENCY_CODE_LIST', 'COUNTRY_LABELS', 'CURRENCY_NAMES', 'SCALE_WORD', 'SCALE_LETTER_TOUCHING', 'SCALE_LETTER_SPACED',
+      'KNOWN_UNIT', 'COUNT_UNIT', 'RANGE_ONLY', 'OTHER_SIGNS', 'UNIT2_SIGNS', 'NON_PRICE_SPANS', 'CLUSTER', 'DECORATION', 'GROUP_SPACE', 'LEFT_OPEN',
+      'TAG_WORDS_AFTER'].map((name) => shared(spec, name)),
+    ...['END', 'CENTS_LINE', 'COMMON_WORDS', 'SHORT_OR_GROUPED', 'ENGLISH_SCALE'].map((name) => shared(strict, name)),
+  ];
+  equal(crypto.createHash('sha256').update(list.join('\n')).digest('hex'), SHARED_SHA);
+});
