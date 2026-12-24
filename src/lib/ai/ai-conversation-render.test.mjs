@@ -359,3 +359,14 @@ test('PX-05 A-6：文章の翻訳の送り直しを待つ間に失効したら�
   assert.equal(sent, 1);
   assert.equal(s.typed(), 'おはよう');
 });
+
+test('PX-05 A-6：権利が切れて戻った人は、同じ画面のまま文章の翻訳を送れる', async () => {
+  const s = await mount();
+  let sent = 0;
+  h.gateway.translateText = async () => { sent += 1; return { ok: true, translation: 'x', quota: {} }; };
+  await s.access('read_only');
+  await s.access('full');
+  await act(() => s.type('おはよう'));
+  await s.press(translateButton);
+  await eventually(() => assert.equal(sent, 1));
+});

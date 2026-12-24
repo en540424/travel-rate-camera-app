@@ -129,8 +129,11 @@ for (const [label, scn] of CLOSED) {
       deepEqual(x.env.log.router, []);
       equal(x.env.log.haptics, 0);
       equal(x.env.log.alerts.length, 1);
-      equal(x.env.log.alerts[0].title, L(x.env, 'trip.alert.saveFailed.title'));
-      equal(x.env.log.alerts[0].message, L(x.env, 'fx.edit.notApplied'));
+      // trip-edit は旅行の内容を書いた後に切り替えだけが落ちるので、書けた物を言う（「保存できませんでした」と言い切らない）
+      deepEqual(
+        [x.env.log.alerts[0].title, x.env.log.alerts[0].message],
+        name === 'trip-edit' ? [L(x.env, 'fx.edit.rateNotApplied'), undefined] : [L(x.env, 'trip.alert.saveFailed.title'), L(x.env, 'fx.edit.notApplied')],
+      );
       x.s.unmount();
     });
   }
@@ -357,5 +360,67 @@ test('A-1 trip-edit × R3（自動の行に手入力の値が前もって欄に�
   const r = await x.row();
   deepEqual([r.name, r.rate_mode, r.auto_rate, r.manual_rate], ['名前だけ', 'auto', 150, 140]);
   deepEqual([x.env.log.saveRate, await seededRates(x), x.env.log.router, x.env.log.alerts], [[], before, ['back'], []]);
+  x.s.unmount();
+});
+
+/* ───────────── 検品の小 ───────────── */
+
+const BLOCK_SWITCH = "CREATE TRIGGER block_switch BEFORE UPDATE OF rate_mode ON trips WHEN NEW.rate_mode = 'manual' BEGIN SELECT RAISE(IGNORE); END;";
+
+for (const [label, currency] of [['通貨はそのまま', null], ['通貨も変える', 'EUR']]) {
+  test(`trip-edit（${label}）：旅行の内容は書けて、手動への切り替えだけ落ちた時は、書けた物を言う。もう一度押すと直る`, async () => {
+    const x = await open('trip-edit', LAPSED, { sql: BLOCK_SWITCH });
+    await x.s.type(0, '名前を変えた');
+    if (currency) await x.s.press(currency);
+    await x.s.type(1, '152.5');
+    await pressSave('trip-edit', x.s, x.env);
+    if (currency) await x.s.alertPress(1);
+    const r = await x.row();
+    deepEqual([r.name, r.base_currency, r.rate_mode], ['名前を変えた', currency ?? 'USD', 'auto']);
+    const last = x.env.log.alerts.at(-1);
+    deepEqual([last.title, last.message], [L(x.env, 'fx.edit.rateNotApplied'), undefined]);
+    deepEqual([x.env.log.router, x.env.log.saveRate], [[], []]);
+    await x.db.execAsync('DROP TRIGGER block_switch');
+    await pressSave('trip-edit', x.s, x.env);
+    if (currency) await x.s.alertPress(1);
+    await manualRow(x, 152.5);
+    deepEqual(x.env.log.router, ['back']);
+    x.s.unmount();
+  });
+}
+
+for (const [label, scn] of [['無料', LAPSED], ['Pro', { ...LAPSED, plan: 'pro' }]]) {
+  test(`${label} × 14日を超えた自動の値：入口が出せない時は手で入れる事だけを言い、出せる時は再取得も言う`, async () => {
+    const x = await open('rate-setup', scn, { value: autoValue(daysAgo(20)) });
+    const [want, not] = label === '無料' ? ['fx.staleNotice.unavailableManual', 'fx.staleNotice.unavailable'] : ['fx.staleNotice.unavailable', 'fx.staleNotice.unavailableManual'];
+    const lines = x.s.ui().texts;
+    ok(lines.includes(L(x.env, want, { count: 20 })), lines.join('|'));
+    ok(!lines.includes(L(x.env, not, { count: 20 })));
+    x.s.unmount();
+  });
+}
+
+test('trip-edit：自動の行に手入力の値が在り、通貨を変えて前と同じ文字を入れても、手で入れた値として書く', async () => {
+  const x = await open('trip-edit', LAPSED, { manualRate: 140 });
+  await x.s.press('EUR');
+  await x.s.type(1, '140');
+  await pressSave('trip-edit', x.s, x.env);
+  await x.s.alertPress(1);
+  await manualRow(x, 140);
+  equal((await x.row()).base_currency, 'EUR');
+  deepEqual(x.env.log.saveRate, [['EUR', 140]]);
+  x.s.unmount();
+});
+
+test('rate-setup：入口が出せる状態で開き、開いている間に失効したら、欄が出て手で保存できる', async () => {
+  const x = await open('rate-setup', { ...LAPSED, plan: 'pro' });
+  equal(x.s.ui().inputs.length, 0);
+  Object.assign(x.env.modules['@/hooks/use-fx-actions'].useFxActions(), { canShowFxUi: () => false });
+  x.s.render();
+  await x.s.settle();
+  equal(x.s.ui().inputs.length, 1);
+  await x.s.type(0, '152.5');
+  await pressSave('rate-setup', x.s, x.env);
+  await manualRow(x, 152.5);
   x.s.unmount();
 });

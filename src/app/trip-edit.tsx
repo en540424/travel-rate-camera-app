@@ -302,7 +302,8 @@ export default function TripEditScreen() {
           // 手で入れた値は、手動へ切り替えて書く（L を変える時は、変えた後）
           const switched = await fxs.switchToManual(r);
           if (switched.notice !== null) {
-            Alert.alert(t('trip.alert.saveFailed.title'), fxLine(switched.notice), [{ text: t('common.ok') }]);
+            // 旅行の内容は保存済み：レートだけが書けなかった（「保存できませんでした」と言い切らず、実態の文だけを出す。L の変更の失敗と同じ形）
+            Alert.alert(fxLine({ key: FX_KEYS.editRateNotApplied }), undefined, [{ text: t('common.ok') }]);
             return;
           }
         }

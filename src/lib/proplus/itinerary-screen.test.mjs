@@ -828,3 +828,19 @@ test('PX-05 A-6：読み取りを押した後、残量の照会を待つ間に�
   assert.equal(s.panel().screen.message.notice, 'pro_plus');
   assert.equal(s.input().props.value, TEXT);
 });
+
+test('PX-05 A-6：権利が切れて戻った人は、同じ画面のまま読み取りを送れる', async () => {
+  const s = screen();
+  s.tree();
+  s.state.access = 'read_only';
+  s.tree();
+  await tick();
+  s.state.access = 'full';
+  s.tree();
+  await tick();
+  s.paste(TEXT);
+  await s.settle();
+  await s.panel().read();
+  await s.settle();
+  assert.equal(s.sent.length, 1);
+});
