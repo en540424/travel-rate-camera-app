@@ -30,6 +30,10 @@ const NI = 'src/app/+native-intent.tsx';
 const DEEPT = 'src/lib/deep-link-core.test.mjs';
 const LAB = `${T}/apple-labels-core.ts`;
 const LABT = `${T}/apple-labels-core.test.mjs`;
+const WOPS = `${T}/proplus-watch-ops-core.ts`;
+const WOPST = `${T}/proplus-watch-ops-core.test.mjs`;
+const BRIDGE = `${T}/widget-bridge-runtime.ts`;
+const WINDOWT = `${T}/apple-watch-window.test.mjs`;
 const DICT = (lang) => `src/i18n/dict/${lang}.ts`;
 
 /** @type {{ id: string, file: string, find: string, replace: string, tests: string[] }[]} */
@@ -69,8 +73,8 @@ const MUTANTS = [
   { id: 'AW01-29 予定の link に暦に無い日付を入れる', file: PROJ, find: "&& parseLocal(s, true) !== null;", replace: "&& true;", tests: [PROJT] },
   { id: "AW01-30 labels の継承した値を使う", file: PROJ, find: "const own = Object.prototype.hasOwnProperty.call(source, key) ? (source as Record<string, unknown>)[key] : undefined;", replace: "const own = (source as Record<string, unknown>)[key];", tests: [PROJT] },
   { id: 'AW01-31 labels の1つの文を切らない', file: PROJ, find: "return clipChars(typeof text === 'string' && text.length > 0 ? text : key, APPLE_COMPANION.labelMaxChars);", replace: "return typeof text === 'string' && text.length > 0 ? text : key;", tests: [PROJT] },
-  { id: 'AW01-33 削った時に「一部だけ表示」の文を入れない（ウィジェット）', file: PROJ, find: "labels: trimmed ? { ...baseLabels, ...partial } : baseLabels,\n    kind: 'widget',", replace: "labels: baseLabels,\n    kind: 'widget',", tests: [PROJT] },
-  { id: 'AW01-34 削った時に「一部だけ表示」の文を入れない（Watch）', file: PROJ, find: "labels: trimmed ? { ...baseLabels, ...partial } : baseLabels,\n      kind: 'watch',", replace: "labels: baseLabels,\n      kind: 'watch',", tests: [PROJT] },
+  { id: 'AW01-33 削った時に「一部だけ表示」の文を入れない（ウィジェット）', file: PROJ, find: "labels: trimmed || eventsCut ? { ...baseLabels, ...partial } : baseLabels,\n    kind: 'widget',", replace: "labels: baseLabels,\n    kind: 'widget',", tests: [PROJT] },
+  { id: 'AW01-34 削った時に「一部だけ表示」の文を入れない（Watch）', file: PROJ, find: "labels: trimmed || eventsCut ? { ...baseLabels, ...partial } : baseLabels,\n      kind: 'watch',", replace: "labels: baseLabels,\n      kind: 'watch',", tests: [PROJT] },
   // ─── AW-01：大きさ ───
   { id: 'AW01-35 上限ちょうどを「収まらない」とする', file: PROJ, find: "if (projectionBytes(render(false)) <= max) return 'fits';", replace: "if (projectionBytes(render(false)) < max) return 'fits';", tests: [PROJT] },
   { id: "AW01-36 削った後の「収まる」を判定しない（1段目で止める）", file: PROJ, find: "    step();\n    if (fits()) return 'trimmed';", replace: "    step();\n    return 'trimmed';", tests: [PROJT] },
@@ -126,7 +130,7 @@ const MUTANTS = [
   { id: "AW01-82 locked の Watch に件数 totals を入れる", file: PROJ, find: "totals: null, trimmed: { ...NONE_TRIMMED, memo: false },", replace: "totals: { events: 0, reminders: 0, packing: { total: 0, unchecked: 0 }, shopping: { total: 0, unchecked: 0 } }, trimmed: { ...NONE_TRIMMED, memo: false },", tests: [PROJT] },
   { id: "AW01-83 trimmed：削っていなくても持ち物を true にする（以下で判定）", file: PROJ, find: "packing: work.packing.length < before.packing, shopping: work.shopping.length < before.shopping,", replace: "packing: work.packing.length <= before.packing, shopping: work.shopping.length < before.shopping,", tests: [PROJT] },
   { id: "AW01-84 trimmed：memo を、縮め先に設定した時点で true にする（実際に縮んだかを見ない）", file: PROJ, find: "memo: events.some((e, i) => e.memo !== work.events[i].memo),", replace: "memo: work.memoChars < APPLE_COMPANION.watchMemoMaxChars,", tests: [PROJT] },
-  { id: "AW01-85 trimmed：ウィジェットの予定を、削っていなくても true にする", file: PROJ, find: "events: work.events.length < before.events, reminders: work.reminders.length < before.reminders,\n      packing: work.packing.items.length", replace: "events: work.events.length <= before.events, reminders: work.reminders.length < before.reminders,\n      packing: work.packing.items.length", tests: [PROJT] },
+  { id: "AW01-85 trimmed：ウィジェットの予定を、削っていなくても true にする", file: PROJ, find: "events: eventsCut || work.events.length < before.events, reminders: work.reminders.length < before.reminders,\n      packing: work.packing.items.length", replace: "events: eventsCut || work.events.length <= before.events, reminders: work.reminders.length < before.reminders,\n      packing: work.packing.items.length", tests: [PROJT] },
   { id: "AW01-93 削った予定を指す eventId を残す（Watch・ウィジェットの両方）", file: PROJ, find: "return reminders.map((r) => (r.eventId !== null && !ids.has(r.eventId) ? { ...r, eventId: null } : r));", replace: "return reminders.map((r) => r);", tests: [PROJT] },
   { id: "AW01-94 ウィジェットで eventId を載っていない予定への物のまま出す", file: PROJ, find: "events: work.events, reminders: linkReminders(work.reminders, work.events), packing: work.packing, shopping: work.shopping,\n    timelineHints", replace: "events: work.events, reminders: work.reminders, packing: work.packing, shopping: work.shopping,\n    timelineHints", tests: [PROJT] },
   { id: "AW01-95 Watch で eventId を載っていない予定への物のまま出す", file: PROJ, find: "reminders: linkReminders(work.reminders, work.events), packing: work.packing, shopping: work.shopping, ack,", replace: "reminders: work.reminders, packing: work.packing, shopping: work.shopping, ack,", tests: [PROJT] },
@@ -177,7 +181,7 @@ const MUTANTS = [
   { id: "AW01-146 射影の link：年の上の境（N02-10）", file: PROJ, find: "return y >= APPLE_EXTERNAL_LINK.dateYearMin && y <= APPLE_EXTERNAL_LINK.dateYearMax;", replace: "return y >= APPLE_EXTERNAL_LINK.dateYearMin && y < APPLE_EXTERNAL_LINK.dateYearMax;", tests: [PROJT] },
   { id: "AW01-147 Watch：trimmed.packing が買い物を見る（N01-10）", file: PROJ, find: "packing: work.packing.length < before.packing, shopping: work.shopping.length < before.shopping,\n        memo:", replace: "packing: work.shopping.length < before.shopping, shopping: work.shopping.length < before.shopping,\n        memo:", tests: [PROJT] },
   { id: "AW01-148 Watch：trimmed.shopping が持ち物を見る", file: PROJ, find: "packing: work.packing.length < before.packing, shopping: work.shopping.length < before.shopping,\n        memo:", replace: "packing: work.packing.length < before.packing, shopping: work.packing.length < before.packing,\n        memo:", tests: [PROJT] },
-  { id: "AW01-149 ウィジェット：trimmed.reminders がいつも false（N01-12）", file: PROJ, find: "events: work.events.length < before.events, reminders: work.reminders.length < before.reminders,\n      packing: work.packing.items.length", replace: "events: work.events.length < before.events, reminders: false,\n      packing: work.packing.items.length", tests: [PROJT] },
+  { id: "AW01-149 ウィジェット：trimmed.reminders がいつも false（N01-12）", file: PROJ, find: "events: eventsCut || work.events.length < before.events, reminders: work.reminders.length < before.reminders,\n      packing: work.packing.items.length", replace: "events: eventsCut || work.events.length < before.events, reminders: false,\n      packing: work.packing.items.length", tests: [PROJT] },
   { id: "AW01-150 ウィジェット：trimmed.shopping が持ち物を見る（N01-13）", file: PROJ, find: "packing: work.packing.items.length < before.packing, shopping: work.shopping.items.length < before.shopping,", replace: "packing: work.packing.items.length < before.packing, shopping: work.packing.items.length < before.packing,", tests: [PROJT] },
   { id: "AW01-151 ウィジェット：trimmed.packing が買い物を見る", file: PROJ, find: "packing: work.packing.items.length < before.packing, shopping: work.shopping.items.length < before.shopping,", replace: "packing: work.shopping.items.length < before.shopping, shopping: work.shopping.items.length < before.shopping,", tests: [PROJT] },
   { id: "AW01-152 時刻：上書きされた getTime を信じる（N01-38）", file: PROJ, find: "const ms = read(() => Date.prototype.getTime.call(d));", replace: "const ms = read(() => (d as Date).getTime());", tests: [PROJT] },
@@ -428,6 +432,19 @@ const MUTANTS = [
   // ─── AW-01g：AW-01f 確認の検品の指摘の直し（A：足して窓が変わった後の確かめを繰り返す） ───
   { id: "AW01G-01 A：足す日を求める確かめの繰り返しを1回にする（二度目の窓で予定の日付が押し出された別の予定の端末の日付を足さない）", file: PROJ, find: "for (let round = 0; round < 2; round++) {", replace: "for (let round = 0; round < 1; round++) {", tests: [PROJT] },
   { id: "AW01G-02 A：二度目以降の確かめを、求め直した窓でなく一度目の窓で行う", file: PROJ, find: "x.startMs >= dayStart && !daySet.has(dateOf(x))) addedDates.add(", replace: "x.startMs >= dayStart && !new Set(watchWindowDays(todayDate, startDate, endDate, dateLocals, APPLE_COMPANION.watchMaxDays)).has(dateOf(x))) addedDates.add(", tests: [PROJT] },
+  // ─── AW-10 の検品の直し ───
+  { id: 'AW10-01 件数の上限で落ちた予定を trimmed に出さない（ウィジェット）', file: PROJ, find: "events: eventsCut || work.events.length < before.events, reminders: work.reminders.length < before.reminders,\n      packing: work.packing.items.length", replace: "events: work.events.length < before.events, reminders: work.reminders.length < before.reminders,\n      packing: work.packing.items.length", tests: [PROJT] },
+  { id: 'AW10-02 落ちた予定の境目を validUntil ちょうどにする', file: PROJ, find: "start >= dayStart && start < lastDayEnd;", replace: "start >= dayStart && start < Date.parse(validUntil);", tests: [PROJT] },
+  { id: 'AW10-03 件数の上限で落ちた予定を trimmed に出さない（Watch）', file: PROJ, find: "const eventsCut = eventsTotal > before.events;", replace: "const eventsCut = false;", tests: [PROJT] },
+  { id: 'AW10-04 半端なサロゲートを残す', file: PROJ, find: "? wellFormed(clipRaw(s, max)) : '';", replace: "? clipRaw(s, max) : '';", tests: [PROJT] },
+  { id: 'AW10-05 進んだ時計：同じ回の後の操作を勝たせない', file: WOPS, find: "return eff > field || (prev !== undefined && raw > prev && eff >= field);", replace: "return eff > field;", tests: [WOPST] },
+  { id: 'AW10-06 進んだ時計：iPhone の値と同時刻の操作も当てる', file: WOPS, find: "(prev !== undefined && raw > prev && eff >= field)", replace: "(eff >= field)", tests: [WOPST] },
+  { id: 'AW10-07 進んだ時計：同じ元の at を 2 度当てる', file: WOPS, find: "raw > prev && eff >= field", replace: "raw >= prev && eff >= field", tests: [WOPST] },
+  { id: 'AW10-08 チェックで書いた欄を覚えない', file: WOPS, find: "written.set(`check:${cur.id}`, parsed);", replace: "written.size;", tests: [WOPST] },
+  { id: 'AW10-09 完了で書いた欄を覚えない', file: WOPS, find: "written.set(`done:${cur.id}`, parsed);", replace: "written.size;", tests: [WOPST] },
+  { id: 'AW10-10 全部 stale の回に読み直しを頼まない', file: BRIDGE, find: "reloadOwed = true;", replace: "reloadOwed = false;", tests: [WINDOWT] },
+  { id: 'AW10-11 読み直しを毎回頼む（印を下ろさない）', file: BRIDGE, find: "        reloadOwed = false;\n        reload(prev, r.snapshot);\n      }", replace: "        reload(prev, r.snapshot);\n      }", tests: [WINDOWT] },
+  { id: 'AW10-12 変わった回の後にも読み直しの借りを残す', file: BRIDGE, find: "    reloadOwed = false;\n    reload(prev, r.snapshot);\n  }", replace: "    reload(prev, r.snapshot);\n  }", tests: [WINDOWT] },
 ];
 
 const args = process.argv.slice(2);

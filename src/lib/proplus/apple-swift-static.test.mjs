@@ -45,10 +45,13 @@ test('定数：版・大きさの上限・outbox の上限・opId の形・フ�
   assert.equal(Number(constant('watchMaxBytes')), APPLE_COMPANION.watchMaxBytes);
   assert.equal(Number(constant('outboxMax')), APPLE_COMPANION_NATIVE.watchOpsLogMax);
   assert.equal(Number(constant('ackMax')), APPLE_COMPANION.watchMaxAck);
+  assert.equal(Number(constant('widgetMaxEvents')), APPLE_COMPANION.widgetMaxEvents);
   assert.match(code, /ops\.prefix\(TabirateLimits\.ackMax\)/);
   assert.equal(constant('ackOpIdPattern'), JSON.stringify(APPLE_COMPANION.ackOpIdPattern));
   assert.equal(constant('widgetSnapshot'), JSON.stringify(APPLE_COMPANION_NATIVE.widgetFile));
   assert.equal(constant('opsDirectory'), JSON.stringify(APPLE_COMPANION_NATIVE.opsDir));
+  assert.equal(Number(constant('validDaysMax')), APPLE_COMPANION.projectionMaxAgeDays);
+  assert.equal(constant('validSlackSeconds'), '3600');
 });
 
 test('欄の名前：Swift の型と、TS が作った見本の欄が過不足なく同じ', () => {
@@ -70,18 +73,70 @@ test('欄の名前：Swift の型と、TS が作った見本の欄が過不足�
   assert.match(code, /let startDate: String\?\n\s*let endDate: String\?/);
 });
 
-test('null になりうる欄は Optional：見本に null がある欄', () => {
-  const optional = new Set([...code.matchAll(/(?:let|var) (\w+): [\w\[\]]+\?$/gm)].map((m) => m[1]));
-  const seen = new Set();
-  const walk = (v, key) => {
-    if (v === null) seen.add(key);
-    else if (typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, k);
-  };
-  for (const name of fs.readdirSync(new URL('apple-shared/fixtures/', ROOT))) {
-    if (/^(widget|watch)-(?!broken|newer)/.test(name)) walk(fixture(name.replace(/\.json$/, '')), '');
+/** Swift の struct の宣言（欄の名前と型） */
+const STRUCTS = Object.fromEntries([...code.matchAll(/\n(?:private )?struct (\w+)[^\n]*\{\n([\s\S]*?)\n\}/g)].map((m) => [
+  m[1], [...m[2].matchAll(/^ {4}(?:private\(set\) )?(?:let|var) (\w+): ([^\n={]+?)(?: = .*)?$/gm)].map((x) => [x[1], x[2].trim()]),
+]));
+/** Codable の合成の決まり：無い・null は Optional だけ・Int は整数・知らない欄は無視。合わない所を返す */
+function mismatch(value, type, at) {
+  if (type.endsWith('?')) return value === undefined || value === null ? [] : mismatch(value, type.slice(0, -1), at);
+  if (value === undefined || value === null) return [`${at}: ${value} だが ${type}`];
+  if (type === 'String') return typeof value === 'string' ? [] : [`${at}: String でない`];
+  if (type === 'Bool') return typeof value === 'boolean' ? [] : [`${at}: Bool でない`];
+  if (type === 'Int') return Number.isSafeInteger(value) ? [] : [`${at}: Int でない`];
+  if (type === '[String: String]') return Object.entries(value).flatMap(([k, x]) => mismatch(x, 'String', `${at}.${k}`));
+  const element = type.match(/^\[(\w+)\]$/)?.[1];
+  if (element) return Array.isArray(value) ? value.flatMap((x, i) => mismatch(x, element, `${at}[${i}]`)) : [`${at}: 配列でない`];
+  assert.ok(STRUCTS[type], `知らない型 ${type}`);
+  return STRUCTS[type].flatMap(([k, u]) => mismatch(value[k], u, `${at}.${k}`));
+}
+
+test('型：見本の全部が、Swift の struct の型と Optional のとおりに読める形', () => {
+  for (const file of fs.readdirSync(new URL('apple-shared/fixtures/', ROOT))) {
+    const name = file.replace(/\.json$/, '');
+    if (/broken|newer|^cases$/.test(name)) continue;
+    const value = fixture(name);
+    const bad = name === 'ops'
+      ? value.flatMap((o) => mismatch(o, 'TabirateWatchOp', name))
+      : mismatch(value, name.startsWith('widget') ? 'TabirateWidgetSnapshot' : 'TabirateWatchContext', name);
+    assert.deepEqual(bad.slice(0, 5), [], name);
   }
-  assert.ok(seen.size > 3);
-  for (const key of seen) assert.ok(optional.has(key), key);
+});
+
+test('型：Optional の欄は、null の見本（または欄の無い見本）が在るものと決めた物だけ（Optional を外すと落ちる）', () => {
+  const nulls = new Set();
+  const walk = (value, type) => {
+    const base = type.replace(/\?$/, '');
+    const element = base.match(/^\[(\w+)\]$/)?.[1];
+    if (element) { for (const x of value ?? []) walk(x, element); return; }
+    for (const [k, u] of STRUCTS[base] ?? []) {
+      if (value[k] === null || value[k] === undefined) nulls.add(`${base}.${k}`);
+      else walk(value[k], u);
+    }
+  };
+  for (const file of fs.readdirSync(new URL('apple-shared/fixtures/', ROOT))) {
+    if (/^(widget|watch)-(?!broken|newer)/.test(file)) walk(fixture(file.replace(/\.json$/, '')), file.startsWith('widget') ? 'TabirateWidgetSnapshot' : 'TabirateWatchContext');
+  }
+  const optional = Object.entries(STRUCTS).flatMap(([s, list]) => list.filter(([, u]) => u.endsWith('?')).map(([k]) => `${s}.${k}`));
+  assert.deepEqual([...nulls].sort(), optional.sort());
+});
+
+test('中身を読む関数は、`visible` が返す型だけを受ける（射影や読み取りの結果を直に受けない）', () => {
+  const functions = [...code.matchAll(/func (\w+)(?:<[^>]*>)?\(([^)]*(?:\([^)]*\))?[^)]*)\)/g)].map((m) => ({ name: m[1], params: m[2] }));
+  // 中身を返さない物：状態の判定・入口・entry の時刻・outbox の受け口・読み取り
+  const allowed = ['state', 'visible', 'timelineDates', 'receive', 'read', 'map'];
+  for (const { name, params } of functions) {
+    if (allowed.includes(name)) continue;
+    assert.doesNotMatch(params, /(?<!TabirateVisible<)Tabirate(?:WidgetSnapshot|WatchContext|Read)\b|\[Tabirate(?:Watch)?Event\]/, name);
+  }
+  for (const name of ['nextEvent', 'todayEvents', 'todayReminders', 'dayKey', 'canAccept', 'overlay']) {
+    const found = functions.filter((f) => f.name === name);
+    assert.ok(found.length > 0, name);
+    for (const f of found) assert.match(f.params, /TabirateVisible</, name);
+  }
+  assert.doesNotMatch(code, /(?<!private )static func (?:checked|done|uncheckedCount)\b/);
+  assert.match(code, /fileprivate init\(value: T, now: Date\)/);
+  assert.match(code, /guard case \.ok\(let p\) = read, state\(read, now: now\) == \.full else \{ return nil \}/);
 });
 
 test('名前：操作の種類・ack の結果・行き先の鍵と道・locked の理由', () => {
@@ -141,8 +196,23 @@ test('写す道具：Logic の .swift だけを `_shared` でない名前へ写�
   assert.deepEqual(plan.map((x) => x.to), LOGIC.map((n) => `targets/watch/Shared/${n}`));
   assert.deepEqual(fs.readdirSync(path.join(tmp, 'targets/watch/Shared')).sort(), LOGIC);
   for (const { from, to } of plan) assert.ok(fs.readFileSync(from).equals(fs.readFileSync(path.join(tmp, to))), to);
+  // 一致を見る関数：同じなら空・中身違い・足りない・余分を挙げる
+  assert.deepEqual(Sync.diffShared(tmp), []);
+  const [first, second] = plan.map((x) => x.to);
+  fs.appendFileSync(path.join(tmp, first), ' ');
+  fs.rmSync(path.join(tmp, second));
+  fs.writeFileSync(path.join(tmp, 'targets/watch/Shared/Extra.swift'), '');
+  assert.deepEqual(Sync.diffShared(tmp), [first, second, 'targets/watch/Shared/Extra.swift']);
+  // 写す元が読めない時は、前の写しを消さない
+  fs.rmSync(path.join(tmp, 'apple-shared/Logic'), { recursive: true });
+  assert.throws(() => Sync.syncShared(tmp));
+  assert.ok(fs.existsSync(path.join(tmp, first)));
   assert.notEqual(Sync.COPY_DIR_NAME, '_shared');
   assert.equal(Sync.SHARED_LOGIC_DIR, 'apple-shared/Logic'); // Tests・fixtures は写さない
+});
+
+test('実物：設定の在る target の写しは、元と同じ（target が無い間は空）', () => {
+  assert.deepEqual(Sync.diffShared(), []);
 });
 
 test('まだ Build の設定に入っていない：app.json・app.config.js・package.json・eas.json', () => {

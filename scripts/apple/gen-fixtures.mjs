@@ -2,7 +2,7 @@
  * Swift の XCTest が読む見本（`apple-shared/fixtures/*.json`）を、本物の TS の関数から作る（AW-10・pp12-16 §6-1）。
  *   node scripts/apple/gen-fixtures.mjs
  * 中身は架空。時刻は固定。形は端末が書くのと同じ（`JSON.stringify` の空白なし・末尾の改行なし）。
- * 例外は `widget-newer-version`・`widget-unknown-field`・`widget-broken`：TS は版 1 しか作らないので、本物の出力を書き換えて作る。
+ * 例外は `widget-newer-version`・`widget-unknown-field`・`widget-broken`・`widget-no-fraction`：TS は版 1・小数のある時刻しか作らないので、本物の出力を書き換えて作る。
  * `cases.json` の期待する状態は、人が手で書いた物（生成した値ではない）。
  */
 import { APP_LANGUAGES, DICTIONARIES, isMain, writeOutputs } from './strings-lib.mjs';
@@ -61,6 +61,38 @@ const atWatch = () => stateOf({
   listItems: ['packing', 'shopping'].flatMap((k) => range(APPLE_COMPANION.watchMaxListItems).map((i) => item(i, k))),
 });
 
+/** 日付の変わり目：作った日（12-20）・2 日後・4 日後の予定と、別の時刻帯（東京）の予定 */
+const laterDays = () => stateOf({
+  events: [
+    event(1, { startsLocal: '2026-12-20T19:00' }), event(2, { startsLocal: '2026-12-22T19:00' }), event(3, { startsLocal: '2026-12-23T09:00', tz: 'Asia/Tokyo' }),
+    event(4, { startsLocal: '2026-12-24T19:00' }),
+  ],
+  reminders: [reminder(1)],
+  listItems: [item(1, 'packing')],
+});
+/** 予定が 1 日 4 件 × 4 日（ウィジェットは 10 件まで：3 日目は途中で切れる） */
+const crowded = () => stateOf({
+  events: range(16).map((i) => event(i, { startsLocal: `2026-12-${20 + Math.floor((i - 1) / 4)}T${String(10 + ((i - 1) % 4) * 3).padStart(2, '0')}:00` })),
+});
+/** 上限の 10 件が近い日で埋まり、11 件目が期限の日より後（`trimmed.events` は false のまま） */
+const farTail = () => stateOf({
+  events: [...range(10).map((i) => event(i, { startsLocal: `2026-12-${i <= 5 ? 20 : 21}T${10 + ((i - 1) % 5) * 2}:00` })), event(11, { startsLocal: '2026-12-29T10:00' })],
+});
+/** 夏時間の始まる日（パリは 2027-03-28。その日は 23 時間） */
+const DST = { now: new Date('2027-03-27T07:00:00.000Z'), trip: { ...TRIP, startDate: '2027-03-27', endDate: '2027-03-30' } };
+const dst = () => stateOf({
+  events: [event(1, { startsLocal: '2027-03-27T19:00' }), event(2, { startsLocal: '2027-03-28T19:00' }), event(3, { startsLocal: '2027-03-29T00:30' })],
+});
+/** Watch の端の形：鳴る時刻の無い完了済みリマインダー（`fireAt`・`timeText` が null）・予定の日付と端末の日付が違う別の時刻帯の予定・Optional の欄 */
+const edge = () => {
+  const base = sample();
+  return {
+    ...base,
+    events: [...base.events, event(4, { title: '東京の電話', startsLocal: '2026-12-21T05:00', tz: 'Asia/Tokyo' })],
+    reminders: [...base.reminders, reminder(2, { trigger: { kind: 'relative', offsetMinutes: 30 }, doneAt: '2026-12-20T05:00:00.000Z' })],
+  };
+};
+
 function input(lang, o = {}) {
   const t = (key, params) => translate(DICTIONARIES, lang, key, params);
   return {
@@ -88,6 +120,15 @@ const CASES = [
   { file: 'widget-full-ja', kind: 'widget', now: NOW, state: 'full', nextEventId: 'e1' },
   { file: 'widget-full-ja', kind: 'widget', now: '2026-12-20T08:30:00.000Z', state: 'full', nextEventId: 'e2' },
   { file: 'widget-full-ja', kind: 'widget', now: '2026-12-27T06:59:59.000Z', state: 'full', nextEventId: null },
+  { file: 'widget-days-ja', kind: 'widget', now: NOW, state: 'full', nextEventId: 'e1' },
+  { file: 'widget-crowded-ja', kind: 'widget', now: NOW, state: 'full', nextEventId: 'e1' },
+  { file: 'widget-dst-ja', kind: 'widget', now: '2027-03-27T07:00:00.000Z', state: 'full', nextEventId: 'e1' },
+  { file: 'widget-no-fraction', kind: 'widget', now: NOW, state: 'full', nextEventId: 'e1' },
+  { file: 'widget-far-tail-ja', kind: 'widget', now: NOW, state: 'full', nextEventId: 'e1' },
+  // 時計が戻された（残りが 7 日と 1 時間を越える）
+  { file: 'widget-full-ja', kind: 'widget', now: '2026-12-20T05:59:59.000Z', state: 'expired', nextEventId: null },
+  { file: 'widget-full-ja', kind: 'widget', now: '2026-12-20T06:00:00.000Z', state: 'full', nextEventId: 'e1' },
+  { file: 'watch-edge-ja', kind: 'watch', now: NOW, state: 'full', nextEventId: 'e1' },
   { file: 'widget-full-ja', kind: 'widget', now: '2026-12-27T07:00:00.000Z', state: 'expired', nextEventId: null },
   { file: 'widget-full-en', kind: 'widget', now: NOW, state: 'full', nextEventId: 'e1' },
   { file: 'widget-full-th', kind: 'widget', now: NOW, state: 'full', nextEventId: 'e1' },
@@ -126,6 +167,12 @@ export function buildFixtures() {
     'widget-unknown-field': JSON.stringify({ ...JSON.parse(full), addedLater: { any: true } }),
     'widget-newer-version': JSON.stringify({ ...newer, version: 2, events: 'changed shape' }),
     'widget-broken': full.slice(0, Math.floor(full.length / 2)),
+    'widget-no-fraction': full.replace(/(T\d{2}:\d{2}:\d{2})\.000Z/g, '$1Z'),
+    'widget-days-ja': widget('ja', { state: laterDays() }),
+    'widget-crowded-ja': widget('ja', { state: crowded() }),
+    'widget-dst-ja': widget('ja', { ...DST, state: dst() }),
+    'widget-far-tail-ja': widget('ja', { state: farTail() }),
+    'watch-edge-ja': watch('ja', { state: edge() }),
     'watch-full-ja': watch('ja'),
     'watch-full-en': watch('en'),
     'watch-empty-ja': watch('ja', { loadStatus: { status: 'empty' } }),

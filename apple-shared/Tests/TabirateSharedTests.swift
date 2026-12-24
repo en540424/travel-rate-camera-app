@@ -25,7 +25,27 @@ final class TabirateSharedTests: XCTestCase {
     }
 
     private func date(_ text: String) throws -> Date {
-        try XCTUnwrap(TabirateTime.parse(text))
+        try XCTUnwrap(TabirateTime().parse(text))
+    }
+
+    private func visibleWidget(_ name: String, _ now: String = "2026-12-20T07:00:00.000Z") throws -> TabirateVisible<TabirateWidgetSnapshot> {
+        try XCTUnwrap(TabirateDisplay.visible(try widget(name), now: try date(now)), "\(name) \(now)")
+    }
+
+    private func visibleWatch(_ name: String, _ now: String = "2026-12-20T07:00:00.000Z") throws -> TabirateVisible<TabirateWatchContext> {
+        try XCTUnwrap(TabirateDisplay.visible(try watch(name), now: try date(now)), "\(name) \(now)")
+    }
+
+    private func ids<E: Equatable>(_ list: TabirateDayList<E>, _ id: (E) -> String) -> [String]? {
+        if case .listed(let elements) = list { return elements.map(id) }
+        return nil
+    }
+
+    /// 見本の文字を一部だけ書き換えた物
+    private func rewritten(_ name: String, _ from: String, _ to: String) throws -> Data {
+        let text = String(decoding: try fixture(name), as: UTF8.self)
+        XCTAssertTrue(text.contains(from), "\(name) \(from)")
+        return Data(text.replacingOccurrences(of: from, with: to).utf8)
     }
 
     private func widget(_ name: String) throws -> TabirateRead<TabirateWidgetSnapshot> {
@@ -44,14 +64,14 @@ final class TabirateSharedTests: XCTestCase {
             if c.kind == "widget" {
                 let read = try widget(c.file)
                 XCTAssertEqual(TabirateDisplay.state(read, now: now).rawValue, c.state, c.file)
-                if case .ok(let s) = read, TabirateDisplay.state(read, now: now) == .full {
-                    XCTAssertEqual(TabirateDisplay.nextEvent(s.events, now: now)?.id, c.nextEventId, "\(c.file) \(c.now)")
+                if let v = TabirateDisplay.visible(read, now: now) {
+                    XCTAssertEqual(ids(TabirateDisplay.nextEvent(v)) { $0.id }?.first, c.nextEventId, "\(c.file) \(c.now)")
                 }
             } else {
                 let read = try watch(c.file)
                 XCTAssertEqual(TabirateDisplay.state(read, now: now).rawValue, c.state, c.file)
-                if case .ok(let w) = read, TabirateDisplay.state(read, now: now) == .full {
-                    XCTAssertEqual(TabirateDisplay.nextEvent(w.events, now: now)?.id, c.nextEventId, "\(c.file) \(c.now)")
+                if let v = TabirateDisplay.visible(read, now: now) {
+                    XCTAssertEqual(ids(TabirateDisplay.nextEvent(v)) { $0.id }?.first, c.nextEventId, "\(c.file) \(c.now)")
                 }
             }
         }
@@ -85,9 +105,64 @@ final class TabirateSharedTests: XCTestCase {
 
     /// 「今日」は射影の時刻帯（Europe/Paris）で決める。2026-12-20T23:30Z はパリでは 12-21（端末が UTC なら 12-20）
     func testTodayUsesTheSnapshotZone() throws {
-        guard case .ok(let s) = try widget("widget-full-ja") else { return XCTFail("widget-full-ja") }
-        XCTAssertEqual(TabirateDisplay.todayEvents(s, now: try date("2026-12-20T07:00:00.000Z")).map { $0.id }, ["e1", "e2"])
-        XCTAssertEqual(TabirateDisplay.todayEvents(s, now: try date("2026-12-20T23:30:00.000Z")).map { $0.id }, ["e3"])
+        XCTAssertEqual(ids(TabirateDisplay.todayEvents(try visibleWidget("widget-full-ja"))) { $0.id }, ["e1", "e2"])
+        XCTAssertEqual(ids(TabirateDisplay.todayEvents(try visibleWidget("widget-full-ja", "2026-12-20T23:30:00.000Z"))) { $0.id }, ["e3"])
+    }
+
+    func testLaterDays() throws {
+        func events(_ name: String, _ now: String) throws -> [String]? { ids(TabirateDisplay.todayEvents(try visibleWidget(name, now))) { $0.id } }
+        // 削られていない：後の日も「全部」。予定の無い日は空の一覧（「ありません」）
+        XCTAssertEqual(try events("widget-days-ja", "2026-12-21T12:00:00.000Z"), [])
+        XCTAssertEqual(try events("widget-days-ja", "2026-12-22T12:00:00.000Z"), ["e2"])
+        XCTAssertEqual(try events("widget-days-ja", "2026-12-24T12:00:00.000Z"), ["e4"])
+        // 削られている：その日より後の日の予定が在る日だけ
+        XCTAssertEqual(try events("widget-crowded-ja", "2026-12-21T00:00:00.000Z"), ["e5", "e6", "e7", "e8"])
+        XCTAssertNil(try events("widget-crowded-ja", "2026-12-22T00:00:00.000Z"))
+        XCTAssertNil(try events("widget-crowded-ja", "2026-12-24T00:00:00.000Z"))
+        XCTAssertEqual(TabirateDisplay.nextEvent(try visibleWidget("widget-crowded-ja", "2026-12-23T00:00:00.000Z")), .outdated)
+        XCTAssertEqual(TabirateDisplay.nextEvent(try visibleWidget("widget-days-ja", "2026-12-25T00:00:00.000Z")), .listed([]))
+        // 上限まで載っていて次が無い：11 件目が期限の日より後に在る（`trimmed.events` は false）
+        XCTAssertFalse(try visibleWidget("widget-far-tail-ja").value.trimmed.events)
+        XCTAssertEqual(TabirateDisplay.nextEvent(try visibleWidget("widget-far-tail-ja", "2026-12-23T00:00:00.000Z")), .outdated)
+        XCTAssertEqual(try events("widget-far-tail-ja", "2026-12-23T00:00:00.000Z"), [])
+        // リマインダーは作った日の分だけ
+        XCTAssertEqual(ids(TabirateDisplay.todayReminders(try visibleWidget("widget-days-ja"))) { $0.id }, ["r1"])
+        XCTAssertEqual(TabirateDisplay.todayReminders(try visibleWidget("widget-days-ja", "2026-12-21T12:00:00.000Z")), .outdated)
+    }
+
+    func testMidnightsOnTheTimeline() throws {
+        let days = TabirateDisplay.timelineDates(try widget("widget-days-ja"), now: try date("2026-12-20T07:00:00.000Z"))
+        for day in 20...26 {
+            XCTAssertTrue(days.contains(try date("2026-12-\(day)T23:00:00.000Z")), "\(day)")
+        }
+        // 夏時間の始まる日は 23 時間
+        let dst = TabirateDisplay.timelineDates(try widget("widget-dst-ja"), now: try date("2027-03-27T07:00:00.000Z"))
+        XCTAssertTrue(dst.contains(try date("2027-03-27T23:00:00.000Z")))
+        XCTAssertTrue(dst.contains(try date("2027-03-28T22:00:00.000Z")))
+        XCTAssertFalse(dst.contains(try date("2027-03-28T23:00:00.000Z")))
+        XCTAssertEqual(ids(TabirateDisplay.todayEvents(try visibleWidget("widget-dst-ja", "2027-03-28T21:59:59.000Z"))) { $0.id }, ["e2"])
+        XCTAssertEqual(ids(TabirateDisplay.todayEvents(try visibleWidget("widget-dst-ja", "2027-03-28T22:00:00.000Z"))) { $0.id }, ["e3"])
+    }
+
+    func testWatchReminders() throws {
+        func reminders(_ now: String) throws -> [String]? { ids(TabirateDisplay.todayReminders(try visibleWatch("watch-edge-ja", now), zone: zone)) { $0.id } }
+        // 鳴る時刻の無い完了済みは、作った日にだけ
+        XCTAssertEqual(try reminders("2026-12-20T07:00:00.000Z"), ["r2", "r1"])
+        XCTAssertEqual(try reminders("2026-12-21T07:00:00.000Z"), [])
+    }
+
+    /// `state` が `full` でなければ、中身の入口は何も返さない。欄の片方だけが違う物・種類が違う物も同じ
+    func testVisibleIsOnlyForFull() throws {
+        let now = try date("2026-12-20T07:00:00.000Z")
+        for name in ["widget-upsell-en", "widget-read-only-de", "widget-hidden-ja", "widget-newer-version", "widget-broken"] {
+            XCTAssertNil(TabirateDisplay.visible(try widget(name), now: now), name)
+        }
+        let lockedOnly: TabirateRead<TabirateWidgetSnapshot> = TabirateReader.read(try rewritten("widget-full-ja", "\"locked\":false", "\"locked\":true"))
+        XCTAssertEqual(TabirateDisplay.state(lockedOnly, now: now), .hidden)
+        let accessOnly: TabirateRead<TabirateWidgetSnapshot> = TabirateReader.read(try rewritten("widget-full-ja", "\"access\":\"full\"", "\"access\":\"upsell\""))
+        XCTAssertEqual(TabirateDisplay.state(accessOnly, now: now), .hidden)
+        let wrongKind: TabirateRead<TabirateWidgetSnapshot> = TabirateReader.read(try rewritten("widget-full-ja", "\"kind\":\"widget\"", "\"kind\":\"watch\""))
+        XCTAssertEqual(TabirateDisplay.state(wrongKind, now: now), .noSnapshot)
     }
 
     func testRemainingText() throws {
@@ -101,11 +176,24 @@ final class TabirateSharedTests: XCTestCase {
     }
 
     func testDayKey() throws {
-        guard case .ok(let c) = try watch("watch-full-ja") else { return XCTFail("watch-full-ja") }
-        for event in c.events {
-            XCTAssertNotNil(TabirateDisplay.dayKey(event, days: c.days, zone: zone), event.id)
+        let v = try visibleWatch("watch-edge-ja")
+        for event in v.value.events {
+            XCTAssertNotNil(TabirateDisplay.dayKey(eventId: event.id, in: v, zone: zone), event.id)
         }
-        XCTAssertNil(TabirateDisplay.dayKey(c.events[0], days: [], zone: zone))
+        // 予定の日付（12-21）が端末の日付（12-20）より先
+        XCTAssertEqual(TabirateDisplay.dayKey(eventId: "e4", in: v, zone: zone), "2026-12-21")
+        XCTAssertNil(TabirateDisplay.dayKey(eventId: "gone", in: v, zone: zone))
+        // どちらの日も無い時は、いちばん近い日
+        func days(_ list: [String]) -> TabirateVisible<TabirateWatchContext> {
+            v.map { context in
+                var copy = context
+                copy.days = list.map { TabirateDay(dateLocal: $0, label: $0) }
+                return copy
+            }
+        }
+        XCTAssertEqual(TabirateDisplay.dayKey(eventId: "e4", in: days(["2026-12-18", "2026-12-23"]), zone: zone), "2026-12-23")
+        XCTAssertEqual(TabirateDisplay.dayKey(eventId: "e4", in: days(["2026-12-23", "2026-12-19"]), zone: zone), "2026-12-19")
+        XCTAssertNil(TabirateDisplay.dayKey(eventId: "e4", in: days([]), zone: zone))
     }
 
     func testLinks() throws {
@@ -117,16 +205,27 @@ final class TabirateSharedTests: XCTestCase {
         XCTAssertEqual(TabirateLinks.shopping(.daily, links: nil, scheme: "travelratecameraappdev")?.absoluteString,
                        "travelratecameraappdev://x/trip/shopping?list=daily")
         XCTAssertEqual(TabirateWatchPage.from(try XCTUnwrap(TabirateWatchPage.packing.url)), .packing)
+        XCTAssertEqual(TabirateWatchPage.packing.url?.absoluteString, "travelratecameraapp-watch://packing")
+    }
+
+    /// 値の正は TS の側（node の試験が照合する）。ここは、書き間違いをテストの実行でも止める
+    func testNamesAndLimits() {
+        XCTAssertEqual(TabirateLimits.widgetMaxBytes, 32768)
+        XCTAssertEqual(TabirateFiles.watchContext, "context-v1.json")
+        XCTAssertEqual(TabirateFiles.watchOutbox, "outbox-v1.json")
+        var outbox = TabirateOutbox()
+        func op(_ opId: String) -> TabirateWatchOp { TabirateWatchOp(opId: opId, kind: "check_list_item", targetId: "p1", at: "2026-12-20T07:00:00.000Z", deviceId: "watch-x") }
+        XCTAssertTrue(outbox.add(op(String(repeating: "a", count: 64))))
+        XCTAssertFalse(outbox.add(op(String(repeating: "a", count: 65))))
     }
 
     func testOpsAreAcceptedOnlyForShownItems() throws {
-        let now = try date("2026-12-20T07:00:00.000Z")
-        let read = try widget("widget-full-ja")
-        XCTAssertTrue(TabirateOps.canAccept(.checkListItem, targetId: "p1", snapshot: read, now: now))
-        XCTAssertTrue(TabirateOps.canAccept(.completeReminder, targetId: "r1", snapshot: read, now: now))
-        XCTAssertFalse(TabirateOps.canAccept(.completeReminder, targetId: "p1", snapshot: read, now: now))
-        XCTAssertFalse(TabirateOps.canAccept(.checkListItem, targetId: "gone", snapshot: read, now: now))
-        XCTAssertFalse(TabirateOps.canAccept(.checkListItem, targetId: "p1", snapshot: read, now: try date("2026-12-27T07:00:00.000Z")))
+        let v = try visibleWidget("widget-full-ja")
+        XCTAssertTrue(TabirateOps.canAccept(.checkListItem, targetId: "p1", in: v))
+        XCTAssertTrue(TabirateOps.canAccept(.completeReminder, targetId: "r1", in: v))
+        XCTAssertFalse(TabirateOps.canAccept(.completeReminder, targetId: "p1", in: v))
+        XCTAssertFalse(TabirateOps.canAccept(.checkListItem, targetId: "gone", in: v))
+        XCTAssertNil(TabirateDisplay.visible(try widget("widget-full-ja"), now: try date("2026-12-27T07:00:00.000Z")))
     }
 
     func testOpShape() throws {
@@ -151,6 +250,9 @@ final class TabirateSharedTests: XCTestCase {
         XCTAssertEqual(outbox.takeUnsent().map { $0.opId }, [ops[0].opId])
 
         // 読めない・新しい版の context では何も変えない
+        // `ack` に出せない形の `opId` は足さない
+        XCTAssertFalse(outbox.add(TabirateWatchOp(opId: "{bad}", kind: ops[0].kind, targetId: "p1", at: ops[0].at, deviceId: "watch-x")))
+
         XCTAssertTrue(outbox.receive(.broken).isEmpty)
         XCTAssertTrue(outbox.receive(.newerVersion).isEmpty)
         XCTAssertEqual(outbox.ops.count, ops.count)
@@ -162,6 +264,10 @@ final class TabirateSharedTests: XCTestCase {
         let notices = outbox.receive(try watch("watch-ack-ja"))
         XCTAssertTrue(outbox.ops.isEmpty)
         XCTAssertEqual(Set(notices.map { $0.result }), ["stale", "missing"])
+        // `ack` で外した物は「送った」の控えにも残らない（同じ物を足し直すと、また送る）
+        XCTAssertTrue(outbox.add(ops[0]))
+        XCTAssertEqual(outbox.takeUnsent().map { $0.opId }, [ops[0].opId])
+        _ = outbox.receive(try watch("watch-ack-ja"))
 
         for op in ops { _ = outbox.add(op) }
         _ = outbox.receive(try watch("watch-read-only-ja"))
@@ -181,14 +287,31 @@ final class TabirateSharedTests: XCTestCase {
         XCTAssertEqual(outbox.takeResend(outstanding: []).count, TabirateLimits.ackMax)
     }
 
+    /// context を受けた後は `takeResend` だけを呼ぶ：`ack` で枠が空いた分の未送信が出て、OS が持っている物は出ない
+    func testResendAfterReceivingAContext() throws {
+        let at = try date("2026-12-20T07:00:00.000Z")
+        var outbox = TabirateOutbox()
+        let ops = try JSONDecoder().decode([TabirateWatchOp].self, from: fixture("ops"))
+        for op in ops { XCTAssertTrue(outbox.add(op)) }
+        let extra = (0..<TabirateLimits.ackMax).map { _ in TabirateOps.make(.checkListItem, targetId: "p1", at: at, deviceId: "watch-x", opId: UUID()) }
+        for op in extra { XCTAssertTrue(outbox.add(op)) }
+        let first = outbox.takeUnsent()
+        XCTAssertEqual(first.count, TabirateLimits.ackMax)
+        _ = outbox.receive(try watch("watch-ack-ja"))
+        let outstanding = Set(first.dropFirst(ops.count).map { $0.opId })
+        XCTAssertEqual(outbox.takeResend(outstanding: outstanding).map { $0.opId }, extra.suffix(ops.count).map { $0.opId })
+        XCTAssertTrue(outbox.takeUnsent().isEmpty)
+    }
+
     func testWidgetOverlayFromOpsFiles() throws {
-        guard case .ok(let s) = try widget("widget-full-ja") else { return XCTFail("widget-full-ja") }
+        let v = try visibleWidget("widget-full-ja")
+        let s = v.value
         let at = try date("2026-12-20T07:00:00.000Z")
         let check = TabirateOps.make(.checkListItem, targetId: "p1", at: at, deviceId: "widget-x", opId: UUID())
         let uncheck = TabirateOps.make(.uncheckListItem, targetId: "p1", at: at.addingTimeInterval(1), deviceId: "widget-x", opId: UUID())
         let done = TabirateOps.make(.completeReminder, targetId: "r1", at: at, deviceId: "watch-x", opId: UUID())
         let files = try [done, check].map { try JSONEncoder().encode($0) } + [Data("{broken".utf8)]
-        let shown = TabirateOps.overlay(s, pending: TabirateOps.pending(from: files))
+        let shown = TabirateOps.overlay(v, pending: TabirateOps.pending(from: files)).value
         XCTAssertEqual(shown.packing.items.first { $0.id == "p1" }?.checked, true)
         XCTAssertEqual(shown.packing.unchecked, s.packing.unchecked - 1)
         XCTAssertNil(shown.labels["list.packing.unchecked"])
@@ -197,16 +320,22 @@ final class TabirateSharedTests: XCTestCase {
         // ファイルの並びに依らず、後の時刻の操作が勝つ
         let both = TabirateOps.pending(from: try [uncheck, check].map { try JSONEncoder().encode($0) })
         XCTAssertEqual(both.map { $0.opId }, [check.opId, uncheck.opId])
-        XCTAssertEqual(TabirateOps.overlay(s, pending: both).packing, s.packing)
-        XCTAssertEqual(TabirateOps.overlay(s, pending: both).labels, s.labels)
+        XCTAssertEqual(TabirateOps.overlay(v, pending: both).value.packing, s.packing)
+        XCTAssertEqual(TabirateOps.overlay(v, pending: [uncheck, check]).value.labels, s.labels)
     }
 
-    func testOverlayAndScrub() throws {
-        guard case .ok(let c) = try watch("watch-full-ja") else { return XCTFail("watch-full-ja") }
-        let item = try XCTUnwrap(c.packing.first { $0.id == "p1" })
-        let op = TabirateOps.make(.checkListItem, targetId: "p1", at: try date("2026-12-20T07:00:00.000Z"), deviceId: "watch-x", opId: UUID())
-        XCTAssertTrue(TabirateOps.checked(item, pending: [op]))
-        XCTAssertEqual(TabirateOps.uncheckedCount(1, visible: c.packing, pending: [op]), 0)
+    func testWatchOverlayAndScrub() throws {
+        let v = try visibleWatch("watch-full-ja")
+        let c = v.value
+        let at = try date("2026-12-20T07:00:00.000Z")
+        let check = TabirateOps.make(.checkListItem, targetId: "p1", at: at, deviceId: "watch-x", opId: UUID())
+        let done = TabirateOps.make(.completeReminder, targetId: "r1", at: at, deviceId: "watch-x", opId: UUID())
+        let shown = TabirateOps.overlay(v, pending: [check, done]).value
+        XCTAssertEqual(shown.packing.first { $0.id == "p1" }?.checked, true)
+        XCTAssertEqual(shown.reminders.first { $0.id == "r1" }?.done, true)
+        XCTAssertEqual(shown.totals?.packing.unchecked, (c.totals?.packing.unchecked ?? 0) - 1)
+        XCTAssertNil(shown.labels["list.packing.unchecked"])
+        XCTAssertEqual(shown.labels["list.shopping.unchecked"], c.labels["list.shopping.unchecked"])
 
         let scrubbed = c.scrubbed()
         XCTAssertTrue(scrubbed.events.isEmpty && scrubbed.packing.isEmpty && scrubbed.labels.isEmpty)

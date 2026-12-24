@@ -237,10 +237,37 @@ test('B-7：比べる時刻も欄に書く時刻も min(op.at, now)。未来の 
   // now ちょうどの at は applied（同じ時刻は欄より新しければ）・now より後の at は now と同じ扱い
   const edge = W.applyWatchOps(s, [op('check_list_item', itemId, NOW1)], 'full', NOW1);
   assert.equal(edge.results[0].result, 'applied');
-  // 限界：同じ回に未来の at が複数あると、どれも now に切られるので2件目以降は stale
-  const two = W.applyWatchOps(s, [op('check_list_item', itemId, '2030-01-01T00:00:00Z', { opId: 'a' }), op('uncheck_list_item', itemId, '2031-01-01T00:00:00Z', { opId: 'b' })], 'full', NOW1);
-  assert.deepEqual(two.results.map((x) => `${x.opId}:${x.result}`), ['a:applied', 'b:stale']);
-  assert.equal(two.state.listItems[0].checked, true);
+});
+
+test('進んだ時計：同じ回に同じ欄を変えた操作は、now に切られて同時刻になっても元の at が後の方が勝ち、両方 applied（全順列）', () => {
+  const { s, itemId, remId } = fixture();
+  const NOW1 = '2026-12-20T12:00:00.000Z';
+  const ops = [
+    op('check_list_item', itemId, '2030-01-01T00:00:00Z', { opId: 'a' }), op('uncheck_list_item', itemId, '2031-01-01T00:00:00Z', { opId: 'b' }),
+    op('complete_reminder', remId, '2030-01-01T00:00:00Z', { opId: 'c' }), op('uncomplete_reminder', remId, '2031-01-01T00:00:00Z', { opId: 'd' }),
+  ];
+  for (const list of [ops, [...ops].reverse()]) {
+    const r = W.applyWatchOps(s, list, 'full', NOW1);
+    assert.deepEqual(r.results.map((x) => x.result), ['applied', 'applied', 'applied', 'applied']);
+    assert.equal(r.state.listItems[0].checked, false);
+    assert.equal(r.state.listItems[0].checkChangedAt, NOW1);
+    assert.equal(r.state.reminders[0].doneAt, null);
+  }
+  // 同じ元の at の 2 件は、2 件目が stale（同じ操作を 2 度反映しない）
+  const same = W.applyWatchOps(s, [ops[0], ops[0]], 'full', NOW1);
+  assert.deepEqual(same.results.map((x) => x.result), ['applied', 'stale']);
+  // 切られない時刻は今までどおり
+  const past = W.applyWatchOps(s, [op('check_list_item', itemId, '2026-12-20T11:00:00Z', { opId: 'p' }), op('uncheck_list_item', itemId, '2026-12-20T11:00:00Z', { opId: 'q' })], 'full', NOW1);
+  assert.deepEqual(past.results.map((x) => x.result), ['applied', 'stale']);
+});
+
+test('進んだ時計：iPhone で変えた値（欄の時刻が now 以後）には、未来の at の操作が何件あっても勝たない', () => {
+  const { s, itemId } = fixture();
+  const NOW1 = '2026-12-20T12:00:00.000Z';
+  const phone = { ...s, listItems: s.listItems.map((i) => (i.id === itemId ? { ...i, checked: false, checkChangedAt: NOW1 } : i)) };
+  const r = W.applyWatchOps(phone, [op('check_list_item', itemId, '2030-01-01T00:00:00Z', { opId: 'a' }), op('check_list_item', itemId, '2031-01-01T00:00:00Z', { opId: 'b' })], 'full', NOW1);
+  assert.deepEqual(r.results.map((x) => x.result), ['stale', 'stale']);
+  assert.equal(r.state, phone);
 });
 
 test('B-7：同じ (at, deviceId, opId) で中身が違う操作は、種類 → 対象の id の順で決まり、全順列で結果が同じ', () => {

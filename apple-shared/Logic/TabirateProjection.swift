@@ -95,14 +95,14 @@ struct TabirateDay: Codable, Equatable {
 
 struct TabirateCount: Codable, Equatable {
     let total: Int
-    let unchecked: Int
+    var unchecked: Int
 }
 
 struct TabirateTotals: Codable, Equatable {
     let events: Int
     let reminders: Int
-    let packing: TabirateCount
-    let shopping: TabirateCount
+    var packing: TabirateCount
+    var shopping: TabirateCount
 }
 
 struct TabirateAck: Codable, Equatable {

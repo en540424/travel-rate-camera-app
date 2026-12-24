@@ -11,7 +11,13 @@ enum TabirateLimits {
     static let outboxMax = 500
     /// 射影の `ack` に載る件数。`ack` を待つ操作は、この数までしか送らない
     static let ackMax = 100
+    /// ウィジェットの射影に載る予定の件数の上限
+    static let widgetMaxEvents = 10
     static let ackOpIdPattern = "^[A-Za-z0-9_.:-]{1,64}$"
+    /// 射影の期限は、作った時刻からこの日数まで（`APPLE_COMPANION.projectionMaxAgeDays`）
+    static let validDaysMax = 7
+    /// 端末の時計のずれと夏時間の分の余り。残りがこれを含めた上限を越える射影は、時計が戻されているので期限切れにする
+    static let validSlackSeconds = 3600
 }
 
 enum TabirateFiles {
@@ -23,22 +29,26 @@ enum TabirateFiles {
     static let watchOutbox = "outbox-v1.json"
 }
 
-/// JS の時刻の文字（`2026-12-20T09:02:11.000Z`）の読み書き
-enum TabirateTime {
-    private static func formatter(fraction: Bool) -> ISO8601DateFormatter {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = fraction ? [.withInternetDateTime, .withFractionalSeconds] : [.withInternetDateTime]
-        return f
+/// JS の時刻の文字（`2026-12-20T09:02:11.000Z`）の読み書き。formatter を作るのは重いので、1 回の処理で 1 つ作って使い回す
+struct TabirateTime {
+    private let withFraction: ISO8601DateFormatter
+    private let plain: ISO8601DateFormatter
+
+    init() {
+        withFraction = ISO8601DateFormatter()
+        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
     }
 
-    static func parse(_ text: String?) -> Date? {
+    func parse(_ text: String?) -> Date? {
         guard let text = text else { return nil }
-        return formatter(fraction: true).date(from: text) ?? formatter(fraction: false).date(from: text)
+        return withFraction.date(from: text) ?? plain.date(from: text)
     }
 
     /// UTC・ミリ秒・`Z`（iPhone の `applyWatchOps` が読む形）
-    static func format(_ date: Date) -> String {
-        formatter(fraction: true).string(from: date)
+    func format(_ date: Date) -> String {
+        withFraction.string(from: date)
     }
 
     /// その時刻帯での日付 `YYYY-MM-DD`（端末の暦の設定に依らず西暦）

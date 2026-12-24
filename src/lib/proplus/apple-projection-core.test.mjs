@@ -1042,7 +1042,7 @@ test('AW-01b 中-1：削った後も「未チェックが先」。チェック�
   assert.ok(withChecked > 0 && uncheckedOnly > 0, `${withChecked} / ${uncheckedOnly}`);
 });
 
-test('AW-01b 中-1：totals と trimmed の欄。locked は totals: null・trimmed は全部 false。empty は件数 0。ウィジェットの trimmed も種類ごと。件数の上限で切れた分は trimmed に入れず totals と比べる', () => {
+test('AW-01b 中-1：totals と trimmed の欄。locked は totals: null・trimmed は全部 false。empty は件数 0。ウィジェットの trimmed も種類ごと。件数の上限で切れた分は totals と比べる（予定だけは trimmed も true）', () => {
   for (const access of ['hidden', 'upsell', 'read_only']) {
     const t = watch({ access }).snapshot;
     assert.equal(t.totals, null, `${access}：件数も Pro+ の中身`);
@@ -1055,11 +1055,13 @@ test('AW-01b 中-1：totals と trimmed の欄。locked は totals: null・trimm
   assert.deepEqual(empty.trimmed, NO_TRIM);
   const ok = watch().snapshot;
   assert.deepEqual(ok.totals, { events: 1, reminders: 1, packing: { total: 1, unchecked: 1 }, shopping: { total: 1, unchecked: 1 } });
-  // 件数の上限（予定200・リマインダー100・リスト300）で切れた分：totals は全件・trimmed は false（大きさの削りではない）
+  // 件数の上限（予定200・リマインダー100・リスト300）で切れた分：totals は全件。trimmed は予定だけ true（受け手が後の日の一覧を「全部」と言わないため）
   const many = realWatch(realistic(210, 310, 320, 110, 4, 0), { limits: { watchMaxBytes: BIG } });
   assert.deepEqual(many.snapshot.totals, { events: 210, reminders: 110, packing: { total: 310, unchecked: 310 }, shopping: { total: 320, unchecked: 320 } });
   assert.deepEqual([many.snapshot.events.length, many.snapshot.reminders.length, many.snapshot.packing.length, many.snapshot.shopping.length], [200, 100, 300, 300]);
-  assert.deepEqual(many.snapshot.trimmed, NO_TRIM);
+  assert.deepEqual(many.snapshot.trimmed, { ...NO_TRIM, events: true });
+  assert.equal(many.trimmed, false); // 戻り値の `trimmed` は大きさで削った時だけ
+  assert.ok(many.snapshot.labels['trimmed.partial']);
   // 論理削除・他の旅行の物は全件数に入れない
   const s = stateOf({ listItems: [mkItem(1, 'packing'), mkItem(2, 'packing', { deletedAt: 'x' }), mkItem(3, 'packing', { tripId: 2 }), mkItem(4, 'packing', { checked: true }), mkItem(5, 'shopping', { tripId: 2 })] });
   assert.deepEqual(watch({ state: s }).snapshot.totals.packing, { total: 2, unchecked: 1 });
@@ -2715,4 +2717,34 @@ test('AW-01e 新-4：clipChars の全列挙（7種類の字・長さ6まで）�
   }
   t.diagnostic(`全列挙：文字 ${ALPHA.length} 種・長さ ${MAXLEN} まで・文字列 ${strings.length} 本・呼び出し ${calls} 回（切った物 ${clipped} 回・空 ${empties} 回）`);
   assert.ok(calls > 800_000 && clipped > 500_000 && empties > 100, `${calls} / ${clipped} / ${empties}`);
+});
+
+// ─── 件数の上限で落ちた予定の印・半端なサロゲート（AW-10 の検品の直し） ────────────────────────────
+
+test('ウィジェット：件数の上限で、期限の日の終わりより前に始まる予定が落ちたら trimmed.events が true。落ちたのがそれより後だけなら false', () => {
+  const at = (i, startsLocal) => mkEvent(i, { startsLocal });
+  const ten = Array.from({ length: 10 }, (_, i) => at(i, '2026-12-20T20:00'));
+  const run = (events) => P.buildAppleWidgetSnapshot(input({ trip: { id: 1, name: 't' }, state: stateOf({ events }) }));
+  const until = Date.parse(run(ten).snapshot.validUntil);
+  assert.equal(run(ten).snapshot.trimmed.events, false);
+  assert.ok(!('trimmed.partial' in run(ten).snapshot.labels));
+  const inside = run([...ten, at(10, '2026-12-22T09:00')]);
+  assert.equal(inside.snapshot.events.length, 10);
+  assert.equal(inside.snapshot.trimmed.events, true);
+  assert.ok('trimmed.partial' in inside.snapshot.labels);
+  assert.equal(inside.trimmed, false);
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date(until));
+  assert.equal(run([...ten, at(10, `${day}T23:59`)]).snapshot.trimmed.events, true);
+  const next = new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  assert.equal(run([...ten, at(10, `${next}T00:00`)]).snapshot.trimmed.events, false);
+});
+
+test('clipChars：半端なサロゲートは、切る・切らないに依らず U+FFFD にする。対になった物はそのまま', () => {
+  assert.equal(P.clipChars('a\ud800b', 10), 'a\ufffdb');
+  assert.equal(P.clipChars('a\udc00', 10), 'a\ufffd');
+  assert.equal(P.clipChars('\ude00\ud83d', 10), '\ufffd\ufffd');
+  assert.equal(P.clipChars('a\ud800bcdef', 3), 'a\ufffdb');
+  assert.equal(P.clipChars('\u{1F600}x', 10), '\u{1F600}x');
+  const r = P.buildAppleWidgetSnapshot(input({ trip: { id: 1, name: 'n\ud800' }, state: stateOf({ events: [mkEvent(1, { title: 't\udfff' })] }) }));
+  assert.doesNotMatch(JSON.stringify(r.snapshot), /\\ud[89a-f]/i);
 });

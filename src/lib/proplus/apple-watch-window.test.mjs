@@ -92,12 +92,13 @@ test('反映済みの送り直しは反映しない（iPhone で後から変え�
   assert.equal(JSON.parse(w.calls.watch.at(-1)).ack.find((a) => a.opId === 'older').result, 'stale');
 });
 
-test('現状の限界：時計が進んだ端末の 2 つの操作は、同じ回なら先の方、2 回に分かれると後の方が残る', async (t) => {
-  const w = await world(t, ['same', 'split']);
+test('時計が進んだ端末の 2 つの操作は、同じ回でも 2 回に分かれても後の方が残る。限界：後の操作が先の回に届くと、次の回の前の操作が勝つ', async (t) => {
+  const w = await world(t, ['same', 'split', 'late']);
   const pair = (id) => [op(`1-${id}`, id, NOW + 60_000), op(`2-${id}`, id, NOW + 61_000, { kind: 'uncheck_list_item' })];
   w.send(pair('same'));
   await w.drain();
-  assert.equal(w.checked('same'), true);
+  assert.equal(w.checked('same'), false);
+  assert.deepEqual(JSON.parse(w.calls.watch.at(-1)).ack.map((a) => a.result), ['applied', 'applied']);
   const [one, two] = pair('split');
   w.send([one]);
   await w.drain();
@@ -105,6 +106,13 @@ test('現状の限界：時計が進んだ端末の 2 つの操作は、同じ�
   w.send([two]);
   await w.drain();
   assert.equal(w.checked('split'), false);
+  const [early, later] = pair('late');
+  w.send([later]);
+  await w.drain();
+  w.at(NOW + 10_000);
+  w.send([early]);
+  await w.drain();
+  assert.equal(w.checked('late'), true);
 });
 
 test('`ops/` のファイルを消すのは、保存の後・射影の書き直しの前', async (t) => {
@@ -120,12 +128,35 @@ test('`ops/` のファイルを消すのは、保存の後・射影の書き直�
   assert.equal(JSON.parse(w.files.get(widgetFile)).packing.items[0].checked, true);
 });
 
-test('全部が `stale` の回は、ファイルは消えるが射影は変わらず、ウィジェットの読み直しも頼まない', async (t) => {
+test('全部が `stale` の回は射影が変わらないが、取り込んだので、ウィジェットの読み直しを 1 回だけ頼む', async (t) => {
   const w = await world(t, ['a']);
   await w.publish();
   const reloads = w.calls.reload.length;
   w.send([op('old', 'a', Date.parse('2026-11-01T00:00:00Z'))]);
-  await w.drain();
+  const widgetFile = w.files.get(`grp/${N.widgetFile}`);
+  assert.equal(await w.bridge.drainOps(w.deps), true);
+  assert.equal(w.calls.reload.length, reloads); // 取り込みの中では頼まない（書き直しの前）
+  await w.publish();
   assert.deepEqual(w.opFiles(), []);
+  assert.equal(w.files.get(`grp/${N.widgetFile}`), widgetFile);
+  assert.deepEqual(w.calls.reload.slice(reloads), [[...N.contentWidgetKinds]]);
+  await w.publish();
+  assert.equal(w.calls.reload.length, reloads + 1);
+});
+
+test('変わった回の読み直しも 1 回。控えを書けずファイルを残した回は、読み直しを借りない', async (t) => {
+  const w = await world(t, ['a', 'b']);
+  await w.publish();
+  let reloads = w.calls.reload.length;
+  w.send([op('o1', 'a', NOW - 1000)]);
+  await w.drain();
+  await w.publish();
+  assert.equal(w.calls.reload.length, reloads + 1);
+  reloads = w.calls.reload.length;
+  w.send([op('old', 'b', Date.parse('2026-11-01T00:00:00Z'))]);
+  const kv = { ...w.deps.kv, get: (k) => w.deps.kv.get(k), set: async () => { throw new Error('full'); } };
+  assert.equal(await w.bridge.drainOps({ ...w.deps, kv }), true);
+  await w.publish();
+  assert.equal(w.opFiles().length, 1);
   assert.equal(w.calls.reload.length, reloads);
 });

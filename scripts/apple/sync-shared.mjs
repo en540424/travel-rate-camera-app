@@ -30,10 +30,22 @@ export function existingTargets(root = ROOT) {
   return SHARED_TARGETS.filter((t) => ['js', 'json'].some((ext) => fs.existsSync(path.join(root, 'targets', t, `expo-target.config.${ext}`))));
 }
 
+/** 写しが元と違う物（足りない・余分・中身違い）の相対パス。空なら一致 */
+export function diffShared(root = ROOT, targets = existingTargets(root)) {
+  const plan = planShared(targets, root);
+  const wrong = plan.filter(({ from, to }) => !fs.existsSync(path.join(root, to)) || !fs.readFileSync(from).equals(fs.readFileSync(path.join(root, to)))).map((x) => x.to);
+  const wanted = new Set(plan.map((x) => x.to));
+  const extra = targets.flatMap((target) => {
+    const dir = `targets/${target}/${COPY_DIR_NAME}`;
+    return fs.existsSync(path.join(root, dir)) ? fs.readdirSync(path.join(root, dir)).map((n) => `${dir}/${n}`) : [];
+  }).filter((p) => !wanted.has(p));
+  return [...wrong, ...extra];
+}
+
 /** 写し先のフォルダーは、毎回作り直す（元から消えたファイルを残さない） */
 export function syncShared(root = ROOT, targets = existingTargets(root)) {
+  const plan = planShared(targets, root); // 写す一覧が作れてから消す（元が読めない時に、前の写しを失わない）
   for (const t of targets) fs.rmSync(path.join(root, 'targets', t, COPY_DIR_NAME), { recursive: true, force: true });
-  const plan = planShared(targets, root);
   for (const { from, to } of plan) {
     fs.mkdirSync(path.dirname(path.join(root, to)), { recursive: true });
     fs.copyFileSync(from, path.join(root, to));

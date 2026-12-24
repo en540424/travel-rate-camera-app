@@ -39,28 +39,26 @@ enum TabirateOps {
     }
 
     static func make(_ kind: TabirateOpKind, targetId: String, at: Date, deviceId: String, opId: UUID) -> TabirateWatchOp {
-        TabirateWatchOp(opId: opId.uuidString, kind: kind.rawValue, targetId: targetId, at: TabirateTime.format(at), deviceId: deviceId)
+        TabirateWatchOp(opId: opId.uuidString, kind: kind.rawValue, targetId: targetId, at: TabirateTime().format(at), deviceId: deviceId)
     }
 
     /// `ops/` の置き方（§3-5・§3-8）：別の拡張子で書いてから `.json` へ改名する
     static func fileName(_ op: TabirateWatchOp) -> String { "\(op.at)-\(op.opId).json" }
     static func temporaryFileName(_ op: TabirateWatchOp) -> String { "\(op.at)-\(op.opId).tmp" }
 
-    /// 受け手の検査（§3-5）：中身を出せる状態で、対象の id が射影に在る時だけ
-    static func canAccept(_ kind: TabirateOpKind, targetId: String, snapshot: TabirateRead<TabirateWidgetSnapshot>, now: Date) -> Bool {
-        guard case .ok(let s) = snapshot, TabirateDisplay.state(snapshot, now: now) == .full else { return false }
-        if kind.targetsReminder { return s.reminders.contains { $0.id == targetId } }
-        return (s.packing.items + s.shopping.items).contains { $0.id == targetId }
+    /// 受け手の検査（§3-5）：中身を出せる状態（`visible` が返る）で、対象の id が射影に在る時だけ
+    static func canAccept(_ kind: TabirateOpKind, targetId: String, in v: TabirateVisible<TabirateWidgetSnapshot>) -> Bool {
+        if kind.targetsReminder { return v.value.reminders.contains { $0.id == targetId } }
+        return (v.value.packing.items + v.value.shopping.items).contains { $0.id == targetId }
     }
 
-    static func canAccept(_ kind: TabirateOpKind, targetId: String, context: TabirateRead<TabirateWatchContext>, now: Date) -> Bool {
-        guard case .ok(let c) = context, TabirateDisplay.state(context, now: now) == .full else { return false }
-        if kind.targetsReminder { return c.reminders.contains { $0.id == targetId } }
-        return (c.packing + c.shopping).contains { $0.id == targetId }
+    static func canAccept(_ kind: TabirateOpKind, targetId: String, in v: TabirateVisible<TabirateWatchContext>) -> Bool {
+        if kind.targetsReminder { return v.value.reminders.contains { $0.id == targetId } }
+        return (v.value.packing + v.value.shopping).contains { $0.id == targetId }
     }
 
     /// まだ反映されていない操作を重ねた後のチェック（後の操作が勝つ）。`pending` は古い順
-    static func checked(_ item: TabirateListItem, pending: [TabirateWatchOp]) -> Bool {
+    private static func checked(_ item: TabirateListItem, pending: [TabirateWatchOp]) -> Bool {
         var value = item.checked
         for op in pending where op.targetId == item.id {
             if op.kind == TabirateOpKind.checkListItem.rawValue { value = true }
@@ -69,7 +67,7 @@ enum TabirateOps {
         return value
     }
 
-    static func done(_ reminder: TabirateReminder, pending: [TabirateWatchOp]) -> Bool {
+    private static func done(_ reminder: TabirateReminder, pending: [TabirateWatchOp]) -> Bool {
         var value = reminder.done
         for op in pending where op.targetId == reminder.id {
             if op.kind == TabirateOpKind.completeReminder.rawValue { value = true }
@@ -79,12 +77,40 @@ enum TabirateOps {
     }
 
     /// 未チェックの件数：射影の全件数に、見えている項目の未反映の変化だけを足し引きする
-    static func uncheckedCount(_ total: Int, visible: [TabirateListItem], pending: [TabirateWatchOp]) -> Int {
-        visible.reduce(total) { count, item in
+    private static func uncheckedCount(_ total: Int, shown: [TabirateListItem], pending: [TabirateWatchOp]) -> Int {
+        shown.reduce(total) { count, item in
             let after = checked(item, pending: pending)
             if after == item.checked { return count }
             return max(0, count + (after ? -1 : 1))
         }
+    }
+
+    private static func applied(_ items: [TabirateListItem], pending: [TabirateWatchOp]) -> [TabirateListItem] {
+        items.map { item in
+            var next = item
+            next.checked = checked(item, pending: pending)
+            return next
+        }
+    }
+
+    private static func applied(_ reminders: [TabirateReminder], pending: [TabirateWatchOp]) -> [TabirateReminder] {
+        reminders.map { reminder in
+            var next = reminder
+            next.done = done(reminder, pending: pending)
+            return next
+        }
+    }
+
+    /// `(at, deviceId, opId)` の古い順。時刻が読めない物は除く（iPhone も反映しない）。同じ `opId` は 1 件
+    private static func ordered(_ ops: [TabirateWatchOp]) -> [TabirateWatchOp] {
+        let time = TabirateTime()
+        var rows = ops.compactMap { op -> (op: TabirateWatchOp, at: Date)? in
+            guard !op.opId.isEmpty, let at = time.parse(op.at) else { return nil }
+            return (op: op, at: at)
+        }
+        rows.sort { ($0.at, $0.op.deviceId, $0.op.opId) < ($1.at, $1.op.deviceId, $1.op.opId) }
+        var seen = Set<String>()
+        return rows.compactMap { seen.insert($0.op.opId).inserted ? $0.op : nil }
     }
 }
 
@@ -92,46 +118,54 @@ extension TabirateOps {
     /// `ops/` の `.json` の中身 → まだ反映していない操作（古い順）。形の違う物・時刻が読めない物は重ねない（iPhone も反映しない）
     static func pending(from files: [Data]) -> [TabirateWatchOp] {
         let decoder = JSONDecoder()
-        var rows: [(op: TabirateWatchOp, at: Date)] = []
-        for data in files {
-            guard let op = try? decoder.decode(TabirateWatchOp.self, from: data), !op.opId.isEmpty, let at = TabirateTime.parse(op.at) else { continue }
-            rows.append((op: op, at: at))
-        }
-        rows.sort { ($0.at, $0.op.deviceId, $0.op.opId) < ($1.at, $1.op.deviceId, $1.op.opId) }
-        var seen = Set<String>()
-        return rows.compactMap { seen.insert($0.op.opId).inserted ? $0.op : nil }
+        return ordered(files.compactMap { try? decoder.decode(TabirateWatchOp.self, from: $0) })
     }
 
     /// 射影に、`ops/` に残っている操作を重ねた表示（§4-3。overlay のファイルは作らない：iPhone は反映して保存した後で `ops/` のファイルを消す）
     /// 件数が変わったリストは、JS が古い件数で作った `labels["list.….unchecked"]` を消す。鍵が無い時、画面は `TabirateStringKey.uncheckedCount` の文に
-    /// `unchecked` を差し込む。Watch の呼び手も、`uncheckedCount` が件数を変えた時は同じ文を使う
-    static func overlay(_ snapshot: TabirateWidgetSnapshot, pending: [TabirateWatchOp]) -> TabirateWidgetSnapshot {
+    /// `unchecked`（Watch は `totals` の件数）を差し込む
+    static func overlay(_ v: TabirateVisible<TabirateWidgetSnapshot>, pending: [TabirateWatchOp]) -> TabirateVisible<TabirateWidgetSnapshot> {
+        let ops = ordered(pending)
         func apply(_ list: TabirateList) -> TabirateList {
             var next = list
-            next.unchecked = uncheckedCount(list.unchecked, visible: list.items, pending: pending)
-            next.items = list.items.map { item in
-                var shownItem = item
-                shownItem.checked = checked(item, pending: pending)
-                return shownItem
-            }
+            next.unchecked = uncheckedCount(list.unchecked, shown: list.items, pending: ops)
+            next.items = applied(list.items, pending: ops)
             return next
         }
-        var shown = snapshot
-        shown.reminders = snapshot.reminders.map { reminder in
-            var shownReminder = reminder
-            shownReminder.done = done(reminder, pending: pending)
-            return shownReminder
+        return v.map { snapshot in
+            var shown = snapshot
+            shown.reminders = applied(snapshot.reminders, pending: ops)
+            shown.packing = apply(snapshot.packing)
+            shown.shopping = apply(snapshot.shopping)
+            if shown.packing.unchecked != snapshot.packing.unchecked { shown.labels["list.packing.unchecked"] = nil }
+            if shown.shopping.unchecked != snapshot.shopping.unchecked { shown.labels["list.shopping.unchecked"] = nil }
+            return shown
         }
-        shown.packing = apply(snapshot.packing)
-        shown.shopping = apply(snapshot.shopping)
-        if shown.packing.unchecked != snapshot.packing.unchecked { shown.labels["list.packing.unchecked"] = nil }
-        if shown.shopping.unchecked != snapshot.shopping.unchecked { shown.labels["list.shopping.unchecked"] = nil }
-        return shown
+    }
+
+    /// Watch：outbox の操作を重ねる（outbox は足した順なので、ここで `(at, deviceId, opId)` の順にする）
+    static func overlay(_ v: TabirateVisible<TabirateWatchContext>, pending: [TabirateWatchOp]) -> TabirateVisible<TabirateWatchContext> {
+        let ops = ordered(pending)
+        return v.map { context in
+            var shown = context
+            shown.reminders = applied(context.reminders, pending: ops)
+            shown.packing = applied(context.packing, pending: ops)
+            shown.shopping = applied(context.shopping, pending: ops)
+            if var totals = context.totals {
+                totals.packing.unchecked = uncheckedCount(totals.packing.unchecked, shown: context.packing, pending: ops)
+                totals.shopping.unchecked = uncheckedCount(totals.shopping.unchecked, shown: context.shopping, pending: ops)
+                if totals.packing.unchecked != context.totals?.packing.unchecked { shown.labels["list.packing.unchecked"] = nil }
+                if totals.shopping.unchecked != context.totals?.shopping.unchecked { shown.labels["list.shopping.unchecked"] = nil }
+                shown.totals = totals
+            }
+            return shown
+        }
     }
 }
 
 /// Watch の未反映の操作（§5-6）。送るのは古い順の先頭 `ackMax` 件まで（`ack` は直近 100 件で、outbox は 500 件まで持つため）。
-/// 呼び手は、足した後と `receive` の後に `takeUnsent`、起動の時に `takeResend` の戻りを `transferUserInfo` に渡す
+/// 呼び手の決まり：操作を足した後は `takeUnsent`。起動の時・前面に戻った時・context を受けた時（`receive` の後）は `takeResend` だけ
+/// （未送信の物も含む。両方を続けて呼ぶと二重に送る）。戻りを `transferUserInfo` に渡す
 struct TabirateOutbox: Codable, Equatable {
     private(set) var ops: [TabirateWatchOp] = []
     /// 送って `ack` を待っている `opId`
@@ -146,7 +180,7 @@ struct TabirateOutbox: Codable, Equatable {
         return next
     }
 
-    /// 起動の時の送り直し：枠の中で、OS の未配達の一覧（`outstandingUserInfoTransfers`）に無い操作。
+    /// 送り直し（起動・前面・context を受けた後）：枠の中で、OS の未配達の一覧（`outstandingUserInfoTransfers`）に無い操作。
     /// 届いたのに `ack` が来ない物も含む（iPhone は同じ `opId` を反映せず、`ack` を返し直す）
     mutating func takeResend(outstanding: Set<String>) -> [TabirateWatchOp] {
         let next = window.filter { !outstanding.contains($0.opId) }

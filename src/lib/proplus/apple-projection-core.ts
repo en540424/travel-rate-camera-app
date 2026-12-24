@@ -18,7 +18,7 @@
  *   （Watch の `memo` を100文字へ → 今日より前の予定 → 完了したリマインダー → チェック済みの項目）。それでも超える時は、
  *   最後の手段として**後ろから**削る。順は「持ち物と買い物を**同じ割合**で（片方だけが先に 0 になる事は、もう片方も 1 件ずつしか残らない時だけ）
  *   → それでも超える時はリマインダー → 予定」（設計に無い最後の手段。値は案：H-AW11）。削った時は `labels` に「一部だけ表示」の文を入れ、
- *   **どの種類が削られたかを `trimmed`（種類ごとの真偽）で渡す**。Watch は全件数を `totals` に持つ（削っても残る欄）ので、受け手は「空」と「削られた」を見分けられる
+ *   **どの種類が削られたかを `trimmed`（種類ごとの真偽）で渡す**。`trimmed.events` は件数の上限で予定が落ちた時も true（下の型の注釈）。Watch は全件数を `totals` に持つ（削っても残る欄）ので、受け手は「空」と「削られた」を見分けられる
  * - 時刻：`validUntil` は W-12 の `projectionValidUntil`。`timelineHints` は、これから先の予定の開始・次の日付の変わり目・`validUntil`
  *   （昇順・重複なし・最大24。切る時も次の日付の変わり目と `validUntil` は残す）。日付・時刻は引数の時刻帯で求める（実行環境の時刻帯に依らない）
  * - 全域：`access` が `full` でない時の locked の射影は、どんな `labels`・`now`・`lang`・`variant`・`loadStatus`・`ack`・入力そのもの（null・投げる getter・Proxy）でも
@@ -151,7 +151,11 @@ export type ProjectionEnvelope = {
   labels: ProjectionLabels;
 };
 
-/** 大きさの上限のために**削った**種類（locked・削っていない時は全部 false）。件数の上限〈予定200・リマインダー100・リスト300〉で切れた分は含めない（Watch は `totals` と比べる） */
+/**
+ * 大きさの上限のために**削った**種類（locked・削っていない時は全部 false）。件数の上限〈リマインダー・持ち物・買い物〉で切れた分は含めない（Watch は `totals` と比べる）。
+ * **`events` だけは件数の上限で切れた時も true**（受け手は、後の日の一覧が全部そろっているかをこれで決める）。ウィジェットは `validUntil` を含む日（`today.tz`）の
+ * 終わりより前に始まる予定が落ちた時、Watch は件数の上限で1件でも落ちた時
+ */
 export type TrimmedKinds = { events: boolean; reminders: boolean; packing: boolean; shopping: boolean };
 export type WatchTrimmed = TrimmedKinds & { memo: boolean };
 
@@ -301,12 +305,20 @@ function isRegionalIndicator(cp: number): boolean {
   return cp >= 0x1f1e6 && cp <= 0x1f1ff;
 }
 
+/** 半端なサロゲート（対にならない片方）を U+FFFD にする。残すと受け手の JSON の読み取りが射影の全体を失敗にする（`u` 付きの範囲は対を1文字と読むので、当たるのは片方だけ） */
+function wellFormed(s: string): string {
+  return s.replace(/[\ud800-\udfff]/gu, '\ufffd');
+}
+
 /**
  * 先頭から `max` コードポイントまで。絵文字・サロゲート対を途中で切らず、切った境目が連なり（ZWJ の絵文字・国旗・keycap・肌色・結合記号）の途中なら、
- * その連なりごと手前へ戻す（短くなる）。全体が `max` 以内なら入力のまま。
+ * その連なりごと手前へ戻す（短くなる）。全体が `max` 以内なら切らない。半端なサロゲートは、切る・切らないに依らず U+FFFD にする。
  */
 export function clipChars(s: unknown, max: number): string {
-  if (typeof s !== 'string') return '';
+  return typeof s === 'string' ? wellFormed(clipRaw(s, max)) : '';
+}
+
+function clipRaw(s: string, max: number): string {
   const limit = max === Infinity ? Infinity : Math.max(0, Math.floor(Number.isFinite(max) ? max : 0));
   if (s.length <= limit) return s;
   const cps: string[] = [];
@@ -702,6 +714,16 @@ function widgetContent(input: AppleProjectionInput, access: ProPlusAccess, mode:
   };
   const before = { events: work.events.length, reminders: work.reminders.length, packing: work.packing.items.length, shopping: work.shopping.items.length };
   const validUntil = base.validUntil ?? projectionValidUntil(input.now, input.entitlementExpiresAt);
+  const todayDate = base.today?.dateLocal ?? '';
+  const dayStart = localToDate(`${todayDate}T00:00`, tz)?.getTime() ?? input.now.getTime();
+  // 件数の上限などで載らなかった予定。比べる境目は `validUntil` を含む日の終わり（期限の日の一覧も「全部そろっている」と言えるようにするため）
+  const shownIds = new Set(work.events.map((e) => e.id));
+  const lastDayEnd = localToDate(`${nextDate(localDateIn(Date.parse(validUntil), tz))}T00:00`, tz)?.getTime() ?? Date.parse(validUntil);
+  const eventsCut = base.trip !== null && state.events.some((e: TripEvent) => {
+    if (!isLive(e) || e.tripId !== base.trip!.id || shownIds.has(e.id)) return false;
+    const start = eventRange(e)?.start.getTime();
+    return start !== undefined && start >= dayStart && start < lastDayEnd;
+  });
   const labelParams = (): Partial<Record<LabelKey, LabelParams>> => ({
     'list.packing.unchecked': { count: base.packing.unchecked }, 'list.shopping.unchecked': { count: base.shopping.unchecked },
   });
@@ -712,20 +734,18 @@ function widgetContent(input: AppleProjectionInput, access: ProPlusAccess, mode:
   const render = (trimmed: boolean): WidgetSnapshotV1 => ({
     version: PROJECTION_VERSION, generatedAt: base.generatedAt, validUntil, access, locked: false, lockedReason: 'none',
     lang, variant, links: buildDeepLinks(variant),
-    labels: trimmed ? { ...baseLabels, ...partial } : baseLabels,
+    labels: trimmed || eventsCut ? { ...baseLabels, ...partial } : baseLabels,
     kind: 'widget', quickLaunch: true,
     trip: base.trip ? { id: base.trip.id, name: clipChars(base.trip.name, APPLE_COMPANION.projTitleMaxChars) } : null,
     today: base.today,
     events: work.events, reminders: linkReminders(work.reminders, work.events), packing: work.packing, shopping: work.shopping,
     timelineHints: buildTimelineHints(input.now, validUntil, work.events.map((e) => e.startsAt), tz),
     trimmed: {
-      events: work.events.length < before.events, reminders: work.reminders.length < before.reminders,
+      events: eventsCut || work.events.length < before.events, reminders: work.reminders.length < before.reminders,
       packing: work.packing.items.length < before.packing, shopping: work.shopping.items.length < before.shopping,
     },
   });
 
-  const todayDate = base.today?.dateLocal ?? '';
-  const dayStart = localToDate(`${todayDate}T00:00`, tz)?.getTime() ?? input.now.getTime();
   const outcome = fitToLimit(render, max, [
     () => { work.events = work.events.filter((e) => Date.parse(e.startsAt) >= dayStart); },
     () => { work.reminders = work.reminders.filter((r) => !r.done); },
@@ -949,6 +969,7 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
     memoChars: APPLE_COMPANION.watchMemoMaxChars as number,
   };
   const before = { events: work.events.length, reminders: work.reminders.length, packing: work.packing.length, shopping: work.shopping.length };
+  const eventsCut = eventsTotal > before.events; // 件数の上限で落ちた予定
   const uncheckedOf = (rows: readonly ListItem[]) => rows.filter((i) => !i.checked).length;
   // 削っても残る全件数（件数の上限・大きさの削りの前の数）
   const totals: WatchTotals = {
@@ -969,7 +990,7 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
     return {
       version: PROJECTION_VERSION, generatedAt: input.now.toISOString(), validUntil, access, locked: false, lockedReason: 'none',
       lang, variant, links: buildDeepLinks(variant),
-      labels: trimmed ? { ...baseLabels, ...partial } : baseLabels,
+      labels: trimmed || eventsCut ? { ...baseLabels, ...partial } : baseLabels,
       kind: 'watch',
       trip: trip ? { id: trip.id, name: clipChars(trip.name, APPLE_COMPANION.projTitleMaxChars), startDate, endDate } : null,
       days,
@@ -977,7 +998,7 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
       reminders: linkReminders(work.reminders, work.events), packing: work.packing, shopping: work.shopping, ack,
       totals,
       trimmed: {
-        events: work.events.length < before.events, reminders: work.reminders.length < before.reminders,
+        events: eventsCut || work.events.length < before.events, reminders: work.reminders.length < before.reminders,
         packing: work.packing.length < before.packing, shopping: work.shopping.length < before.shopping,
         memo: events.some((e, i) => e.memo !== work.events[i].memo),
       },

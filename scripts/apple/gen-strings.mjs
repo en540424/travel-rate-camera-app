@@ -4,7 +4,7 @@
  * 射影を受け取る前・読めない時に要る文だけ（射影が在る時の見出し・件数の文は、JS が射影の `labels` に入れる）。
  *
  * - 鍵は辞書のキーをそのまま使う（Swift の `TabirateStringKey` が同じ名前を引く）
- * - 差し込み `{count}`・`{h}`・`{m}`・`{time}`・`{tz}` は書き換えない（Swift の `TabirateStrings.fill` が置き換える）
+ * - 差し込み `{count}`・`{h}`・`{m}`・`{time}`・`{tz}` は書き換えない（Swift の `TabirateText.fill` が置き換える）
  * - `targets/<名前>/` に `expo-target.config.js` はまだ無いので、これらのフォルダーは target ではない（今の Build に入らない）
  * - **確かめていない**：`.xcstrings` の JSON の形を Xcode が読む事・apple-targets が target の resource に取り込む事（設計 §9-2）
  */

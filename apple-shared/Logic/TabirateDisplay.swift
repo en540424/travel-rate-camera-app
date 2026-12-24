@@ -13,8 +13,37 @@ enum TabirateDisplayState: String {
     case full
 }
 
+/// 中身を出してよいと確かめた射影と、その時の「今」。作れるのは `TabirateDisplay.visible` だけ（中身を読む関数はこの型だけを受ける）。
+/// 時間がたつと古くなるので、entry ごと・操作ごとに作り直す
+struct TabirateVisible<T: TabirateProjection> {
+    let value: T
+    let now: Date
+
+    fileprivate init(value: T, now: Date) {
+        self.value = value
+        self.now = now
+    }
+
+    /// 中身を置き換える（`ops/` を重ねる時）。出してよいかの判定は引き継ぐ
+    func map(_ transform: (T) -> T) -> TabirateVisible<T> {
+        TabirateVisible(value: transform(value), now: now)
+    }
+}
+
+/// 一覧を出せるか。`outdated` は「この日の分が射影にそろっていると言えない」：「ありません」ではなく `apple.expired` を出す
+enum TabirateDayList<Element: Equatable>: Equatable {
+    case listed([Element])
+    case outdated
+}
+
 enum TabirateDisplay {
-    /// 中身を出すのは `access == full`・`locked == false`・`validUntil` が読めて今がそれより前の時だけ。
+    /// 中身の入口。`full` の時だけ返す
+    static func visible<T: TabirateProjection>(_ read: TabirateRead<T>, now: Date) -> TabirateVisible<T>? {
+        guard case .ok(let p) = read, state(read, now: now) == .full else { return nil }
+        return TabirateVisible(value: p, now: now)
+    }
+
+    /// 中身を出すのは `access == full`・`locked == false`・`validUntil` が読めて今がそれより前で、残りが上限（7 日と余り）以内の時だけ。
     /// 本体が無い・壊れている・大きすぎる時は「同期の前」（中身なし）。§3-8 の「前の表示を保つ」は、画面の側（AW-07）で扱う
     static func state<T: TabirateProjection>(_ read: TabirateRead<T>, now: Date) -> TabirateDisplayState {
         switch read {
@@ -30,50 +59,132 @@ enum TabirateDisplay {
                 default: return .hidden
                 }
             }
-            guard let until = TabirateTime.parse(p.validUntil), now < until else { return .expired }
+            guard let until = TabirateTime().parse(p.validUntil), now < until,
+                  until.timeIntervalSince(now) <= Double(TabirateLimits.validDaysMax * 86400 + TabirateLimits.validSlackSeconds) else { return .expired }
             return .full
         }
     }
 
-    /// ウィジェットが entry を置く時刻：今・これからの `timelineHints`・`validUntil`（昇順・重複なし）。
-    /// 各 entry の状態は、その entry の時刻で `state` を呼んで決める（`validUntil` の entry は期限切れになる）
+    /// ウィジェットが entry を置く時刻：今・これからの `timelineHints`・`today.tz` の 0:00 の全部・`validUntil`（昇順・重複なし）。
+    /// 各 entry の状態は、その entry の時刻で `visible` を呼んで決める（`validUntil` の entry は期限切れになる）
     static func timelineDates(_ read: TabirateRead<TabirateWidgetSnapshot>, now: Date) -> [Date] {
-        guard case .ok(let s) = read, state(read, now: now) == .full, let until = TabirateTime.parse(s.validUntil) else { return [now] }
+        let time = TabirateTime()
+        guard let v = visible(read, now: now), let until = time.parse(v.value.validUntil) else { return [now] }
         var dates: Set<Date> = [now, until]
-        for hint in s.timelineHints {
-            if let d = TabirateTime.parse(hint), d > now, d < until { dates.insert(d) }
+        for hint in v.value.timelineHints {
+            if let d = time.parse(hint), d > now, d < until { dates.insert(d) }
+        }
+        if let name = v.value.today?.tz, let zone = TimeZone(identifier: name) {
+            // 次の日の始まりは暦で求める（夏時間の日は 1 日が 23・25 時間）
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = zone
+            var day = calendar.startOfDay(for: now)
+            while let next = calendar.date(byAdding: .day, value: 1, to: day).map({ calendar.startOfDay(for: $0) }), next > day, next < until {
+                dates.insert(next)
+                day = next
+            }
         }
         return dates.sorted()
     }
 
-    /// 次の予定：開始がこれからの物の中で最も早い物（始まった予定は出さない：§3-6）。終日の予定は開始が 0:00 なので、その日の前は出る
-    static func nextEvent<Event: TabirateStarting>(_ events: [Event], now: Date) -> Event? {
+    /// 次の予定：開始がこれからの物の中で最も早い 1 件（始まった予定は出さない：§3-6）。終日の予定は開始が 0:00 なので、その日の前は出る。
+    /// 1 件も無く、ほかの予定が在るかもしれない時は `outdated`。`trimmed.events` は `validUntil` の日より後だけが落ちた時は false なので、
+    /// ウィジェットは件数の上限まで載っている時も「在るかもしれない」とみる
+    static func nextEvent(_ v: TabirateVisible<TabirateWidgetSnapshot>) -> TabirateDayList<TabirateEvent> {
+        next(v.value.events, now: v.now, trimmed: v.value.trimmed.events || v.value.events.count >= TabirateLimits.widgetMaxEvents)
+    }
+
+    static func nextEvent(_ v: TabirateVisible<TabirateWatchContext>) -> TabirateDayList<TabirateWatchEvent> {
+        next(v.value.events, now: v.now, trimmed: v.value.trimmed.events)
+    }
+
+    private static func next<Event: TabirateStarting & Equatable>(_ events: [Event], now: Date, trimmed: Bool) -> TabirateDayList<Event> {
+        let time = TabirateTime()
         var best: (event: Event, start: Date)?
         for e in events {
-            guard let start = TabirateTime.parse(e.startsAt), start > now else { continue }
+            guard let start = time.parse(e.startsAt), start > now else { continue }
             if let current = best, current.start <= start { continue }
             best = (e, start)
         }
-        return best?.event
+        if let found = best { return .listed([found.event]) }
+        return trimmed ? .outdated : .listed([])
     }
 
-    /// ウィジェットの今日の予定：開始の日付が、射影の `today.tz`（JS が「今日」と日付の変わり目の entry を決めた時刻帯）で今日の物。
-    /// `today` が無い・時刻帯が読めない時は空。Watch の context には時刻帯の欄が無いので、Watch の版は作らない（H-X38）
-    static func todayEvents(_ snapshot: TabirateWidgetSnapshot, now: Date) -> [TabirateEvent] {
-        guard let name = snapshot.today?.tz, let zone = TimeZone(identifier: name) else { return [] }
-        let today = TabirateTime.localDate(now, in: zone)
-        return snapshot.events.filter { e in
-            guard let start = TabirateTime.parse(e.startsAt) else { return false }
-            return TabirateTime.localDate(start, in: zone) == today
+    /// ウィジェットの今日の予定：開始の日付が、射影の `today.tz`（JS が「今日」と日付の変わり目を決めた時刻帯）で今日の物。
+    /// 射影を作った日より後の日は、その日の予定が全部載っていると言える時だけ出す（削られていない、または、その日より後の日の予定が在る：
+    /// 予定は開始の順に載り、後ろから削られる）。作った日より前（時計が戻った）・`today` や時刻帯が読めない時も `outdated`
+    static func todayEvents(_ v: TabirateVisible<TabirateWidgetSnapshot>) -> TabirateDayList<TabirateEvent> {
+        guard let made = v.value.today, let zone = TimeZone(identifier: made.tz) else { return .outdated }
+        let time = TabirateTime()
+        let today = TabirateTime.localDate(v.now, in: zone)
+        let dated = v.value.events.compactMap { e -> (event: TabirateEvent, day: String)? in
+            guard let start = time.parse(e.startsAt) else { return nil }
+            return (event: e, day: TabirateTime.localDate(start, in: zone))
+        }
+        let complete = today == made.dateLocal || (today > made.dateLocal && (!v.value.trimmed.events || dated.contains { $0.day > today }))
+        return complete ? .listed(dated.filter { $0.day == today }.map { $0.event }) : .outdated
+    }
+
+    /// ウィジェットの今日のリマインダー：射影が持つのは作った日の分だけなので、ほかの日は `outdated`
+    static func todayReminders(_ v: TabirateVisible<TabirateWidgetSnapshot>) -> TabirateDayList<TabirateReminder> {
+        guard let made = v.value.today, let zone = TimeZone(identifier: made.tz), TabirateTime.localDate(v.now, in: zone) == made.dateLocal else { return .outdated }
+        return .listed(reminders(v.value.reminders, on: made.dateLocal, madeDay: made.dateLocal, zone: zone))
+    }
+
+    /// Watch の今日のリマインダー。context に時刻帯の欄が無いので、時刻帯は呼び手が渡す（H-AW18）。
+    /// 作った日より後の日は、全部載っている（削られず件数の上限内）か、その日より後の分が在る時だけ出す
+    static func todayReminders(_ v: TabirateVisible<TabirateWatchContext>, zone: TimeZone) -> TabirateDayList<TabirateReminder> {
+        let time = TabirateTime()
+        guard let generated = time.parse(v.value.generatedAt) else { return .outdated }
+        let madeDay = TabirateTime.localDate(generated, in: zone)
+        let today = TabirateTime.localDate(v.now, in: zone)
+        let whole = !v.value.trimmed.reminders && v.value.reminders.count >= (v.value.totals?.reminders ?? 0)
+        let later = v.value.reminders.contains { r in
+            time.parse(r.fireAt).map { TabirateTime.localDate($0, in: zone) > today } ?? false
+        }
+        guard today == madeDay || (today > madeDay && (whole || later)) else { return .outdated }
+        return .listed(reminders(v.value.reminders, on: today, madeDay: madeDay, zone: zone))
+    }
+
+    /// `fireAt` がその日の物。`fireAt` の無い物は完了済みだけで、JS は「作った日に完了した物」を載せるので、作った日にだけ出す
+    private static func reminders(_ all: [TabirateReminder], on day: String, madeDay: String, zone: TimeZone) -> [TabirateReminder] {
+        let time = TabirateTime()
+        return all.filter { r in
+            guard let fire = time.parse(r.fireAt) else { return day == madeDay }
+            return TabirateTime.localDate(fire, in: zone) == day
         }
     }
 
-    /// Watch の日ごとの並び（§3-4 の例外の規則）：`dateLocal` が `days` に在ればその日。無い時だけ開始の端末の日付。`days` は連続と限らない
-    static func dayKey(_ event: TabirateWatchEvent, days: [TabirateDay], zone: TimeZone) -> String? {
-        if days.contains(where: { $0.dateLocal == event.dateLocal }) { return event.dateLocal }
-        guard let start = TabirateTime.parse(event.startsAt) else { return nil }
-        let device = TabirateTime.localDate(start, in: zone)
-        return days.contains(where: { $0.dateLocal == device }) ? device : nil
+    /// Watch の日ごとの並び（§3-4 の例外の規則）：`dateLocal` が `days` に在ればその日。無ければ開始の端末の日付の日。
+    /// どちらも無ければ、`dateLocal` に暦でいちばん近い日（同じ近さなら前の日）。`days` は連続と限らない。
+    /// nil は、その id の予定が無いか `days` が空の時だけ。
+    /// 呼び手の決まり：`trimmed.events` が true で、ある日より後の予定が context に無い時、その空の日を「予定はありません」と言わない（`apple.expired`）
+    static func dayKey(eventId: String, in v: TabirateVisible<TabirateWatchContext>, zone: TimeZone) -> String? {
+        guard let event = v.value.events.first(where: { $0.id == eventId }) else { return nil }
+        let days = v.value.days.map { $0.dateLocal }
+        if days.contains(event.dateLocal) { return event.dateLocal }
+        if let start = TabirateTime().parse(event.startsAt) {
+            let device = TabirateTime.localDate(start, in: zone)
+            if days.contains(device) { return device }
+        }
+        guard let target = dayNumber(event.dateLocal) else { return days.first }
+        var best: (day: String, distance: Int)?
+        for day in days.sorted() {
+            guard let number = dayNumber(day) else { continue }
+            let distance = abs(number - target)
+            if let current = best, current.distance <= distance { continue }
+            best = (day, distance)
+        }
+        return best?.day
+    }
+
+    /// `YYYY-MM-DD` を通しの日の番号にする（差が暦の日数になる）
+    private static func dayNumber(_ text: String) -> Int? {
+        let parts = text.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3, let utc = TimeZone(identifier: "UTC") else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = utc
+        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])).map { Int($0.timeIntervalSince1970 / 86400) }
     }
 
     /// 「空」と「削られた」を見分ける（§3-2）。全件数が分かる時に使う

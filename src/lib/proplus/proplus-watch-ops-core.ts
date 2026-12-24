@@ -13,11 +13,13 @@
  *   暦に無い日付・文字列でない値）は `stale`（iPhone の値を残す側へ倒す）
  * - **未来の時刻の扱い：比べる時刻と、欄に書く時刻は `min(op.at, now)`**（`now` は反映した時刻）。Watch の時計が進んでいても、
  *   欄の時刻が未来にならないので、その後の正しい時計の操作が負け続けない。書く時刻は UTC の ISO 文字列（`toISOString()`）
+ * - **同じ回に同じ欄を変える操作が `now` に切られて同時刻になる時**は、元の `at` が後の方を勝たせ、どちらも `applied`。
+ *   対象は「この回の操作が書いた欄」だけで、iPhone の値（この回の前の欄の時刻）には上の比べ方だけを使う。元の `at` が同じ2件は2件目が `stale`
  * - 反映した行の `updatedAt` は `now`（欄の時刻は `min(op.at, now)`）
  * - 時刻は文字列でなく**ミリ秒に直して**比べる（`2026-12-03T00:00:00Z` と `…:00.000Z` のように桁が違っても同じ時刻）。
  *   行の欄の時刻が読めない時は、どんな操作より古いものとして扱う（その欄を変えられなくならないように）
  * - 限界：`at` は送り手の端末の時刻で、iPhone と Watch の時計のずれは検査できない（進んだ時計は `now` で頭を押さえるだけ）。
- *   未来の `at` の操作が同じ回に複数あると、どれも `now` に切られるので、2件目以降は欄の時刻と同じになり `stale`
+ *   後に押した操作が先の回に届き、前に押した操作が次の回に届いて、その `at` がまだ未来なら、前の操作が勝つ（回をまたぐ順は比べられない）
  *
  * 操作の反映は2つの欄（チェック・完了）を変えるだけで、項目を作る・消す・文を変える操作は無い。負けた操作を捨てても元のデータは残る。
  */
@@ -104,6 +106,13 @@ export function applyWatchOps(
   let reminders = state.reminders;
   const results: WatchOpAck[] = [];
   const nowMs = Date.parse(now);
+  /** この回の操作が書いた欄（種類と対象の id）→ 書いた操作の元の `at`（ミリ秒） */
+  const written = new Map<string, number>();
+  /** 欄の時刻より新しい、または、この回の前の操作が書いた欄へ元の `at` が後の操作を当てる */
+  const wins = (key: string, raw: number, eff: number, field: number): boolean => {
+    const prev = written.get(key);
+    return eff > field || (prev !== undefined && raw > prev && eff >= field);
+  };
   for (const op of sorted) {
     // 比べる時刻と、欄に書く時刻は `min(op.at, now)`（読めない `at` は null）
     const parsed = parseOpAt(op.at);
@@ -114,8 +123,9 @@ export function applyWatchOps(
     if (op.kind === 'check_list_item' || op.kind === 'uncheck_list_item') {
       const cur = listItems.find((i) => i.id === op.targetId && i.deletedAt === null);
       if (!cur) result = 'missing';
-      else if (Number.isNaN(at) || !(at > fieldMs(cur.checkChangedAt, cur.createdAt))) result = 'stale';
+      else if (parsed === null || !wins(`check:${cur.id}`, parsed, at, fieldMs(cur.checkChangedAt, cur.createdAt))) result = 'stale';
       else {
+        written.set(`check:${cur.id}`, parsed);
         const checked = op.kind === 'check_list_item';
         const next = { ...cur, checked, checkedAt: checked ? stamp : null, checkChangedAt: stamp, updatedAt: now };
         listItems = listItems.map((i) => (i === cur ? next : i));
@@ -124,8 +134,9 @@ export function applyWatchOps(
     } else if (op.kind === 'complete_reminder' || op.kind === 'uncomplete_reminder') {
       const cur = reminders.find((r) => r.id === op.targetId && r.deletedAt === null);
       if (!cur) result = 'missing';
-      else if (Number.isNaN(at) || !(at > fieldMs(cur.doneChangedAt, cur.createdAt))) result = 'stale';
+      else if (parsed === null || !wins(`done:${cur.id}`, parsed, at, fieldMs(cur.doneChangedAt, cur.createdAt))) result = 'stale';
       else {
+        written.set(`done:${cur.id}`, parsed);
         const done = op.kind === 'complete_reminder';
         const next = { ...cur, doneAt: done ? stamp : null, doneChangedAt: stamp, updatedAt: now };
         reminders = reminders.map((r) => (r === cur ? next : r));

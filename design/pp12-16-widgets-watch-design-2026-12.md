@@ -27,6 +27,7 @@
 | 第2.8版 | 2026-12-05 | AW-01f の確認の検品（commit `5b7c1b8`）の反映（AW-01g）。**§番号は変えていない**。直した節：§3-4（足して窓が変わると別の予定の予定の日付の日が押し出されてその予定が窓から消える事があったので、求め直した窓でも同じ確かめを繰り返す〈新しく足す日が出るのは最大 2 回〉・押し出される日の言い方を「今日以降が 60 日いっぱいなら一番遠い日・そうでなければ過去の一番古い日」に直した）。**Human が決める事（H-X38）**：変わらない（足し方の選択肢は第 2.7 版のとおり） |
 | 第2.9版 | 2026-12-24 | AW-04（JS の橋渡し）の独立検品の反映。**§番号は変えていない**。直した節：§3-8（知らせの口を `addListener('onOps', cb)` に・AW-05〜AW-08 への約束を足した） |
 | 第2.10版 | 2026-12-24 | AW-10（Swift の共通の論理と見本）。**§番号は変えていない**。親の決定：共通の置き場を `targets/` の外の `apple-shared/` に・`ack` を待つ操作は一度に 100 件まで・ウィジェットの overlay は `ops/` の残りから作る。直した節：§3-3・§3-7・§4-3・§5-5・§5-6・§6-1・§6-2・§7-1・§8（H-AW15〜H-AW18） |
+| 第2.11版 | 2026-12-24 | AW-10 の独立検品（条件つき合格）の直し。**§番号は変えていない**。日付が変わった後の「今日」・中身の入口を 1 つに（`visible`）・件数の上限で予定が落ちた時も `trimmed.events`・半端なサロゲート・進んだ時計の操作の順・取り込んだ回の読み直し。直した節：§3-2・§3-4・§3-6・§3-7・§4-3・§8（H-AW15・H-AW17・H-AW18） |
 
 第2版で直した節（world-data の第2版の決め。分担は world-data D-27・§5-5：射影の型の細部〈欄・件数・大きさ・`validUntil`・`labels`・`links`・`timelineHints`・`ack`〉の正本は本書 §3-2〜§3-5、権限・入れないもの・止める条件〈INV-19・INV-23〉・操作の種類・競合の規則の正本は world-data §5-5）：
 
@@ -327,7 +328,7 @@ export type WidgetSnapshotV1 = ProjectionEnvelope & {
   packing: { items: ProjListItem[]; total: number; unchecked: number };   // 未チェックを先に最大 10
   shopping: { items: ProjListItem[]; total: number; unchecked: number };  // 同上（旅行の分＋日常の分）
   timelineHints: string[];         // UTC ISO。ウィジェットが entry を置く時刻（予定の開始・日付の変わり目・validUntil）最大 24。多い時は予定を早い方から残し、日付の変わり目と validUntil は必ず残す
-  trimmed: TrimmedKinds;           // 大きさの上限で削った種類（削っていない・locked は全部 false）。受け手が「空」と「削られた」を見分ける
+  trimmed: TrimmedKinds;           // 大きさの上限で削った種類。events は件数の上限で落ちた時も true（下の注）。locked は全部 false
 };
 
 export type TrimmedKinds = { events: boolean; reminders: boolean; packing: boolean; shopping: boolean };
@@ -343,7 +344,7 @@ export type WatchContextV1 = ProjectionEnvelope & {
   shopping: ProjListItem[];        // 旅行の買い物＋日常の買い物（最大 300）
   ack: { opId: string; result: 'applied' | 'stale' | 'rejected_locked' | 'missing' }[]; // 直近 100 件。opId は長さ 1〜64・英数字と _ . : - だけ（形の合わない物は入れない）
   totals: WatchTotals | null;      // 種類ごとの全件数（件数の上限・大きさの削りの前の数。削っても残る欄）。locked の時は null（件数も Pro+ の中身）
-  trimmed: TrimmedKinds & { memo: boolean }; // 大きさの上限で削った種類。memo は予定のメモを 100 文字へ縮めたか
+  trimmed: TrimmedKinds & { memo: boolean }; // 大きさの上限で削った種類（events は件数の上限も）。memo は予定のメモを 100 文字へ縮めたか
 };
 
 export type WatchTotals = {
@@ -356,7 +357,7 @@ export type WatchTotals = {
 
 - **`eventId` の読み方（検品 小-3・注）**：`reminders[].eventId` は、**この射影に載っている予定を指す時だけ**入る。指す予定が載っていない（ウィジェットは載せた 10 件に無い・Watch は窓や大きさの削りで落ちた）時は `null`。Swift は「`eventId` が null ＝予定に紐づかないリマインダー」とは読まない（「紐づく予定は、この射影には無い」の場合がある）
 - **`labels` の鍵の名前（検品 小-8・注）**：`full` の射影で `labels` の関数が投げる・表に無い・空の時、その文は**鍵の名前**（例 `watch.today`）になる。利用者に鍵の名前が見えるが、前の射影を残す案より中身の更新を優先している。**書くか、前の射影を残すか（`write: false`）は Human が決める**（H-X38 ⑬）
-- **「空」と「削られた」を見分ける**（検品 中-1）：`packing` が 0 件でも、`totals.packing.total` が 0 より大きく `trimmed.packing` が `true` なら「削られた」で、利用者に「一部だけ表示」と出す（`labels['trimmed.partial']` は文。`trimmed` は機械が読む欄）。`trimmed.X` は**大きさの上限で削った時だけ** `true`（件数の上限〈予定200・リマインダー100・リスト300〉で切れた分は `totals` と配列の長さを比べる）。`totals` の `unchecked` は未チェックの全件数（`labels['list.packing.unchecked']`・`labels['list.shopping.unchecked']` の数もこれ。持ち物と買い物で別々の数）
+- **「空」と「削られた」を見分ける**（検品 中-1）：`packing` が 0 件でも、`totals.packing.total` が 0 より大きく `trimmed.packing` が `true` なら「削られた」で、利用者に「一部だけ表示」と出す（`labels['trimmed.partial']` は文。`trimmed` は機械が読む欄）。`trimmed.X` は**大きさの上限で削った時**に `true`（リマインダー100・リスト300の件数の上限で切れた分は `totals` と配列の長さを比べる）。**`trimmed.events` だけは件数の上限で予定が落ちた時も `true`**（第2.11版。受け手が後の日の一覧を「全部」と言えるかを決めるため）：ウィジェット（10件）は `validUntil` を含む日（`today.tz`）の終わりより前に始まる予定が落ちた時、Watch（200件）は1件でも落ちた時。その時は `labels` にも「一部だけ表示」を入れる。`totals` の `unchecked` は未チェックの全件数（`labels['list.packing.unchecked']`・`labels['list.shopping.unchecked']` の数もこれ。持ち物と買い物で別々の数）
 
 - **入れないもの**（最小限）：金額・レート・記録（`conversion_history`）・写真・添付・位置の座標・メモ（旅行メモ PP-04）・AI の内容・利用者 ID。予定のメモ（`memo`）は Watch にだけ 300 文字まで（PP-14-A「メモ」）。場所は名前だけ（座標を送らない）
 - `locked` の時は `trip`・`events`・`reminders`・`packing`・`shopping`・`days` を**空**にし、`totals` は `null`・`trimmed` は全部 `false` にする（INV-19。題名も件数も残さない）。`labels` は案内の文だけ・`links` は残す（プランの画面へ行ける）。**locked の射影を作る道は、どんな入力でも例外を投げない**（`labels` が投げる・`null`・`now` が不正・`lang`/`variant` が一覧に無い・入力そのものが壊れている、のどれでも locked の形を返す）。呼び手が例外を握りつぶして、前の `full` の射影が外に残る事を防ぐ。`full` で入力の形が不正（`now` が不正・`state` が壊れている・`loadStatus` が読めない）な時は例外にせず `write: false`（前の射影を残す）
@@ -460,7 +461,9 @@ Watch からの操作（world-data §5-5 の `WatchOp` の形のまま。`kind` 
 | 5（最後の手段） | **持ち物と買い物を同じ割合で**減らす（未チェックを先に残す。1件ずつ余りを足せる所まで）→ それでも収まらない時は、両方を空にしてリマインダーを新しい方から減らす → 予定を新しい方から減らす | 両方 |
 
 - 段 5 の割合：長い方の件数を基準に `残す件数 = ceil(件数 × p / 基準)` とし、収まる最大の `p` を二分探索で決め、余りは持ち物・買い物の順に1件ずつ足す。**両方が空になっても収まらない時は、片方だけを残さず**次の段（リマインダー）へ進む。`reminders`・`events` の段は新しい方（後ろ）から削り、収まる最大の件数で止める
-- 削った種類は `trimmed`（機械が読む欄）に出る。削った時は `labels` に「一部だけ表示」（`trimmed.partial`）の文を入れる。削っていない時は `trimmed` が全部 `false`・この文は無い。`totals`（Watch）は削る前の全件数なので、「0 件」と「削られて 0 件」を見分けられる
+- 削った種類は `trimmed`（機械が読む欄）に出る。削った時は `labels` に「一部だけ表示」（`trimmed.partial`）の文を入れる。削らず、予定が件数の上限で落ちてもいない時は、`trimmed` が全部 `false`・この文は無い。`totals`（Watch）は削る前の全件数なので、「0 件」と「削られて 0 件」を見分けられる
+- **文字（第2.11版）**：射影に入れる文字の半端なサロゲート（対にならない片方）は U+FFFD にする（残すと受け手の JSON の読み取りが射影の全体を失敗にする）
+- **受け手の期限の見方（第2.11版）**：`validUntil` までの残りが上限（7日）と1時間を越える時は、端末の時計が戻されたとみて期限切れにする
 - 全部削っても上限に収まらない時は書かない（`too_large`・前の射影を残す）
 
 **現実の件数での大きさ（検品 中-1・未確定。値は Human が決める＝H-AW11。表の数は見本〈題名・メモ・id の長さ〉に依る：検品者の見本では上限いっぱい〈200／300／300／100〉で予定 183 件・100／300／300／50 で持ち物 173・買い物 172 だった）**：件数の上限（予定200・リマインダー100・持ち物300・買い物300）と 128KB は両立しない。検品の測定（題名 36 文字相当の id・メモ 300 文字の予定を含む）：
@@ -531,7 +534,7 @@ Watch からの操作（world-data §5-5 の `WatchOp` の形のまま。`kind` 
 |---|---|---|
 | 射影の中の見出し・件数・案内・日付の名前・時刻の文 | JS | 既存の `translate(dicts, language, key, params)`（`src/i18n/i18n-core.ts:177`）と `formatEventTime`（`trip-events-core.ts:238`）で、その時のアプリの言語の文字にして `labels`・`timeText` に入れる。キーの名前空間は world-data §8-1 の `proplus.widget.*`・`proplus.watch.*` |
 | 利用者が入れた題名・メモ | ― | そのまま（訳さない） |
-| ウィジェットのギャラリーの名前と説明・設定の項目名・射影がまだ無い時の文・Watch の同期の前の文・文字盤の placeholder・App Intent の名前 | ネイティブ（JS が動く前に出る） | **生成**：`scripts/apple/gen-strings.mjs` が `src/i18n/dict/*.ts` の `apple.*` の名前空間だけを読み、各 target の `Localizable.xcstrings` を作る。生成物は commit し、`npm test` が「全13言語にキーがある」「生成物が最新」を検査する。辞書の正本は `src/i18n/dict` だけ |
+| ウィジェットのギャラリーの名前と説明・設定の項目名・射影がまだ無い時の文・Watch の同期の前の文・文字盤の placeholder・App Intent の名前 | ネイティブ（JS が動く前に出る） | **生成**：`scripts/apple/gen-strings.mjs` が `src/i18n/dict/*.ts` から target ごとに決めた鍵（`apple.*` と、`tabs.*`・`proplus.*`・`home.candidates.showMore` の一部。一覧は同じファイルの `TARGET_KEYS`）を読み、各 target の `Localizable.xcstrings` を作る。生成物は commit し、`npm test` が「全13言語にキーがある」「生成物が最新」を検査する。辞書の正本は `src/i18n/dict` だけ |
 | 残り時間（「あと 25 分」） | Swift | `Text(timerInterval:)`・`Text(date, style: .relative)`（再読み込みなしで進む：[S14] の考え）。言語は `.environment(\.locale, Locale(identifier: lang))` で射影の `lang` に合わせる |
 
 - ギャラリーの文は iOS の言語（端末・アプリ別の言語の設定）で選ばれ、射影の文はアプリの言語で作られる。アプリの中で言語を変えられる Build（今は開発用だけ：`canSwitchLanguageInApp`・`i18n-core.ts:216`）では、2つが違って見えることがある（§9 #12）
@@ -565,9 +568,9 @@ Watch からの操作（world-data §5-5 の `WatchOp` の形のまま。`kind` 
   - Watch は context を受けたら、その中の状態を正とし、outbox の操作のうち `ack` に出たものを外す。`ack` が `stale`・`missing`・`rejected_locked` の時は、表示を context の値に戻す（短い通知の文：「iPhone 側の変更を使いました」）
   - **中身が空の context（`full` × `empty`・`trip: null`）を受けても、Watch は outbox（未送信の一覧）を捨てない**。外すのは `ack` に出た操作だけ（`locked` の context で outbox を捨てるのは §5-6 のとおり、操作が反映されない時だけ）。`empty` の間は iPhone が操作を取り込まないので `ack` が返らず、outbox に残り、`ok` に戻った後で取り込まれる
   - **データが消えない**：操作は2つの欄（チェック・完了）を変えるだけで、項目を作る・消す操作は Watch に無い。負けた操作は捨てても元のデータは残る
-- **送る数（2026-12-24 に追加）**：`ack` は直近 100 件で、outbox は 500 件まで持つ。Watch は **outbox の古い順の先頭 100 件（`APPLE_COMPANION.watchMaxAck`）だけ**を `transferUserInfo` に渡し、`ack` で消えた分だけ次を送る。起動の時の送り直しも同じ 100 件の枠の中。`transferUserInfo` が失敗した操作は送り直す。outbox が 500 件で一杯の時は新しい操作を断る（古い物を黙って捨てない。案内の文が要る：H-AW17）
+- **送る数（2026-12-24 に追加）**：`ack` は直近 100 件で、outbox は 500 件まで持つ。Watch は **outbox の古い順の先頭 100 件（`APPLE_COMPANION.watchMaxAck`）だけ**を `transferUserInfo` に渡し、`ack` で消えた分だけ次を送る。送り直し（`takeResend`）は、起動の時・前面に戻った時・context を受けた時（`ack` を外した後）に呼び、同じ 100 件の枠の中で、OS の未配達の一覧に無い物を送る（未送信の物も含むので、この時は `takeUnsent` を続けて呼ばない。操作を足した時は `takeUnsent`）。`transferUserInfo` が失敗した操作は送り直す。outbox が 500 件で一杯の時は新しい操作を断る（古い物を黙って捨てない。案内の文が要る：H-AW17）
   - iPhone の側（`widget-bridge-runtime.ts`）：同じ `opId` は反映せず、控え（kv・500 件）の末尾へ移して `ack` を返し直す。したがって、同じ回にウィジェットの操作が混ざって `ack` から落ちた操作も、送り直しで戻る。届いたのに `ack` が来ない操作の送り直しは起動の時だけなので、それまで 100 件の枠がふさがり得る
-  - 後の回に届いた古い操作は `stale`（届く順が変わっても値は同じ）。**例外**：時計が進んだ Watch の 2 つの操作は、どちらも `now` に切られるため、同じ回なら先の方・2 回に分かれると後の方が残る（`apple-watch-window.test.mjs` が現状を固定）
+  - 後の回に届いた古い操作は `stale`（届く順が変わっても値は同じ）。**時計が進んだ Watch（第2.11版で直した）**：同じ回に同じ欄を変えた操作は、`now` に切られて同時刻になっても元の `at` が後の方が勝ち、どちらも `applied`（iPhone で変えた値には、今までどおり `min(op.at, now)` が欄の時刻より新しい時だけ勝つ）。**限界**：後に押した操作が先の回に届き、前に押した操作が次の回に届いて、その `at` がまだ未来なら、前の操作が勝つ（`apple-watch-window.test.mjs` が固定）
 - **時刻のずれ**：`at` は送り手の端末の時刻。Watch と iPhone の時刻は通常そろうが、ずれは検査できない（§9-4）
 
 ### 3-8. ウィジェットの更新を JS から頼む道
@@ -632,9 +635,18 @@ export type AppleCompanion = {
   2. 時刻で変わる表示（次の予定・今日の日付・有効期限）は、射影の `timelineHints` の時刻に entry を並べて1回の timeline で済ませる（最大24個）。`policy` は `.after(最後の hint か、次の日付の変わり目)`
   3. 残り時間は `Text(timerInterval:)` で、entry を増やさない
   4. App Intent（チェック）の後は、（2026-12-24 に変更）overlay のファイル `widget-overlay-v1.json` は**作らない**。timeline を再読み込み（予算に数えない）し、拡張が **`ops/` に残っている `.json`（まだ反映していない操作。Watch から届いた物を含む）を射影の上に重ねて**表示する（`Logic` の `TabirateOps.pending`・`overlay`）
-     - iPhone が `ops/` のファイルを消すのは、**保存と控え（kv）の後・射影の書き直しの前**（`drainOps` の後に `publish`）。消してから書き直すまでの間にウィジェットが読み直すと、一瞬だけ古い値に戻る。JS は中身が変わって書いた後に読み直しを頼むので、直る
-     - 全部が `stale` の回は射影が変わらず、読み直しも頼まれない。ウィジェットは次の読み直しまで重ねた値を見せ得る（残った操作は書き直した後の射影にも重なるので、書き直しでは消えない。`drainOps` は前面へ戻った時に先に走るため、起きるのは「操作の後・取り込みの前」に iPhone で同じ項目を変えた時に限られる）
+     - iPhone が `ops/` のファイルを消すのは、**保存と控え（kv）の後・射影の書き直しの前**（`drainOps` の後に `publish`）。消してから書き直すまでの間にウィジェットが読み直すと、一瞬だけ古い値に戻る。JS は書き直しの時に読み直しを頼むので、直る（消す順は変えない）
+     - **取り込みが成功した回（`ops/` を消した回）は、射影が同じでも読み直しを 1 回頼む**（第2.11版。全部が `stale` の回でも、重ねた値が残らない）。頼むのは取り込みの中ではなく、次の書き直し（`publish`）の時
 - 更新はリアルタイムではない（PP-13 の注記）：iPhone で変えた後、アプリが前面の間に反映される。背景での更新はしない（world-data D-12 と同じ考え）
+
+**日付が変わった後の「今日」（第2.11版。アプリを開かない間）**：
+
+- timeline には、`today.tz` の 0:00 を `validUntil` まで全部置く（暦で求める。86400 秒を足さない）
+- 予定：射影を作った日（`today.dateLocal`）は載っている物を出す。後の日は、**その日の予定が全部載っていると言える時だけ**一覧を出す（`trimmed.events` が `false`、または、その日より後の日の予定が射影に在る：予定は開始の順に載る）
+- リマインダー：`fireAt` がその日の物だけ。ウィジェットの射影は作った日の分しか持たないので、後の日は出せない。`fireAt` の無い完了済み（Watch）は作った日にだけ出す
+- 出せない日は「ありません」ではなく `apple.expired`（アプリを開いて最新に）。「次の予定」が無く、`trimmed.events` が `true` か、ウィジェットで件数の上限（10件）まで載っている時も同じ（`validUntil` の日より後だけが落ちた時、印は `false` のため）
+- Watch の日ごとの予定：`trimmed.events` が `true` で、その日より後の予定が context に無い空の日は「ありません」と言わない（呼び手の決まり。AW-08）
+- 中身を読む関数は、`full` の時だけ返る値（`TabirateVisible`）だけを受ける（`state` を見ずに中身を出せない形）
 
 ### 4-4. プランごとの表示・空の状態
 
@@ -886,10 +898,10 @@ watchOS の WidgetKit（`TabirateWatchWidgets`）で作る。
 | **H-AW12** | 公開の Build に入れる条件 | ①ウィジェット A は Pro+ の公開と関係なく入れ、B・C・Watch は Pro+ の公開（`SHOW_PRO_PLUS`：`src/config/feature-flags.ts:27`）と同じ Build で入れる ②全部を Pro+ の公開と同じ Build で | **②**（target の有無を env で切り替え、開発の Build では先に入れる） | B・C と Watch アプリは入れた時点で利用者に見える（Watch アプリはインストールされ、ギャラリーに出る）。未公開の機能を見せない（索引 H-R2 の読み替え） | 本番の Build |
 | **H-AW13** | H-PP06：Watch の UX と文字盤・Smart Stack の表示の種類の承認 | §5-1・§5-4 の案（AW-00 の試作）を承認／修正 | 案のとおり | 正本が Human の承認を求めている | AW-08・AW-09 の画面の確定 |
 | **H-AW14** | プライバシーの記載 | ウィジェット・Watch へ端末の中で旅行のデータの一部を渡すこと（外部への送信なし）を、プライバシーポリシーに書くか | world-data §9-2 **HX-4** に含めて更新 | 外部へは送らないが、Watch へ渡る範囲を説明できるように | 公開 |
-| **H-AW15** | 残り時間の出し方（§3-6 は `Text(timerInterval:)` と固定の文 `apple.inMinutes`・`apple.inHoursMinutes` の両方を書く）。画面の承認（H-X38）と一緒に決める | ①`Text(timerInterval:)`・`style: .relative`（entry を増やさない・言い方は OS 任せ） ②固定の文（分ごとの entry が要る） | **①**（固定の文は、分単位で変えなくてよい面だけ） | 24 個の `timelineHints` では分ごとに更新できない | AW-07〜AW-09 |
+| **H-AW15** | 残り時間の出し方（§3-6 は `Text(timerInterval:)` と固定の文 `apple.inMinutes`・`apple.inHoursMinutes` の両方を書く）。画面の承認（H-X38）と一緒に決める | ①`Text(timerInterval:)`・`style: .relative`（entry を増やさない・言い方は OS 任せ） ②固定の文（分ごとの entry が要る） ③24 時間より先は残り時間ではなく日付にする（①②と組み合わせる） | **①**（固定の文は、分単位で変えなくてよい面だけ） | 24 個の `timelineHints` では分ごとに更新できない | AW-07〜AW-09 |
 | **H-AW16** | 終日の予定を「次の予定」に出すか・残り時間をどう見せるか（開始が 0:00 なので、前の日は「あと n 時間」になる）。H-X38 と一緒に | ①出して残り時間は出さない（日付と「終日」） ②出して残り時間も出す ③次の予定から除く | **①** | 0:00 までの時間に意味が無い | AW-07〜AW-09 |
-| **H-AW17** | 辞書に無い文：ウィジェット 3 種類の説明・名前「クイック起動」「マイリスト」（本書に日本語だけ）・設定の「両方」と項目名・文字盤の種類の名前と説明・App Intent の名前・「iPhone 側の変更を使いました」（§3-7 に日本語だけ）・outbox が一杯の時の案内。H-X38 と一緒に | ①画面の承認の時に日本語を決めて 13 言語へ訳す ②説明などを省く | **①** | 訳を作り直さない | AW-07〜AW-09 |
-| **H-AW18** | Watch の「今日」の時刻帯（context に時刻帯の欄が無い。JS は旅行先・Swift は端末で、出発前は食い違い得る）。H-X38 と一緒に | ①端末の時刻帯（今の §3-4 の案） ②context に時刻帯の欄を足して旅行先 | **①**（Watch は身に着けている場所の日付） | 欄を足すのは JS の変更が要る | AW-08 |
+| **H-AW17** | 辞書に無い文：ウィジェット 3 種類の説明・名前「クイック起動」「マイリスト」（本書に日本語だけ）・設定の「両方」と項目名・文字盤の種類の名前と説明・App Intent の名前・「iPhone 側の変更を使いました」（§3-7 に日本語だけ）・outbox が一杯の時の案内・Watch で「iPhone のアプリを更新してください」と言う文（今の `apple.newerVersion` は端末を言わない。辞書は変えていない）。H-X38 と一緒に | ①画面の承認の時に日本語を決めて 13 言語へ訳す ②説明などを省く | **①** | 訳を作り直さない | AW-07〜AW-09 |
+| **H-AW18** | Watch の「今日」の時刻帯（context に時刻帯の欄が無い。JS は旅行先・Swift は端末で、出発前は食い違い得る。**出発の前は、ウィジェット（旅行先の今日）と Watch（端末の今日）が食い違う**）。H-X38 と一緒に | ①端末の時刻帯（今の §3-4 の案） ②context に時刻帯の欄を足して旅行先（欄を 1 つ足すだけで、版は 1 のまま） | **①**（Watch は身に着けている場所の日付） | 欄を足すのは JS の変更が要る | AW-08 |
 
 **Human ではないと判断したもの**（本書の推奨で進め、報告で確認）：ウィジェットの kind の名前・大きさの割り当て（§4-1）・timeline の方針・射影の上限の数（32KB・128KB・各件数）・外の道の名前（§4-5）・Watch の保存の形。
 
