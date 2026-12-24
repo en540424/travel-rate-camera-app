@@ -643,7 +643,7 @@ describe('静的な守り', () => {
     const body = layout.slice(layout.indexOf('<DbProvider>'), layout.indexOf('</DbProvider>'));
     const tags = [...body.matchAll(/<\/?([A-Z]\w*)(?:\.\w+)?/g)].map((m) => m[0]).filter((t) => !t.includes('Stack.Screen') && t !== '<Stack.Screen');
     deepEqual(tags.filter((t, i) => !(t === '<Stack' && tags[i - 1] === '<Stack')), [
-      '<DbProvider', '<HardDeleteGate', '<ProPlusBoot', '<FxAutoRefresh', '<AppleCompanionBoot', '<NotificationSyncBoot', '<ThemeProvider', '<AnimatedSplashOverlay', '<Stack', '</Stack', '</ThemeProvider', '</HardDeleteGate',
+      '<DbProvider', '<HardDeleteGate', '<ProPlusBoot', '<FxAutoRefresh', '<AppleCompanionBoot', '<NotificationSyncBoot', '<ShareInboxBoot', '<ThemeProvider', '<AnimatedSplashOverlay', '<Stack', '</Stack', '</ThemeProvider', '</HardDeleteGate',
     ]);
     ok(!/&&|\?\s*\(/.test(body), '条件で付け外ししない');
     equal((layout.match(/<HardDeleteGate>/g) ?? []).length, 1);

@@ -59,7 +59,8 @@ export type AllDeletePorts = {
     scan(): Promise<'clear' | 'newer' | 'unreadable'>;
     /** 新しい版が在るか（読めないファイルは飛ばして全部見る） */
     anyNewer(): Promise<boolean>;
-    reset(): Promise<ResetAllResult>;
+    /** `keepNewShared`：削除を始めた後に共有された物を残す */
+    reset(keepNewShared: boolean): Promise<ResetAllResult>;
     /** 6 ファイルのどれかが在るか（確かめられなければ true） */
     anyFile(): Promise<boolean>;
     /** 「やめる」を保存できた後の読み込み直し */
@@ -134,7 +135,7 @@ export type AllDeleteConfirm =
 /** 中止の合図（1 回の挑戦ごと） */
 type Token = { aborted: boolean };
 /** `auto`・`all` は 3 表が空、`kept` は上限の後の物を残して終える */
-type Plan = { mode: 'auto' | 'all' | 'kept'; marker: AllDataDeleteMarker; ceiling: IdCeiling };
+type Plan = { mode: 'auto' | 'all' | 'kept'; marker: AllDataDeleteMarker; ceiling: IdCeiling; pressed?: boolean };
 
 class TimedOut extends Error {}
 class Aborted extends Error {}
@@ -382,7 +383,9 @@ export function createAllDelete(ports: AllDeletePorts) {
     show({ kind: 'running', slow: false });
 
     // 4：Pro+
-    const reset = await step(t, () => proPlus.reset());
+    // 後から共有した物を残すのは、「残して終える」と、始まっていた削除の自動の続きだけ（「すべて削除」と「もう一度」は全部）
+    const keepNewShared = plan.mode === 'kept' || (plan.mode === 'auto' && !plan.pressed && plan.marker.stage === 'started');
+    const reset = await step(t, () => proPlus.reset(keepNewShared));
     if (reset.status === 'failed') return fail({ newerVersion: reset.reason === 'newer_version' });
     const derived = reset.status === 'derived_left';
 
@@ -410,7 +413,7 @@ export function createAllDelete(ports: AllDeletePorts) {
   }
 
   /** 2-1：聞き直すか、そのまま流す */
-  async function begin(t: Token, marker: AllDataDeleteMarker): Promise<void> {
+  async function begin(t: Token, marker: AllDataDeleteMarker, pressed = false): Promise<void> {
     show(PREPARING);
     stage = marker.stage;
     const current = await readCeiling(t);
@@ -421,7 +424,7 @@ export function createAllDelete(ports: AllDeletePorts) {
     // 今の画面からは届かない念のための守り（`cannotStop` の「試す」は `stop_again`）
     const stopped = marker.startedAt === stoppedAt;
     if (!stopped && !newer && (marker.stage === 'started' || fresh)) {
-      return attempt(t, { mode: 'auto', marker, ceiling: ceilingOf(marker) });
+      return attempt(t, { mode: 'auto', marker, ceiling: ceilingOf(marker), pressed });
     }
     asked = marker;
     const actions: AllDeleteAction[] = marker.stage === 'requested' ? ['delete_all', 'stop']
@@ -493,7 +496,7 @@ export function createAllDelete(ports: AllDeletePorts) {
     if (read.kind === 'unreadable') return fail();
     if (read.kind !== 'ok') return show({ kind: 'open' });
     asked = read.marker;
-    await run((t) => begin(t, read.marker));
+    await run((t) => begin(t, read.marker, true));
   }
 
   async function chosen(action: AllDeleteAction): Promise<void> {

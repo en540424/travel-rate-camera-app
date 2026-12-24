@@ -13,6 +13,7 @@ import { FxAutoRefresh } from '@/hooks/use-fx-auto-refresh';
 import { NotificationSyncBoot } from '@/hooks/use-notification-sync';
 import { ProPlusBoot } from '@/hooks/use-proplus';
 import { usePurchasesInit } from '@/hooks/use-purchases';
+import { ShareInboxBoot } from '@/hooks/use-share-inbox';
 import { applyDeviceLanguage, useT } from '@/i18n';
 
 export default function RootLayout() {
@@ -39,6 +40,7 @@ export default function RootLayout() {
         <FxAutoRefresh />
         <AppleCompanionBoot />
         <NotificationSyncBoot />
+        <ShareInboxBoot />
         <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
           <AnimatedSplashOverlay />
           <Stack screenOptions={{ headerShown: false, headerBackButtonDisplayMode: 'minimal' }}>

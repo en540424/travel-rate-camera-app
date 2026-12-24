@@ -623,7 +623,7 @@ test('画面：貼る → 名前を足す → 追加は 1 回・requireTripId �
   assert.equal(s.input('proplus.event.end.label'), undefined, '時刻が空の間は終わりを出さない');
   s.addButton().props.onPress();
   assert.equal(s.runs.length, 1);
-  assert.deepEqual(s.runs[0].opts, { leaveOnSuccess: true, requireTripId: 1 });
+  assert.deepEqual(s.runs[0].opts, { leaveOnSuccess: true, requireTripId: 1, sharedItemId: null, sharedLink: null });
   const r = s.runs[0].op(seeded().s, ctx());
   assert.equal(r.ok, true);
   assert.deepEqual(r.value, { places: 1, events: 1, linksAdded: 0 });

@@ -148,7 +148,7 @@ test('追加：1 回の flow.run・開いた時の旅行へ。時刻帯を確か
   s.state.openedRows = { 1: { id: 1, name: '旅', ended: false, started_at: '2026-12-08T00:00:00', ended_at: '2026-12-31T00:00:00' } };
   s.review().onAdd();
   assert.equal(s.runs.length, 1);
-  assert.deepEqual(s.runs[0].opts, { leaveOnSuccess: true, requireTripId: 1 });
+  assert.deepEqual(s.runs[0].opts, { leaveOnSuccess: true, requireTripId: 1, sharedItemId: null });
   const r = s.runs[0].op(seeded().s, { ...clock(), t });
   assert.equal(r.ok, true);
   assert.equal(r.value.events, 2);

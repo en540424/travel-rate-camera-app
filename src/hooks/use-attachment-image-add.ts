@@ -55,6 +55,7 @@ export function useAttachmentImageAdd(args: { fallback?: Href } = {}) {
     setBusy,
     setErrors,
     setDeleting,
+    consumeShared: () => {}, // 共有の受け箱は使わない（`sharedItemId` を渡さない）
   }), [readAllTrips, navigation, fallbackError, unavailableError]);
 
   useFocusEffect(useCallback(() => {

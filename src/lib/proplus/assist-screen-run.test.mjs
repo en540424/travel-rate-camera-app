@@ -244,6 +244,7 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
     '@/hooks/use-announce': { Announce: () => null },
     '@/i18n': i18n,
     '@/stores/proplus-store': { useProPlusStore: (sel) => sel({ apply }) },
+    '@/stores/share-inbox-store': { consumeSharedItem: () => {} },
   });
   const parts = load('components/proplus/assist-parts.tsx', {
     ...REAL,

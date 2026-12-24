@@ -24,6 +24,7 @@ import type { ProjectionTrip, WidgetSnapshotResult, WidgetSnapshotV1 } from '@/l
 import { makeProPlusActions } from '@/lib/proplus/proplus-store-actions-core';
 import { proPlusPlatform } from '@/lib/proplus/proplus-storage';
 import { newLocalId, type OpContext } from '@/lib/proplus/proplus-store-core';
+import { shareInbox } from '@/lib/proplus/share-inbox';
 import type { ProPlusStateV2 } from '@/lib/proplus/proplus-v2-core';
 import type { WatchOp, WatchOpAck } from '@/lib/proplus/proplus-watch-ops-core';
 import { appleCompanion } from '@/lib/proplus/widget-bridge';
@@ -32,20 +33,32 @@ import { appleCompanion } from '@/lib/proplus/widget-bridge';
 const companion = appleCompanion();
 // 通知の予約を取り消す口（W-16b。PX-06・PX-07・PX-08）。部品が無い Build では付けない
 const notifications = notificationBridge();
+// 共有メニューの受け箱（PP-09-C）も同じ手順 6 で消す。条件は橋渡しと同じ
+const inbox = shareInbox();
 
 const engine: ProPlusEngine = createProPlusEngine({
   ...proPlusPlatform,
   now: () => new Date(),
   newId: newLocalId,
   getT,
-  hooks: companion || notifications ? {
+  hooks: companion || inbox || notifications ? {
     ...(notifications ? {
       cancelNotifications: (cancel: NotificationCancel[]) => notifications.cancel(cancel),
       cancelAllNotifications: () => notifications.cancelAll(engine.getState().data),
     } : {}),
     ...(companion ? {
       replaceProjection: (snapshot: WidgetSnapshotV1) => companion.replaceProjection(snapshot.access, engine.getState().data),
-      clearWatchData: () => companion.clearWatchData(),
+    } : {}),
+    // 受け箱が失敗しても橋渡しは試し、失敗は投げる（印が残り、続きが流れる）。受け箱が先（Watch への送りは待つ事がある）
+    // `resume`：削除の続きの回。受け箱は、削除を始めた後に共有された物を残す
+    ...(companion || inbox ? {
+      clearWatchData: async (resume?: { startedAt: string }) => {
+        try {
+          inbox?.removeAll(resume ? Date.parse(resume.startedAt) : undefined);
+        } finally {
+          await companion?.clearWatchData();
+        }
+      },
     } : {}),
   } : undefined,
 });
@@ -67,7 +80,7 @@ type ProPlusStore = Pick<ProPlusEngineState, 'loadStatus' | 'access' | 'deleteIn
   /** PX-06。**確認の画面の後の利用者の操作からだけ**呼ぶ（自動で呼ばない） */
   deleteAllData: (confirm: { confirmed: true }) => Promise<DeleteAllResult>;
   /** PX-08：Pro+ のデータを全部消す。**起動の門からだけ**呼ぶ（`started` の印を engine が読み直す。権利は条件にしない） */
-  resetAllData: (confirm: { confirmed: true }) => Promise<ResetAllResult>;
+  resetAllData: (confirm: { confirmed: true; keepNewShared?: boolean }) => Promise<ResetAllResult>;
   /** PX-07：旅行 1 件の Pro+ のデータを消す（`stale_memory` の時は `load` してからもう 1 回）。**旅行の完全削除の流れからだけ**呼ぶ（権利は条件にしない） */
   purgeTrip: (tripId: number, readSurvivingHistory: ReadSurvivingHistory) => Promise<PurgeTripResult>;
   addAttachmentFile: (req: AddAttachmentRequest) => Promise<AttachmentResult>;

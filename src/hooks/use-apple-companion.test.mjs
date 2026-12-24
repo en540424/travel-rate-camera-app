@@ -257,6 +257,7 @@ function loadStore(companion) {
     '@/lib/proplus/proplus-storage': { proPlusPlatform: {} },
     '@/lib/proplus/proplus-store-core': { newLocalId: () => 'id' },
     '@/lib/proplus/widget-bridge': { appleCompanion: () => companion },
+    '@/lib/proplus/share-inbox': { shareInbox: () => null },
   });
   return deps;
 }

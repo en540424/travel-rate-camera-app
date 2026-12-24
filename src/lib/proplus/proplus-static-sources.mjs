@@ -129,7 +129,7 @@ function splitFirstArg(inner) {
 const GUARDED_IMPORT = /(?:^|\/)(?:hooks\/use-proplus[\w-]*|stores\/[\w-]+|hooks\/use-apply-flow)$/;
 
 const ALLOWED_DATA_FIELDS = new Set(['data', 'loadStatus', 'deleteIncomplete', 'saveUnknown']);
-const ALLOWED_RUN_OPTIONS = new Set(['leaveOnSuccess', 'intent', 'requireTripId']);
+const ALLOWED_RUN_OPTIONS = new Set(['leaveOnSuccess', 'intent', 'requireTripId', 'sharedItemId', 'sharedLink']);
 
 /**
  * PP-07：持ち主つきの追加の画面（`parseRouteOwner` を使う）の戻り先は、この形**だけ**（`routeTripParams` は持ち主が落ちて旅行の添付の一覧になる）
@@ -1030,6 +1030,10 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/components/ui/FormInput': ['FormInput'],
     '@/components/ui/KeyboardDoneBar': ['KeyboardDoneBar'],
     '@/components/ui/PrimaryButton': ['PrimaryButton'],
+    '@/components/ui/SecondaryButton': ['SecondaryButton'],
+    // PP-09-C：受け箱の 1 件目を読む・利用者の「捨てる」で 1 件を消す
+    '@/lib/proplus/share-inbox-core': ['inboxInputText', 'inboxItemLinks', 'inboxLinkCompletes', 'isShareEntry', 'InboxItem'],
+    '@/stores/share-inbox-store': ['consumeSharedItem', 'useShareInboxStore'],
     '@/hooks/use-apply-flow': ['useApplyFlow', 'ApplyFlow'],
     '@/hooks/use-discard-guard': ['useDiscardGuard'],
     '@/hooks/use-itinerary-import': ['useItineraryImport'],
@@ -1044,13 +1048,13 @@ export const SEARCH_IMPORT_ALLOW = {
       'applyImportPatch', 'EMPTY_IMPORT_DRAFT', 'importActiveForm', 'importControls', 'importHasInput', 'importLeaveNeedsConfirm', 'importNameCandidate', 'importPlaceView', 'importScreenView',
       'importSubmit', 'importTextIssues', 'linkChoices', 'parseImportEntry', 'resolveImportEdit', 'ImportEditState', 'ImportPatch', 'ImportScreenDraft',
     ],
-    '@/lib/proplus/itinerary-screen-core': ['itineraryHasWork', 'itineraryLeaveGuard', 'ItineraryForward'],
+    '@/lib/proplus/itinerary-screen-core': ['itineraryHasWork', 'itineraryLeaveGuard', 'itineraryTookAll', 'ItineraryForward'],
     '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner', 'OpenedTripLoad'],
     '@/lib/proplus/screen-flow-core': ['createTapGate'],
     '@/lib/proplus/trip-events-core': ['EVENT_KIND_KEYS', 'EVENT_KINDS'],
     '@/stores/trip-store': ['useTripStore'],
     'expo-router': ['useLocalSearchParams'],
-    react: ['useRef', 'useState'],
+    react: ['useEffect', 'useRef', 'useState'],
     'react-native': ['Alert', 'ScrollView', 'Switch', 'View'],
   },
   'src/app/proplus/place-edit.tsx': {
@@ -1321,6 +1325,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/components/proplus/assist-entry': ['AssistEntry'],
     '@/components/proplus/no-trip-guide': ['NoTripGuide'],
     '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'joinSubParts', 'LinkRow', 'Notice', 'pp', 'StepButton'],
+    '@/components/proplus/share-inbox-notice': ['ShareInboxNotice'],
     '@/components/themed-text': ['ThemedText'],
     '@/components/ui/EmptyState': ['EmptyState'],
     '@/components/ui/PrimaryButton': ['PrimaryButton'],

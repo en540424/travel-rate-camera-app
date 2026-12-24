@@ -319,7 +319,7 @@ test('画面の条件：鳴る側の状態で、リマインダーが1つ以上�
 // ─── store の配線 ─────────────────────────────────────────────────────────────────────
 
 test('store：部品が在れば取り消しの口を付ける（全部の取り消しには今のデータを渡す）。無ければ付けない', async () => {
-  const loadStore = (notifications) => {
+  const loadStore = (notifications, companion = null, inbox = null) => {
     let deps;
     load('stores/proplus-store.ts', {
       '@/i18n': { getT: () => () => '' },
@@ -328,7 +328,8 @@ test('store：部品が在れば取り消しの口を付ける（全部の取り
       '@/lib/proplus/proplus-storage': { proPlusPlatform: {} },
       '@/lib/proplus/proplus-store-core': { newLocalId: () => 'id' },
       '@/lib/proplus/notification-bridge': { notificationBridge: () => notifications },
-      '@/lib/proplus/widget-bridge': { appleCompanion: () => null },
+      '@/lib/proplus/widget-bridge': { appleCompanion: () => companion },
+      '@/lib/proplus/share-inbox': { shareInbox: () => inbox },
     });
     return deps;
   };
@@ -339,6 +340,17 @@ test('store：部品が在れば取り消しの口を付ける（全部の取り
   await hooks.cancelNotifications(['x']);
   await hooks.cancelAllNotifications();
   assert.deepEqual(calls, [['one', ['x']], ['all', 'DATA']]);
+  // 通知・ウィジェットと Watch・受け箱が在る組ごとに、在る物の口だけを付ける
+  const n = { cancel: async () => {}, cancelAll: async () => {} };
+  const c = { replaceProjection: async () => {}, clearWatchData: async () => {} };
+  const i = { removeAll: () => {} };
+  const names = (...a) => Object.keys(loadStore(...a).hooks ?? {});
+  const N = ['cancelNotifications', 'cancelAllNotifications'];
+  assert.deepEqual(names(n, c, i), [...N, 'replaceProjection', 'clearWatchData']);
+  assert.deepEqual(names(n, null, i), [...N, 'clearWatchData']);
+  assert.deepEqual(names(null, c, null), ['replaceProjection', 'clearWatchData']);
+  assert.deepEqual(names(null, null, i), ['clearWatchData']);
+  assert.deepEqual(names(null, null, null), []);
 });
 
 test('済まなかった同期は、間隔を空けて上限まで。合図では数え直さず、保存と前面への復帰で数え直す。済めば止まる', async (t) => {

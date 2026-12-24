@@ -12,6 +12,7 @@ import { useDevPlanNoticeText } from '@/components/domain/DevPlanSection';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { PRO_PLUS_FEATURE_ROUTES, ProPlusFeatureList } from '@/components/proplus/plan-compare';
 import { AccessNotice, Notice, pp } from '@/components/proplus/proplus-ui';
+import { ShareInboxNotice } from '@/components/proplus/share-inbox-notice';
 import { ThemedText } from '@/components/themed-text';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { SettingRow } from '@/components/ui/SettingRow';
@@ -45,6 +46,7 @@ export default function ProPlusHome() {
       {devPlanNotice != null && <Notice>{devPlanNotice}</Notice>}
       {PRO_PLUS_QA && <Notice>{t('proplus.home.qaNotice')}</Notice>}
       <AccessNotice access={access} blocked={blockedReason} />
+      <ShareInboxNotice />
       {/* 旅のしおり（PP-01 の旅行ハブ）。使用中の旅行がある時だけ */}
       {activeTrip != null && (
         <SectionCard padding={0}>

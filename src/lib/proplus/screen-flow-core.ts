@@ -275,6 +275,10 @@ export type ApplyFlowOptions = {
   intent?: 'delete';
   /** この旅行へ書く操作（追加・写す）。保存の前に、その旅行がまだあるかを確かめる */
   requireTripId?: number | null;
+  /** この保存が成功したら消す、共有の受け箱の 1 件（PP-09-C）。画面を離れた後に保存が終わっても消す */
+  sharedItemId?: string | null;
+  /** その保存の地図のリンク（受け箱の 1 件にリンクが 2 つ以上ある時、そろうまで消さないため） */
+  sharedLink?: string | null;
 };
 
 /** hook が渡す道具。`H` は遷移先の型（expo-router の `Href`）。この関数群は遷移先の中身を見ない */
@@ -295,6 +299,8 @@ export type FlowTools<H> = {
   setBusy: (busy: boolean) => void;
   setErrors: (errors: string[]) => void;
   setDeleting: (deleting: boolean) => void;
+  /** 受け箱の 1 件を消す（保存が成功した時だけ呼ぶ） */
+  consumeShared: (id: string, link?: string | null) => void;
 };
 
 /**
@@ -315,6 +321,22 @@ export async function tripStillExists(tripId: number, readTrips: FlowTools<unkno
   return (await readTrips()).some((trip) => trip.id === tripId);
 }
 
+/** 保存が成功した時だけ、受け箱の 1 件を消す。消すのに失敗しても、保存の結果は変えない */
+function consumingApply(tools: Pick<FlowTools<unknown>, 'consumeShared'>, apply: () => Promise<unknown>, id: string | null, link: string | null): () => Promise<unknown> {
+  if (id === null) return apply;
+  return async () => {
+    const result = await apply();
+    if (normalizeApplyResult(result).ok) {
+      try {
+        tools.consumeShared(id, link);
+      } catch {
+        // 受け箱に残るだけ
+      }
+    }
+    return result;
+  };
+}
+
 /**
  * `opts` と道具から、`runApplyFlow` へ渡す値を作る。hook の `run` はこれを呼んで `runApplyFlow` へ渡すだけ。
  * - 成功で離れるのは `leaveOnSuccess === true` の時だけ
@@ -327,7 +349,7 @@ export function buildApplyFlowDeps<H>(tools: FlowTools<H>, apply: () => Promise<
   return {
     gate: tools.gate,
     deferral: tools.deferral,
-    apply,
+    apply: consumingApply(tools, apply, opts.sharedItemId ?? null, opts.sharedLink ?? null),
     precheck: tripId === null ? undefined : () => tripStillExists(tripId, tools.readTrips),
     isFocused: tools.isFocused,
     fallbackError: tools.fallbackError,
