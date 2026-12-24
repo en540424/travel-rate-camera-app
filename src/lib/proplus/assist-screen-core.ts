@@ -26,7 +26,7 @@ import {
 } from './search-screen-core';
 import { EVENT_KIND_KEYS, type EventKind, type EventTimes, type TripEvent } from './trip-events-core';
 import type { HubCategories } from '../../hooks/use-trip-hub-shared';
-import { nextLocalDate, type HubRate, type TripHubBase, type TripHubPlus } from './trip-hub-core';
+import { nextLocalDate, tripDate, type HubRate, type TripHubBase, type TripHubPlus } from './trip-hub-core';
 import { hubRateLines } from './trip-hub-screen-core';
 
 // ─── 画面の門 ────────────────────────────────────────────────────────────────
@@ -467,7 +467,8 @@ export function assistEntryHasMaterial(i: {
   const state = use === 'place_link' ? withoutMatchedEvents(edited, tripId) : edited;
   const built = buildAssistContext({
     use, state, tripId, lang: 'en', question: '', now: new Date(0), records: [], note: noteId === undefined ? null : { id: noteId },
-    trip: { startDate: i.tripDates?.startDate ?? null, endDate: i.tripDates?.endDate ?? null, tz: '', currency: '', regions: [] },
+    // 日付は、相談の画面が旅行の行を読む時と同じ検査（`tripDate`）を通す
+    trip: { startDate: tripDate(i.tripDates?.startDate), endDate: tripDate(i.tripDates?.endDate), tz: '', currency: '', regions: [] },
   });
   return built.ok || built.reason !== 'nothing_to_send';
 }

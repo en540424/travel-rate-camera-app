@@ -1209,6 +1209,18 @@ test('B1-S2 listPin：誤った書き方を実際のメモの一覧へ入れる�
   assert.ok(listPinViolations(mutate(NT, "params: { id } })", "params: { id: String(id) } })")).length > 0, '項目を開く params の形');
 });
 
+test('listPin：`scheduleTripSpan` へ使用中の旅行を渡してよいのは、予定とリストの一覧だけ', () => {
+  const p = 'src/app/proplus/notes.tsx';
+  const at = 'const opened = openedTripView({ route, activeTrip, loaded: loadedTrip });';
+  const code = codeOf(p);
+  assert.ok(code.includes(at));
+  const span = code.replace(at, `${at}\n  const span = scheduleTripSpan({ route, activeTrip, loaded: loadedTrip });`);
+  // 止まる理由は使用中の旅行を渡した所だけ（緩めた規則が全部の一覧へ広がれば、違反が無くなって落ちる）
+  const found = listPinViolations(span, listPinOptionsOf(p));
+  assert.equal(found.length, 1, JSON.stringify(found));
+  assert.ok(found[0].text.includes('activeTrip'), found[0].text);
+});
+
 test('B1-S3 listPin：規則の個別の例（良い例の土台に1か所ずつ違反を入れる）', () => {
   const GOOD = [
     "const { tripId: tripParam } = useLocalSearchParams<{ tripId?: string | string[] }>();",

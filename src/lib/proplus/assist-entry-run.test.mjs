@@ -158,6 +158,10 @@ test('持ち物のリスト：旅行の日付も予定も無い旅行では出�
   for (const [name, o, shown] of [
     ['材料なし', { activeTrip: undated }, false], ['別の旅行の予定だけ', { activeTrip: undated, data: { ...planned, events: [event('b', 9)] } }, false],
     ['予定あり', { activeTrip: undated, data: planned }, true], ['日付あり', {}, true],
+    // 相談の画面は 1970〜2100 年の外の日付を読まない
+    ['年が範囲の外', { activeTrip: { ...undated, started_at: '2206-12-20T00:00:00.000Z', ended_at: '2206-12-25T00:00:00.000Z' } }, false],
+    ['年が範囲の外でも予定あり', { activeTrip: { ...undated, started_at: '2206-12-20T00:00:00.000Z' }, data: planned }, true],
+    ['片方だけ範囲の内', { activeTrip: { ...undated, started_at: '1969-12-30T00:00:00.000Z', ended_at: '2026-12-25T00:00:00.000Z' } }, true],
   ]) {
     const s = await lists(newWorld(o));
     assert.equal(hasButton(s), shown, name);
@@ -245,6 +249,8 @@ test('メモの編集：何も直していない間にほかで直されたら�
   assert.ok(s.app.text().includes('後から足した行'), s.app.text());
   assert.equal(s.app.text().includes(SAVE_FIRST), false);
   assert.ok(hasButton(s));
+  // 開いた時の値もそろうので、直していない間は保存が押せない
+  assert.equal(world.buttons.get(SAVE), null);
   await s.app.act(() => world.inputs.get(t('proplus.notes.field.title'))('題を直した'));
   await s.app.act(() => world.buttons.get(SAVE)());
   const saved = world.data.notes.find((n) => n.id === 'n1');
@@ -269,6 +275,19 @@ test('メモの編集：直しかけの文字は、ほかで直されても消�
   assert.ok(s.app.text().includes('直しかけの本文'));
   assert.ok(s.app.text().includes(SAVE_FIRST));
   assert.ok(world.buttons.get(SAVE), '保存が押せる');
+});
+
+test('メモの編集：直しかけがほかの直しと同じになったら、その後の直しにも追従する', async () => {
+  const world = noteWorld();
+  const s = await noteEdit(world);
+  await s.app.act(() => world.inputs.get(t('proplus.notes.field.body'))('同じ直し'));
+  later(world, { body: '同じ直し' });
+  await s.rerender();
+  assert.equal(world.buttons.get(SAVE), null, '保存する物は無い');
+  later(world, { body: 'さらに後の直し' });
+  await s.rerender();
+  assert.ok(s.app.text().includes('さらに後の直し'), s.app.text());
+  assert.equal(s.app.text().includes(SAVE_FIRST), false);
 });
 
 test('公開の門が閉じている時、持ち物とメモの画面の描かれる物は、部品が無いのと同じ', async () => {

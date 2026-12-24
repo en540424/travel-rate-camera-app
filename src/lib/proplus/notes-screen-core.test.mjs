@@ -594,6 +594,16 @@ test('applyReloadPatch：読み直しを入れる時に直していたら、下�
   assert.equal(S.applyReloadPatch(dirty, null, next), dirty);
 });
 
+test('reloadedDraft：下書きが今の保存済みと同じなら、開いた時の値もそこへそろえる（1 回で止まる）', () => {
+  const original = { title: 'a', body: 'b', pinned: false, eventId: null };
+  const stored = { ...original, body: '直した' };
+  const i = { mode: 'edit', editable: true, busy: false, original, draft: { ...stored }, stored };
+  assert.equal(reloadedDraft(i), stored);
+  assert.equal(S.applyReloadPatch(i.draft, original, stored), i.draft, '下書きは変えない');
+  assert.equal(reloadedDraft({ ...i, original: stored }), null, 'そろえた後は何もしない');
+  assert.equal(reloadedDraft({ ...i, busy: true }), null);
+});
+
 test('reloadedDraft：何も直していない下書きだけ、変わった保存済みの値へ読み直す', () => {
   const original = { title: 'a', body: 'b', pinned: false, eventId: 'e1' };
   const changed = { ...original, body: 'b2' };
