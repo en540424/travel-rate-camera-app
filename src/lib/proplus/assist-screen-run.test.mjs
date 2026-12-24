@@ -70,7 +70,8 @@ const TRIP_ROW = {
 };
 
 async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 'ok' }, activeTripId = 7, data = DATA(), params = {}, consented = false, search = null, names = NAMES, saveUnknown = false, tripFails = false, tripGate = null, engine: useEngine = false, tripRow = {}, answer = null, records = null, rowFails = false, consentHold = null } = {}) {
-  const log = { press: new Map(), inputs: new Map(), views: 0, pushes: [], redirects: [], reads: [], opened: 0, searches: [], sent: [], quota: 0, guard: null, alerts: [], writes: [], refused: [], appSubs: new Set() };
+  const log = { press: new Map(), inputs: new Map(), views: 0, pushes: [], redirects: [], reads: [], opened: 0, searches: [], sent: [], quota: 0, guard: null, alerts: [], writes: [], refused: [], appSubs: new Set(), spoken: [] };
+  const { useAnnounce } = load('hooks/use-announce.ts', { 'react-native': { AccessibilityInfo: { announceForAccessibility: (s) => log.spoken.push(s) }, Platform: { OS: 'ios' } } });
   const env = { consented, rowFails, saveFails: false, ask: null, quota: null, expanded: new Map(), hold: null, outcome: 'ok', tripReadOnly: false, listFails: false, listHold: null };
   const db = await recordDb(records);
   // 記録の口は本物の SQL。待たせる・読めなくするだけを足す
@@ -158,7 +159,12 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
     pp: {},
     AccessNotice: ({ blocked }) => h('access', null, `(blocked:${blocked})`),
     Notice: host('notice'),
-    ProPlusError: ({ children }) => h('text', null, ...[children].flat()), ProPlusAnnounce: () => null,
+    ProPlusAnnounce: () => null,
+    // 回の印（token）の在る失敗の文は、本物の `useAnnounce` で読む
+    ProPlusError: ({ children, token }) => {
+      useAnnounce(token === undefined ? null : [children].flat().join('\n'), { token });
+      return h('text', null, ...[children].flat());
+    },
     LinkRow: ({ title, sub, onPress }) => { press(title, onPress); return h('row', null, `${title}|${sub}`); },
     Row: ({ title, onPress }) => { press(title, onPress); return h('row', null, title); },
     Chip: ({ label, accessibilityLabel, selected, onPress }) => { press(accessibilityLabel ?? label, onPress); return h('chip', null, selected ? `[*${label}]` : `[${label}]`); },
@@ -425,6 +431,18 @@ test('同意の版が合わない断り：アプリの更新を知らせ、同�
   await s.tap(t('proplus.assist.send'));
   assert.ok(s.has(t(REAL['@/lib/proplus/assist-read-core'].ASSIST_NOTICE_KEYS.consent)), s.text());
   assert.equal(s.has(t('proplus.assist.consent.title')), false);
+});
+
+test('同意の保存に続けて 2 回失敗：回の数が替わり、同じ文を 2 回とも読む', async () => {
+  const s = await mount();
+  s.env.saveFails = true;
+  await s.tap(t('proplus.assist.use.packing_missing'));
+  await s.tap(t('proplus.assist.send'));
+  s.log.spoken.length = 0;
+  await s.tap(t('proplus.assist.consent.agree'));
+  await s.tap(t('proplus.assist.consent.agree'));
+  assert.deepEqual(s.log.spoken, Array(2).fill(t('proplus.itinerary.consent.saveFailed')));
+  await s.unmount();
 });
 
 test('同意を保存できなければ、知らせて送らない', async () => {

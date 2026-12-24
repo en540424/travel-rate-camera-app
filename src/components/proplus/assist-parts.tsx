@@ -112,7 +112,7 @@ export function AssistSendBox({ view, onCancel, onSend, onRetryQuota }: { view: 
   );
 }
 
-export function AssistConsentBox({ failed, attempt, onAgree, onDecline }: { failed: boolean; attempt?: number; onAgree: () => void; onDecline: () => void }) {
+export function AssistConsentBox({ failed, attempt, onAgree, onDecline }: { failed: boolean; attempt: number; onAgree: () => void; onDecline: () => void }) {
   const t = useT();
   return (
     <SectionCard style={styles.card}>
