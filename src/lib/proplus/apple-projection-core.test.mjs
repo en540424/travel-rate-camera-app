@@ -189,8 +189,8 @@ test('locked の射影は state・trip・labels の引数を読まない（Proxy
 // ─── 2. 入れない物・欄の許可リスト（world-data §5-5・pp12-16 §3-2） ───────────────────────────────────────────────
 
 const WIDGET_KEYS = ['access', 'allDay', 'category', 'checked', 'dateLocal', 'done', 'endsAt', 'eventId', 'events', 'fireAt', 'generatedAt', 'id', 'items', 'kind', 'labels', 'lang',
-  'link', 'links', 'listKind', 'locked', 'lockedReason', 'name', 'packing', 'phase', 'quickLaunch', 'reminders', 'shopping', 'startsAt', 'timeText', 'timelineHints', 'title',
-  'today', 'total', 'trimmed', 'trip', 'tripId', 'tz', 'unchecked', 'validUntil', 'variant', 'version'];
+  'link', 'links', 'listKind', 'locked', 'laterReminderAt', 'lockedReason', 'name', 'packing', 'phase', 'quickLaunch', 'reminders', 'shopping', 'startsAt', 'timeText', 'timelineHints', 'title',
+  'today', 'total', 'trimmed', 'trip', 'tripId', 'upcoming', 'tz', 'unchecked', 'validUntil', 'variant', 'version'];
 
 test('入れないもの：ウィジェット。場所・予定のメモ・メモ・本文・添付・座標・数量・金額の欄も文字も入らない（欄の許可リスト）', () => {
   const r = widget();
@@ -206,7 +206,7 @@ test('入れないもの：ウィジェット。場所・予定のメモ・メ�
 
 const WATCH_KEYS = ['access', 'ack', 'allDay', 'category', 'checked', 'dateLocal', 'days', 'done', 'endDate', 'endsAt', 'eventId', 'events', 'fireAt', 'generatedAt', 'id', 'kind',
   'label', 'labels', 'lang', 'link', 'links', 'listKind', 'locked', 'lockedReason', 'memo', 'name', 'opId', 'packing', 'phase', 'placeName', 'reminderIds', 'reminders', 'result',
-  'shopping', 'startDate', 'startsAt', 'timeText', 'title', 'total', 'totals', 'trimmed', 'trip', 'tripId', 'tz', 'unchecked', 'validUntil', 'variant', 'version'];
+  'shopping', 'startDate', 'startsAt', 'timeText', 'title', 'total', 'totals', 'trimmed', 'trip', 'tripId', 'upcoming', 'tz', 'unchecked', 'validUntil', 'variant', 'version'];
 
 test('入れないもの：Watch。予定のメモ（先頭300文字）と場所の名前だけが加わる。座標・場所のメモ・メモ・本文・添付・数量は入らない', () => {
   const r = watch({ ack: [{ opId: 'op1', result: 'applied' }] });
@@ -915,7 +915,7 @@ test('境界：今日は旅行先の時刻帯で決まる（UTC の日付と違�
 
 const bytes = (v) => P.projectionBytes(v);
 const uid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const NO_TRIM = { events: false, reminders: false, packing: false, shopping: false, memo: false };
+const NO_TRIM = { events: false, reminders: false, packing: false, shopping: false, memo: false, upcoming: false };
 
 /** 独立検品の再現の入力（`realistic.mjs`）。id は UUID と同じ長さ（36文字）で、乱数を使わず決まった値にする */
 function realistic(nEv, nPack, nShop, nRem, titleLen, memoLen, remAt = '2026-12-21T09:00') {
@@ -1042,24 +1042,26 @@ test('AW-01b 中-1：削った後も「未チェックが先」。チェック�
   assert.ok(withChecked > 0 && uncheckedOnly > 0, `${withChecked} / ${uncheckedOnly}`);
 });
 
-test('AW-01b 中-1：totals と trimmed の欄。locked は totals: null・trimmed は全部 false。empty は件数 0。ウィジェットの trimmed も種類ごと。件数の上限で切れた分は trimmed に入れず totals と比べる', () => {
+test('AW-01b 中-1：totals と trimmed の欄。locked は totals: null・trimmed は全部 false。empty は件数 0。ウィジェットの trimmed も種類ごと。件数の上限で切れた分は totals と比べる（予定だけは trimmed も true）', () => {
   for (const access of ['hidden', 'upsell', 'read_only']) {
     const t = watch({ access }).snapshot;
     assert.equal(t.totals, null, `${access}：件数も Pro+ の中身`);
     assert.deepEqual(t.trimmed, NO_TRIM);
     assert.ok(!JSON.stringify(t).includes('MK-'));
-    assert.deepEqual(widget({ access }).snapshot.trimmed, { events: false, reminders: false, packing: false, shopping: false });
+    assert.deepEqual(widget({ access }).snapshot.trimmed, { upcoming: false, events: false, reminders: false, packing: false, shopping: false });
   }
   const empty = watch({ loadStatus: { status: 'empty' } }).snapshot;
   assert.deepEqual(empty.totals, { events: 0, reminders: 0, packing: { total: 0, unchecked: 0 }, shopping: { total: 0, unchecked: 0 } });
   assert.deepEqual(empty.trimmed, NO_TRIM);
   const ok = watch().snapshot;
   assert.deepEqual(ok.totals, { events: 1, reminders: 1, packing: { total: 1, unchecked: 1 }, shopping: { total: 1, unchecked: 1 } });
-  // 件数の上限（予定200・リマインダー100・リスト300）で切れた分：totals は全件・trimmed は false（大きさの削りではない）
+  // 件数の上限（予定200・リマインダー100・リスト300）で切れた分：totals は全件。trimmed は予定だけ true（受け手が後の日の一覧を「全部」と言わないため）
   const many = realWatch(realistic(210, 310, 320, 110, 4, 0), { limits: { watchMaxBytes: BIG } });
   assert.deepEqual(many.snapshot.totals, { events: 210, reminders: 110, packing: { total: 310, unchecked: 310 }, shopping: { total: 320, unchecked: 320 } });
   assert.deepEqual([many.snapshot.events.length, many.snapshot.reminders.length, many.snapshot.packing.length, many.snapshot.shopping.length], [200, 100, 300, 300]);
-  assert.deepEqual(many.snapshot.trimmed, NO_TRIM);
+  assert.deepEqual(many.snapshot.trimmed, { ...NO_TRIM, events: true, upcoming: true });
+  assert.equal(many.trimmed, false); // 戻り値の `trimmed` は大きさで削った時だけ
+  assert.ok(many.snapshot.labels['trimmed.partial']);
   // 論理削除・他の旅行の物は全件数に入れない
   const s = stateOf({ listItems: [mkItem(1, 'packing'), mkItem(2, 'packing', { deletedAt: 'x' }), mkItem(3, 'packing', { tripId: 2 }), mkItem(4, 'packing', { checked: true }), mkItem(5, 'shopping', { tripId: 2 })] });
   assert.deepEqual(watch({ state: s }).snapshot.totals.packing, { total: 2, unchecked: 1 });
@@ -1096,7 +1098,7 @@ test('AW-01b 中-1：trimmed は削った段ごとに、その種類だけが tr
   // ウィジェット：種類ごと
   const wl = realistic(10, 10, 10, 10, 30, 0, '2026-12-20T15:00');
   const wfull = P.buildAppleWidgetSnapshot(realIn(wl, { limits: { widgetMaxBytes: BIG } }));
-  assert.deepEqual(wfull.snapshot.trimmed, { events: false, reminders: false, packing: false, shopping: false });
+  assert.deepEqual(wfull.snapshot.trimmed, { upcoming: false, events: false, reminders: false, packing: false, shopping: false });
   const wcut = P.buildAppleWidgetSnapshot(realIn(wl, { limits: { widgetMaxBytes: bytes(wfull.snapshot) - 200 } }));
   assert.equal(wcut.trimmed, true);
   assert.equal(wcut.snapshot.trimmed.packing && wcut.snapshot.trimmed.shopping, true);
@@ -1178,7 +1180,7 @@ test('AW-01b：ウィジェットの最後の手段は、持ち物と買い物�
   const partial = { 'trimmed.partial': 'ラベルの文trimmed.partial' };
   const shape = (p, h, r, e, flags) => ({
     ...full, labels: { ...full.labels, ...partial }, packing: { ...full.packing, items: full.packing.items.slice(0, p) }, shopping: { ...full.shopping, items: full.shopping.items.slice(0, h) },
-    reminders: full.reminders.slice(0, r), events: full.events.slice(0, e), trimmed: { events: false, reminders: false, packing: true, shopping: true, ...flags },
+    reminders: full.reminders.slice(0, r), events: full.events.slice(0, e), trimmed: { upcoming: false, events: false, reminders: false, packing: true, shopping: true, ...flags },
   });
   // リストを空にした大きさの1バイト下：リマインダーへ進む（リストは空のまま・予定はそのまま）
   const noLists = at(bytes(shape(0, 0, 10, 10, {})) - 1);
@@ -1991,7 +1993,7 @@ test('AW-01c：大きさの削りの段4（チェック済みの項目）では�
     const wfull = P.buildAppleWidgetSnapshot(realIn(ws, { limits: { widgetMaxBytes: BIG } })).snapshot;
     const wr = P.buildAppleWidgetSnapshot(realIn(ws, { limits: { widgetMaxBytes: bytes(wfull) - 1 } }));
     assert.equal(wr.write, true);
-    assert.deepEqual(wr.snapshot.trimmed, { events: false, reminders: false, packing: pc > 0, shopping: sc > 0 }, `widget ${pc}/${sc}`);
+    assert.deepEqual(wr.snapshot.trimmed, { upcoming: false, events: false, reminders: false, packing: pc > 0, shopping: sc > 0 }, `widget ${pc}/${sc}`);
   }
 });
 
@@ -2002,20 +2004,20 @@ test('AW-01c：ウィジェットの最後の手段：余りは持ち物から�
   const partial = { 'trimmed.partial': 'ラベルの文trimmed.partial' };
   const shape = (p, h, r, e, flags) => ({
     ...full, labels: { ...full.labels, ...partial }, packing: { ...full.packing, items: full.packing.items.slice(0, p) }, shopping: { ...full.shopping, items: full.shopping.items.slice(0, h) },
-    reminders: full.reminders.slice(0, r), events: full.events.slice(0, e), trimmed: { events: false, reminders: false, packing: true, shopping: true, ...flags },
+    reminders: full.reminders.slice(0, r), events: full.events.slice(0, e), trimmed: { upcoming: false, events: false, reminders: false, packing: true, shopping: true, ...flags },
   });
   // 余り：持ち物が先に1件多くなる（4・3）。1バイト下げると持ち物の余りは入らない
   const limit = bytes(shape(4, 3, 10, 10, {}));
   assert.ok(bytes(shape(4, 4, 10, 10, {})) > limit && bytes(shape(3, 4, 10, 10, {})) <= limit, '買い物から足す形の方が小さいか同じ（変異の区別）');
   const r = at(limit);
   assert.deepEqual([r.snapshot.packing.items.length, r.snapshot.shopping.items.length], [4, 3]);
-  assert.deepEqual(r.snapshot.trimmed, { events: false, reminders: false, packing: true, shopping: true });
+  assert.deepEqual(r.snapshot.trimmed, { upcoming: false, events: false, reminders: false, packing: true, shopping: true });
   // リマインダーまで削る段・予定まで削る段のフラグ
   const noLists = at(bytes(shape(0, 0, 10, 10, {})) - 1).snapshot;
-  assert.deepEqual(noLists.trimmed, { events: false, reminders: noLists.reminders.length < 10, packing: true, shopping: true });
+  assert.deepEqual(noLists.trimmed, { upcoming: false, events: false, reminders: noLists.reminders.length < 10, packing: true, shopping: true });
   assert.ok(noLists.reminders.length < 10 && noLists.trimmed.reminders === true);
   const noRem = at(bytes(shape(0, 0, 0, 10, { reminders: true })) - 1).snapshot;
-  assert.deepEqual(noRem.trimmed, { events: true, reminders: true, packing: true, shopping: true });
+  assert.deepEqual(noRem.trimmed, { upcoming: true, events: true, reminders: true, packing: true, shopping: true });
   assert.equal(noRem.events.length < 10, true);
 });
 
@@ -2715,4 +2717,76 @@ test('AW-01e 新-4：clipChars の全列挙（7種類の字・長さ6まで）�
   }
   t.diagnostic(`全列挙：文字 ${ALPHA.length} 種・長さ ${MAXLEN} まで・文字列 ${strings.length} 本・呼び出し ${calls} 回（切った物 ${clipped} 回・空 ${empties} 回）`);
   assert.ok(calls > 800_000 && clipped > 500_000 && empties > 100, `${calls} / ${clipped} / ${empties}`);
+});
+
+// ─── 件数の上限で落ちた予定の印・半端なサロゲート（AW-10 の検品の直し） ────────────────────────────
+
+const wTrip = (state, o = {}) => P.buildAppleWidgetSnapshot(input({ trip: { id: 1, name: 't' }, state, ...o })).snapshot;
+const cutEv = (i, startsLocal, o = {}) => mkEvent(i, { startsLocal, ...o });
+const cutTen = (startsLocal) => Array.from({ length: 10 }, (_, i) => cutEv(i, startsLocal));
+
+test('eventsCut：作った日より前の予定・ほかの旅行・削除した予定は数えない。期限の日の境目は today.tz の 0:00', () => {
+  const ten = cutTen('2026-12-20T20:00');
+  const extra = (e) => wTrip(stateOf({ events: [...ten, e] })).trimmed;
+  assert.equal(extra(cutEv(10, '2026-12-19T23:00')).events, false);
+  assert.equal(extra(cutEv(10, '2026-12-21T10:00', { tripId: 2 })).events, false);
+  assert.equal(extra(cutEv(10, '2026-12-21T10:00', { deletedAt: 'x' })).events, false);
+  const until = wTrip(stateOf({ events: ten })).validUntil;
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date(until));
+  const next = new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  // パリの次の日 0:30 は UTC ではまだ期限の日。today.tz で見るので「後」
+  assert.equal(extra(cutEv(10, `${next}T00:30`)).events, false);
+  assert.equal(extra(cutEv(10, `${day}T23:30`)).events, true);
+});
+
+test('upcoming：作った時刻より後に始まる予定が載っていない時だけ true（期限より後も数える。過去だけなら false）', () => {
+  const run = (events) => wTrip(stateOf({ events })).trimmed.upcoming;
+  assert.equal(run(cutTen('2026-12-20T20:00')), false);
+  assert.equal(run([...cutTen('2026-12-20T20:00'), cutEv(10, '2027-01-10T10:00')]), true);
+  assert.equal(run([...cutTen('2026-12-20T00:10'), cutEv(10, '2026-12-20T00:20')]), false);
+  // Watch：件数の上限で過去だけが落ちる・日付の窓の外に先の予定が在る
+  const many = Array.from({ length: 201 }, (_, i) => cutEv(i, '2026-12-19T10:00'));
+  const past = P.buildWatchContext(input({ trip: { id: 1, name: 't', startDate: '2026-12-18', endDate: '2026-12-25' }, state: stateOf({ events: many }) })).snapshot;
+  assert.deepEqual([past.trimmed.events, past.trimmed.upcoming], [true, false]);
+  const long = P.buildWatchContext(input({ trip: { id: 1, name: 't', startDate: '2026-12-18', endDate: '2027-06-30' }, state: stateOf({ events: [cutEv(1, '2027-06-01T10:00')] }) })).snapshot;
+  assert.equal(long.events.length, 0);
+  assert.deepEqual([long.trimmed.events, long.trimmed.upcoming], [false, true]);
+});
+
+test('laterReminderAt：作った日より後で最初に鳴る物。今日の分・期限の日より後・終了した旅行・旅行なしは null', () => {
+  const at = (i, atLocal) => mkRem(i, { trigger: { kind: 'absolute', atLocal, tz: 'Europe/Paris' } });
+  const run = (reminders, o) => wTrip(stateOf({ reminders }), o).laterReminderAt;
+  assert.equal(run([at(1, '2026-12-20T15:00')]), null);
+  assert.equal(run([at(1, '2026-12-24T15:00'), at(2, '2026-12-22T15:00')]), '2026-12-22T14:00:00.000Z');
+  assert.equal(run([at(1, '2027-01-20T15:00')]), null);
+  assert.equal(run([at(1, '2026-12-22T15:00')], { endedTripIds: new Set([1]) }), null);
+  assert.equal(run([at(1, '2026-12-22T15:00')], { trip: null }), null);
+});
+
+test('ウィジェット：件数の上限で、期限の日の終わりより前に始まる予定が落ちたら trimmed.events が true。落ちたのがそれより後だけなら false', () => {
+  const at = (i, startsLocal) => mkEvent(i, { startsLocal });
+  const ten = Array.from({ length: 10 }, (_, i) => at(i, '2026-12-20T20:00'));
+  const run = (events) => P.buildAppleWidgetSnapshot(input({ trip: { id: 1, name: 't' }, state: stateOf({ events }) }));
+  const until = Date.parse(run(ten).snapshot.validUntil);
+  assert.equal(run(ten).snapshot.trimmed.events, false);
+  assert.ok(!('trimmed.partial' in run(ten).snapshot.labels));
+  const inside = run([...ten, at(10, '2026-12-22T09:00')]);
+  assert.equal(inside.snapshot.events.length, 10);
+  assert.equal(inside.snapshot.trimmed.events, true);
+  assert.ok('trimmed.partial' in inside.snapshot.labels);
+  assert.equal(inside.trimmed, false);
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date(until));
+  assert.equal(run([...ten, at(10, `${day}T23:59`)]).snapshot.trimmed.events, true);
+  const next = new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  assert.equal(run([...ten, at(10, `${next}T00:00`)]).snapshot.trimmed.events, false);
+});
+
+test('clipChars：半端なサロゲートは、切る・切らないに依らず U+FFFD にする。対になった物はそのまま', () => {
+  assert.equal(P.clipChars('a\ud800b', 10), 'a\ufffdb');
+  assert.equal(P.clipChars('a\udc00', 10), 'a\ufffd');
+  assert.equal(P.clipChars('\ude00\ud83d', 10), '\ufffd\ufffd');
+  assert.equal(P.clipChars('a\ud800bcdef', 3), 'a\ufffdb');
+  assert.equal(P.clipChars('\u{1F600}x', 10), '\u{1F600}x');
+  const r = P.buildAppleWidgetSnapshot(input({ trip: { id: 1, name: 'n\ud800' }, state: stateOf({ events: [mkEvent(1, { title: 't\udfff' })] }) }));
+  assert.doesNotMatch(JSON.stringify(r.snapshot), /\\ud[89a-f]/i);
 });

@@ -146,6 +146,8 @@ function createCompanion(native: AppleCompanionNative, root: Directory, variant:
   let clearedAccess: ProPlusAccess = 'hidden';
   let publishing: Promise<unknown> = Promise.resolve();
   let draining: Promise<unknown> = Promise.resolve();
+  /** 操作を取り込んで `ops/` を消した後、ウィジェットの読み直しをまだ頼んでいない（射影が同じでも頼む：拡張は `ops/` を重ねて表示している） */
+  let reloadOwed = false;
   /** 反映は済んだが、控え（kv）へ書けていない結果。書けるまで操作のファイルは消さない */
   const unsaved = new Map<string, WatchOpAck>();
   const knownOps = async (kv: ProPlusKvPort): Promise<WatchOpAck[]> => [...(await readOpsLog(kv)).filter((a) => !unsaved.has(a.opId)), ...unsaved.values()];
@@ -176,6 +178,10 @@ function createCompanion(native: AppleCompanionNative, root: Directory, variant:
     if (unchanged(prev, json)) {
       // 前の回が置き換えの前に落ちていれば、`.tmp` に題名が残り得る
       if (r.snapshot.locked) removeFile(new File(root, `${APPLE_COMPANION_NATIVE.widgetFile}.tmp`));
+      if (reloadOwed) {
+        reloadOwed = false;
+        reload(prev, r.snapshot);
+      }
       return;
     }
     try {
@@ -188,6 +194,7 @@ function createCompanion(native: AppleCompanionNative, root: Directory, variant:
       }
       throw e;
     }
+    reloadOwed = false;
     reload(prev, r.snapshot);
   }
 
@@ -292,6 +299,7 @@ function createCompanion(native: AppleCompanionNative, root: Directory, variant:
         }
         for (const { file, op } of found) {
           if (deferred.has(op.opId)) continue;
+          reloadOwed = true; // 読み直しは、次の書き直し（`publish`）で頼む。ここで頼むと古い射影を読む
           try {
             removeFile(file);
           } catch {
