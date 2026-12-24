@@ -1,4 +1,6 @@
 // price-reading-added-golden.json を作る台本。コードを変える前の版（5a0266b の src）で 1 回だけ流した。
+// `GX19_UNIT2=1` を付けると、単位 2 の前半（MYR・PHP）の price-reading-unit2-golden.json だけを作る（c28f055 の src で作った。
+// 文は追加の通貨の固定の文に MYR・PHP の書き方を足した物。前半の直しで変わった時だけ作り直す）
 // 期待値がずれた時は作り直さず、コードを直す。前の版で作り直す時だけ GX19_SRC=file:///C:/…/src/ を付ける
 import fs from 'node:fs';
 import { L, ROOT, S } from './lib.mjs';
@@ -32,6 +34,23 @@ for (const mark of ['RM', 'MYR', 'Rm', 'Rs', '₹', '₱', 'P', '₪', '¥', 'PH
 }
 for (const word of ['块', 'lakh', 'juta', 'libo', 'milyon', 'sen', 'sahaja', 'Room', 'Model', 'Malaysia', 'Philippines', 'India', 'China']) {
   for (const line of [`$12 ${word}`, `12 ${word}`, `${word} $12.50`, `AUD 45 ${word}`, `${word} MXN 300`, `25.000 ${word}`]) add(line);
+}
+if (process.env.GX19_UNIT2 === '1') {
+  const lines = [...json('../../src/utils/price-reading-added-golden.json').corpus];
+  for (const mark of ['RM', 'MYR', 'Rm', '₱', 'P', 'PHP', 'pesos', 'piso', 'ringgit']) {
+    for (const n of ['5', '12', '12.50', '1,250', '1200', '12,50', '1.250,00']) {
+      for (const after of ['', ' only', '++', '/-', '/kg', ' Nasi Ayam', ' juta', ' sen', ' MXN 20', ' $3', ' Mexico', ' - 15', ' Room', ' kg', '!']) {
+        lines.push(`${mark}${n}${after}`, `${mark} ${n}${after}`, `${n} ${mark}${after}`);
+      }
+    }
+  }
+  const all = [...new Set(lines)];
+  fs.writeFileSync(new URL('../../src/utils/price-reading-unit2-golden.json', HERE), JSON.stringify({
+    note: 'MYR・PHP の 5 つの出力（単位 2 の後半を書く前の c28f055 の src で作った）。要約値は SHA-256 の先頭 16 桁・200 件ごと。台本は scripts/gx19-review/added-golden.mjs',
+    block: BLOCK, expected: addedOutputs({ E, S, L, U }, all, ['MYR', 'PHP']), corpus: all,
+  }) + '\n');
+  console.log('unit2 corpus', all.length, ROOT);
+  process.exit(0);
 }
 const unique = [...new Set(corpus)];
 const file = new URL('../../src/utils/price-reading-added-golden.json', HERE);

@@ -1,5 +1,5 @@
 /**
- * GX-19 単位 2 の前半（MYR・PHP の値札の読み取り）の試験（設計 `design/gx19-price-reading-design-2026-12.md` §13）。
+ * GX-19 単位 2（MYR・PHP・INR・ILS・CNY の値札の読み取り）の試験（設計 `design/gx19-price-reading-design-2026-12.md` §13）。
  * 見本は作り物で、実際の写真の OCR の出力ではない。
  *
  * 実行: node --test src/utils/price-reading-unit2.test.mjs
@@ -42,14 +42,22 @@ const rows = (currency, list) => {
   for (const [text, expected] of list) deepEqual(read(text, currency), expected, `${currency} ${JSON.stringify(text)}`);
 };
 
-test('§13-9：単位 2 の表は MYR・PHP だけ・import するのは 2 つ・後読みを使わない・門は閉じている', () => {
-  deepEqual(Object.keys(T.STRICT), UNIT2);
+test('§13-9：MYR・PHP：単位 2 の後半の前（c28f055）の 5 つの出力の要約値と同じ', () => {
+  const golden = json('./price-reading-unit2-golden.json');
+  ok(golden.corpus.length >= 8000, String(golden.corpus.length));
+  deepEqual(golden.block, BLOCK);
+  const got = addedOutputs({ E, S, L, U }, golden.corpus, UNIT2);
+  for (const currency of UNIT2) deepEqual(got[currency], golden.expected[currency], currency);
+});
+
+test('§13-9：単位 2 の表は 5 通貨だけ・import するのは 2 つ・後読みを使わない・門は閉じている', () => {
+  deepEqual(Object.keys(T.STRICT), ['CNY', 'MYR', 'PHP', 'INR', 'ILS']);
   const src = new URL('../', import.meta.url);
   const importers = fs.readdirSync(src, { recursive: true }).map((p) => String(p).replace(/\\/g, '/'))
     .filter((p) => /\.tsx?$/.test(p) && /price-reading-strict['"]/.test(fs.readFileSync(new URL(p, src), 'utf8')));
   deepEqual(importers.sort(), ['utils/price-reading-spec.ts', 'utils/price-unit-note.ts']);
   equal(/\(\?<[=!]/.test(fs.readFileSync(new URL('./price-reading-strict.ts', import.meta.url), 'utf8')), false);
-  for (const currency of UNIT2) {
+  for (const currency of [...UNIT2, 'INR', 'ILS', 'CNY']) {
     equal(S.isSpecCurrency(currency), false, currency);
     equal(E.ocrPriceReadingEnabled(currency), false, currency);
     deepEqual(E.extractPriceReadings('RM12 ₱12', currency), [], currency);
@@ -237,6 +245,136 @@ test('§13-2：メモの値札の行と品名の掃除の飾り（印の付い�
   }
 });
 
+// ── INR（§13-2・§13-3・§13-5）───────────────────────────────────
+test('INR：2 桁ずつの区切り・6 桁まで・`/-`・コンマ＋2 桁は候補にも出さない・規格の名', () => {
+  rows('INR', [
+    ['₹1,25,000', ['125000.00']], ['Rs. 1,35,000', ['135000.00']], ['₹12,50,000.00', ['1250000.00']], ['₹2,499.00', ['2499.00']],
+    ['₹123456', ['123456.00']], ['₹1234567', []], ['₹1,25', []], ['₹1,25 000', []], ['₹12,50 000', []],
+    ['₹250/-', ['250.00']], ['₹ 250 /=', ['250.00']], ['Rs 15/- only', ['15.00']], ['₹2501-', ['2501.00?']], ['₹250/1', ['250.00?']],
+    ['₹85-₹120', ['85.00', '120.00']], ['₹85-120', ['85.00?']], ['Half ₹180 Full ₹320', ['180.00', '320.00']], ['M ₹180 L ₹200', ['180.00', '200.00']],
+    ['₹80 onwards', ['80.00']], ['₹180 Masala Dosa', ['180.00?']], ['INR 7', ['7.00']], ['7250', []], ['7250 INR', ['7250.00']],
+    ['₹250/- Masala Dosa', ['250.00?']], ['₹250/- lakh', []],
+    ['RS 232', ['232.00?']], ['RS 422', ['422.00?']], ['RS 485', ['485.00?']], ['Rs 232', ['232.00']],
+  ]);
+});
+
+test('INR：倍の語・小さい単位・単位の見出し', () => {
+  for (const word of ['lakh', 'lakhs', 'lac', 'lacs', 'lkh', 'cr', 'crs', 'Cr.', 'crore', 'crores', 'hazar', 'arab', 'Mn', 'thousand', 'L', 'L*', 'L+', 'L onwards']) {
+    for (const text of [`₹1.8 ${word}`, `Rs 2 ${word}`]) deepEqual(read(text, 'INR'), [], text);
+  }
+  for (const text of ['₹5 and 50 paise', '₹5 50 paise', '50 paise']) deepEqual(read(text, 'INR'), [], text);
+  // 読めない字の倍の語と読み崩れは、右が閉じていないので確かにしない
+  for (const text of ['₹1.5 लाख', '₹2 Iakh']) deepEqual(sure(text, 'INR'), [], text);
+  for (const heading of ['₹ in lakhs', 'Rs. in Crores', 'in thousands']) deepEqual(sure(`${heading}\n₹25`, 'INR'), [], heading);
+});
+
+test('INR：§13-3 の総当たり。よその名前・コードが在れば Rs の額は確かにしない。₹ は下げない', () => {
+  const screenWide = ['PKR', 'LKR', 'NPR', 'MUR', 'SCR', 'MVR', 'NRs', 'SLRs', 'SL Rs', 'Pak Rs', 'Nepali Rs', 'Pakistani rupees', 'Sri Lankan price', 'Mauritius currency', 'Seychelles rupees', 'Maldives price', 'NC'];
+  const lineOnly = ['Nepal', 'Nepali', 'Pakistan', 'Sri Lanka', 'Mauritius', 'Seychelles', 'Maldives'];
+  for (const mark of ['Rs', 'Rs.', '₨']) {
+    for (const name of screenWide) {
+      for (const text of [`${name} 450\n${mark} 450`, `${mark} 450\n${name} 20`]) ok(!sure(text, 'INR').includes('450.00'), `${text} ${read(text, 'INR')}`);
+      deepEqual(sure(`₹450\n${name} 20`, 'INR').includes('450.00'), true, name);
+    }
+    for (const name of lineOnly) {
+      ok(!sure(`${name} ${mark} 450`, 'INR').includes('450.00'), name);
+      ok(sure(`${name} Thali\n${mark} 450`, 'INR').includes('450.00'), `別の行の国名 ${name}`);
+    }
+    ok(!sure(`${mark} 450 (INR 280)`, 'INR').includes('450.00'), mark);
+    ok(sure(`${mark} 450`, 'INR').includes('450.00'), mark);
+  }
+});
+
+// ── ILS（§13-4）──────────────────────────────────────────────
+test('ILS：両側の印・並びの向き・右の品名', () => {
+  for (const mark of ['₪', 'ILS', 'NIS', 'ש"ח', 'ש״ח', 'שח']) {
+    for (const text of [`${mark}45`, `${mark} 45`, `45${mark}`, `45 ${mark}`]) deepEqual(sure(text, 'ILS'), ['45.00'], text);
+  }
+  rows('ILS', [
+    ['₪25 ₪30', ['25.00', '30.00']], ['25₪ 30₪', ['25.00?', '30.00']], ['25 ₪ 30', ['25.00?']], ['100 ₪ 4.90', ['100.00?', '4.90?']],
+    ['90 ₪45', ['45.00?']], ['₪ 4.90 100', ['4.90?']], ['₪ 12 קפה 15 ₪', ['12.00?', '15.00?']], ['₪12 קפה', ['12.00']], ['₪ 18 סלט ירקות', ['18.00']],
+    ['₪37 / USD 10', ['37.00']], ['₪37 USD 10', ['37.00?']], ['₪1,250.00', ['1250.00']], ['4590 ₪', ['4590.00?']], ['₪45\n90', ['45.00?']], ['₪45\n.90', ['45.00?']],
+    ['₪12,50', ['12.50?']], ['450', []], ['n45', []], ['D45.90', []],
+    // 語の中の `שח` は印でない
+    ['10 שחור', []], ['משח 12', []],
+    // 残る形（§13-10）：数字を含まない字に崩れた倍の語
+    ['₪ 2 qN', ['2.00']],
+  ]);
+  for (const text of ['₪2.5 מיליון', '₪2 אלף', '₪2 אלפים', '₪2 אלפי', '₪3 מיליארד', '2 אלף ₪', '₪5 and 50 agorot', '₪5 50 אגורות']) {
+    deepEqual(read(text, 'ILS'), [], text);
+  }
+  // 記号の印：量の単位が続く数は候補に残る・外貨のラベルの並ぶ行でも自分の数の物
+  rows('ILS', [['₪35 kg', ['35.00?']], ['₪37 / USD 10 / EUR 9', ['37.00']]]);
+  for (const heading of ['אלפי ₪', 'NIS thousands', 'ILS in millions', 'in thousands']) deepEqual(sure(`${heading}\n₪45`, 'ILS'), [], heading);
+});
+
+// ── CNY（§13-2・§13-3）─────────────────────────────────────────
+test('CNY：印の段・漢字の右側・倍の語・小さい単位', () => {
+  rows('CNY', [
+    ['¥46', ['46.00']], ['￥28.00', ['28.00']], ['46元', ['46.00']], ['CN¥45', ['45.00']], ['CNY 45', ['45.00']], ['45 RMB', ['45.00']], ['人民币380', ['380.00']],
+    ['25块钱', ['25.00']], ['25块', ['25.00?']], ['4块鸡块', ['4.00?']], ['5块蛋糕', ['5.00?']], ['3元催化器', ['3.00?']], ['3元桥', ['3.00?']], ['100元素', []],
+    ['¥1280', ['1280.00']], ['¥123456', []], ['￥12,50', ['12.50?']], ['¥12\n80', ['12.00?']],
+    ['26元/笼', ['26.00']], ['35元/斤', ['35.00']], ['¥128起', ['128.00']], ['38元整', ['38.00']], ['60元/人', ['60.00']], ['30元一份', ['30.00']], ['48元套餐', ['48.00']],
+    ['38元人民币', ['38.00']], ['1元钱', ['1.00']], ['小18元 大28元', ['18.00', '28.00']],
+  ]);
+  for (const word of ['十', '百', '千', '万', '萬', '亿', '多万', 'w', 'W']) deepEqual(read(`¥3${word}`, 'CNY'), [], word);
+  for (const text of ['1.2万元', '3元5角', '12块8', '3元半', '5角', '¥3 5毛', '¥3 2分', '10元3斤']) deepEqual(read(text, 'CNY'), [], text);
+  rows('CNY', [['¥168 60分钟', ['168.00?']], ['¥35 kg', ['35.00?']], ['RMB 380 / RMB 450', ['380.00', '450.00']]]);
+  for (const heading of ['单位：万元', '單位: 千元', '营业额（千元）']) deepEqual(sure(`${heading}\n¥25`, 'CNY'), [], heading);
+});
+
+test('CNY：§13-3 の総当たり。よその通貨の証拠が在れば ¥・元 の額は確かにしない。明示の印は下げない', () => {
+  const screenWide = ['JPY', 'HKD', 'TWD', 'MOP', 'USD', 'EUR', '$', '€', '£', '₩', '฿', '円', '港币', '港幣', '港元', '台币', '美元', '美金', '日元', '欧元', '英镑', '澳门元', '新加坡元', '马币', '港纸', '令吉', '卢布', '税込', '税抜', '価格', 'コーヒー', 'ください'];
+  for (const word of screenWide) {
+    for (const price of ['¥38', '38元']) {
+      const text = `${price}\n${word} 20`;
+      ok(!sure(text, 'CNY').includes('38.00'), `${text} ${read(text, 'CNY')}`);
+    }
+    ok(sure(`RMB 38\n${word} 20`, 'CNY').includes('38.00'), `明示 ${word}`);
+  }
+  for (const text of ['香港 ¥38', '香港价：¥38', '台湾 38元', '澳门¥38', '日本 ¥38', '¥38（港币）', '¥38 (澳门币)', '¥38（越币）', '¥38 (菲币)', '¥38 (RMB 3)', '人民币 3 ¥38']) {
+    ok(!sure(text, 'CNY').includes('38.00'), `${text} ${read(text, 'CNY')}`);
+  }
+  // 地名の入った品名と、`の`・`单元` は証拠でない
+  for (const text of ['香港奶茶 ¥38', '台湾卤肉饭 38元', '¥38\nの', '¥38\n2单元']) ok(sure(text, 'CNY').includes('38.00'), `${text} ${read(text, 'CNY')}`);
+});
+
+test('CNY：`人民币`・`人民幣` は自分の通貨の名前（ほかの通貨の旅行では外貨のまま）', () => {
+  ok(read('人民幣 ¥180', 'CNY').includes('180.00'));
+  deepEqual(sure('人民币 $12', 'HKD'), []);
+  deepEqual(read('人民币 92元', 'HKD'), []);
+});
+
+// ── §13-5（INR・ILS・CNY）：記号を別の字に読んだ形は確かにしない ─────────────
+test('§13-5：INR・ILS・CNY の記号を別の字に読んだ形', () => {
+  for (const [currency, marks] of [['INR', ['R', 'F', 'Z', 'T', '?', '7', '2', '3', '1']], ['ILS', ['n', 'D', 'N', 'm', '0', '1', '17']], ['CNY', ['Y', 'V', '半', '4', '7']]]) {
+    for (const mark of marks) for (const digits of ['150', '45.90']) deepEqual(sure(`${mark}${digits}`, currency), [], `${currency} ${mark}${digits}`);
+  }
+});
+
+test('でたらめな英数字（種は固定）：INR・ILS・CNY も、自分の印の無い行は何も確かにしない', () => {
+  let seed = 20261225;
+  const next = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+  const chars = 'ABCDEFGHIJKLOQTUVWXYZabcdefghijklmnopqtuvwxyz0123456789012345678901234567890123456789     .,-/:*';
+  for (let i = 0; i < 6000; i += 1) {
+    const text = Array.from({ length: 4 + next(24) }, () => chars[next(chars.length)]).join('');
+    if (/INR|ILS|NIS|CNY|RMB|[Rr]s|[Rr]upee/.test(text)) continue;
+    for (const currency of ['INR', 'ILS', 'CNY']) deepEqual(sure(text, currency), [], `${currency} ${JSON.stringify(text)}`);
+  }
+});
+
+test('§13-2：メモの値札の行と品名の掃除の飾り（INR・ILS・CNY）', () => {
+  for (const [currency, line] of [['CNY', '38元起'], ['CNY', '¥128起'], ['CNY', '35元/斤'], ['INR', 'Rs. 2,500/-'], ['INR', '₹250 /-'], ['INR', '₹99 only'], ['ILS', '₪45++']]) {
+    equal(S.isSpecPriceOnlyLine(line, currency), true, line);
+  }
+  for (const [currency, line, name] of [
+    ['CNY', '宫保鸡丁 38元起', '宫保鸡丁 38'], ['CNY', '草莓 35元/斤', '草莓 35'], ['CNY', '宫保鸡丁 ¥38起', '宫保鸡丁 38'], ['CNY', '一起 14元起步', '一起 14起步'],
+    ['INR', 'Chai Rs 15/-', 'Chai 15'], ['INR', 'Thali ₹220 /-', 'Thali 220'], ['INR', 'Thali ₹220/ -', 'Thali 220'], ['ILS', 'קפה 14 ₪', 'קפה 14'], ['ILS', 'משח 12', 'משח 12'],
+  ]) {
+    equal(S.stripSpecPriceMarks(line, currency), name, line);
+  }
+});
+
 // ── 見本 A（作り物・MYR と PHP の 120 行）─────────────────────────────
 /** 4 つの経路の確かな値。翻訳タブは、門を開けた後と同じく行の全文の確かな値だけ */
 const paths = (text, currency) => {
@@ -260,8 +398,8 @@ test('見本 A：間違いの確かな値は 0（メイン・スマートカメ�
   const all = json('./price-reading-samples-u2.json').rows;
   equal(all.length, 300);
   const wrong = [];
-  const rate = { MYR: { n: 0, cand: 0, sure: 0 }, PHP: { n: 0, cand: 0, sure: 0 } };
-  for (const [currency, text, amounts, kind] of all.filter((r) => UNIT2.includes(r[0]))) {
+  const rate = Object.fromEntries(['MYR', 'PHP', 'INR', 'ILS', 'CNY'].map((c) => [c, { n: 0, cand: 0, sure: 0 }]));
+  for (const [currency, text, amounts, kind] of all) {
     const expected = amounts.map(Number);
     const has = (list, v) => list.some((x) => same(x, v));
     const got = paths(text, currency);
@@ -273,6 +411,10 @@ test('見本 A：間違いの確かな値は 0（メイン・スマートカメ�
     if (expected.every((v) => has(got.main, v))) rate[currency].sure += 1;
   }
   deepEqual(wrong, []);
-  // MYR の出ない 1 行は `50 sen`（単独の小さい単位は読まない）。PHP の確かでない 6 行は、弱い印の `P` が 5・印の無い小数が 1
-  deepEqual(rate, { MYR: { n: 15, cand: 14, sure: 13 }, PHP: { n: 15, cand: 15, sure: 9 } });
+  // MYR の出ない 1 行は `50 sen`（単独の小さい単位は読まない）。PHP の確かでない 6 行は、弱い印の `P` が 5・印の無い小数が 1。
+  // INR の出ない 3 行は `220/-`（印が無い）・`₹1.8 lakh`・`रु`。ILS は `שקל`・`₪80-150` の後ろの側・`אג'`。CNY は `15.9`・`¥199-399`・`1.8万元`
+  deepEqual(rate, {
+    MYR: { n: 15, cand: 14, sure: 13 }, PHP: { n: 15, cand: 15, sure: 9 },
+    INR: { n: 15, cand: 12, sure: 11 }, ILS: { n: 15, cand: 12, sure: 10 }, CNY: { n: 15, cand: 12, sure: 12 },
+  });
 });

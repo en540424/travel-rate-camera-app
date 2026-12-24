@@ -9,7 +9,7 @@ const box = (i) => ({ x: 0.3, y: 0.05 + i * 0.07, width: 0.3, height: 0.04 });
 const track = (text, i) => ({ id: 'l' + i, text, box: box(i), confidence: 1, hits: 5, firstSeenAt: 0, lastSeenAt: 0 });
 
 /** E＝extract-prices・S＝price-reading-spec・L＝live-text-core・U＝price-unit-note */
-export function addedOutputs({ E, S, L, U }, corpus) {
+export function addedOutputs({ E, S, L, U }, corpus, currencies = ADDED) {
   // 門を閉じた通貨（HKD）は核を直接呼ぶ
   const readings = (text, c, options) => (E.ocrPriceReadingEnabled(c) ? E.extractPriceReadings(text, c, options) : S.readSpecPrices(text, c, options));
   const confident = (c, options) => (v) => readings(v, c, options).filter((r) => !r.uncertain).map((r) => r.value);
@@ -28,7 +28,7 @@ export function addedOutputs({ E, S, L, U }, corpus) {
     tab: (text, c) => L.extractTranslationPrices(text, c, confident(c, screen([text], c))),
   };
   const out = {};
-  for (const c of ADDED) {
+  for (const c of currencies) {
     out[c] = {};
     for (const [name, fn] of Object.entries(outputs)) {
       const blocks = [];

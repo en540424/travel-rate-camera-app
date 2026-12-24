@@ -33,7 +33,7 @@ const DECIMAL = ['AUD', 'CAD', 'NZD', 'SGD', 'HKD', 'MXN'];
 const INTEGER = ['IDR', 'VND'];
 const ADDED = [...DECIMAL, ...INTEGER];
 /** 単位 2 で表に入れた通貨（門は閉じている。見本と条件の試験は price-reading-unit2.test.mjs） */
-const UNIT2 = ['MYR', 'PHP'];
+const UNIT2 = ['MYR', 'PHP', 'CNY', 'INR', 'ILS'];
 const OPEN = ADDED.filter((c) => !closed(c));
 const SEVEN = ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY'];
 const YUAN = String.fromCharCode(0x5143);
@@ -341,7 +341,7 @@ test('小数の 6 通貨：`$` の値札は USD と同じ結果（違ってよ�
 // ── 4. 表に無い通貨 ───────────────────────────────────────────────────
 test('仕様の表に無い通貨は空（USD 型の解析に落ちない）', () => {
   const codes = [...C.CURRENCY_CODES.filter((c) => !SEVEN.includes(c) && !ADDED.includes(c) && !UNIT2.includes(c)), 'XXX', 'usd', 'aud', '', 'toString', '__proto__', 'constructor'];
-  equal(C.CURRENCY_CODES.length - SEVEN.length - ADDED.length - UNIT2.length, 16);
+  equal(C.CURRENCY_CODES.length - SEVEN.length - ADDED.length - UNIT2.length, 13);
   for (const code of codes) {
     deepEqual(S.readSpecPrices('$12.50 Rp 25.000 12.50', code), [], code);
     deepEqual(X.extractPriceReadings('$12.50 Rp 25.000 12.50', code), [], code);
