@@ -55,5 +55,5 @@ export function syncShared(root = ROOT, targets = existingTargets(root)) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const plan = syncShared();
-  process.stdout.write(plan.length ? `${plan.length} files\n` : 'no target has expo-target.config.js: nothing copied\n');
+  process.stderr.write(plan.length ? `${plan.length} files\n` : 'no target has expo-target.config.js: nothing copied\n');
 }
