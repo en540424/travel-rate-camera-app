@@ -729,6 +729,7 @@ export const ja = {
   'plan.period.monthly': '月額',
   'plan.value.unlimited': '無制限',
   'plan.value.available': '利用可',
+  'plan.value.unavailable': '利用不可',
   'plan.feature.saves': '保存件数',
   'plan.feature.multiTrip': '複数の旅行を同時に管理',
   'plan.feature.categoryFilter': 'カテゴリー絞り込み',

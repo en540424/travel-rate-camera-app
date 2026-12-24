@@ -29,6 +29,7 @@ import { SettingRow } from '@/components/ui/SettingRow';
 import { ASSIST_GATE_OPEN } from '@/config/assist-gate';
 import { useAllTripNames } from '@/hooks/use-all-trip-names';
 import { useAssistRecords } from '@/hooks/use-assist-records';
+import { Announce } from '@/hooks/use-announce';
 import { useApplyFlow } from '@/hooks/use-apply-flow';
 import { useAssistant } from '@/hooks/use-assistant';
 import { useDiscardGuard } from '@/hooks/use-discard-guard';
@@ -424,7 +425,7 @@ function AssistBody({ tripId, banner, onRetry, entry, onEntry }: BodyProps) {
                 <SecondaryButton title={t('tripCsvExport.retry')} onPress={onRetry} />
               </>
             )}
-            <ThemedText style={pp.h2}>{t('proplus.assist.intro.heading')}</ThemedText>
+            <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.assist.intro.heading')}</ThemedText>
             <SectionCard padding={0}>
               {startUseRows(hub.plus, data, tripId, t, { status: recordStore.status, count: uncategorized, readOnly: recordStore.readOnly }).map((row) => (
                 <View key={row.use}>
@@ -510,6 +511,7 @@ function AssistBody({ tripId, banner, onRetry, entry, onEntry }: BodyProps) {
             <View accessibilityLiveRegion="polite">
               <ThemedText style={pp.h2}>{t('proplus.assist.sending.thinking')}</ThemedText>
               <ThemedText style={pp.muted}>{t('proplus.assist.sending.wait')}</ThemedText>
+              <Announce message={`${t('proplus.assist.sending.thinking')}\n${t('proplus.assist.sending.wait')}`} />
             </View>
             <ThemedText style={pp.muted}>{t('proplus.assist.sending.charge')}</ThemedText>
             <SecondaryButton title={t('proplus.assist.stop')} onPress={assistant.release} />
@@ -521,6 +523,7 @@ function AssistBody({ tripId, banner, onRetry, entry, onEntry }: BodyProps) {
           <>
             <View accessibilityLiveRegion="polite">
               <Notice tone="danger">{failure.text}</Notice>
+              <Announce message={failure.text} />
             </View>
             {failure.charge !== null && <ThemedText style={pp.muted}>{failure.charge}</ThemedText>}
             {assistant.waitingPrevious && <ThemedText style={pp.muted}>{t('proplus.assist.error.busy')}</ThemedText>}
@@ -539,7 +542,7 @@ function AssistBody({ tripId, banner, onRetry, entry, onEntry }: BodyProps) {
             </SectionCard>
             {links.length > 0 && (
               <>
-                <ThemedText style={pp.h2}>{t('proplus.assist.answer.links')}</ThemedText>
+                <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.assist.answer.links')}</ThemedText>
                 <SectionCard><AssistLines lines={links} /></SectionCard>
               </>
             )}
@@ -564,6 +567,8 @@ function AssistBody({ tripId, banner, onRetry, entry, onEntry }: BodyProps) {
         keyboardDismissMode="interactive">
         {saveUnknown && <Notice tone="danger">{t(EDIT_WRITE_NOTICE_KEYS.saveUnknown)}</Notice>}
         {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
+        {/* 置き場は段で替わるので、読むのはここの 1 か所（置き場ごとに読むと、同じ文を読み直す） */}
+        <Announce message={noticeLine} />
         {!askShown && noticeBox}
         {body()}
       </ScrollView>

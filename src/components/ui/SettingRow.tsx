@@ -29,6 +29,7 @@ export function SettingRow({ label, value, badge, icon, onPress, danger, busy = 
     <Pressable
       onPress={onPress}
       disabled={onPress == null || busy}
+      accessibilityRole={onPress != null ? 'button' : undefined}
       accessibilityState={busy ? { busy: true, disabled: true } : expanded === undefined ? undefined : { expanded }}
       style={({ pressed }) => [styles.row, pressed && onPress != null && styles.pressed]}>
       {icon != null && <View style={styles.icon}>{icon}</View>}

@@ -1,6 +1,7 @@
 import { StyleSheet, type StyleProp, type TextStyle } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { useAnnounce } from '@/hooks/use-announce';
 import { type TypedTranslator, useT } from '@/i18n';
 import { color } from '@/theme/tokens';
 import type { NumberInputResult } from '@/utils/decimal-input';
@@ -71,6 +72,7 @@ export function NumberInputError({
 }) {
   const t = useT();
   const message = numberInputErrorMessage(result, t, integerOnly);
+  useAnnounce(message);
   if (message == null) return null;
   return <ThemedText style={[styles.error, style]}>{message}</ThemedText>;
 }

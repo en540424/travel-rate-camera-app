@@ -726,6 +726,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'plan.period.monthly': 'Mensuel',
   'plan.value.unlimited': 'Illimité',
   'plan.value.available': 'Disponible',
+  'plan.value.unavailable': 'Non disponible',
   'plan.feature.saves': 'Enregistrements',
   'plan.feature.multiTrip': 'Gérer plusieurs voyages à la fois',
   'plan.feature.categoryFilter': 'Filtrer par catégorie',

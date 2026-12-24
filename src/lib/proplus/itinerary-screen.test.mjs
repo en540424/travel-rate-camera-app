@@ -374,6 +374,7 @@ const part = (file, extra) => loadExports(readSource(new URL(`../../components/p
   '@/components/ui/PrimaryButton': names('PrimaryButton'),
   '@/components/ui/SecondaryButton': names('SecondaryButton'),
   '@/components/ui/SectionCard': names('SectionCard'),
+  '@/hooks/use-announce': names('Announce'),
   '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' },
   '@/i18n/region-format': { REGION_FORMAT: { clock: '24h' } },
   '@/i18n/weekday-keys': weekday,

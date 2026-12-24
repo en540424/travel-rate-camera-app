@@ -168,6 +168,8 @@ export type ConversationView = {
   usage: string[];
   /** 段の状態（接続中はこの回の残りも） */
   status: string | null;
+  /** 読み上げる段の状態（残り時間を入れない） */
+  statusSpoken: string | null;
   /** 聞いている・訳している・読み上げている */
   activity: string | null;
   /** 聞いている途中の文 */
@@ -238,7 +240,7 @@ function row(e: ConversationEntry, periodEnd: string | null, trial: boolean, t: 
 export function buildConversationView(input: ConversationViewInput, t: TypedTranslator): ConversationView {
   const { state, availability, ready, blocked, quota } = input;
   const view: ConversationView = {
-    intro: null, usage: [], status: null, activity: null, heard: null, notes: [], languages: [], talk: [], doneTalking: null,
+    intro: null, usage: [], status: null, statusSpoken: null, activity: null, heard: null, notes: [], languages: [], talk: [], doneTalking: null,
     stopSpeech: null, start: null, end: null, error: null, endedByUser: false, recovery: null, rows: [],
   };
   const live = isConversationLive(state.link);
@@ -295,6 +297,7 @@ export function buildConversationView(input: ConversationViewInput, t: TypedTran
   view.status = state.sessionRemainingMs !== null && state.link !== 'preparing' && state.link !== 'connecting'
     ? t('aiTranslate.voice.statusRemaining', { phase, remaining: formatDurationMs(state.sessionRemainingMs, t) })
     : t('aiTranslate.voice.status', { phase });
+  view.statusSpoken = t('aiTranslate.voice.status', { phase });
   view.end = { label: t('aiTranslate.voice.stop'), disabled: state.link === 'draining' && state.closing === null };
 
   const turn = state.turn;

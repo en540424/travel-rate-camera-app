@@ -210,7 +210,7 @@ export default function ShoppingMapScreen() {
       />
       {draft ? (
         <SectionCard>
-          <ThemedText style={pp.h2}>{t('proplus.map.draft.title')}</ThemedText>
+          <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.map.draft.title')}</ThemedText>
           <ThemedText style={pp.muted}>{t('proplus.map.draft.body', { lat: coordText(draft.lat), lng: coordText(draft.lng) })}</ThemedText>
           <View style={pp.rowButtons}>
             <SecondaryButton title={t('proplus.map.draft.cancel')} onPress={() => setDraft(null)} style={{ flex: 1 }} />

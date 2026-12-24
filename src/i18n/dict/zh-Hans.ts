@@ -726,6 +726,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'plan.period.monthly': '月付',
   'plan.value.unlimited': '无限制',
   'plan.value.available': '可用',
+  'plan.value.unavailable': '不可用',
   'plan.feature.saves': '保存条数',
   'plan.feature.multiTrip': '同时管理多个旅行',
   'plan.feature.categoryFilter': '按类别筛选',

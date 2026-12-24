@@ -726,6 +726,7 @@ export const th: Record<MessageKey, DictValue> = {
   'plan.period.monthly': 'รายเดือน',
   'plan.value.unlimited': 'ไม่จำกัด',
   'plan.value.available': 'ใช้ได้',
+  'plan.value.unavailable': 'ใช้ไม่ได้',
   'plan.feature.saves': 'จำนวนรายการที่บันทึก',
   'plan.feature.multiTrip': 'จัดการหลายทริปพร้อมกัน',
   'plan.feature.categoryFilter': 'กรองตามหมวดหมู่',

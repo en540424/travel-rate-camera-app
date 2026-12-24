@@ -726,6 +726,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'plan.period.monthly': '月繳',
   'plan.value.unlimited': '無限制',
   'plan.value.available': '可使用',
+  'plan.value.unavailable': '無法使用',
   'plan.feature.saves': '儲存筆數',
   'plan.feature.multiTrip': '同時管理多趟旅行',
   'plan.feature.categoryFilter': '依類別篩選',

@@ -726,6 +726,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'plan.period.monthly': '월간',
   'plan.value.unlimited': '무제한',
   'plan.value.available': '사용 가능',
+  'plan.value.unavailable': '사용 불가',
   'plan.feature.saves': '저장 건수',
   'plan.feature.multiTrip': '여러 여행을 동시에 관리',
   'plan.feature.categoryFilter': '카테고리 필터',

@@ -22,6 +22,7 @@ export function PrimaryButton({ title, onPress, loading = false, disabled = fals
       onPress={onPress}
       disabled={isDisabled}
       accessibilityRole="button"
+      accessibilityLabel={title}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       style={({ pressed }) => [
         styles.base,

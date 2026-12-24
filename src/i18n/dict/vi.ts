@@ -728,6 +728,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'plan.period.monthly': 'Theo tháng',
   'plan.value.unlimited': 'Không giới hạn',
   'plan.value.available': 'Có',
+  'plan.value.unavailable': 'Không có',
   'plan.feature.saves': 'Số bản ghi đã lưu',
   'plan.feature.multiTrip': 'Quản lý nhiều chuyến đi cùng lúc',
   'plan.feature.categoryFilter': 'Lọc theo danh mục',

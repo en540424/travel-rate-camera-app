@@ -228,7 +228,7 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
       {held === null && draft.notices.map((k) => <ThemedText key={k} style={pp.muted}>{t(k)}</ThemedText>)}
       {held === null && draft.text.trim() === '' && choices.length > 1 && (
         <>
-          <ThemedText style={pp.h2}>{t('proplus.mapLink.many')}</ThemedText>
+          <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.mapLink.many')}</ThemedText>
           <View style={pp.chips}>
             {choices.map((c) => (
               <Chip
@@ -246,7 +246,7 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
           <ThemedText>{t(form.link.app === 'google' ? 'proplus.mapLink.found.google' : 'proplus.mapLink.found.apple')}</ThemedText>
           {placeView !== null && placeView.show && (
             <>
-              <ThemedText style={pp.h2}>{t('proplus.mapLink.duplicate.title')}</ThemedText>
+              <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.mapLink.duplicate.title')}</ThemedText>
               {placeView.existing !== null && <ThemedText>{placeView.existing.name}</ThemedText>}
               <View style={pp.chips}>
                 {placeView.existing !== null && (

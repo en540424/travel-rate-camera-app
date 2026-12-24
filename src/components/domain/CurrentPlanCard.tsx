@@ -63,6 +63,8 @@ export function CurrentPlanCard() {
       <Pressable
         onPress={canNavigate ? () => router.push('/pro') : undefined}
         disabled={!canNavigate}
+        // 取得に失敗した時は、カードを 1 つの要素にしない（中の「再試行」に読み上げで届くようにする）
+        accessible={!failed}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
         style={({ pressed }) => [styles.card, pressed && canNavigate && styles.cardPressed]}>

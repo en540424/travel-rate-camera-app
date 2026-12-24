@@ -22,6 +22,7 @@ import { SectionCard } from '@/components/ui/SectionCard';
 import { EXTERNAL_LINKS } from '@/config/external-links';
 import { resolveTtsRate, resolveVoiceSelection } from '@/config/speech-locales';
 import { getLanguageDisplayName } from '@/config/translation-language-names';
+import { Announce } from '@/hooks/use-announce';
 import { useConversationSession } from '@/hooks/use-conversation-session';
 import { useProPlusAccess } from '@/hooks/use-proplus';
 import { useAppLanguage, useT } from '@/i18n';
@@ -299,7 +300,7 @@ export default function AiTranslateScreen() {
 
       {consent === false && offered && (
         <SectionCard>
-          <ThemedText style={pp.h2}>{t('aiTranslate.consent.title')}</ThemedText>
+          <ThemedText style={pp.h2} accessibilityRole="header">{t('aiTranslate.consent.title')}</ThemedText>
           <ThemedText style={pp.muted}>{t('aiTranslate.consent.body', { app: t('app.name') })}</ThemedText>
           <PrimaryButton title={t('aiTranslate.consent.agree')} onPress={agree} disabled={!usable} />
         </SectionCard>
@@ -326,7 +327,7 @@ export default function AiTranslateScreen() {
       </View>
       {aiBlocked && <Notice>{t('aiTranslate.selfUnsupported')}</Notice>}
 
-      <ThemedText style={pp.h2}>{t('aiTranslate.text.heading')}</ThemedText>
+      <ThemedText style={pp.h2} accessibilityRole="header">{t('aiTranslate.text.heading')}</ThemedText>
       <FormInput
         label={t('aiTranslate.text.label', { count: n, max: DEFAULT_TEXT_MAX_CHARS })}
         value={text}
@@ -342,6 +343,7 @@ export default function AiTranslateScreen() {
       {textGate.notice === 'service' && <Notice>{t('aiTranslate.text.serviceUnavailable')}</Notice>}
       <PrimaryButton title={t('aiTranslate.text.translate')} onPress={() => { Keyboard.dismiss(); void translate(); }} loading={busy} disabled={!usable || !textOffered || busy || n === 0 || aiBlocked} />
       {busy && <ThemedText style={pp.muted} accessibilityLiveRegion="polite">{t('aiTranslate.text.translating')}</ThemedText>}
+      {busy && <Announce message={t('aiTranslate.text.translating')} />}
       {result && (
         <SectionCard>
           {/* 結果の見出し：向き（日本語 → 英語 等）。模擬の時は「翻訳ではない」ことを本文と分けて先に出す */}
@@ -352,7 +354,7 @@ export default function AiTranslateScreen() {
             })}
           </ThemedText>
           {gateway.kind === 'mock' && <Notice>{t('aiTranslate.result.mockNote')}</Notice>}
-          <ThemedText style={pp.h2}>{gateway.kind === 'mock' ? t('aiTranslate.result.mockHeading') : t('aiTranslate.result.heading')}</ThemedText>
+          <ThemedText style={pp.h2} accessibilityRole="header">{gateway.kind === 'mock' ? t('aiTranslate.result.mockHeading') : t('aiTranslate.result.heading')}</ThemedText>
           <ThemedText selectable style={{ fontSize: 18, lineHeight: 26 }}>
             {gateway.kind === 'mock' ? speechForResult(result.text, aiResultRequest(result), true).text : result.text}
           </ThemedText>
@@ -367,6 +369,7 @@ export default function AiTranslateScreen() {
           {speaking ? (
             <>
               <ThemedText style={pp.muted} accessibilityLiveRegion="polite">{t('aiTranslate.speech.speaking')}</ThemedText>
+              <Announce message={t('aiTranslate.speech.speaking')} />
               <PrimaryButton title={t('translation.speak.stopLabel')} onPress={() => { void pressSpeech(); }} />
             </>
           ) : (
@@ -383,7 +386,7 @@ export default function AiTranslateScreen() {
         </SectionCard>
       )}
 
-      <ThemedText style={pp.h2}>{t('aiTranslate.voice.heading')}</ThemedText>
+      <ThemedText style={pp.h2} accessibilityRole="header">{t('aiTranslate.voice.heading')}</ThemedText>
       <ConversationPanel
         view={conversationView}
         onStart={startVoice}

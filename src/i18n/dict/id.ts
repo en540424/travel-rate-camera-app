@@ -726,6 +726,7 @@ export const id: Record<MessageKey, DictValue> = {
   'plan.period.monthly': 'Bulanan',
   'plan.value.unlimited': 'Tanpa batas',
   'plan.value.available': 'Tersedia',
+  'plan.value.unavailable': 'Tidak tersedia',
   'plan.feature.saves': 'Catatan tersimpan',
   'plan.feature.multiTrip': 'Kelola beberapa perjalanan sekaligus',
   'plan.feature.categoryFilter': 'Filter per kategori',

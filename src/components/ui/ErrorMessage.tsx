@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
+import { useAnnounce } from '@/hooks/use-announce';
 import { color, radius, spacing, typography } from '@/theme/tokens';
 
 export interface ErrorMessageProps {
@@ -9,6 +10,7 @@ export interface ErrorMessageProps {
 
 /** 入力/作成エラー。アンバー枠の注意ブロック */
 export function ErrorMessage({ message, style }: ErrorMessageProps) {
+  useAnnounce(message);
   return (
     <View style={[styles.container, style]}>
       <Text style={styles.text}>{message}</Text>

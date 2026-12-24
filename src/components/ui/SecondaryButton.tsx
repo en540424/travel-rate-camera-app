@@ -21,6 +21,7 @@ export function SecondaryButton({ title, onPress, loading = false, disabled = fa
       onPress={onPress}
       disabled={isDisabled}
       accessibilityRole="button"
+      accessibilityLabel={title}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       style={({ pressed }) => [
         styles.base,
