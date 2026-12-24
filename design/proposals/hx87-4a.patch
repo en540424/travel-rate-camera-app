@@ -1,0 +1,230 @@
+diff --git a/src/app/proplus/index.tsx b/src/app/proplus/index.tsx
+index 509b9ba..e85e7d6 100644
+--- a/src/app/proplus/index.tsx
++++ b/src/app/proplus/index.tsx
+@@ -22,6 +22,7 @@ import { useProPlusAccess, useProPlusData, useProPlusFeatures, useProPlusSimulat
+ import { usePlanTier } from '@/hooks/use-purchases';
+ import { useT } from '@/i18n';
+ import { countLiveAttachments } from '@/lib/proplus/attachments-screen-core';
++import { homeTripData } from '@/lib/proplus/home-counts-core';
+ import { countLiveListItems } from '@/lib/proplus/lists-screen-core';
+ import { showHomeNoTripGuide } from '@/lib/proplus/no-trip-guide-core';
+ import { countLiveNotes } from '@/lib/proplus/notes-screen-core';
+@@ -38,8 +39,11 @@ export default function ProPlusHome() {
+   const { features, hasPreparing } = useProPlusFeatures();
+   const { data, blockedReason, loadStatus, deleteIncomplete } = useProPlusData();
+   const activeTrip = useTripStore((s) => s.activeTrip);
+-  const places = data.places.filter((p) => p.deletedAt === null).length;
+-  const events = data.events.filter((e) => e.deletedAt === null).length;
++  // 件数は、行を押した先に出る物（使用中の旅行の物）。旅行が無い時は、地図の場所のほかは件数を出さない（H-X87）
++  const inTrip = activeTrip != null;
++  const shown = homeTripData(data, activeTrip?.id ?? null);
++  const places = shown.places.filter((p) => p.deletedAt === null).length;
++  const events = shown.events.filter((e) => e.deletedAt === null).length;
+   return (
+     <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
+       {simulated && <Notice>{t('proplus.home.devNotice')}</Notice>}
+@@ -63,12 +67,12 @@ export default function ProPlusHome() {
+       {/* 保存した件数（今までの行。地図・予定へ直接） */}
+       <SectionCard padding={0}>
+         <SettingRow label={t('proplus.feature.map.title')} value={t('proplus.home.placeCount', { count: places })} onPress={() => router.push('/proplus/map')} />
+-        <SettingRow label={t('proplus.feature.schedule.title')} value={t('proplus.home.eventCount', { count: events })} onPress={() => router.push('/proplus/schedule')} />
+-        <SettingRow label={t('proplus.notes.title')} value={t('proplus.notes.home.count', { count: countLiveNotes(data) })} onPress={() => router.push('/proplus/notes')} />
+-        <SettingRow label={t('proplus.lists.packing.title')} value={t('proplus.lists.home.count', { count: countLiveListItems(data, 'packing') })} onPress={() => router.push({ pathname: '/proplus/lists', params: { kind: 'packing' } })} />
+-        <SettingRow label={t('proplus.lists.shopping.title')} value={t('proplus.lists.home.count', { count: countLiveListItems(data, 'shopping') })} onPress={() => router.push({ pathname: '/proplus/lists', params: { kind: 'shopping' } })} />
+-        <SettingRow label={t('proplus.reminders.title')} value={t('proplus.reminders.home.count', { count: countLiveReminders(data) })} onPress={() => router.push('/proplus/reminders')} />
+-        <SettingRow label={t('proplus.attachments.title')} value={t('proplus.attachments.home.count', { count: countLiveAttachments(data) })} onPress={() => router.push('/proplus/attachments')} />
++        <SettingRow label={t('proplus.feature.schedule.title')} value={inTrip ? t('proplus.home.eventCount', { count: events }) : undefined} onPress={() => router.push('/proplus/schedule')} />
++        <SettingRow label={t('proplus.notes.title')} value={inTrip ? t('proplus.notes.home.count', { count: countLiveNotes(shown) }) : undefined} onPress={() => router.push('/proplus/notes')} />
++        <SettingRow label={t('proplus.lists.packing.title')} value={inTrip ? t('proplus.lists.home.count', { count: countLiveListItems(shown, 'packing') }) : undefined} onPress={() => router.push({ pathname: '/proplus/lists', params: { kind: 'packing' } })} />
++        <SettingRow label={t('proplus.lists.shopping.title')} value={inTrip ? t('proplus.lists.home.count', { count: countLiveListItems(shown, 'shopping') }) : undefined} onPress={() => router.push({ pathname: '/proplus/lists', params: { kind: 'shopping' } })} />
++        <SettingRow label={t('proplus.reminders.title')} value={inTrip ? t('proplus.reminders.home.count', { count: countLiveReminders(shown) }) : undefined} onPress={() => router.push('/proplus/reminders')} />
++        <SettingRow label={t('proplus.attachments.title')} value={inTrip ? t('proplus.attachments.home.count', { count: countLiveAttachments(shown) }) : undefined} onPress={() => router.push('/proplus/attachments')} />
+         <SettingRow label={t('proplus.search.title')} value={t('proplus.search.home.value')} onPress={() => router.push('/proplus/search')} />
+       </SectionCard>
+       {/* 3プランの比較・購入・アップグレード・復元・現在の契約。既存のProの利用者のアップグレードもここから */}
+diff --git a/src/components/proplus-public-build-render.test.mjs b/src/components/proplus-public-build-render.test.mjs
+index 5bcdff9..4dcf500 100644
+--- a/src/components/proplus-public-build-render.test.mjs
++++ b/src/components/proplus-public-build-render.test.mjs
+@@ -104,6 +104,7 @@ function world(build, gateway, old = false, lang = 'ja', extraFlags = {}) {
+     '@/i18n': i18n,
+     '@/lib/proplus/attachments-screen-core': { countLiveAttachments: zero },
+     '@/lib/proplus/lists-screen-core': { countLiveListItems: zero },
++    '@/lib/proplus/home-counts-core': { homeTripData: (d) => ({ ...d, places: d.places ?? [], events: d.events ?? [] }) },
+     '@/lib/proplus/no-trip-guide-core': { showHomeNoTripGuide: () => false },
+     '@/lib/proplus/notes-screen-core': { countLiveNotes: zero },
+     '@/lib/proplus/reminders-screen-core': { countLiveReminders: zero },
+@@ -403,6 +404,12 @@ test(`開発用と検証用の Build：直す前（${BEFORE}）と同じ。違
+       }
+       // T48：開発用・検証用の Build は旅程の読み取りと相談も出すので、プラン画面の地域の注記だけは AI の機能全体の言い方に変わる
+       for (const screen of Object.values(expected)) screen.text = screen.text.replace(t('proplusPlans.features.regionNote'), t('proplusPlans.features.regionNoteAll'));
++      // H-X87：使用中の旅行が無い時、ホームの件数の行は地図の場所のほかは件数を出さない。替わる並びだけを完全一致で当ててから比べる
++      const rows = ['proplus.feature.schedule.title', 'proplus.notes.title', 'proplus.lists.packing.title', 'proplus.lists.shopping.title', 'proplus.reminders.title', 'proplus.attachments.title'];
++      const counts = ['proplus.home.eventCount', 'proplus.notes.home.count', 'proplus.lists.home.count', 'proplus.lists.home.count', 'proplus.reminders.home.count', 'proplus.attachments.home.count'];
++      const counted = `|${rows.map((label, i) => `${t(label)}|${t(counts[i], { count: 0 })}`).join('|')}|`;
++      equal(expected.home.text.split(counted).length, 2, '直す前の版の件数の並び');
++      expected.home.text = expected.home.text.replace(counted, `|${rows.map((label) => t(label)).join('|')}|`);
+       deepEqual(await screens(newWorld), expected, `${build}/${gateway}`);
+       deepEqual(await settings(newWorld), await settings(oldWorld, true), `${build}/${gateway} 設定`);
+     }
+diff --git a/src/lib/proplus/attachments-screen-core.test.mjs b/src/lib/proplus/attachments-screen-core.test.mjs
+index 49fc1e0..8e22296 100644
+--- a/src/lib/proplus/attachments-screen-core.test.mjs
++++ b/src/lib/proplus/attachments-screen-core.test.mjs
+@@ -578,5 +578,5 @@ test('Pro+ のホーム・layout：添付の入口と3つの画面（一覧・
+     assert.ok(layout.includes(`name="${name}"`) && layout.includes(`'${key}'`), name);
+   }
+   const home = fs.readFileSync('src/app/proplus/index.tsx', 'utf8');
+-  assert.ok(home.includes("'proplus.attachments.home.count'") && home.includes('countLiveAttachments(data)') && home.includes("'/proplus/attachments'"));
++  assert.ok(home.includes("'proplus.attachments.home.count'") && home.includes('countLiveAttachments(shown)') && home.includes("'/proplus/attachments'"));
+ });
+diff --git a/src/lib/proplus/lists-screen-view.test.mjs b/src/lib/proplus/lists-screen-view.test.mjs
+index f628d7b..ba32c20 100644
+--- a/src/lib/proplus/lists-screen-view.test.mjs
++++ b/src/lib/proplus/lists-screen-view.test.mjs
+@@ -809,8 +809,8 @@ test('静的：入口（_layout・index）と型：3画面の Stack.Screen・ま
+   const layout = stripComments(read('src/app/proplus/_layout.tsx'));
+   for (const name of ['lists', 'lists-edit', 'lists-copy']) assert.match(layout, new RegExp(`name="${name}"`));
+   const index = stripComments(read('src/app/proplus/index.tsx'));
+-  assert.match(index, /countLiveListItems\(data, 'packing'\)/);
+-  assert.match(index, /countLiveListItems\(data, 'shopping'\)/);
++  assert.match(index, /countLiveListItems\(shown, 'packing'\)/);
++  assert.match(index, /countLiveListItems\(shown, 'shopping'\)/);
+   assert.match(index, /router\.push\(\{ pathname: '\/proplus\/lists', params: \{ kind: 'packing' \} \}\)/);
+   assert.match(index, /router\.push\(\{ pathname: '\/proplus\/lists', params: \{ kind: 'shopping' \} \}\)/);
+   // 既存の画面（場所・予定・地図・予定表）は Chip に新しい props を渡していない
+diff --git a/src/lib/proplus/reminders-screen-view.test.mjs b/src/lib/proplus/reminders-screen-view.test.mjs
+index b8e32a1..0b612c7 100644
+--- a/src/lib/proplus/reminders-screen-view.test.mjs
++++ b/src/lib/proplus/reminders-screen-view.test.mjs
+@@ -1098,9 +1098,9 @@ test('静的：入口（_layout・index）と型：2画面の Stack.Screen・ま
+   assert.match(layout, /title: t\('proplus\.reminders\.title'\)/);
+   assert.match(layout, /title: t\('proplus\.reminders\.edit\.title'\)/);
+   const index = code('src/app/proplus/index.tsx');
+-  assert.match(index, /countLiveReminders\(data\)/);
++  assert.match(index, /countLiveReminders\(shown\)/);
+   assert.match(index, /router\.push\('\/proplus\/reminders'\)/);
+-  assert.match(index, /t\('proplus\.reminders\.home\.count', \{ count: countLiveReminders\(data\) \}\)/);
++  assert.match(index, /t\('proplus\.reminders\.home\.count', \{ count: countLiveReminders\(shown\) \}\)/);
+   // 期待の変更の理由（PP-02 の日ごとの流れ）：予定の画面（schedule.tsx）は、選んだ日のリマインダーを出して押すと一覧へ移る（読むだけ）。登録・編集は足していない
+   for (const f of ['places.tsx', 'place-edit.tsx', 'events.tsx', 'event-edit.tsx']) {
+     const p = `src/app/proplus/${f}`;
+diff --git a/src/lib/proplus/share-inbox.test.mjs b/src/lib/proplus/share-inbox.test.mjs
+index 1aac838..1f18756 100644
+--- a/src/lib/proplus/share-inbox.test.mjs
++++ b/src/lib/proplus/share-inbox.test.mjs
+@@ -1009,7 +1009,7 @@ test('案内の置き場：ホームに 1 つ。予定は書ける時だけで
+     '@/hooks/use-proplus': { useProPlusAccess: () => 'full', useProPlusData: () => ({ data: { places: [], events: [] }, loadStatus: { status: 'ok' } }), useProPlusFeatures: () => ({ features: [] }), useProPlusSimulated: () => false },
+     '@/hooks/use-purchases': { usePlanTier: () => 'proplus' }, '@/i18n': { useT: () => t },
+     '@/lib/proplus/attachments-screen-core': { countLiveAttachments: fn }, '@/lib/proplus/lists-screen-core': { countLiveListItems: fn },
+-    '@/lib/proplus/no-trip-guide-core': { showHomeNoTripGuide: () => false }, '@/lib/proplus/notes-screen-core': { countLiveNotes: fn },
++    '@/lib/proplus/no-trip-guide-core': { showHomeNoTripGuide: () => false }, '@/lib/proplus/notes-screen-core': { countLiveNotes: fn }, '@/lib/proplus/home-counts-core': { homeTripData: (d) => d },
+     '@/lib/proplus/reminders-screen-core': { countLiveReminders: fn }, '@/lib/proplus/proplus-purchase-core': { tierLabel: () => '' },
+     '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: null }) },
+   }).default;
+diff --git a/src/lib/proplus/home-counts-core.ts b/src/lib/proplus/home-counts-core.ts
+new file mode 100644
+index 0000000..83c2350
+--- /dev/null
++++ b/src/lib/proplus/home-counts-core.ts
+@@ -0,0 +1,19 @@
++/**
++ * Pro+ のホームの件数（H-X87）：行を押した先の画面に出る物だけを数える。押した先は使用中の旅行の物を出す（地図は「この旅行」が既定）。
++ * 使用中の旅行が無い時、地図は全部の場所を出すので場所は全部。ほかの行は旅行を選ぶ案内になるので、件数を出さない（呼ぶ側）。
++ * 消した物はここでは除かない（数える関数が除く）。日常の買い物は旅行に属さないので入らない（押した先の最初の表示は旅行の買い物）
++ */
++import type { ProPlusStateV2 } from './proplus-v2-core';
++
++export function homeTripData(data: ProPlusStateV2, activeTripId: number | null): ProPlusStateV2 {
++  const mine = <T extends { tripId: number | null }>(rows: readonly T[]): T[] => (activeTripId === null ? [] : rows.filter((r) => r.tripId === activeTripId));
++  return {
++    ...data,
++    places: activeTripId === null ? data.places : mine(data.places),
++    events: mine(data.events),
++    notes: mine(data.notes),
++    listItems: mine(data.listItems),
++    reminders: mine(data.reminders),
++    attachments: mine(data.attachments),
++  };
++}
+diff --git a/src/lib/proplus/hx87-home-counts.test.mjs b/src/lib/proplus/hx87-home-counts.test.mjs
+new file mode 100644
+index 0000000..b7db832
+--- /dev/null
++++ b/src/lib/proplus/hx87-home-counts.test.mjs
+@@ -0,0 +1,74 @@
++/**
++ * H-X87：Pro+ のホームの件数は、行を押した先に出る物（使用中の旅行の物）。画面は本物のソースで描き、数える関数も本物を使う。
++ */
++import assert from 'node:assert/strict';
++import { register } from 'node:module';
++import { test } from 'node:test';
++
++import { h, host, load, render } from '../../../tools/test-helpers/mini-render.mjs';
++
++globalThis.__DEV__ = false;
++register('./ts-resolve-hook.mjs', import.meta.url);
++const REAL = {};
++for (const spec of ['attachments-screen-core', 'home-counts-core', 'lists-screen-core', 'no-trip-guide-core', 'notes-screen-core', 'reminders-screen-core']) {
++  REAL[`@/lib/proplus/${spec}`] = await import(`./${spec}.ts`);
++}
++const { EMPTY_PROPLUS_STATE_V2 } = await import('./proplus-v2-core.ts');
++const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
++const { createTranslator } = await import('../../i18n/i18n-core.ts');
++const t = createTranslator(DICTIONARIES, 'ja');
++
++const row = (tripId, over = {}) => ({ tripId, deletedAt: null, ...over });
++const many = (tripId, n, over) => Array.from({ length: n }, () => row(tripId, over));
++const items = (tripId, listKind, n) => many(tripId, n, { listKind });
++/** 使用中の旅行 1：場所 1・予定 2・メモ 3・持ち物 4・買い物 5・リマインダー 6・添付 7。ほかの旅行・日常・消した物はその外 */
++const DATA = {
++  ...EMPTY_PROPLUS_STATE_V2,
++  places: [...many(1, 1), ...many(2, 10), ...many(null, 1)],
++  events: [...many(1, 2), ...many(2, 10), row(1, { deletedAt: 'x' })],
++  notes: [...many(1, 3), ...many(2, 10)],
++  listItems: [...items(1, 'packing', 4), ...items(1, 'shopping', 5), ...items(2, 'packing', 10), ...items(null, 'shopping', 10)],
++  reminders: [...many(1, 6), ...many(2, 10)],
++  attachments: [...many(1, 7), ...many(2, 10)],
++};
++
++async function home(activeTrip) {
++  const values = new Map();
++  const names = (...n) => Object.fromEntries(n.map((x) => [x, host(x)]));
++  const Home = load('app/proplus/index.tsx', {
++    ...REAL,
++    'expo-router': { router: { push() {} } }, 'react-native': { ScrollView: host('scroll') },
++    '@/components/domain/DevPlanSection': { useDevPlanNoticeText: () => null },
++    '@/components/proplus/no-trip-guide': names('NoTripGuide'),
++    '@/components/proplus/plan-compare': { PRO_PLUS_FEATURE_ROUTES: {}, ...names('ProPlusFeatureList') },
++    '@/components/proplus/proplus-ui': { ...names('AccessNotice', 'Notice'), pp: {} },
++    '@/components/proplus/share-inbox-notice': names('ShareInboxNotice'),
++    '@/components/themed-text': names('ThemedText'), '@/components/ui/SectionCard': names('SectionCard'),
++    '@/components/ui/SettingRow': { SettingRow: ({ label, value }) => { values.set(label, value); return h('row', null, label); } },
++    '@/config/assist-gate': { canConsult: () => false }, '@/config/feature-flags': { PRO_PLUS_QA: false },
++    '@/hooks/use-proplus': { useProPlusAccess: () => 'full', useProPlusData: () => ({ data: DATA, loadStatus: { status: 'ok' } }), useProPlusFeatures: () => ({ features: [] }), useProPlusSimulated: () => false },
++    '@/hooks/use-purchases': { usePlanTier: () => 'pro_plus' }, '@/i18n': { useT: () => t },
++    '@/lib/proplus/proplus-purchase-core': { tierLabel: () => '' },
++    '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip }) },
++  }).default;
++  const app = await render(h(Home));
++  await app.unmount();
++  return ['feature.map', 'feature.schedule', 'notes', 'lists.packing', 'lists.shopping', 'reminders', 'attachments'].map((k) => values.get(t(`proplus.${k}.title`)));
++}
++const counts = (place, event, note, packing, shopping, reminder, attachment) => [
++  t('proplus.home.placeCount', { count: place }), t('proplus.home.eventCount', { count: event }), t('proplus.notes.home.count', { count: note }),
++  t('proplus.lists.home.count', { count: packing }), t('proplus.lists.home.count', { count: shopping }),
++  t('proplus.reminders.home.count', { count: reminder }), t('proplus.attachments.home.count', { count: attachment }),
++];
++
++test('使用中の旅行がある：その旅行の件数（ほかの旅行・日常の買い物・消した物は数えない）', async () => {
++  assert.deepEqual(await home({ id: 1, name: '旅' }), counts(1, 2, 3, 4, 5, 6, 7));
++});
++
++test('中身の無い旅行は 0 件', async () => {
++  assert.deepEqual(await home({ id: 9, name: '空' }), counts(0, 0, 0, 0, 0, 0, 0));
++});
++
++test('使用中の旅行が無い：地図の場所は全部（地図が全部出す）。ほかの行は件数を出さない', async () => {
++  assert.deepEqual(await home(null), [t('proplus.home.placeCount', { count: 12 }), undefined, undefined, undefined, undefined, undefined, undefined]);
++});
