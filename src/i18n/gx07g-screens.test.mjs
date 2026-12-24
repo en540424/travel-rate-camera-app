@@ -111,8 +111,8 @@ test('データ管理：画面の ja は従来の文と1文字も違わない（
   for (const n of [0, 1, 7, 500]) equal(ja('dataManagement.export.count', { count: n }), `${n}件`);
   equal(en('dataManagement.export.count', { count: 1 }), '1 record');
   equal(en('dataManagement.export.count', { count: 2 }), '2 records');
-  equal(ja('dataManagement.note.backup.body'), '現在、データはこの端末内に保存されています。\nアプリを削除すると、保存した旅行・履歴・写真は失われる場合があります。\n機種変更やバックアップ機能は今後の検討項目です。');
-  equal(ja('dataManagement.note.local.body'), '記録・写真はすべてこの端末内にのみ保存されます。クラウドには送信されません。');
+  equal(ja('dataManagement.note.backup.body'), 'データはこの端末の中に保存しています。\nアプリを削除すると、保存した旅行・履歴・写真は失われる場合があります。\nこのアプリには、データをバックアップする機能や、機種変更の時にデータを移す機能はまだありません。');
+  equal(ja('dataManagement.note.local.body'), '記録と写真は、この端末の中に保存します。開発元のサーバーへは送りません。端末のバックアップ（iCloudなど）を使っている場合は、その中に入ることがあります。');
   equal(ja('dataManagement.alert.noRecords.title'), '書き出せる記録がありません');
   equal(ja('dataManagement.alert.noRecords.body'), 'この旅行にはまだ保存された記録がありません。記録を保存してからお試しください。');
   equal(ja('dataManagement.alert.partial.title'), 'すべての記録は書き出せません');
@@ -196,10 +196,45 @@ test('ヘルプ：6ステップと5つの質問のキーが並び、ja は従来
   }
   equal(ja('help.faq.status.a'), '「候補」は買うか迷っているもの、「購入済み」は買ったものです。残り予算は購入済みの合計だけを差し引いて表示します（候補は差し引きません）。');
   equal(ja('help.faq.rate.a'), '旅行ごとに手入力したレートで換算します。レートを変えても、保存済みの記録は保存時のレートを維持します。');
-  equal(ja('help.faq.data.a'), '旅行・記録・写真は、この端末内にのみ保存されます。値札の文字認識や翻訳も端末上で処理します。独自のサーバーやクラウドへ記録を送信することはありません。');
-  equal(ja('help.faq.network.a'), 'Proの購入・復元時はApp Storeと、課金管理サービス（RevenueCat）が購入情報を処理します。翻訳ページの音声入力はAppleの音声認識を使い、端末内で処理できない場合はAppleのサーバーで処理されることがあります。詳しくはプライバシーポリシーをご覧ください。');
+  equal(ja('help.faq.data.a'), '旅行・記録・写真は、この端末の中に保存します。開発元のサーバーへは送りません。端末のバックアップ（iCloudなど）を使っている場合は、その中に入ることがあります。値札の文字認識や翻訳も端末上で処理します。');
+  equal(ja('help.faq.network.a'), 'あります。主に次の時です。\n・契約の確認：アプリを開いた時などに、契約の状態と価格を、App Storeと課金管理サービス（RevenueCat）に確認することがあります。無料版でも行います。\n・購入と復元：操作した時に、App StoreとRevenueCatが購入情報を処理します。\n・音声入力：翻訳ページではAppleの音声認識を使います。端末内で処理できない場合は、話した声がAppleのサーバーで処理されることがあります。\n・翻訳の言語データ：端末に無い時に、Appleから取り寄せます。\n・CSVの書き出し：共有先に選んだアプリや相手へ渡します。\n・プライバシーポリシー・利用規約・お問い合わせなどのページ：開いた時に、公式サイトやAppleのページにつながります。\n詳しくはプライバシーポリシーをご覧ください。');
   // 英語の本文に数の補間が残っている（無料版の上限が変わっても文が合う）
   ok(en('help.faq.plans.a', { saves: 10, trips: 1 }).includes('up to 10 records'));
+});
+
+// ─── 保存の場所と通信の文は、実際の動きに合わせる（2026-12-24 Human の決定）────────────
+
+test('保存と通信の 4 つの文：どの言語も「この端末だけ」と言い切らず、バックアップ（iCloud）と、契約の確認が購入の時だけでない事を書く', () => {
+  const ONLY = {
+    ja: /のみ|だけ|すべて/, en: /\bonly\b|\bnothing\b|\bnever\b/i, ko: /만 저장|모두/, 'zh-Hant': /只|僅|所有/, 'zh-Hans': /只|仅|都只/, th: /เท่านั้น|ทั้งหมด/,
+    es: /\bsolo\b|\bnunca\b|\bnada\b/i, fr: /uniquement|seulement|jamais|\brien\b/i, de: /\bnur\b|\bnichts\b/i, pt: /somente|apenas|\bnunca\b|\bnada\b/i,
+    id: /\bhanya\b/i, vi: /(?<!\p{L})chỉ(?!\p{L})|toàn bộ/iu, it: /\bsolo\b|\bmai\b/i,
+  };
+  deepEqual(Object.keys(ONLY).sort(), Object.keys(DICTIONARIES).sort());
+  for (const lang of Object.keys(ONLY)) {
+    const text = (key) => translate(DICTIONARIES, lang, key);
+    for (const key of ['dataManagement.note.local.body', 'help.faq.data.a']) {
+      ok(!ONLY[lang].test(text(key)), `${lang} ${key}：言い切り`);
+      ok(text(key).includes('iCloud'), `${lang} ${key}：バックアップ`);
+    }
+    equal(text('dataManagement.note.backup.body').split('\n').length, 3, lang);
+    const lines = text('help.faq.network.a').split('\n');
+    equal(lines.length, 8, lang);
+    ok(lines.slice(1, 7).every((l) => l.startsWith(lang === 'ja' ? '・' : '• ')), lang);
+    ok(lines[1].includes('RevenueCat') && lines[1].includes('App Store'), lang);
+  }
+});
+
+test('保存と通信の 4 つの文の根拠：公開の設定では、AI と為替の中継・Pro+ が閉じている（開けたら、4 つの文も 13 言語で直す）', () => {
+  ok(/^export const AI_GATEWAY_URL: string \| null = null;$/m.test(src('../config/ai-gateway.ts').replaceAll('\r', '')), 'AI の中継：「開発元のサーバーへは送りません」が合わなくなる');
+  ok(/^export const FX_RELAY_URL = '';$/m.test(src('../config/fx.ts').replaceAll('\r', '')), '為替の中継：「外部と通信する機能」に足す');
+  ok(/^export const SHOW_PRO_PLUS = false;$/m.test(src('../config/feature-flags.ts').replaceAll('\r', '')), 'Pro+：地図・カレンダー・AI の通信を「外部と通信する機能」に足す');
+  // 契約の確認は、起動した時と画面へ戻った時に、プランを見ずに行う
+  const purchases = src('../hooks/use-purchases.ts').replaceAll('\r', '');
+  const init = purchases.slice(purchases.indexOf('export function usePurchasesInit()'), purchases.indexOf('export function usePurchases()'));
+  equal(init.split('fetchCustomerInfo()').length - 1, 2);
+  ok(init.includes("AppState.addEventListener('change'"));
+  ok(!/planTier|isPro/.test(init), 'プランを見て止めるなら、「無料版でも行います」を直す');
 });
 
 test('アプリについて：ja は従来の表示で、外部ページを開けない時の文は既存のキーを使う', () => {

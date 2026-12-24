@@ -54,9 +54,9 @@ const GLOSSARY = [
   { ja: '保存', en: ['sav'], ko: ['저장'], 'zh-Hant': ['儲存'],
     except: { en: {
       'home.photo.newCandidate.keep': '「今の保存写真を使う」＝Keep the current photo（写真を残す動作）',
-      'dataManagement.note.local.body': '「端末内にのみ保存」＝stored only on this device（置き場所の話は store）',
+      'dataManagement.note.local.body': '「この端末の中に保存」＝stored on this device（置き場所の話は store）',
       'help.faq.data.q': '同上（どこに保存されますか＝Where is my data stored?）',
-      'help.faq.data.a': '同上（stored only on this device）',
+      'help.faq.data.a': '同上（stored on this device）',
       'aiTranslate.consent.body': '「サーバーに保存しません」＝is not stored on the server（置き場所の話は store）',
     } } },
   { ja: '値札', en: ['price tag'], ko: ['가격표'], 'zh-Hant': ['價格標籤'] },

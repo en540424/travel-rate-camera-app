@@ -83,9 +83,9 @@ export default {
       'currentPlan.free.body': '「保存{saves}件」＝até {saves} registros（同上。gx17-agreement が守る文なので書き換えない）',
       'saveLimit.title': '「保存上限」＝limite de registros（同上）',
       'proplus.result.success.body': '「保存件数の無制限」＝registros ilimitados（同上）',
-      'dataManagement.note.local.body': '「端末内にのみ保存」＝ficam armazenados somente neste aparelho（置き場所の話は armazenar）',
+      'dataManagement.note.local.body': '「この端末の中に保存」＝ficam armazenados neste aparelho（置き場所の話は armazenar）',
       'help.faq.data.q': '同上（どこに保存されますか＝Onde meus dados são armazenados?）',
-      'help.faq.data.a': '同上（ficam armazenados somente neste aparelho）',
+      'help.faq.data.a': '同上（ficam armazenados neste aparelho）',
       'aiTranslate.consent.body': '「サーバーに保存しません」＝não guarda（置き場所の話は guardar。同意の文なので書き換えない）',
     },
     '未分類': {
