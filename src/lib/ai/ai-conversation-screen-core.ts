@@ -163,6 +163,11 @@ export function describeConversationEnd(state: ConversationState, periodEnd: str
   return { message: t(END_REASON_KEYS[end.reason]), recovery: REASON_RECOVERY[end.reason] ?? 'none' };
 }
 
+/** 通信の失敗で終わったか（接続できなかった・つなぎ直せなかった）。地域の断りと区別できない終わり方 */
+export function isConnectionLoss(end: ConversationState['end']): boolean {
+  return end !== null && (end.code === 'offline' || end.issue === 'cannot_connect');
+}
+
 export type ConversationRow = { id: string; pair: string; text: string; translation: string | null; status: string | null; speech: string | null };
 
 export type ConversationView = {
@@ -214,6 +219,10 @@ export type ConversationViewInput = {
   quota: AiQuota;
   /** 見本の認識を使っている */
   devSample: boolean;
+  /** この回の終わりの後の照会で、今いる所が地域の外と分かった */
+  regionRefused?: boolean;
+  /** この回の後で、地域が使えるに戻った */
+  regionBack?: boolean;
 };
 
 const PHASE_KEYS: Record<Exclude<ConversationLink, 'idle' | 'ended'>, MessageKey> = {
@@ -290,7 +299,11 @@ export function buildConversationView(input: ConversationViewInput, t: TypedTran
       label: t('aiTranslate.voice.start'),
       disabled: !input.usable || !input.offered || blocked || input.consent !== true || availability === null || none,
     };
-    const ended = describeConversationEnd(state, periodEnd, t, quota.trial);
+    // 通信の失敗に見えた終わりが地域の断りだった時は地域の文（回数に触れない）。使える地域へ戻った後は、地域で使えないという文を残さない
+    const refused = input.regionRefused === true && isConnectionLoss(state.end);
+    const ended = input.regionBack === true && (refused || state.end?.code === 'region_unavailable') ? null
+      : refused ? { message: t('aiTranslate.text.regionUnavailable'), recovery: 'use_device_translation' as const }
+        : describeConversationEnd(state, periodEnd, t, quota.trial);
     view.error = ended?.message ?? null;
     view.endedByUser = state.end?.reason === 'stopped' || state.end?.reason === 'left';
     if (ended) view.recovery = recoveryButton(ended.recovery, t);

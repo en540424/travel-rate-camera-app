@@ -16,7 +16,7 @@ import type { PurchasesPackage } from 'react-native-purchases';
 import { ThemedText } from '@/components/themed-text';
 import { ErrorMessage, GhostButton, PrimaryButton } from '@/components/ui';
 import { EXTERNAL_LINKS } from '@/config/external-links';
-import { PRO_PLUS_QA } from '@/config/feature-flags';
+import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_AI_ASSISTANT, SHOW_ITINERARY_IMPORT } from '@/config/feature-flags';
 import { DevPlanNotice } from '@/components/domain/DevPlanSection';
 import { PlanComparisonTable, ProPlusFeatureList } from '@/components/proplus/plan-compare';
 import { useProPlusFeatures, useProPlusSimulated } from '@/hooks/use-proplus';
@@ -55,6 +55,9 @@ export default function ProPlusPlansScreen() {
   const { features, comparison, hasAi, hasVoice, hasPreparing } = useProPlusFeatures();
   // 出していない機能は説明の文にも書かない（H-R2）。利用枠の残りは AI翻訳の画面が出す
   const featuresNote = hasPreparing ? t('proplusPlans.features.note') : hasAi ? t('proplusPlans.features.quotaNote') : null;
+  // 旅程の読み取り・相談を出す Build では、地域の注記を AI の機能全体の言い方にする（開発・検証用の Build の出し方は各 hook と同じ）
+  const showsAiBeyondTranslation = SHOW_ITINERARY_IMPORT || SHOW_AI_ASSISTANT || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA;
+  const regionNote = showsAiBeyondTranslation ? t('proplusPlans.features.regionNoteAll') : hasAi ? t('proplusPlans.features.regionNote') : null;
   const offering = useProPlusOffering();
   const { isPurchasing, isRestoring, purchase, restore } = usePurchases();
   const planTier = usePlanTier();
@@ -176,7 +179,7 @@ export default function ProPlusPlansScreen() {
         <ThemedText style={styles.sectionLabel}>{t('proplusPlans.section.features')}</ThemedText>
         <ProPlusFeatureList features={features} />
         {featuresNote != null && <ThemedText style={styles.note}>{featuresNote}</ThemedText>}
-        {hasAi && <ThemedText style={styles.note}>{t('proplusPlans.features.regionNote')}</ThemedText>}
+        {regionNote != null && <ThemedText style={styles.note}>{regionNote}</ThemedText>}
 
         {/* 月額・年額（StoreKit の価格） */}
         <View style={styles.toggle}>
