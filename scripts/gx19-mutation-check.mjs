@@ -190,12 +190,12 @@ const MUTANTS = [
   { id: "GX19-U2-47 INR 記号の印", file: STRICT, find: "    symbol: /^(?:\\u20b9|\\u20a8|rs\\.?|rupees?)$/,", replace: "    symbol: /(?!)/," },
   { id: "GX19-U2-48 INR 確かな数の形", file: STRICT, find: "    token: /^(?:(?:0|[1-9]\\d{0,5})(?:\\.\\d{1,2})?|[1-9]\\d{0,2}(?:,\\d{3})+(?:\\.\\d{2})?|[1-9]\\d?(?:,\\d{2})+,\\d{3}(?:\\.\\d{2})?)$/,", replace: "    token: /^\\d+$/," },
   { id: "GX19-U2-49 INR 倍の語", file: STRICT, find: "    scale: /^[^\\S\\r\\n]*(?:lakhs?|lacs?|lkh|crores?|crs?\\.?|hazar|arab|mn|thousand|l(?=[^\\S\\r\\n]*(?:$|[*+]|onwards)))(?![A-Za-z])/i,", replace: "    scale: /(?!)/," },
-  { id: "GX19-U2-50 INR 小さい単位", file: STRICT, find: "    minor: /(?:^|\\d)[^\\S\\r\\n]*paise?(?![A-Za-z])/i,", replace: "    minor: /(?!)/," },
+  { id: "GX19-U2-50 INR 小さい単位", file: STRICT, find: "minor: /(?:^|\\d)[^\\S\\r\\n]*pais[ea]?(?![A-Za-z])/i,", replace: "minor: /(?!)/," },
   { id: "GX19-U2-51 INR 単位の見出し", file: STRICT, find: "    note: /(?:^|[^A-Za-z])(?:in|\\u20b9|rs\\.?|inr)[^\\S\\r\\n]*\\(?[^\\S\\r\\n]*(?:lakhs?|lacs?|crores?|cr\\.?|thousands?|['\\u2019\\u2018][^\\S\\r\\n]?000)(?![A-Za-z])/i,", replace: "    note: /(?!)/," },
   { id: "GX19-U2-52 ILS 明示の印", file: STRICT, find: "    explicit: /^(?:\\u20aa|ils|nis|\\u05e9[\"\\u05f4]?\\u05d7)$/,", replace: "    explicit: /(?!)/," },
   { id: "GX19-U2-53 ILS 記号の印", file: STRICT, find: "    symbol: /^(?:\\u20aa|\\u05e9[\"\\u05f4]?\\u05d7)$/,", replace: "    symbol: /(?!)/," },
   { id: "GX19-U2-54 ILS 確かな数の形", file: STRICT, find: "    symbol: /^(?:\\u20aa|\\u05e9[\"\\u05f4]?\\u05d7)$/,\n    token: SHORT_OR_GROUPED,", replace: "    symbol: /^(?:\\u20aa|\\u05e9[\"\\u05f4]?\\u05d7)$/,\n    token: /^\\d+$/," },
-  { id: "GX19-U2-55 ILS 倍の語", file: STRICT, find: "    scale: /^[^\\S\\r\\n]*(?:\\u05d0\\u05dc\\u05e3|\\u05d0\\u05dc\\u05e4\\u05d9|\\u05de\\u05d9\\u05dc\\u05d9\\u05d5\\u05df|\\u05de\\u05d9\\u05dc\\u05d9\\u05d0\\u05e8\\u05d3)/,", replace: "    scale: /(?!)/," },
+  { id: "GX19-U2-55 ILS 倍の語", file: STRICT, find: "scale: new RegExp(`^[^\\\\S\\\\r\\\\n]*(?:${SHEKEL_SCALE})`),", replace: "scale: /(?!)/," },
   { id: "GX19-U2-56 ILS 小さい単位", file: STRICT, find: "    minor: /(?:^|\\d)[^\\S\\r\\n]*(?:agorot(?![A-Za-z])|\\u05d0\\u05d2\\u05d5\\u05e8\\u05d5\\u05ea)/i,", replace: "    minor: /(?!)/," },
   { id: "GX19-U2-57 ILS 単位の見出し", file: STRICT, find: "    note: /\\u05d0\\u05dc\\u05e4\\u05d9[^\\S\\r\\n]*(?:\\u20aa|\\u05e9[\"\\u05f4]?\\u05d7)|(?:NIS|ILS|\\u20aa)[^\\S\\r\\n]*(?:in[^\\S\\r\\n]+)?(?:thousands?|millions?)(?![A-Za-z])|(?:^|[^A-Za-z])in[^\\S\\r\\n]+(?:NIS[^\\S\\r\\n]+|ILS[^\\S\\r\\n]+|\\u20aa[^\\S\\r\\n]*)?(?:thousands?|millions?)(?![A-Za-z])/i,", replace: "    note: /(?!)/," },
   { id: "GX19-U2-58 CNY 明示の印", file: STRICT, find: "    explicit: /^(?:cn\\u00a5|rmb|cny|\\u4eba\\u6c11\\u5e01|\\u5757\\u94b1)$/,", replace: "    explicit: /(?!)/," },
@@ -239,6 +239,7 @@ const MUTANTS = [
   { id: "GX19-U2-96 ILS 掃除の境目のヘブライ文字", file: SPEC, find: "const letters = currency === 'ILS' ? `${LAT}\\\\u05d0-\\\\u05ea` : LAT;", replace: "const letters = LAT;" },
   { id: "GX19-U2-97 元の後ろの数字の条件を見ない", file: SPEC, find: " || (hasSuffix && strict?.minorTouching?.test(line.slice(pos)))) continue;", replace: ") continue;" },
   { id: "GX19-U2-98 ILS .90 だけの行", file: STRICT, find: "    centsLine: /^\\s*\\.?\\d{2}\\s*$/,\n    oneWay: {", replace: "    oneWay: {" },
+  { id: "GX19-U2-99 ILS 額の左の倍の語", file: SPEC, find: "if (strict?.scaleBefore?.test(beforePrefix)) continue;", replace: "" },
 ];
 
 runMutations({ root: ROOT, tests: TESTS, mutants: MUTANTS });

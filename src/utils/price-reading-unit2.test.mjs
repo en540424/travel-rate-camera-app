@@ -262,7 +262,7 @@ test('INR：倍の語・小さい単位・単位の見出し', () => {
   for (const word of ['lakh', 'lakhs', 'lac', 'lacs', 'lkh', 'cr', 'crs', 'Cr.', 'crore', 'crores', 'hazar', 'arab', 'Mn', 'thousand', 'L', 'L*', 'L+', 'L onwards']) {
     for (const text of [`₹1.8 ${word}`, `Rs 2 ${word}`]) deepEqual(read(text, 'INR'), [], text);
   }
-  for (const text of ['₹5 and 50 paise', '₹5 50 paise', '50 paise']) deepEqual(read(text, 'INR'), [], text);
+  for (const text of ['₹5 and 50 paise', '₹5 50 paise', '₹5 50 paisa', '50 paise', '50 paisa']) deepEqual(read(text, 'INR'), [], text);
   // 読めない字の倍の語と読み崩れは、右が閉じていないので確かにしない
   for (const text of ['₹1.5 लाख', '₹2 Iakh']) deepEqual(sure(text, 'INR'), [], text);
   for (const heading of ['₹ in lakhs', 'Rs. in Crores', 'in thousands']) deepEqual(sure(`${heading}\n₹25`, 'INR'), [], heading);
@@ -306,6 +306,19 @@ test('ILS：両側の印・並びの向き・右の品名', () => {
   // 記号の印：量の単位が続く数は候補に残る・外貨のラベルの並ぶ行でも自分の数の物
   rows('ILS', [['₪35 kg', ['35.00?']], ['₪37 / USD 10 / EUR 9', ['37.00']]]);
   for (const heading of ['אלפי ₪', 'NIS thousands', 'ILS in millions', 'in thousands']) deepEqual(sure(`${heading}\n₪45`, 'ILS'), [], heading);
+});
+
+test('ILS：倍の語は額の左に在っても右に在っても、候補にも出さない', () => {
+  for (const word of ['אלף', 'אלפים', 'אלפי', 'מיליון', 'מיליארד']) {
+    for (const text of [`${word} 2 ₪`, `${word} 2₪`, `${word} ₪2`, `${word} ₪ 2.50`, `קפה ${word} 3 ₪`, `2 ${word} ₪`, `₪2 ${word}`]) {
+      deepEqual(read(text, 'ILS'), [], text);
+    }
+    // 別の語の一部・間に数字や別の額が在る時は当てない
+    deepEqual(read(`ה${word} 2 ₪`, 'ILS'), ['2.00'], word);
+    ok(read(`${word} 5 ₪2`, 'ILS').includes('2.00?') || read(`${word} 5 ₪2`, 'ILS').includes('2.00'), word);
+    // `אלפי ₪` は単位の見出しでもあるので、候補に残ればよい
+    ok(read(`${word} ₪5 קפה ₪2`, 'ILS').some((v) => v.startsWith('2.00')), word);
+  }
 });
 
 // ── CNY（§13-2・§13-3）─────────────────────────────────────────

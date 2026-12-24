@@ -1039,6 +1039,8 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
     if (strict?.minor.test(line.slice(pos)) || (hasSuffix && strict?.minorTouching?.test(line.slice(pos)))) continue;
     // 他の通貨の印が直前に付いた数は候補にしない。後ろに自分の明示の印がある時は確かでないまま残す
     const beforePrefix = ownPrefix ? line.slice(0, at) : line.slice(0, start);
+    // 右から左の値札：額の左の倍の語も、右に在る時と同じ扱い
+    if (strict?.scaleBefore?.test(beforePrefix)) continue;
     let disputed = false;
     if (!ownSide && (!ownPrefix || prefixText === '$') && foreignMarkerBefore(m, beforePrefix, ownPrefix)) {
       if (!hasSuffix || suffixText === '$' || suffixText === YUAN || suffixText === 'pesos' || strict?.shared?.test(suffixText)) continue;

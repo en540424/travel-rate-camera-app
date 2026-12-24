@@ -53,6 +53,8 @@ export type Strict = {
   centsLine?: RegExp;
   /** 印と数の並びで向きを決める（右から左の値札）。組 1＝語か記号・組 2＝数。`mark` は組 1 のうち印 */
   oneWay?: { token: RegExp; mark: RegExp };
+  /** 右から左の値札：額の左に在る倍の語（`scale` と同じ語の表から作る） */
+  scaleBefore?: RegExp;
   /** 後ろの印に接していれば、足し算の形（`12块8`・`3元半`）：前の数は候補にも出さない */
   minorTouching?: RegExp;
   /** 数の後ろに来てよい物（共通の形のほか） */
@@ -93,6 +95,9 @@ const ILS_OWN = own({ before: `\\u20aa|ILS|NIS|${SHEKEL}`, behind: `\\u20aa|ILS|
 const CNY_WORDS = /\u8d77|\u6574|\u6bcf|\u5957\u9910|\u94b1|\u4eba\u6c11\u5e01|\u4e00[\u4efd\u4f4d\u4e2a\u53ea\u676f\u7897\u65a4\u76d2\u4ef6\u5f20\u74f6\u4e32\u5957\u4eba\u6b21\u5929\u665a\u95f4]|[\u4e00-\u9fff]{0,3}[\u4ef7\u50f9]/.source;
 /** 人民元でないほかの通貨のコード（大文字だけ。`TRY` は英語の語なので数に接する時だけ） */
 const NOT_CNY_CODES = /(?:^|[^A-Za-z])(?:(?:AED|ARS|AUD|BND|BRL|CAD|CHF|CLP|COP|CUP|CZK|DKK|DOP|EGP|EUR|FJD|GBP|HKD|HUF|IDR|ILS|INR|JPY|KHR|KRW|LAK|LKR|MOP|MUR|MVR|MXN|MYR|NOK|NPR|NTD|NZD|PHP|PKR|PLN|RUB|SAR|SCR|SEK|SGD|THB|TWD|USD|UYU|VND|ZAR)(?![A-Za-z])|TRY(?=[^\S\r\n]?\d))|\d[^\S\r\n]?TRY(?![A-Za-z])/;
+
+// 倍の語：`אלף`・`אלפים`・`אלפי`・`מיליון`・`מיליארד`
+const SHEKEL_SCALE = /\u05d0\u05dc\u05e3|\u05d0\u05dc\u05e4\u05d9\u05dd|\u05d0\u05dc\u05e4\u05d9|\u05de\u05d9\u05dc\u05d9\u05d5\u05df|\u05de\u05d9\u05dc\u05d9\u05d0\u05e8\u05d3/.source;
 
 export const STRICT: Readonly<Record<string, Strict>> = {
   CNY: {
@@ -184,7 +189,7 @@ export const STRICT: Readonly<Record<string, Strict>> = {
     // `1,25`・`12,50 000` は `1,25,000` の一部
     noValue: /,\d{2}$/,
     scale: /^[^\S\r\n]*(?:lakhs?|lacs?|lkh|crores?|crs?\.?|hazar|arab|mn|thousand|l(?=[^\S\r\n]*(?:$|[*+]|onwards)))(?![A-Za-z])/i,
-    minor: /(?:^|\d)[^\S\r\n]*paise?(?![A-Za-z])/i,
+    minor: /(?:^|\d)[^\S\r\n]*pais[ea]?(?![A-Za-z])/i,
     note: /(?:^|[^A-Za-z])(?:in|\u20b9|rs\.?|inr)[^\S\r\n]*\(?[^\S\r\n]*(?:lakhs?|lacs?|crores?|cr\.?|thousands?|['\u2019\u2018][^\S\r\n]?000)(?![A-Za-z])/i,
     // ルピーを使うほかの国。地名だけは画面全体の証拠にしない
     rival: [
@@ -208,8 +213,9 @@ export const STRICT: Readonly<Record<string, Strict>> = {
     weakNeedsTwoDigits: false,
     symbol: /^(?:\u20aa|\u05e9["\u05f4]?\u05d7)$/,
     token: SHORT_OR_GROUPED,
-    // `אלף`・`אלפים`・`אלפי`・`מיליון`・`מיליארד`
-    scale: /^[^\S\r\n]*(?:\u05d0\u05dc\u05e3|\u05d0\u05dc\u05e4\u05d9|\u05de\u05d9\u05dc\u05d9\u05d5\u05df|\u05de\u05d9\u05dc\u05d9\u05d0\u05e8\u05d3)/,
+    scale: new RegExp(`^[^\\S\\r\\n]*(?:${SHEKEL_SCALE})`),
+    // 別の語の一部・間に数字や別の額が在る時は当てない
+    scaleBefore: new RegExp(`(?:^|[^\\u05d0-\\u05ea])(?:${SHEKEL_SCALE})[^\\S\\r\\n]*$`),
     // `agorot`・`אגורות`
     minor: /(?:^|\d)[^\S\r\n]*(?:agorot(?![A-Za-z])|\u05d0\u05d2\u05d5\u05e8\u05d5\u05ea)/i,
     note: /\u05d0\u05dc\u05e4\u05d9[^\S\r\n]*(?:\u20aa|\u05e9["\u05f4]?\u05d7)|(?:NIS|ILS|\u20aa)[^\S\r\n]*(?:in[^\S\r\n]+)?(?:thousands?|millions?)(?![A-Za-z])|(?:^|[^A-Za-z])in[^\S\r\n]+(?:NIS[^\S\r\n]+|ILS[^\S\r\n]+|\u20aa[^\S\r\n]*)?(?:thousands?|millions?)(?![A-Za-z])/i,
