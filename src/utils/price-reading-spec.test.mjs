@@ -13,8 +13,17 @@ import { test } from 'node:test';
 
 globalThis.__DEV__ = false;
 register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
-const X = await import('./extract-prices.ts');
+const E = await import('./extract-prices.ts');
 const S = await import('./price-reading-spec.ts');
+// HKD は門を閉じている（設計 §9）。表の規則と見本は、門を通さず核を直接呼んで確かめる
+const closed = (currency) => currency === 'HKD';
+const readings = (text, currency, options) => (closed(currency) ? S.readSpecPrices(text, currency, options) : E.extractPriceReadings(text, currency, options));
+const X = {
+  ...E,
+  extractPriceReadings: readings,
+  extractPriceCandidates: (text, currency) => readings(text, currency).map((r) => r.value),
+  extractConfidentPriceCandidates: (text, currency, options) => readings(text, currency, options).filter((r) => !r.uncertain).map((r) => r.value),
+};
 const C = await import('../constants/currencies.ts');
 const L = await import('../lib/live-text-core.ts');
 const P = await import('../lib/translation-plan-core.ts');
@@ -23,6 +32,7 @@ const U = await import('./price-unit-note.ts');
 const DECIMAL = ['AUD', 'CAD', 'NZD', 'SGD', 'HKD', 'MXN'];
 const INTEGER = ['IDR', 'VND'];
 const ADDED = [...DECIMAL, ...INTEGER];
+const OPEN = ADDED.filter((c) => !closed(c));
 const SEVEN = ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY'];
 const YUAN = String.fromCharCode(0x5143);
 
@@ -349,7 +359,8 @@ test('メモの候補：追加通貨では値札だけの行を外す。品名�
   for (const [currency, lines] of Object.entries(rows)) {
     for (const line of lines) {
       equal(S.isSpecPriceOnlyLine(line, currency), true, `${currency} ${line}`);
-      deepEqual(X.extractMemoLines(`${line}\nNasi Goreng`, currency), ['Nasi Goreng'], `${currency} ${line}`);
+      // HKD は閉じているので、メモの行は外さない
+      if (!closed(currency)) deepEqual(X.extractMemoLines(`${line}\nNasi Goreng`, currency), ['Nasi Goreng'], `${currency} ${line}`);
     }
   }
   for (const [currency, line] of [['IDR', 'Kopi 25K'], ['IDR', 'Susu 25kg'], ['VND', 'Phở 25.000₫'], ['HKD', 'Tea HK$ 12']]) {
@@ -395,7 +406,8 @@ test('静的：price-reading-spec を import するのは extract-prices と liv
 
 test('仕様の表の通貨と門の追加の通貨が一致し、形が通貨の表の小数の桁と合う', () => {
   deepEqual(Object.keys(S.PRICE_READING_SPECS), ADDED);
-  deepEqual(X.OCR_PRICE_READING_CURRENCIES.slice(SEVEN.length), ADDED);
+  deepEqual(X.OCR_PRICE_READING_CURRENCIES.slice(SEVEN.length), OPEN);
+  deepEqual(S.OPEN_SPEC_CURRENCIES, OPEN);
   for (const [code, spec] of Object.entries(S.PRICE_READING_SPECS)) {
     equal(spec.form === 'integer' ? 0 : 2, C.CURRENCY_TABLE[code].decimals, code);
   }
@@ -432,9 +444,10 @@ test('翻訳タブ・スマートカメラ：確かな値は出る・確かで�
   deepEqual(confident('Kopi Rp 25K', 'IDR'), ['25000']);
 });
 
-test('スマートカメラの配線：8 通貨は換算の行を出す', () => {
+test('スマートカメラの配線：開いた通貨は換算の行を出す', () => {
   const screen = { decided: true, translate: false, plan: null, targetLanguage: null, unsupportedTarget: null, target: null };
-  for (const code of ADDED) equal(P.resolveSmartCameraWiring(screen, 'show', code).showConversion, true, code);
+  for (const code of OPEN) equal(P.resolveSmartCameraWiring(screen, 'show', code).showConversion, true, code);
+  equal(P.resolveSmartCameraWiring(screen, 'show', 'HKD').showConversion, false);
   equal(P.resolveSmartCameraWiring(screen, 'show', 'TRY').showConversion, false);
 });
 
@@ -889,3 +902,62 @@ test('8-5：國內の定価・簡体の値段の語・mil の付いた額は確�
     [`售價 58${YUAN}`, ['58.00']], [`內地 98${YUAN} 香港 $108`, ['108.00']]]);
   paths(['MXN'], [['mil 200 pesos', []], ['Mil 500 pesos', []], ['200 pesos', ['200.00']], ['Combo Emil $200', ['200.00']]]);
 });
+
+test('§9：HKD の旅行は値札の読み取りの対象外（GX-19 の前と同じ）', () => {
+  equal(E.ocrPriceReadingEnabled('HKD'), false);
+  deepEqual(E.extractPriceReadings('HK$120', 'HKD'), []);
+  deepEqual(S.readSpecPrices('HK$120', 'HKD').map((r) => r.value), ['120.00']);
+  equal(S.isSpecCurrency('HKD'), false);
+  // 品名の掃除も、通貨を渡さない時と同じ（印の表を使わない）
+  equal(L.stripPriceTokens('Milk Tea 23HKD', 'HKD'), L.stripPriceTokens('Milk Tea 23HKD'));
+  deepEqual(E.extractMemoLines('HK$120', 'HKD'), E.extractMemoLines('HK$120'));
+});
+
+test('§9-1 A：飛ばした数の後ろのコードは、次の数の印にしない', () => {
+  for (const text of ['Combo 2 150 MXN 2 bebidas', '15 mil MXN 4 noches', '15 mil MXN 4', '2 150 MXN 2']) confidentOf('MXN', text, []);
+});
+
+test('§9-1 B：前向きの行で、前の数に続くコードの後ろの数は確かにしない', () => {
+  for (const [currency, text, count] of [['MXN', 'Desayuno Americano $145 MXN 2 huevos', '2.00'], ['VND', 'Tour Thailand 6.990.000 VND 2026', '2026']]) {
+    ok(!confident(text, currency).includes(count), text);
+  }
+  confidentOf('SGD', 'Duty Free USD 45 SGD 61', ['61.00']);
+  ok(!confident('Combo 45.000đ VND 2026', 'VND').includes('2026'));
+});
+
+test('§9-1 C：文の終わりのコードと次の文の整数がつながった形', () => {
+  confidentOf('AUD', 'All prices are in AUD 15 minute sessions', []);
+  confidentOf('MXN', 'Precios en pesos MXN 15 minutos de espera', []);
+  confidentOf('IDR', 'Harga dalam Rp 2026 menu', []);
+  confidentOf('AUD', 'Surf Lesson AUD 75', ['75.00']);
+  confidentOf('AUD', 'Prices in AUD Surf Lesson $75', ['75.00']);
+  confidentOf('AUD', 'AUD 15 per person', ['15.00']);
+  // 品の名の後ろのコードは見出しでない
+  confidentOf('AUD', 'Surf Lesson AUD 75 per person', ['75.00']);
+  confidentOf('AUD', 'Adult Ticket AUD 45 Child AUD 25', ['45.00', '25.00']);
+  confidentOf('MXN', 'Precio final MXN 300 Incluye desayuno', ['300.00']);
+  // 外貨の記号の後ろのコードは、後ろの数の物
+  confidentOf('SGD', '45.000đ SGD 3', ['3.00']);
+  // 単位の見出しの形は IDR・VND だけ。住所の 1000 は見出しでない
+  confidentOf('AUD', 'Rice Unit 1000 g $4.50', ['4.50']);
+  confidentOf('AUD', 'Rice Unit 1,000 g $4.50', ['4.50']);
+  equal(U.screenHasUnitNote(['Unit 1000, 5 Nguyễn Huệ'], 'VND'), false);
+});
+
+test('§9-1 単位の見出し：画面の見出しと行の断り書きは同じ表', () => {
+  for (const [currency, heading, price] of [
+    ['VND', 'BẢNG GIÁ (1000đ)', '35.000đ'], ['VND', 'ĐVT: 1000đ', '35.000đ'], ['VND', 'Giá (nghìn đồng)', '35.000đ'],
+    ['VND', "Unit: '000 VND", '35.000đ'], ['IDR', 'Prices in thousand rupiah', 'Rp 25.000'], ['IDR', 'All in thousand rupiah', 'Rp 25.000'],
+  ]) {
+    ok(U.screenHasUnitNote([heading], currency), heading);
+    confidentOf(currency, `${heading} ${price}`, []);
+    confidentOf(currency, `${heading}\n${price}`, []);
+  }
+});
+
+test('試験の穴：確かにしない形', () => {
+  for (const [currency, text] of [['CAD', '1,479 $ le litre'], ['AUD', 'TW $120'], ['AUD', 'US dollars accepted $20'], ['IDR', 'Rp 1.250 50']]) {
+    confidentOf(currency, text, []);
+  }
+});
+

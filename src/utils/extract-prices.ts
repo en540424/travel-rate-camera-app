@@ -2,7 +2,7 @@
  * OCRテキストから価格候補・メモ候補行を抽出する
  */
 
-import { isSpecPriceOnlyLine, readSpecPrices, type SpecReadOptions } from './price-reading-spec';
+import { isSpecCurrency, isSpecPriceOnlyLine, OPEN_SPEC_CURRENCIES, readSpecPrices, type SpecReadOptions } from './price-reading-spec';
 
 // 開発ビルドでのみ出力する診断ログ。本番では何もしない（P0-06）。
 // 呼び出し箇所・引数・ロジックは変更せず、console.log の宛先だけをこの関数に差し替える。
@@ -229,13 +229,13 @@ const isQuantityAfter = (text: string, end: number): boolean => NOT_PRICE_AFTER_
 
 /**
  * 値札の読み取りを有効にしている通貨（OCR の門・設計書 world-data-architecture §2-7・D-23）。
- * 専用の解析（JPY・KRW・THB・TWD・GBP・EUR）か USD 型の解析を持つ7通貨と、`price-reading-spec.ts` の表で読む8通貨。
+ * 専用の解析（JPY・KRW・THB・TWD・GBP・EUR）か USD 型の解析を持つ7通貨と、`price-reading-spec.ts` で開いた通貨（`OPEN_SPEC_CURRENCIES`）。
  * 通貨を表に足しても、ここに足すまでは読み取らない（「.」を3桁の区切りに使う通貨を USD 型で読み、
  * `Rp25.000` を 25 と誤って候補に出さないため）。1通貨ずつ、実際の値札の文字列の見本のテストを置いてから足す（W-20）。
  */
 export const OCR_PRICE_READING_CURRENCIES: readonly string[] = [
   'USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY',
-  'AUD', 'CAD', 'NZD', 'SGD', 'HKD', 'MXN', 'IDR', 'VND',
+  ...OPEN_SPEC_CURRENCIES,
 ];
 
 /** このファイルの解析を通る通貨。これ以外は `price-reading-spec.ts` で読む（USD 型の解析に落とさない） */
@@ -262,7 +262,7 @@ export function ocrPriceReadingEnabled(currency: unknown): boolean {
  * - 'TWD': NT$120 / 120元 / TWD 120 などの整数台湾ドル価格
  * - 'GBP': £4.99 / 4,99 GBP / 4/99 などの小数ポンド価格
  * - 'USD'(デフォルト): $XX.XX / XX.XX の小数価格（USD特化）
- * - AUD・CAD・NZD・SGD・HKD・MXN・IDR・VND: `price-reading-spec.ts` の表で読む
+ * - AUD・CAD・NZD・SGD・MXN・IDR・VND: `price-reading-spec.ts` の表で読む（HKD は表にあるが閉じている）
  * - それ以外: 空の配列（OCR の門。`ocrPriceReadingEnabled`）
  */
 export function extractPriceReadings(text: string, currency: string = 'USD', options?: SpecReadOptions): PriceReading[] {
@@ -1357,7 +1357,7 @@ export function extractMemoLines(text: string, currency?: string): string[] {
     if (SYSTEM_NAME.test(line)) continue;
     if (CODE_LABEL.test(line)) continue;
     if (STANDALONE_TIME.test(line)) continue;
-    if (currency !== undefined && isSpecPriceOnlyLine(line, currency)) continue;
+    if (currency !== undefined && isSpecCurrency(currency) && isSpecPriceOnlyLine(line, currency)) continue;
 
     const key = line.toUpperCase();
     if (seen.has(key)) continue;

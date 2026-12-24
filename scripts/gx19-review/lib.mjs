@@ -5,8 +5,17 @@ import { register } from 'node:module';
 globalThis.__DEV__ = false;
 export const ROOT = process.env.GX19_SRC ?? new URL('../../src/', import.meta.url).href;
 register(ROOT + 'lib/proplus/ts-resolve-hook.mjs');
-export const X = await import(ROOT + 'utils/extract-prices.ts');
+const E = await import(ROOT + 'utils/extract-prices.ts');
 export const S = await import(ROOT + 'utils/price-reading-spec.ts');
+// 門を閉じた通貨（HKD：設計 §9）の規則も測るため、表の通貨は核を直接呼ぶ。翻訳タブの経路の HKD は門の影響を受ける
+const readings = (text, c, options) => (E.ocrPriceReadingEnabled(c) || !(c in S.PRICE_READING_SPECS)
+  ? E.extractPriceReadings(text, c, options) : S.readSpecPrices(text, c, options));
+export const X = {
+  ...E,
+  extractPriceReadings: readings,
+  extractPriceCandidates: (text, c) => readings(text, c).map((r) => r.value),
+  extractConfidentPriceCandidates: (text, c, options) => readings(text, c, options).filter((r) => !r.uncertain).map((r) => r.value),
+};
 export const L = await import(ROOT + 'lib/live-text-core.ts');
 export const main = (text, c) => X.extractPriceReadings(L.blankForeignCurrencyLines(text, c), c);
 export const box = (y = 0.4, x = 0.3, width = 0.3, height = 0.05) => ({ x, y, width, height });

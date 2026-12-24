@@ -1,7 +1,7 @@
 /**
  * OCR の門（W-02・設計書 `design/world-data-architecture-2026-12.md` §2-7・D-23）。
  *
- * 1. `ocrPriceReadingEnabled` は7通貨と GX-19 の8通貨だけ true。7通貨の解析の結果は門を入れる前と同じ（既存の `extract-prices*.test.mjs` が全件）
+ * 1. `ocrPriceReadingEnabled` は7通貨と GX-19 の 7 通貨だけ true（HKD は閉じている：設計 §9）。7通貨の解析の結果は門を入れる前と同じ（既存の `extract-prices*.test.mjs` が全件）
  * 2. 読み取りを有効にしていない通貨（表に無い・表にあっても有効でない）では、`extractPriceReadings`・`extractPriceCandidates`・
  *    `extractConfidentPriceCandidates` が空の配列（USD 型の解析に落とさない。`Rp25.000` を 25 と読まない）
  * 3. 静的：価格の解析を呼ぶ所（6ファイル・7か所）は、`extract-prices` の2つの関数の経由でだけ呼ぶ。門は `extractPriceReadings` の
@@ -23,8 +23,8 @@ const X = await import('./extract-prices.ts');
 const C = await import('../constants/currencies.ts');
 
 const SEVEN = ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY'];
-/** 読み取りを有効にしている通貨（7通貨＋GX-19 単位1の8通貨） */
-const ENABLED = [...SEVEN, 'AUD', 'CAD', 'NZD', 'SGD', 'HKD', 'MXN', 'IDR', 'VND'];
+/** 読み取りを有効にしている通貨（7通貨＋GX-19 の 7 通貨。HKD は閉じている：設計 §9） */
+const ENABLED = [...SEVEN, 'AUD', 'CAD', 'NZD', 'SGD', 'MXN', 'IDR', 'VND'];
 const srcRoot = path.resolve(import.meta.dirname, '..');
 const readSrc = (rel) => fs.readFileSync(path.join(srcRoot, rel), 'utf8');
 
@@ -42,13 +42,13 @@ function walk(dir, out = []) {
 const rel = (p) => path.relative(srcRoot, p).split(path.sep).join('/');
 
 // ── 1. 門の判定 ─────────────────────────────────────────────────────────
-test('ocrPriceReadingEnabled：有効な15通貨だけ true', () => {
+test('ocrPriceReadingEnabled：有効な14通貨だけ true', () => {
   deepEqual([...X.OCR_PRICE_READING_CURRENCIES], ENABLED);
   for (const c of ENABLED) equal(X.ocrPriceReadingEnabled(c), true, c);
 });
 
 test('ocrPriceReadingEnabled：表に無い・大文字小文字の違い・文字列でない・組み込みの名前は false', () => {
-  for (const c of ['DKK', 'PHP', 'CNY', 'TRY', 'BRL', 'INR', 'usd', 'Usd', ' USD', 'USD ', '', '?', 'toString', '__proto__', 'constructor', 'hasOwnProperty']) {
+  for (const c of ['HKD', 'DKK', 'PHP', 'CNY', 'TRY', 'BRL', 'INR', 'usd', 'Usd', ' USD', 'USD ', '', '?', 'toString', '__proto__', 'constructor', 'hasOwnProperty']) {
     equal(X.ocrPriceReadingEnabled(c), false, JSON.stringify(c));
   }
   for (const c of [undefined, null, 0, 1, true, {}, [], ['USD'], Symbol('USD')]) {

@@ -7,7 +7,7 @@
  * 数字は必ずまとまり全体で読み、読めないまとまりは候補にしない。後読みの正規表現は使わない（Hermes）。
  */
 
-import { screenHasUnitNote } from './price-unit-note';
+import { lineHasUnitNote, screenHasUnitNote } from './price-unit-note';
 
 type SpecReading = { value: string; uncertain: boolean };
 
@@ -332,8 +332,6 @@ function lineSides(m: Matchers, line: string, numbers: readonly { start: number;
 /** その通貨だけを指す記号の印（向きを見る行では、これだけが明示の印） */
 const SYMBOL_MARK = /^(?:[a-z]{1,3}\$|rp\.?|₫|đ|đồng|rupiah|\u6e2f[\u5143\u5e63\u5e01])$/;
 
-/** 千の単位の断り書き。`nghìn đồng` は額の言葉でもあるので、行の頭・`(`・`:`・`ĐVT` の後ろだけ */
-const THOUSANDS_NOTE = /ribuan|dalam ribu|(?:^|[^\d])['’‘]000s?(?!\d)|\(\s*['’‘]?000s?\s*\)|\(\s*[x×]\s?1[.,]?000(?![.,]?\d)|[x×]\s?1[.,]?000(?![.,]?\d|\s?(?:[a-z]|đ|₫|\$))|in thousands|(?:^|[(:（：]|đơn vị(?:\s+tính)?|đvt)\s*:?\s*(?:nghìn|ngàn|nghin|ngan)\s+(?:đồng|dong|vnđ|vnd|đ)|(?:đơn vị(?:\s+tính)?|đvt)\s*:?\s*1[.,]?000/i;
 /** `unitNote`＝画面に単位の見出しがある。`firstOnly`＝行の 1 つ目の額だけを使う経路（スマートカメラ） */
 export type SpecReadOptions = { unitNote?: boolean; firstOnly?: boolean };
 
@@ -369,10 +367,15 @@ function linePatterns(spec: PriceReadingSpec, currency: string) {
 
 const matcherCache = new Map<string, Matchers>();
 
-export const isSpecCurrency = (currency: string): boolean => Object.prototype.hasOwnProperty.call(PRICE_READING_SPECS, currency);
+/**
+ * 値札の読み取りを開いた通貨（門はここ 1 か所）。表にあっても無い通貨は、読み取りの対象外の動き（HKD：設計 §9）。
+ * 下の読み取りの関数は門を通さない（試験が表の規則を直接確かめる）。アプリの呼び手が門を通る
+ */
+export const OPEN_SPEC_CURRENCIES: readonly string[] = ['AUD', 'CAD', 'NZD', 'SGD', 'MXN', 'IDR', 'VND'];
+export const isSpecCurrency = (currency: string): boolean => OPEN_SPEC_CURRENCIES.includes(currency);
 
 function matchersFor(currency: string): Matchers | null {
-  if (!isSpecCurrency(currency)) return null;
+  if (!Object.prototype.hasOwnProperty.call(PRICE_READING_SPECS, currency)) return null;
   const cached = matcherCache.get(currency);
   if (cached != null) return cached;
   const spec = PRICE_READING_SPECS[currency];
@@ -811,6 +814,15 @@ function mayBeConfident(e: Evidence): boolean {
 const DECIMAL_NEXT = new RegExp(`^${HS}*\\$?${HS}*\\d+[.,]\\d`);
 const GARBLED_NUMBER = /^[|!\]IlOoSB]{1,2}\d/;
 
+/** 見出しの文の終わり（`prices are in`）。`Child AUD 25 …` のような品の名の後ろは見出しでない */
+const HEADING_BEFORE = /(?:^|[^A-Za-zÀ-ỹ])(?:in|en|dalam)\s+(?:(?:pesos|rupiah)\s+)?$/i;
+
+/** 数か、数とこの通貨の後ろの印で終わる（`15€` の後ろのコードは次の数の物） */
+function endsWithOwnAmount(spec: PriceReadingSpec, text: string): boolean {
+  const found = /\d\s*([$€£¥₱₩₫đ\u5143]?)\s*$/.exec(text);
+  return found !== null && (found[1] === '' || spec.suffix.includes(found[1]));
+}
+
 type ItemReading = Amount & { at: number; held: boolean };
 
 /** `Đ.`／`đ.`、または `đ`＋空白＋大文字で始まる語（通りの略号） */
@@ -833,13 +845,14 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
   if (clusters.length === 0) return out;
   const spans = nonPriceSpans(line);
   const otherCurrency = lineHasOtherCurrency(m, line);
-  const thousandsNote = unitNote || THOUSANDS_NOTE.test(line);
+  const thousandsNote = unitNote || lineHasUnitNote(line, m.currency);
   const perLitre = PER_LITRE.test(line);
 
   // まとまりの並びを項目にする。chain は 1 つの数（つないだ値と、末尾だけの読み）
   type Item = { cluster: Cluster; tail?: Cluster };
   const items: Item[] = [];
   const chains = spacedChains(line, clusters);
+  const skipped: number[] = []; // 値にせず飛ばした数の終わり
   for (let i = 0; i < clusters.length; i++) {
     const chain = chains.find((c) => c.from === i);
     if (!chain) {
@@ -863,6 +876,7 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
     const left = line.slice(0, first.start).replace(TRAILING_HS, '');
     const afterGap = LEADING_HS.exec(line.slice(last.end))![0].length;
     if (prefixStart(m, left) >= 0 || suffixAt(m, line, last.end + afterGap) !== null) {
+      skipped.push(last.end);
       i = chain.to;
       continue;
     }
@@ -876,6 +890,7 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
   for (const { cluster, tail } of items) {
     const { start, end, token } = cluster;
     if (dropNext) {
+      skipped.push(end);
       dropNext = amountContinues(m, line.slice(end));
       continue;
     }
@@ -891,7 +906,10 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
     const left = line.slice(0, start).replace(TRAILING_HS, '');
     let mark: Mark = { marked: false, ambiguous: false };
     const at = prefixStart(m, left);
-    if (at >= 0 && at >= consumed && at !== blockedPrefixAt) mark = { marked: true, ambiguous: false };
+    // 飛ばした数の後ろのコード（`15 mil MXN 4`）はその数の物
+    const takenBySkipped = at >= 0 && /^[A-Za-z]/.test(left.slice(at))
+      && skipped.some((e) => e <= at && line.slice(e, at).replace(SCALE_WORD, '').trim() === '');
+    if (at >= 0 && at >= consumed && at !== blockedPrefixAt && !takenBySkipped) mark = { marked: true, ambiguous: false };
     const ownPrefix = mark.marked;
     let prefixText = ownPrefix ? left.slice(at).toLowerCase() : '';
     // 後ろ向きの行のコードは、前の額のラベル
@@ -918,12 +936,14 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
     // 百万の語の後ろに数が続く形（`2 tr 500`・`2 juta 500 ribu`）は 1 つの額なので、どちらの数も値にしない
     if (multiplier === 1_000_000 && DIGIT_AFTER_GAP.test(line.slice(pos))) {
       dropNext = true;
+      skipped.push(pos);
       continue;
     }
 
     // 読めない倍の語が続く数は、一部だけを値にしない
     if (SCALE_WORD.test(line.slice(pos)) || (multiplier === 0 && SCALE_LETTER_TOUCHING.test(line.slice(pos)))) {
       dropNext = amountContinues(m, line.slice(pos));
+      skipped.push(end);
       continue;
     }
     const scaleLetter = SCALE_LETTER_SPACED.test(line.slice(pos));
@@ -1000,7 +1020,21 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
     // `mil 200 pesos` は 1,200。簡体の `价` と `元` の行は人民元の定価（`定价 58.00元`）
     const otherScale = (m.currency === 'MXN' && /(?:^|[^a-zà-ÿ])mil\s+$/i.test(line.slice(0, start)))
       || (m.currency === 'HKD' && suffixText === YUAN && /\u4ef7/.test(line) && !/\u6e2f/.test(line));
-    const uncertainBase = mark.ambiguous || cluster.parts.length > 1 || scaleLetter || disputed || address || addressMark || otherScale;
+    const bare = !hasSuffix && !/[$€£¥₱₩₫]$/.test(left);
+    // 前向きの行で、前の数に続くコード・国名の後ろの記号の無い整数（`$145 MXN 2 huevos`）。`bareBeforeNumber` の対
+    // 前の数にも別のコードが前に付く並び（`USD 45 SGD 61`）は、それぞれのコードの数
+    const listed = near.before !== undefined && [...sides.amounts].some(([at_, l]) => at_ < start && l.before?.kind === 'code'
+      && l.before.start !== near.before!.start);
+    const trailingLabel = bare && direction === 'before' && near.before !== undefined && !listed
+      && /^\d+$/.test(token) && endsWithOwnAmount(spec, line.slice(0, near.before.start)) && /^\s*\d/.test(line.slice(near.before.end));
+    // 後ろの記号の付いた額にコードが続く形（`45.000đ VND 2026`）も同じ
+    const codeAfterSign = bare && ownPrefix && /^[a-z]{3}$/.test(prefixText) && /^\d+$/.test(token)
+      && !/\d\s*$/.test(line.slice(0, at)) && endsWithOwnAmount(spec, line.slice(0, at));
+    // 文の終わりのコードと次の文の整数がつながった形（`prices are in AUD 15 minute sessions`）
+    const headingThenCount = bare && ownPrefix && /^(?:[a-z]{3}|rp\.?)$/.test(prefixText) && /^\d+$/.test(token)
+      && HEADING_BEFORE.test(line.slice(0, at)) && /^\s+[A-Za-zÀ-ỹ]{2,}/.test(rest) && !KNOWN_UNIT.test(rest);
+    const uncertainBase = mark.ambiguous || cluster.parts.length > 1 || scaleLetter || disputed || address || addressMark || otherScale
+      || trailingLabel || codeAfterSign || headingThenCount;
     const evidence: Omit<Evidence, 'digits'> = {
       m, spec, prefix: prefixText, suffix: suffixText, beforePrefix, left: line.slice(0, start), rest, otherCurrency, thousandsNote, perLitre,
       side: direction === null ? null : ownSide ? direction : 'none',

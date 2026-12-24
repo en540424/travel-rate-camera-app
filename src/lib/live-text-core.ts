@@ -3,7 +3,7 @@
  * 写真翻訳・リアルタイムカメラ翻訳で共有する純粋ロジック。
  *
  * **react-native・nativeモジュール・`@/`エイリアスを一切持たない。** 相対 import は品名の印の表（`price-reading-spec.ts`・
- * これも import を持たない）の 1 つだけ。直接読む試験は `ts-resolve-hook.mjs` を登録する。
+ * その import も相対の `price-unit-note.ts` だけ）の 1 つだけ。直接読む試験は `ts-resolve-hook.mjs` を登録する。
  * `node --test`から直接importして検証できる自己完結モジュールにするため
  * （`csv-export-core.ts`と同じ規律）。価格抽出（`extractPriceCandidates`）は引数で受け取る。
  *
@@ -77,7 +77,7 @@ const CJK_OR_HANGUL = /[぀-ヿ㐀-䶿一-鿿豈-﫿가-힯฀-๿]/;
  */
 export function stripPriceTokens(text: string, currency?: string): string {
   return normalizeRecognizedText(
-    (currency === undefined ? text : stripSpecPriceMarks(text, currency))
+    (currency === undefined || !isSpecCurrency(currency) ? text : stripSpecPriceMarks(text, currency))
       // 数字の並び（前後の通貨記号・通貨単位ごと）
       .replace(
         /(?:NT\$|US\$|[₩$€£¥฿￦＄￥])?\s*\d[\d,.\s]*(?:\s*(?:원|元|円|บาท|baht|won|krw|usd|eur|gbp|jpy|thb|twd|ntd))?/gi,
