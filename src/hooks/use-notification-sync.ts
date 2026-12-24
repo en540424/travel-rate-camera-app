@@ -21,9 +21,14 @@ import { usePurchasesStore } from '@/stores/purchases-store';
 import { useTripStore } from '@/stores/trip-store';
 
 export const NOTIFICATION_SYNC_DEBOUNCE_MS = 1_000;
-/** 済まなかった同期のやり直し。回数は、保存などの新しい契機と前面への復帰で数え直す（合図では数え直さない＝繰り返さない） */
+/** 済まなかった同期のやり直し。回数は、保存などの新しい契機と前面への復帰で数え直す（合図では数え直さない） */
 export const NOTIFICATION_RETRY_MS = 5_000;
 export const NOTIFICATION_RETRY_MAX = 3;
+/**
+ * 合図で始める同期の上限（数え直しはやり直しと同じ）。OS の口が遅いと、遅れて効いた取り消しの合図 → 同期 → また時間切れの取り消し、が
+ * 続き得る。越えた分は捨てず、背景へ移る時に1回流す
+ */
+export const NOTIFICATION_SIGNAL_MAX = 10;
 
 export function NotificationSyncBoot(): ReactElement | null {
   const bridge = notificationBridge();
@@ -81,7 +86,7 @@ function Running({ bridge }: { bridge: NotificationScheduler }): null {
 
   /** 待っている同期・やり直し（無ければ null） */
   const waiting = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const retry = useRef<{ timer: ReturnType<typeof setTimeout> | null; count: number; incomplete: boolean; last: Promise<boolean> | null }>({ timer: null, count: 0, incomplete: false, last: null });
+  const retry = useRef<{ timer: ReturnType<typeof setTimeout> | null; count: number; incomplete: boolean; signals: number; held: boolean; last: Promise<boolean> | null }>({ timer: null, count: 0, incomplete: false, signals: 0, held: false, last: null });
   const cancelRetry = useCallback(() => {
     if (retry.current.timer !== null) clearTimeout(retry.current.timer);
     retry.current.timer = null;
@@ -93,6 +98,7 @@ function Running({ bridge }: { bridge: NotificationScheduler }): null {
 
   const run = useCallback(function start() {
     cancelRetry();
+    retry.current.held = false;
     const job = bridge.sync(proPlusPlatform.kv, facts);
     // まとめられた同期は同じ約束が返る。結果は1回だけ扱う
     if (retry.current.last === job) return;
@@ -119,6 +125,7 @@ function Running({ bridge }: { bridge: NotificationScheduler }): null {
 
   useEffect(() => {
     retry.current.count = 0;
+    retry.current.signals = 0;
     poke();
   }, [access, settled, storeAccess, data, loadState, unsure, activeTrip, poke]);
 
@@ -127,14 +134,24 @@ function Running({ bridge }: { bridge: NotificationScheduler }): null {
     const app = AppState.addEventListener('change', (next) => {
       const back = last !== 'active' && next === 'active';
       last = next;
-      if (back) retry.current.count = 0;
+      if (back) {
+        retry.current.count = 0;
+        retry.current.signals = 0;
+      }
       // 背景へ移ると timer が止まるので、待っている分・済んでいない分を流す
-      if (back || (next === 'background' && (waiting.current !== null || retry.current.incomplete))) {
+      if (back || (next === 'background' && (waiting.current !== null || retry.current.incomplete || retry.current.held))) {
         cancelWaiting();
         run();
       }
     });
-    const stopSignal = onNotificationSyncRequest(poke);
+    const stopSignal = onNotificationSyncRequest(() => {
+      if (retry.current.signals >= NOTIFICATION_SIGNAL_MAX) {
+        retry.current.held = true;
+        return;
+      }
+      retry.current.signals++;
+      poke();
+    });
     // 行き先は外の道と同じ守り（公開の設定。権利は画面が見る）を通す
     const stopTap = bridge.onTap(() => {
       const to = redirectSystemPath({ path: '/x/trip/reminders', initial: false });

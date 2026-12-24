@@ -371,6 +371,50 @@ test('済まなかった同期は、間隔を空けて上限まで。合図で�
   assert.equal(count(), 16, '済んだ後は、復帰の1回だけ');
 });
 
+test('合図で始める同期は上限まで（遅い OS で、同期 → 遅れた取り消しの合図 → 同期、が続かない）。越えた分は背景へ移る時に1回。保存と復帰で数え直す', async (t) => {
+  const w = await world(t);
+  const count = () => w.calls.syncs.length;
+  const signal = async (n) => {
+    for (let i = 0; i < n; i++) {
+      await w.view.act(() => Signal.requestNotificationSync());
+      await w.tick();
+    }
+  };
+  await w.tick();
+  await signal(10);
+  assert.equal(count(), 11);
+  await signal(30);
+  await w.tick(60_000);
+  assert.equal(count(), 11, '越えた分は流さない');
+  await w.app('background');
+  assert.equal(count(), 12, '越えた分は背景へ移る時に1回');
+  await w.app('active');
+  assert.equal(count(), 13);
+  await w.app('background');
+  assert.equal(count(), 13, '流した後は持ち越さない');
+  await w.app('active');
+  await signal(12);
+  assert.equal(count(), 24, '復帰で数え直す');
+  await w.view.act(() => w.proplus.setState({ data: { reminders: [] } }));
+  await w.tick();
+  await signal(12);
+  assert.equal(count(), 35, '保存で数え直す');
+});
+
+test('後から始めた同期が在る時は、前の同期の結果を使わない', async (t) => {
+  const w = await world(t);
+  const [first, second] = [Promise.withResolvers(), Promise.withResolvers()];
+  w.results.push(first.promise, second.promise);
+  await w.tick();
+  await w.view.act(() => Signal.requestNotificationSync());
+  await w.tick();
+  assert.equal(w.calls.syncs.length, 2);
+  await w.view.act(() => first.resolve(false));
+  await w.view.act(() => second.resolve(true));
+  await w.tick(60_000);
+  assert.equal(w.calls.syncs.length, 2, '前の失敗でやり直さない');
+});
+
 test('外した後は、やり直しもしない', async (t) => {
   const w = await world(t);
   w.results.push(false);
