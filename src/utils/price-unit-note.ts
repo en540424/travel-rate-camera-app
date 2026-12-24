@@ -1,6 +1,6 @@
 /** 追加通貨の値札（GX-19・設計 §2-C の最後・§13-10）：画面の全行から 1 回だけ決める単位の見出しと、単位 2 の通貨の証拠 */
 
-import { STRICT, strictScreen, type StrictScreen } from './price-reading-strict';
+import { STRICT, strictScreen, type StrictScreen, brokenScaleLine } from './price-reading-strict';
 
 /**
  * 千の単位の断り書き。`screen` の行は画面のどこに在っても全部の額にかかる（IDR・VND）。
@@ -40,8 +40,8 @@ export const lineHasUnitNote = (line: string, currency: string): boolean =>
 export function screenHasUnitNote(lines: readonly string[], currency: string): boolean {
   const strict = STRICT[currency];
   if (!inThousands(currency) && strict === undefined) return false;
-  return splitLines(lines).some((line) => (strict
-    ? strict.note.test(line) || strict.scaleLine.test(line)
+  return splitLines(lines).some((line, index, all) => (strict
+    ? strict.note.test(line) || strict.scaleLine.test(line) || brokenScaleLine(strict, all[index - 1] ?? '', line)
     : NOTES.some(({ re, screen }) => screen === true && re.test(line))));
 }
 
@@ -51,4 +51,20 @@ export function screenHasUnitNote(lines: readonly string[], currency: string): b
  */
 export function screenEvidence(lines: readonly string[], currency: string): { unitNote: boolean } & StrictScreen {
   return { unitNote: screenHasUnitNote(lines, currency), ...strictScreen(currency, splitLines(lines)) };
+}
+
+/**
+ * 写真翻訳の証拠。単位 2 の通貨は、段落へつなぐ前の行（先頭の数だけに切る前の全部）でも見る：`JUTA` の行が次の行とつながると、行の形が消える。
+ * ほかの通貨は段落だけを見る
+ */
+export function photoScreenEvidence(blocks: readonly string[], lines: readonly string[], currency: string): { unitNote: boolean } & StrictScreen {
+  const joined = screenEvidence(blocks, currency);
+  if (STRICT[currency] === undefined) return joined;
+  const raw = screenEvidence(lines, currency);
+  return {
+    unitNote: joined.unitNote || raw.unitNote,
+    rival: joined.rival || raw.rival,
+    splitCents: joined.splitCents || raw.splitCents,
+    splitWhole: joined.splitWhole || raw.splitWhole,
+  };
 }

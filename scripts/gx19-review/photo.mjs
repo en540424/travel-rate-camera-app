@@ -9,7 +9,7 @@ export const photo = (ls, c, width = 0.5) => {
   const hasPrice = (t) => L.extractTranslationPrices(t, c, (v) => X.extractPriceCandidates(v, c)).length > 0;
   const blocks = L.groupLinesIntoBlocks(lines, hasPrice).slice(0, 60).map((b) => ({ original: b.text, box: b.box }));
   const texts = blocks.map((b) => b.original);
-  const evidence = U.screenEvidence?.(texts, c) ?? { unitNote: U.screenHasUnitNote(texts, c) };
+  const evidence = U.photoScreenEvidence?.(texts, ls, c) ?? U.screenEvidence?.(texts, c) ?? { unitNote: U.screenHasUnitNote(texts, c) };
   const r = L.annotatePhotoBlockPrices(blocks, (t) => L.extractTranslationPrices(t, c, (v) => X.extractConfidentPriceCandidates(v, c, evidence)), c);
   return { blocks: blocks.map((b) => b.original), amounts: [...new Set(r.flatMap((x) => x.amounts))] };
 };

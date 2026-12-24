@@ -654,6 +654,51 @@ test('速さ：繰り返しの多い行でも読み取りが終わる（行末�
   }
 });
 
+// ── 最後の小さい直し ──────────────────────────────────────
+/** 画面の証拠を渡した時の確かな値 */
+const seen = (text, currency) => S.readSpecPrices(text, currency, U.screenEvidence(text.split('\n'), currency)).filter((r) => !r.uncertain).map((r) => r.value);
+
+test('小さい直し 1：数の行の次の、倍の語で始まる短い行', () => {
+  for (const [currency, text, value] of [
+    ['MYR', 'RM 3.4\njuta sahaja', '3.40'], ['PHP', '₱7.1\nMillion (nett)', '7.10'], ['MYR', 'RM512\nK', '512.00'], ['PHP', '₱2.8\nMILLION LANG', '2.80'], ['MYR', 'RM6\nribu je', '6.00'],
+  ]) ok(!seen(text, currency).includes(value), `${currency} ${JSON.stringify(text)}`);
+  for (const line of ['Thousand Island', 'Million Dollar Bakery', 'Juta Cafe', 'THOUSAND Island', 'Juta SALE', 'million reasons to come back', 'juta 2 pax']) {
+    ok(seen(`RM9\n${line}`, 'MYR').includes('9.00'), line);
+  }
+  // 前の行が数で終わらない所は、品名の行
+  ok(seen('Sup\njuta rasa\nRM9', 'MYR').includes('9.00'));
+});
+
+test('小さい直し 2：写真翻訳は、段落へつなぐ前の行からも単位 2 の証拠を求める', () => {
+  const joined = ['JUTA Residensi Baru', 'RM 4.5'];
+  const lines = ['RM 4.5', 'JUTA', 'Residensi Baru'];
+  equal(U.screenEvidence(joined, 'MYR').unitNote, false);
+  equal(U.photoScreenEvidence(joined, lines, 'MYR').unitNote, true);
+  equal(U.photoScreenEvidence(['RM12'], ['RM12', '90/pkt'], 'MYR').splitCents, true);
+  // 単位 2 でない通貨は、段落だけを見る（今までと同じ）
+  deepEqual(U.photoScreenEvidence(['Harga 25'], ['dalam ribuan', '25'], 'IDR'), U.screenEvidence(['Harga 25'], 'IDR'));
+  const hook = fs.readFileSync(new URL('../hooks/use-photo-translation.ts', import.meta.url), 'utf8');
+  ok(hook.includes('recognized.lines.map((line) => line.text)'));
+});
+
+test('小さい直し 3：倍の語の前の区切り', () => {
+  for (const text of ['RM3.4. juta', 'RM3.4 |juta', 'RM3.4 . juta', 'RM3.4｜juta']) ok(!seen(text, 'MYR').includes('3.40'), text);
+  ok(seen('RM3.40 | Teh', 'MYR').includes('3.40'));
+});
+
+test('小さい直し 5：試験の穴', () => {
+  ok(!seen("P'000\n₱25", 'PHP').includes('25.00'));
+  ok(!seen('RM1,299.5', 'MYR').includes('1299.50'));
+  ok(!seen('RM12\n75 kada', 'MYR').includes('12.00'));
+  // 次の額までの語は 24 字まで
+  ok(seen(`₱85 ${'a'.repeat(22)} ₱120`, 'PHP').includes('85.00'));
+  ok(!seen(`₱85 ${'a'.repeat(30)} ₱120`, 'PHP').includes('85.00'));
+  // 量の語 pax が続く時は、前の数の物の印
+  deepEqual(read('Meja 10 RM 2 pax', 'MYR').filter((v) => v.startsWith('2.')), []);
+  // ほかの通貨の印（RM）の付いた数の後ろの印は、次の数の印
+  ok(seen('RM 10 ₱ 250', 'PHP').includes('250.00'));
+});
+
 // ── 見本 A（作り物・MYR と PHP の 120 行）─────────────────────────────
 /** 4 つの経路の確かな値。翻訳タブは、門を開けた後と同じく行の全文の確かな値だけ */
 const paths = (text, currency) => {

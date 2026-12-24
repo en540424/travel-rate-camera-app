@@ -866,7 +866,7 @@ test('2-C・§13-10：3 つの画面が、全部の行から求めた証拠（�
   ok(live.includes('screenEvidence(tracked.map((line) => line.text), currency)'));
   ok(live.includes('extractConfidentPriceCandidates(value, currency, evidence)'));
   const photo = screen('PhotoTranslationPanel');
-  ok(photo.includes('screenEvidence(blocks.map((block) => block.original), currency)'));
+  ok(photo.includes('photoScreenEvidence(blocks.map((block) => block.original), lines, currency)'));
   ok(photo.includes('extractConfidentPriceCandidates(value, currency, evidence)'));
 });
 

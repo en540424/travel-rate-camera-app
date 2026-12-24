@@ -30,6 +30,9 @@ export type Strict = {
   scaleLine: RegExp;
   /** 右から左の値札：額の左に在れば確かにしないだけの倍の語 */
   scaleLeft?: RegExp;
+  /** 倍の語で始まる行の頭（後ろの形は `brokenScaleLine` が見る） */
+  scaleHead: RegExp;
+
   /** 画面のどこかに在れば、分け合う印の額を確かにしない */
   rival: readonly RegExp[];
   /** 同じ行に在れば、分け合う印の額を確かにしない */
@@ -72,15 +75,30 @@ const HS = String.raw`[^\S\r\n]`;
  * 倍の語の 2 つの形。`near` は数の直後だけで足す語（`Bil` は番号の列の見出しでもあるので、行や括弧の中では見ない）。
  * 同じ行は、飾り（`*` `+` `~`）と始め括弧を飛ばして見る。行だけの形は、倍の語で始まり、後ろが飾り・決まった語・自分の印・小さい単位だけで終わる行（`per …`・`/…` はその後ろを問わない）
  */
-const scales = ({ words, near, marks, minor }: { words: string; near?: string; marks: string; minor: string }): Pick<Strict, 'scaleNear' | 'scaleLine'> => {
-  const open = /[*+~(\[\uff08\u3010]/.source;
+const scales = ({ words, near, marks, minor }: { words: string; near?: string; marks: string; minor: string }): Pick<Strict, 'scaleNear' | 'scaleLine' | 'scaleHead'> => {
+  const open = /[*+~(\[\uff08\u3010.|\uff5c]/.source;
   const filler = /[\s*+~.\u00b7()\[\]\uff08\uff09\u3010\u3011]|\/-|\u8d77/.source;
   const tail = `(?:${filler}|(?:\\d{1,2}\\s*)?(?:${minor})(?![A-Za-z])|(?:\\/|per(?![A-Za-z]))[^]*|(?:onwards|only|up|${marks})(?![A-Za-z]))*`;
   return {
     scaleNear: new RegExp(`^${HS}*(?:(?:${open}${HS}*)*(?:${words})${near ? `|${near}` : ''})(?![A-Za-z])`, 'i'),
     scaleLine: new RegExp(`^(?:${open}|\\s)*(?:${words})(?![A-Za-z])${tail}$`, 'i'),
+    scaleHead: new RegExp(`^(?:${open}|\\s)*(?:${words}|k(?=[\\s*+~.)]*$))(?![A-Za-z])`, 'i'),
   };
 };
+/**
+ * 数の行の次の行が、倍の語の後ろに短い語の続く形か（`juta sahaja`・`Million (nett)`・`K`）。語は並べず形で見る：
+ * 数字が無く 20 字まで・続く語は 1 つで小文字（倍の語が全部大文字なら大文字も）・括弧書き。`Thousand Island` は品名
+ */
+const AFTER_LOWER = /^(?:[\s*+~.\u00b7!:,\/-]|[(\uff08\[][^\d()\uff08\uff09\[\]]{0,12}[)\uff09\]])*(?:[a-z]+(?![A-Za-z]))?(?:[\s*+~.\u00b7!:,\/-]|[(\uff08\[][^\d()\uff08\uff09\[\]]{0,12}[)\uff09\]])*$/;
+const AFTER_UPPER = new RegExp(AFTER_LOWER.source.replace('[a-z]+', '(?:[a-z]+|[A-Z]+)'));
+export function brokenScaleLine(s: Strict, previous: string, line: string): boolean {
+  if (!/\d[^\S\r\n]*$/.test(previous)) return false;
+  const head = s.scaleHead.exec(line);
+  if (head === null) return false;
+  const rest = line.slice(head[0].length);
+  return rest.length <= 20 && !/\d/.test(rest) && (head[0] === head[0].toUpperCase() ? AFTER_UPPER : AFTER_LOWER).test(rest);
+}
+
 /**
  * 行が分かれた小数の「下の行」：区切り＋数字で始まる行（`.50`・`,75 each`）・2 桁だけの括弧（`(90)`）・
  * 2 桁の数の後ろが、値段の後ろに付く語・`/`＋1〜6 字の単位（数字が付く時は決まった単位だけ。`24/7` は数えない）・`*` などだけの行（`90/pkt`・`95 only`・`95¢`。`90 kg` は量なので数えない）

@@ -304,6 +304,20 @@ const MUTANTS = [
   { id: "GX19-U2-164 CNY の上限", file: SPEC, find: "  CNY: decimal(['CN\\u00a5', '\\u00a5', String.fromCharCode(0xffe5), 'RMB', 'CNY', RENMINBI], [YUAN, ...KUAI, 'RMB', 'CNY'], { max: 9_999_999.99 }),", replace: "  CNY: decimal(['CN\\u00a5', '\\u00a5', String.fromCharCode(0xffe5), 'RMB', 'CNY', RENMINBI], [YUAN, ...KUAI, 'RMB', 'CNY'], { max: 99_999_999.99 })," },
   { id: "GX19-U2-165 TRY は数に接する時だけ", file: STRICT, find: "|TRY(?=[^\\S\\r\\n]?\\d))", replace: "|TRY(?![A-Za-z]))" },
   { id: "GX19-U2-166 数字の付く /単位", file: STRICT, find: "|\\d{1,4}\\s*(?:kg|g|kilo", replace: "|\\d{9}\\s*(?:kg|g|kilo" },
+  { id: "GX19-U2-167 数の行の次の短い行を見ない", file: NOTE, find: " || brokenScaleLine(strict, all[index - 1] ?? '', line)", replace: "" },
+  { id: "GX19-U2-168 前の行が数でなくても見る", file: STRICT, find: "if (!/\\d[^\\S\\r\\n]*$/.test(previous)) return false;", replace: "" },
+  { id: "GX19-U2-169 大文字の続きも小文字の語にする", file: STRICT, find: "? AFTER_UPPER : AFTER_LOWER", replace: "? AFTER_LOWER : AFTER_LOWER" },
+  { id: "GX19-U2-170 品名の大文字始まりも続きにする", file: STRICT, find: "? AFTER_UPPER : AFTER_LOWER", replace: "? AFTER_UPPER : AFTER_UPPER" },
+  { id: "GX19-U2-171 行だけの K", file: STRICT, find: "|k(?=[\\\\s*+~.)]*$)", replace: "" },
+  { id: "GX19-U2-172 写真の生の行を見ない", file: NOTE, find: "const raw = screenEvidence(lines, currency);", replace: "const raw = screenEvidence(blocks, currency);" },
+  { id: "GX19-U2-173 写真の分かれた小数", file: NOTE, find: "splitCents: joined.splitCents || raw.splitCents,", replace: "splitCents: joined.splitCents," },
+  { id: "GX19-U2-174 倍の語の前の区切り", file: STRICT, find: "\\uff08\\u3010.|\\uff5c]/.source;", replace: "\\uff08\\u3010]/.source;" },
+  { id: "GX19-U2-175 PHP の見出し P'000", file: STRICT, find: "(?:[\\u20b1P]|PHP)", replace: "(?:[\\u20b1]|PHP)" },
+  { id: "GX19-U2-176 分かれた小数の kada", file: STRICT, find: "lang|lamang|kada)(?![A-Za-z]))", replace: "lang|lamang)(?![A-Za-z]))" },
+  { id: "GX19-U2-177 次の額までの語の長さ", file: STRICT, find: "(?:[^\\\\d\\\\r\\\\n]{0,24}[^A-Za-z\\\\d\\\\r\\\\n])?", replace: "(?:[^\\\\d\\\\r\\\\n]{0,40}[^A-Za-z\\\\d\\\\r\\\\n])?" },
+  { id: "GX19-U2-178 量の語の pax", file: SPEC, find: "|pax|x|g|gm", replace: "|x|g|gm" },
+  { id: "GX19-U2-179 ほかの通貨の印の RM", file: SPEC, find: "(?:Rp|Rs|RM|RMB|", replace: "(?:Rp|Rs|RMB|" },
+  { id: "GX19-U2-180 RM1,299.5", file: STRICT, find: "(?:\\.\\d{2})?)$/;", replace: "(?:\\.\\d{1,2})?)$/;" },
 ];
 
 runMutations({ root: ROOT, tests: TESTS, mutants: MUTANTS });
