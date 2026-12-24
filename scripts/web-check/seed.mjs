@@ -24,7 +24,14 @@ export const IDS = { place: 'pl-long', event: 'ev-long', note: 'nt-long', list: 
 
 const pad = (n) => String(n).padStart(2, '0');
 
-export function buildSeed(now = new Date()) {
+/**
+ * 見本の種類：`full`（既定。データがある）・`owners`（予定・メモ・項目に添付を足した `full`。PP-07）・
+ * `empty`（旅行はあるが、記録と Pro+ のデータが無い）・`noTrip`（旅行が 1 つも無い）
+ */
+export const SEED_VARIANTS = ['full', 'owners', 'empty', 'noTrip'];
+
+export function buildSeed(now = new Date(), variant = 'full') {
+  if (!SEED_VARIANTS.includes(variant)) throw new Error(`知らない見本の種類: ${variant}`);
   const day = (n) => {
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + n);
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -93,19 +100,30 @@ export function buildSeed(now = new Date()) {
     reminders: [reminder(IDS.reminder, NAMES.reminder.long), reminder('rm-short', NAMES.reminder.short)],
     attachments: [attachment(IDS.attachment, NAMES.attachment.long), attachment('at-short', NAMES.attachment.short)],
   };
-  const check = V2.assertSerializableV2(proplus);
+  const blank = variant === 'empty' || variant === 'noTrip';
+  const state = blank ? V2.EMPTY_PROPLUS_STATE_V2 : variant === 'owners' ? {
+    ...proplus,
+    attachments: [
+      ...proplus.attachments,
+      ...[['at-event', 'event', IDS.event], ['at-note', 'note', IDS.note], ['at-item', 'listItem', IDS.list]]
+        .map(([id, type, ownerId]) => ({ ...attachment(id, NAMES.attachment.long), owner: { type, id: ownerId } })),
+    ],
+  } : proplus;
+  const check = V2.assertSerializableV2(state);
   if (!check.ok) throw new Error(`見本の Pro+ のデータが形の検査を通らない: ${check.reason}`);
+  const tripRows = variant === 'noTrip' ? [] : trips;
+  const historyRows = blank ? [] : history;
 
   return {
-    proplus,
-    trips,
-    history,
+    proplus: state,
+    trips: tripRows,
+    history: historyRows,
     storage: {
-      'travelrate:trips': JSON.stringify(trips),
-      'travelrate:history': JSON.stringify(history),
+      'travelrate:trips': JSON.stringify(tripRows),
+      'travelrate:history': JSON.stringify(historyRows),
       'travelrate:rates': JSON.stringify({ USD: 150 }),
       'travelrate:home_currency_v1': 'JPY',
-      'travelrate:proplus_v2': JSON.stringify(proplus),
+      'travelrate:proplus_v2': JSON.stringify(state),
     },
   };
 }

@@ -11,24 +11,51 @@ export const BROWSER_LOCALES = {
 /** その言語で出ていたら「見つかりません」と数える文のキー */
 export const NOT_FOUND_KEYS = [
   'proplus.openedTrip.notFound', 'proplus.place.error.notFound', 'proplus.event.error.notFound', 'proplus.notes.error.notFound',
-  'proplus.reminders.error.notFound', 'proplus.attachments.error.notFound', 'tripEdit.notFound',
+  'proplus.reminders.error.notFound', 'proplus.attachments.error.notFound', 'proplus.attachments.error.ownerNotFound', 'tripEdit.notFound',
 ];
 
-/** `src/app/proplus/` のファイル名の一覧 → 画面の名前（`_layout` を除き、`.web`・`.native` などは 1 つにまとめる） */
+/** 画面の組。省くと `proplus` だけ（前からの 24 画面。流している途中の点検と同じ分け方・同じまとめになる） */
+export const GROUPS = ['proplus', 'core', 'states'];
+
+/**
+ * `src/app/` のファイル名の一覧（下の階層は `/` か `\` 区切り）→ 画面の経路（拡張子なし）。
+ * `_layout` と `+native-intent` は画面でないので除く。`.web`・`.native` などは 1 つにまとめる
+ */
 export function routeFiles(names) {
   const out = names
-    .filter((n) => /\.(tsx|ts|jsx|js)$/.test(n) && !n.startsWith('_') && !/\.d\.ts$/.test(n))
+    .map((n) => n.replace(/\\/g, '/'))
+    .filter((n) => {
+      const base = n.slice(n.lastIndexOf('/') + 1);
+      return /\.(tsx|ts|jsx|js)$/.test(base) && !/\.d\.ts$/.test(base) && !base.startsWith('_') && !base.startsWith('+native-intent.');
+    })
     .map((n) => n.replace(/\.(tsx|ts|jsx|js)$/, '').replace(/\.(web|native|ios|android)$/, ''));
   return [...new Set(out)].sort();
 }
 
+/** 表の行 → `src/app/` からの経路。`root` の行は `file` がそのまま経路、無い行は `proplus/` の下 */
+export const routeOf = (s) => (s.root ? s.file : `proplus/${s.file}`);
+
+/** 経路 → URL の道（`(tabs)` などの組と、末尾の `index` は URL に出ない） */
+export function urlPathOf(route) {
+  const parts = route.split('/').filter((p) => !/^\(.*\)$/.test(p));
+  if (parts.at(-1) === 'index') parts.pop();
+  return `/${parts.join('/')}`;
+}
+
+/** 末尾の `/` をそろえる（最初の画面は `/`） */
+export const normalizePath = (p) => p.replace(/\/+$/, '') || '/';
+
+/** `files`（経路の一覧）の全部が「見る」か「開けない」のどちらか片方に在る事 */
 export function screenMismatch(files, screens, unsupported) {
-  const listed = new Set([...screens, ...unsupported].map((s) => s.file));
+  const seen = new Set(screens.map(routeOf));
+  const no = new Set(unsupported.map(routeOf));
+  const listed = new Set([...seen, ...no]);
   const names = screens.map((s) => s.name);
   return {
     missing: files.filter((f) => !listed.has(f)),
     extra: [...listed].filter((f) => !files.includes(f)),
     duplicate: names.filter((n, i) => names.indexOf(n) !== i),
+    both: [...seen].filter((f) => no.has(f)),
   };
 }
 
@@ -40,9 +67,12 @@ function list(value, all, label) {
   return all.filter((a) => picked.includes(a));
 }
 
-/** `--名前 値`。知らない指定は投げる（打ち間違いで全部流れないように） */
+/**
+ * `--名前 値`。知らない指定は投げる（打ち間違いで全部流れないように）。`screens` は表の行（`name`・`group`）。
+ * `--group` を省くと `proplus`。ただし `--screens` で名前を指した時は全部の組から選べる
+ */
 export function parseArgs(argv, { languages, screens }) {
-  const valued = ['dist', 'out', 'lang', 'width', 'screens', 'part', 'limit-ms'];
+  const valued = ['dist', 'out', 'lang', 'width', 'group', 'screens', 'part', 'limit-ms'];
   const got = {};
   for (let i = 0; i < argv.length; i += 1) {
     const name = argv[i].replace(/^--/, '');
@@ -58,16 +88,27 @@ export function parseArgs(argv, { languages, screens }) {
   }
   const limitMs = got['limit-ms'] === undefined ? 55000 : Number(got['limit-ms']);
   if (!Number.isFinite(limitMs) || limitMs <= 0) throw new Error(`--limit-ms は正の数: ${got['limit-ms']}`);
+  let groups = got.screens === undefined ? ['proplus'] : [...GROUPS];
+  if (got.group !== undefined) groups = got.group === 'all' ? [...GROUPS] : list(got.group, GROUPS, '--group');
+  const pool = screens.filter((s) => groups.includes(s.group)).map((s) => s.name);
   return {
     dist: got.dist ?? null,
     out: got.out ?? null,
     langs: list(got.lang, languages, '--lang'),
     widths: list(got.width, WIDTHS.map(String), '--width').map(Number),
-    screens: list(got.screens, screens, '--screens'),
+    groups,
+    screens: list(got.screens, pool, '--screens'),
     part,
     limitMs,
     shots: got.shots === true,
   };
+}
+
+/** 言語×組ごとの `run.mjs` の命令（`commands.mjs`。幅は 1 本にまとめる＝1 本 1 分前後）。場所に空白があってもよいように引用符で囲む */
+export function commandLines({ dist, out, langs, widths, groups }) {
+  return langs.flatMap((lang) => groups.map(
+    (group) => `node scripts/web-check/run.mjs --dist "${dist}" --out "${out}" --group ${group} --lang ${lang} --width ${widths.join(',')} --limit-ms 150000`,
+  ));
 }
 
 /** `i/n` の分け（n 個に順に配る。全部を合わせると元の一覧） */

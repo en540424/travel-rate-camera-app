@@ -8,8 +8,8 @@ import { SCREENS, UNSUPPORTED } from './screens.mjs';
 
 let args;
 try {
-  args = parseArgs(process.argv.slice(2), { languages: APP_LANGUAGES, screens: SCREENS.map((s) => s.name) });
-  if (!args.out) throw new Error('使い方: node scripts/web-check/merge.mjs --out <結果を置いた場所> [--lang …] [--width …] [--screens …]');
+  args = parseArgs(process.argv.slice(2), { languages: APP_LANGUAGES, screens: SCREENS });
+  if (!args.out) throw new Error('使い方: node scripts/web-check/merge.mjs --out <結果を置いた場所> [--lang …] [--width …] [--group …] [--screens …]');
 } catch (e) {
   console.error(e.message);
   process.exit(2);
