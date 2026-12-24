@@ -4,8 +4,9 @@
  *
  * 実行: node --test src/utils/price-reading-unit2.test.mjs
  */
-import { deepEqual, equal, ok } from 'node:assert/strict';
+import { deepEqual, equal, ok, doesNotThrow } from 'node:assert/strict';
 import fs from 'node:fs';
+import vm from 'node:vm';
 import { register } from 'node:module';
 import { test } from 'node:test';
 
@@ -42,7 +43,7 @@ const rows = (currency, list) => {
   for (const [text, expected] of list) deepEqual(read(text, currency), expected, `${currency} ${JSON.stringify(text)}`);
 };
 
-test('§13-9：MYR・PHP：固定の 5 つの出力の要約値と同じ（前半の独立検品の直しの後に作り直した）', () => {
+test('§13-9：MYR・PHP：固定の 5 つの出力の要約値と同じ（MYR・PHP の門を開けた時に作り直した）', () => {
   const golden = json('./price-reading-unit2-golden.json');
   ok(golden.corpus.length >= 8000, String(golden.corpus.length));
   deepEqual(golden.block, BLOCK);
@@ -50,14 +51,18 @@ test('§13-9：MYR・PHP：固定の 5 つの出力の要約値と同じ（前�
   for (const currency of UNIT2) deepEqual(got[currency], golden.expected[currency], currency);
 });
 
-test('§13-9：単位 2 の表は 5 通貨だけ・import するのは 2 つ・後読みを使わない・門は閉じている', () => {
+test('§13-9：単位 2 の表は 5 通貨だけ・import するのは 2 つ・後読みを使わない・門は MYR・PHP だけ開いている', () => {
   deepEqual(Object.keys(T.STRICT), ['CNY', 'MYR', 'PHP', 'INR', 'ILS']);
   const src = new URL('../', import.meta.url);
   const importers = fs.readdirSync(src, { recursive: true }).map((p) => String(p).replace(/\\/g, '/'))
     .filter((p) => /\.tsx?$/.test(p) && /price-reading-strict['"]/.test(fs.readFileSync(new URL(p, src), 'utf8')));
   deepEqual(importers.sort(), ['utils/price-reading-spec.ts', 'utils/price-unit-note.ts']);
   equal(/\(\?<[=!]/.test(fs.readFileSync(new URL('./price-reading-strict.ts', import.meta.url), 'utf8')), false);
-  for (const currency of [...UNIT2, 'INR', 'ILS', 'CNY']) {
+  for (const currency of ['MYR', 'PHP']) {
+    equal(S.isSpecCurrency(currency), true, currency);
+    equal(E.ocrPriceReadingEnabled(currency), true, currency);
+  }
+  for (const currency of ['INR', 'ILS', 'CNY', 'HKD']) {
     equal(S.isSpecCurrency(currency), false, currency);
     equal(E.ocrPriceReadingEnabled(currency), false, currency);
     deepEqual(E.extractPriceReadings('RM12 ₱12', currency), [], currency);
@@ -453,7 +458,7 @@ test('直し 2：倍の語だけの行・直後の括弧の倍の語・RM (\'000
 });
 
 test('直し 3：部屋の語が同じ行に在れば、RM＋3 桁までの整数は確かにしない', () => {
-  for (const text of ['Bilik (RM 12)', 'Bilik Mesyuarat RM 3', 'RM 12 (Bilik Mesyuarat)', 'RM 12 meeting', 'Room rate RM 120']) deepEqual(sure(text, 'MYR'), [], text);
+  for (const text of ['Bilik (RM 12)', 'Bilik Mesyuarat RM 3', 'RM 12 (Bilik Mesyuarat)', 'RM 12 meeting', 'RM 12 (bilik)']) deepEqual(sure(text, 'MYR'), [], text);
   rows('MYR', [['Bilik RM12.50', ['12.50']], ['Mushroom Soup RM12', ['12.00']], ['Bilik MYR 12', ['12.00']]]);
   // 見出しの語の境目
   for (const text of ['Casino RM 5', 'Piano RM 5', 'Barcode5 Kodak RM 5']) deepEqual(sure(text, 'MYR'), ['5.00'], text);
@@ -497,6 +502,155 @@ test('直し 8：倍の語の後ろの数は続き・候補は残る・上限・
       [`${mark}9,999,999.99`, ['9999999.99']], [`${mark}10,000,000`, []],
       [`${mark}12.00 lb`, ['12.00']], [`${mark}1200.50`, ['1200.50']], [`${mark}12345.50`, ['12345.50']],
     ]);
+  }
+});
+
+// ── 2 回目の独立検品の直し ──────────────────────────────────────
+test('2 回目の直し 1：₹・₪ は単位 2 の通貨だけが記号と見る（ドルの通貨は単位 2 の前と同じ）', () => {
+  for (const code of ['AUD', 'CAD', 'NZD', 'SGD', 'HKD', 'MXN']) {
+    for (const sign of ['₹', '₪']) {
+      for (const text of [`${code} 25 ${sign}250`, `${sign}250 ${code} 25`]) {
+        ok(!sure(text, code).includes('25'+'.00'), `${code} ${text} ${read(text, code)}`);
+      }
+    }
+  }
+});
+
+test('2 回目の直し 2：部屋の語が同じ行に在って下げるのは 2 桁まで', () => {
+  for (const [text, value] of [['Bilik dari RM149', '149.00'], ['Room rate RM 120', '120.00'], ['Bilik Deluxe RM180', '180.00'], ['RM 120 per room', '120.00'], ['RM 101 (Bilik Mesyuarat)', '101.00']]) {
+    deepEqual(sure(text, 'MYR'), [value], text);
+  }
+  for (const text of ['Bilik (RM 12)', 'Bilik Mesyuarat RM 3', 'Mesyuarat RM 12', 'RM 12 (mesyuarat)', 'Bilik RM 120', 'Model RM 125']) deepEqual(sure(text, 'MYR'), [], text);
+});
+
+/** 候補には在って、確かでない */
+const demoted = (list) => {
+  for (const [currency, text, value] of list) {
+    ok(!sure(text, currency).includes(value), `${currency} ${JSON.stringify(text)} ${read(text, currency)}`);
+    unsure(text, currency, value);
+  }
+};
+
+test('2 回目の直し 3：次の行は、倍の語で始まり飾り・決まった語だけで終わる行', () => {
+  demoted([
+    ['INR', '₹45\nLakhs* onwards', '45.00'], ['INR', '₹45\nCr*', '45.00'], ['CNY', '¥12\n万起', '12.00'], ['CNY', '¥12\n万元起', '12.00'], ['MYR', 'RM2\njuta*', '2.00'],
+    ['MYR', 'RM2\njuta only', '2.00'], ['MYR', 'RM2\nribu /-', '2.00'], ['MYR', 'RM2\nribu per unit', '2.00'], ['PHP', '₱2\nmillion up', '2.00'], ['PHP', '₱2\n(million) ₱', '2.00'],
+    ['INR', '₹2\nlakh 50 paise', '2.00'], ['MYR', 'RM2\njuta~', '2.00'], ['CNY', '¥12\n（万）', '12.00'],
+  ]);
+  for (const line of ['Thousand Island', 'Million Dollar Bakery', 'Mil Folhas', 'Bil', 'L', 'Juta Cafe']) {
+    deepEqual(sure(`${line}\nRM2`, 'MYR'), ['2.00'], line);
+  }
+});
+
+test('2 回目の直し 3：同じ行は飾りと始め括弧を飛ばして見る', () => {
+  demoted([
+    ['INR', '₹45* Lakh', '45.00'], ['INR', '₹45 (Lakh', '45.00'], ['CNY', '¥12+万', '12.00'], ['CNY', '¥12（万）', '12.00'], ['INR', '₹45 (Lakh)', '45.00'],
+    ['MYR', 'RM5 ~ juta', '5.00'],
+  ]);
+});
+
+test('2 回目の直し 3：ILS は語幹・引用符の形・前に付く字の見出し', () => {
+  demoted([
+    ['ILS', '₪2 מילי', '2.00'], ['ILS', '₪2 מליון', '2.00'], ['ILS', '₪2 מלש"ח', '2.00'], ['ILS', '₪2 אש״ח', '2.00'], ['ILS', "₪2 מלש''ח", '2.00'], ['ILS', '₪2\nאלפים*', '2.00'],
+    ['ILS', 'מליון ₪2', '2.00'], ['ILS', '₪2\nאש"ח', '2.00'],
+    ['ILS', 'במיליוני ₪\n₪2', '2.00'], ['ILS', 'באלפי ש"ח\n₪2', '2.00'], ['ILS', 'לאלפי ₪\n₪2', '2.00'], ['ILS', 'כמליוני NIS\n₪2', '2.00'], ['ILS', 'במלש"ח\n₪2', '2.00'],
+  ]);
+  for (const line of ['לאלפי לקוחות', 'משלוח']) deepEqual(sure(`${line}\n₪2`, 'ILS'), ['2.00'], line);
+});
+
+test('2 回目の直し 3：CNY の見出し（括弧・斜線・単位・繁体字）', () => {
+  for (const heading of ['价格(万)', '价格/万元', '单位：万', '（万元）', '單位：萬', '金额（萬元）', '价格（亿元）']) {
+    demoted([['CNY', `${heading}\n¥25`, '25.00']]);
+  }
+  for (const line of ['5元/百克', '¥38 (大)']) ok(sure(`${line}\n¥25`, 'CNY').includes('25.00'), line);
+});
+
+test('2 回目の直し 3：PHP の milyong と、範囲の後ろの額の倍の語', () => {
+  demoted([
+    ['PHP', '₱2 milyong', '2.00'], ['PHP', '₱2.5 to ₱3.5M', '2.50'], ['PHP', '₱2.5 milyong hanggang ₱3.5 milyong', '2.50'], ['PHP', '₱2.5 to ₱3.5 milyong', '2.50'],
+    ['MYR', 'RM1.2 hingga RM1.5M', '1.20'], ['PHP', '₱2 hanggang ₱3 M', '2.00'],
+  ]);
+});
+
+test('2 回目の直し：ILS の飾りを挟んだ左の語と、ほかの語の後ろの見出し', () => {
+  demoted([['ILS', 'מליון* ₪2', '2.00'], ['ILS', 'מליון ~ ₪2', '2.00'], ['ILS', 'המחירים במיליוני ₪\n₪2', '2.00'], ['ILS', 'המחירים במלש"ח בלבד\n₪2', '2.00']]);
+});
+
+test('2 回目の直し：前に確かでなかった形は確かにしない（bungkus・数の後ろの（万元））と per・/単位 の行', () => {
+  demoted([
+    ['MYR', 'RM5\n90/bungkus', '5.00'], ['CNY', '¥12（万元）\n¥25', '25.00'], ['CNY', '¥12(千元)\n¥25', '25.00'],
+    ['INR', '₹45\nLakh per sq ft', '45.00'], ['MYR', 'RM2\njuta per unit rumah', '2.00'], ['MYR', 'RM2\njuta/unit', '2.00'],
+  ]);
+  ok(sure('₪2 אלפרדו', 'ILS').includes('2.00'));
+});
+
+test('看板の 24/7 は分かれた小数の行ではない・90/100g は行', () => {
+  ok(sure('RM12\n24/7 OPEN', 'MYR').includes('12.00'), read('RM12\n24/7 OPEN', 'MYR').join());
+  ok(sure('₱120\n24/7', 'PHP').includes('120.00'));
+  demoted([['MYR', 'RM5\n90/100g', '5.00']]);
+});
+
+test('2 回目の直し 4：分かれた小数の行は形で見る', () => {
+  for (const tail of ['90/pkt', '90/box', '90/ea', '90/件', '90/斤', '90*', '(90)', '90 אג\'', '90 לק"ג', '90/ק']) {
+    ok(U.screenEvidence(['₪45', tail], 'ILS').splitCents, tail);
+  }
+  for (const line of ['12/24', '12/1234567', '(100)', '(90) kg', '90 kg', '20 pax']) equal(U.screenEvidence([line], 'ILS').splitCents, false, line);
+});
+
+test('2 回目の直し 4：小数の印で終わる整数の次の行の額は、候補だけ', () => {
+  demoted([['CNY', '¥12.\n80元', '80.00'], ['PHP', '₱12.\n80 pesos', '80.00']]);
+  rows('CNY', [['满100.0\n80元', ['80.00']]]);
+});
+
+test('2 回目の直し 4：CNY のよその通貨は「漢字＋币・元・圆」と英字の付いた ¥ と日本の値札の語', () => {
+  for (const word of ['菲币', '泰币', '韩圆 5', '5 新台元', '5 缅元', '新西兰元 5', 'JP¥5', 'HK¥ 5', '税別', '+税', '消費税', '本体', '税抜']) {
+    demoted([['CNY', `¥38\n${word}`, '38.00']]);
+  }
+  for (const word of ['人民币', '5人民币', '5元', '5块圆', '5多元', '2单元', '两元', '汤圆 5', '硬币', 'CNY¥', 'VIP¥', 'CN¥5']) {
+    ok(sure(`¥38\n${word}`, 'CNY').includes('38.00'), word);
+  }
+});
+
+test('2 回目の直し 4：INR のネパール・スリランカの略号は大文字小文字を問わない', () => {
+  for (const word of ['nrs', 'Nrs', 'npr', 'slr', 'lkr', 'Slr']) demoted([['INR', `${word}\nRs 450`, '450.00']]);
+});
+
+test('2 回目の直し 4：印の無い前の数のすぐ後ろの印は、次の数の印にしない', () => {
+  for (const currency of ['INR', 'MYR', 'PHP']) {
+    const mark = { INR: 'Rs', MYR: 'RM', PHP: '₱' }[currency];
+    deepEqual(sure(`Samosa 10 ${mark} 2 pc`, currency).includes('2.00'), false, currency);
+    deepEqual(read(`Samosa 10 ${mark} 2 pc`, currency).includes('2.00?'), false, currency);
+    // 量の語が続かない時は、候補に残して確かにしない
+    unsure(`Set 2 ${mark} 150`, currency, '150.00');
+    // 印が次の数に接している・前の数に自分の印が在る時は今のまま
+    ok(sure(`Combo 1 ${mark}99`, currency).includes('99.00'), currency);
+    ok(sure(`${mark}85 ${mark} 120`, currency).includes('120.00'), currency);
+  }
+  unsure('Set 2 ¥ 45', 'CNY', '45.00');
+});
+
+test('2 回目の検品で抜けた変異：上限・（人民币）・TRY', () => {
+  rows('CNY', [['¥9,999,999.99', ['9999999.99']], ['¥10,000,000', []]]);
+  ok(sure('¥38（人民币）', 'CNY').includes('38.00'));
+  demoted([['CNY', '¥38\nTRY 20', '38.00']]);
+  ok(sure('¥38\nTry it', 'CNY').includes('38.00'));
+  ok(sure('¥38\nTRY OUR TEA', 'CNY').includes('38.00'));
+});
+
+test('速さ：繰り返しの多い行でも読み取りが終わる（行末まで何でもよい形と、右から左の単位の語が倍々にならない）', () => {
+  const texts = [];
+  for (const word of ['mil', 'אלף']) {
+    for (const unit of ['per ', '/']) {
+      for (const tail of ['x', '\u2028x', '\u2029x']) texts.push(`RM5\n${word} ${unit.repeat(40)}${tail}`);
+    }
+  }
+  for (const tail of ['x', '\u2028x', '1']) texts.push(`₪5\n90 ${'ל'.repeat(120)}${tail}`);
+  const context = vm.createContext({});
+  for (const currency of UNIT2) {
+    for (const text of texts) {
+      context.run = () => S.readSpecPrices(text, currency);
+      doesNotThrow(() => vm.runInContext('run()', context, { timeout: 2000 }), `${currency} ${JSON.stringify(text.slice(0, 24))}`);
+    }
   }
 });
 

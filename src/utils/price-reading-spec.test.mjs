@@ -32,9 +32,9 @@ const U = await import('./price-unit-note.ts');
 const DECIMAL = ['AUD', 'CAD', 'NZD', 'SGD', 'HKD', 'MXN'];
 const INTEGER = ['IDR', 'VND'];
 const ADDED = [...DECIMAL, ...INTEGER];
-/** 単位 2 で表に入れた通貨（門は閉じている。見本と条件の試験は price-reading-unit2.test.mjs） */
+/** 単位 2 で表に入れた通貨（門は MYR・PHP だけ開いた。見本と条件の試験は price-reading-unit2.test.mjs） */
 const UNIT2 = ['MYR', 'PHP', 'CNY', 'INR', 'ILS'];
-const OPEN = ADDED.filter((c) => !closed(c));
+const OPEN = [...ADDED.filter((c) => !closed(c)), 'MYR', 'PHP'];
 const SEVEN = ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY'];
 const YUAN = String.fromCharCode(0x5143);
 

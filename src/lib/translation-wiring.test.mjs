@@ -642,8 +642,8 @@ test('配線の構造：memo-translation-flow は組を順に送る（for の中
 });
 
 test('値札を読めない通貨：換算の行は出さない（形は翻訳だけ）。画面の smartCamera の換算も null。換算だけの形の文言は翻訳と換算の形のキーを使う（変異の取りこぼしの追加）', () => {
-  // 読める通貨：7 通貨と GX-19 の 8 通貨
-  const READABLE = new Set([...SEVEN, 'AUD', 'CAD', 'NZD', 'SGD', 'HKD', 'MXN', 'IDR', 'VND']);
+  // 読める通貨：7 通貨と GX-19 の 10 通貨
+  const READABLE = new Set([...SEVEN, 'AUD', 'CAD', 'NZD', 'SGD', 'HKD', 'MXN', 'IDR', 'VND', 'MYR', 'PHP']);
   let checked = 0;
   for (const local of CURRENCY_CODES.filter((code) => !READABLE.has(code))) {
     const conversion = makeConversion(local, 'JPY', 150);

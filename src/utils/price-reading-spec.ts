@@ -401,7 +401,7 @@ const matcherCache = new Map<string, Matchers>();
  * 値札の読み取りを開いた通貨（門はここ 1 か所）。表にあっても無い通貨は、読み取りの対象外の動き（HKD：設計 §9）。
  * 下の読み取りの関数は門を通さない（試験が表の規則を直接確かめる）。アプリの呼び手が門を通る
  */
-export const OPEN_SPEC_CURRENCIES: readonly string[] = ['AUD', 'CAD', 'NZD', 'SGD', 'MXN', 'IDR', 'VND'];
+export const OPEN_SPEC_CURRENCIES: readonly string[] = ['AUD', 'CAD', 'NZD', 'SGD', 'MXN', 'IDR', 'VND', 'MYR', 'PHP'];
 export const isSpecCurrency = (currency: string): boolean => OPEN_SPEC_CURRENCIES.includes(currency);
 
 function matchersFor(currency: string): Matchers | null {
@@ -859,6 +859,10 @@ function mayBeConfident(e: Evidence): boolean {
 const DECIMAL_NEXT = new RegExp(`^${HS}*\\$?${HS}*\\d+[.,]\\d`);
 const GARBLED_NUMBER = /^[|!\]IlOoSB]{1,2}\d/;
 
+/** コードだけが頼りかを見る時の、隣の記号。`₹` `₪` は単位 2 の通貨だけ（ほかの通貨の動きは単位 2 の前のまま） */
+const OTHER_SIGNS = { before: /[$€£¥₱₩₫]$/, after: /^\s*[$€£¥₱₩₫]/ };
+const UNIT2_SIGNS = { before: /[$€£¥₱₩₫\u20b9\u20aa]$/, after: /^\s*[$€£¥₱₩₫\u20b9\u20aa]/ };
+
 /** 数の直前の通貨コード */
 const CODE_BEFORE = new RegExp(`(?:^|[^A-Za-z])(?:${CURRENCY_CODE_LIST.join('|')})\\s*[:\\uff1a]?\\s*$`, 'i');
 /** 値段がそこで終わると分かる後ろ（個数にも使う `night`・`minute` は `per`・`/` が付く時だけ） */
@@ -883,14 +887,35 @@ const LONE_LETTER = /^[^\S\r\n]*([kmbt])(?![A-Za-z])/i;
 /** `L` はインドの `lakh` だけ（ほかの通貨では大きさ・容量） */
 const LONE_LETTER_INR = /^[^\S\r\n]*([kmbtl])(?![A-Za-z])/i;
 /** 前の数と後ろの額の前の印の間が範囲だけ（倍の 1 文字と横線まで） */
-const RANGE_ONLY = /^[^\S\r\n]*(?:[kmbtl](?![A-Za-z]))?[^\S\r\n]*[-\u2013\u2014~\u301c][^\S\r\n]*$/i;
+const RANGE_ONLY = /^[^\S\r\n]*(?:[kmbtl](?![A-Za-z]))?[^\S\r\n]*(?:[-\u2013\u2014~\u301c\u81f3\u5230]|(?:to|hanggang|hingga|sampai)(?![A-Za-z]))[^\S\r\n]*$/i;
+/** 前の数のすぐ後ろ（空白だけ）の数 */
+const NUMBER_BEFORE_MARK = /\d[\d.,]*[^\S\r\n]+$/;
+/** その数に、ほかの通貨の記号かコードが付いている（印の無い数ではない） */
+const OTHER_MARKED = /(?:[$\u20ac\u00a3\u00a5\uffe5\u20a9\u20ab\u20b1\u20b9\u20aa\u0e3f]|(?:^|[^A-Za-z])(?:Rp|Rs|RM|RMB|AUD|CNY|EUR|GBP|HKD|IDR|ILS|INR|JPY|KRW|MYR|NIS|PHP|SGD|THB|TWD|USD|VND))\.?[^\S\r\n]*$/i;
+const COUNT_UNIT = /^[^\S\r\n]*(?:pcs?|nos?|pieces?|pax|x|g|gm|kg|ml|l)(?![A-Za-z])/i;
+
+type Scaled = { start: number; word: boolean; letter?: string };
+
+/** 行に 1 回だけ：倍の語か 1 文字が後ろに在る数 */
+function scaledAmounts(m: Matchers, line: string, clusters: readonly Cluster[]): Scaled[] {
+  const strict = m.strict!;
+  const lone = m.currency === 'INR' ? LONE_LETTER_INR : LONE_LETTER;
+  return clusters.flatMap((c): Scaled[] => {
+    let rest = line.slice(c.end);
+    const gap = LEADING_HS.exec(rest)![0].length;
+    const suffix = suffixAt(m, line, c.end + gap);
+    if (suffix) rest = rest.slice(gap + suffix.length);
+    const letter = lone.exec(rest)?.[1].toLowerCase();
+    if (letter !== undefined) return m.sizeNext.test(rest) ? [] : [{ start: c.start, word: false, letter }];
+    return strict.scale.test(rest) || strict.scaleNear.test(rest) || SCALE_WORD.test(rest) ? [{ start: c.start, word: true }] : [];
+  });
+}
 
 /**
  * 単位 2：`end` で終わる数より後ろの額に、倍の語が付いている（`RM1.2 - RM1.5 juta`）。
  * 1 文字は、大きさ（`M RM10 L RM12`）と分けるため、範囲でつながるか、前の数にも同じ字が付く時だけ
  */
-function laterAmountScaled(m: Matchers, line: string, clusters: readonly Cluster[], end: number): boolean {
-  const strict = m.strict!;
+function laterAmountScaled(m: Matchers, line: string, scaled: readonly Scaled[], end: number): boolean {
   const lone = m.currency === 'INR' ? LONE_LETTER_INR : LONE_LETTER;
   const own = lone.exec(line.slice(end))?.[1].toLowerCase();
   const rangeTo = (at: number): boolean => {
@@ -898,18 +923,7 @@ function laterAmountScaled(m: Matchers, line: string, clusters: readonly Cluster
     const mark = prefixStart(m, left);
     return RANGE_ONLY.test(mark < 0 ? left : left.slice(0, mark));
   };
-  return clusters.some((c) => {
-    if (c.start < end) return false;
-    let rest = line.slice(c.end);
-    const gap = LEADING_HS.exec(rest)![0].length;
-    const suffix = suffixAt(m, line, c.end + gap);
-    if (suffix) rest = rest.slice(gap + suffix.length);
-    const letter = lone.exec(rest)?.[1].toLowerCase();
-    if (letter !== undefined) {
-      return !m.sizeNext.test(rest) && (letter === own || rangeTo(c.start));
-    }
-    return strict.scale.test(rest) || strict.scaleNear.test(rest) || SCALE_WORD.test(rest);
-  });
+  return scaled.some(({ start, word, letter }) => start >= end && (word || letter === own || rangeTo(start)));
 }
 
 /** 1 行を読む */
@@ -922,6 +936,8 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
   const otherCurrency = lineHasOtherCurrency(m, line);
   const thousandsNote = screen.unitNote || lineHasUnitNote(line, m.currency);
   const perLitre = PER_LITRE.test(line);
+
+  const scaled = strict ? scaledAmounts(m, line, clusters) : [];
 
   // まとまりの並びを項目にする。chain は 1 つの数（つないだ値と、末尾だけの読み）
   type Item = { cluster: Cluster; tail?: Cluster };
@@ -983,6 +999,12 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
     // 単位 2：前の数に接して次の数と離れた印（`10RM 2 pc`）は、次の数の印にしない
     const touchesPrevious = strict !== undefined && isDigit(line[at - 1]) && left.length < start;
     if (at >= 0 && at >= consumed && at !== blockedPrefixAt && !touchesPrevious) mark = { marked: true, ambiguous: false };
+    // 単位 2：印の無い前の数のすぐ後ろの印（`10 Rs 2`）は、前の数の物かもしれない。量の語が続けば次の数の印にせず、ほかは確かにしない
+    const previous = mark.marked && strict !== undefined && left.length < start ? NUMBER_BEFORE_MARK.exec(line.slice(0, at)) : null;
+    const beforePrevious = previous ? line.slice(0, previous.index).replace(TRAILING_HS, '') : '';
+    if (previous && prefixStart(m, beforePrevious) < 0 && !OTHER_MARKED.test(beforePrevious)) {
+      mark = COUNT_UNIT.test(line.slice(end)) ? { marked: false, ambiguous: false } : { marked: true, ambiguous: true };
+    }
     const ownPrefix = mark.marked;
     let prefixText = ownPrefix ? left.slice(at).toLowerCase() : '';
     // 後ろ向きの行のコードは、前の額のラベル
@@ -1099,7 +1121,8 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
     // 設計 §2-D：記号も区切りも無く、前の英字のコードだけが頼りの整数は、下の 2 つを満たす時だけ確か
     const codeStart = ownPrefix && /^[a-z. ]+$/.test(prefixText) && !m.symbolMark.test(prefixText) ? at
       : !ownPrefix && ownSide && direction === 'before' ? near.before!.start : -1;
-    const codeOnly = codeStart >= 0 && !hasSuffix && !dLike && /^\d+$/.test(token) && !/[$€£¥₱₩₫\u20b9\u20aa]$/.test(left) && !/^\s*[$€£¥₱₩₫\u20b9\u20aa]/.test(rest);
+    const signs = strict ? UNIT2_SIGNS : OTHER_SIGNS;
+    const codeOnly = codeStart >= 0 && !hasSuffix && !dLike && /^\d+$/.test(token) && !signs.before.test(left) && !signs.after.test(rest);
     const unproven = codeOnly && !(
       // 1. コードより前にほかの数が無い（どの数の直前にもコードが付く並びは別）
       clusters.every((c) => c.start >= codeStart || CODE_BEFORE.test(line.slice(0, c.start)))
@@ -1110,7 +1133,7 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
     const rpHeading = ownPrefix && /^rp\.?$/.test(prefixText) && /^\d+$/.test(token) && !hasSuffix
       && /(?:^|[^a-z])dalam\s+$/i.test(line.slice(0, at)) && /^\s+[a-z]{2,}/i.test(rest);
     const uncertainBase = rpHeading || unproven || mark.ambiguous || cluster.parts.length > 1 || scaleLetter || disputed || address || addressMark || otherScale
-      || (strict !== undefined && laterAmountScaled(m, line, clusters, end));
+      || (strict !== undefined && laterAmountScaled(m, line, scaled, end));
     const evidence: Omit<Evidence, 'digits'> = {
       m, spec, prefix: prefixText, suffix: suffixText, beforePrefix, left: line.slice(0, start), rest, otherCurrency, thousandsNote, perLitre,
       side: direction === null ? null : ownSide ? direction : 'none',

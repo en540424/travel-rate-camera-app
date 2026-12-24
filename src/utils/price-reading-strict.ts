@@ -26,13 +26,15 @@ export type Strict = {
   note: RegExp;
   /** 数の後ろ（直後・直後の括弧の中）の倍の語。候補は残し、確かにしないだけに使う */
   scaleNear: RegExp;
-  /** 倍の語だけの行。画面の見出しと同じに扱う */
+  /** 倍の語で始まる行。画面の見出しと同じに扱う */
   scaleLine: RegExp;
+  /** 右から左の値札：額の左に在れば確かにしないだけの倍の語 */
+  scaleLeft?: RegExp;
   /** 画面のどこかに在れば、分け合う印の額を確かにしない */
   rival: readonly RegExp[];
   /** 同じ行に在れば、分け合う印の額を確かにしない */
   rivalLine?: RegExp;
-  /** この印の 3 桁までの整数は、直前が番号の見出しの語か、同じ行に部屋の語が在れば確かにしない */
+  /** この印の整数は、直前が番号の見出しの語なら 3 桁まで、同じ行に部屋の語が在れば 2 桁まで確かにしない */
   numbered?: { mark: RegExp; before: RegExp; line: RegExp };
   /** コードだけが頼りの 1 桁の整数と小数 1 桁を確かにしない */
   codeNeedsTwoDecimals: boolean;
@@ -66,16 +68,25 @@ export type Strict = {
 };
 
 const HS = String.raw`[^\S\r\n]`;
-/** 倍の語の 2 つの形。`near` は数に続く形だけで足す語（`Bil` は番号の列の見出しでもあるので、行や括弧の中では見ない） */
-const scales = (words: string, near = ''): Pick<Strict, 'scaleNear' | 'scaleLine'> => ({
-  scaleNear: new RegExp(`^${HS}*(?:(?:${words}${near ? `|${near}` : ''})(?![A-Za-z])|[(\\[\\uff08\\u3010]${HS}*(?:${words})${HS}*\\.?${HS}*[)\\]\\uff09\\u3011])`, 'i'),
-  scaleLine: new RegExp(`^${HS}*[(\\[\\uff08\\u3010]?${HS}*(?:${words})${HS}*\\.?${HS}*[)\\]\\uff09\\u3011]?${HS}*$`, 'i'),
-});
 /**
- * 行が分かれた小数の「下の行」：区切り＋数字で始まる行（`.50`・`,75 each`）か、
- * 2 桁の数と値段の後ろに付く語だけの行（`90/kg`・`95 only`・`95¢`。`90 kg` は量なので数えない）
+ * 倍の語の 2 つの形。`near` は数の直後だけで足す語（`Bil` は番号の列の見出しでもあるので、行や括弧の中では見ない）。
+ * 同じ行は、飾り（`*` `+` `~`）と始め括弧を飛ばして見る。行だけの形は、倍の語で始まり、後ろが飾り・決まった語・自分の印・小さい単位だけで終わる行（`per …`・`/…` はその後ろを問わない）
  */
-const CENTS_LINE = /^\s*(?:[.,\u00b7]\s*\d|\d{2}\s*(?:(?:\/\s*(?:(?:\d{1,4}\s*)?(?:kg|g|kilo|pax|head|pcs?|pack|unit|bungkus|biji|keping|\u65a4)(?![A-Za-z])|-)|\u00a2|\+\+|(?:per(?:\s+(?:kg|g|kilo|pax|head|pcs?|pack|unit))?|up|onwards|each|ea|only|nett?|sen|sahaja|shj|seorang|se(?:unit|kilo|keping|biji|bungkus)|lang|lamang|kada)(?![A-Za-z]))\s*)*$)/i;
+const scales = ({ words, near, marks, minor }: { words: string; near?: string; marks: string; minor: string }): Pick<Strict, 'scaleNear' | 'scaleLine'> => {
+  const open = /[*+~(\[\uff08\u3010]/.source;
+  const filler = /[\s*+~.\u00b7()\[\]\uff08\uff09\u3010\u3011]|\/-|\u8d77/.source;
+  const tail = `(?:${filler}|(?:\\d{1,2}\\s*)?(?:${minor})(?![A-Za-z])|(?:\\/|per(?![A-Za-z]))[^]*|(?:onwards|only|up|${marks})(?![A-Za-z]))*`;
+  return {
+    scaleNear: new RegExp(`^${HS}*(?:(?:${open}${HS}*)*(?:${words})${near ? `|${near}` : ''})(?![A-Za-z])`, 'i'),
+    scaleLine: new RegExp(`^(?:${open}|\\s)*(?:${words})(?![A-Za-z])${tail}$`, 'i'),
+  };
+};
+/**
+ * 行が分かれた小数の「下の行」：区切り＋数字で始まる行（`.50`・`,75 each`）・2 桁だけの括弧（`(90)`）・
+ * 2 桁の数の後ろが、値段の後ろに付く語・`/`＋1〜6 字の単位（数字が付く時は決まった単位だけ。`24/7` は数えない）・`*` などだけの行（`90/pkt`・`95 only`・`95¢`。`90 kg` は量なので数えない）
+ */
+// 繰り返しの中の分け方は 1 つにする（`ל` で始まる単位は語の終わりまで）。行末まで何でもよい所は `[^]*`（`.` は U+2028 で止まり、外の繰り返しと組むと時間が倍々になる）
+const CENTS_LINE = /^\s*(?:[.,\u00b7]\s*\d|\(\s*\d{2}\s*\)\s*$|\d{2}\s*(?:(?:\/\s*(?:(?:bungkus|[A-Za-z\u0590-\u05ff\u4e00-\u9fff]{1,6})(?![A-Za-z\u0590-\u05ff\u4e00-\u9fff])|\d{1,4}\s*(?:kg|g|kilo|pax|head|pcs?|pack|unit|bungkus|biji|keping|\u65a4)(?![A-Za-z])|-)|\u00a2|\*|\+\+|\u05d0\u05d2['\u05f3]?|\u05dc[\u05d0-\u05ea]{0,2}["\u05f4']?[\u05d0-\u05ea](?![\u05d0-\u05ea])|(?:per(?:\s+(?:kg|g|kilo|pax|head|pcs?|pack|unit))?|up|onwards|each|ea|only|nett?|sen|sahaja|shj|seorang|se(?:unit|kilo|keping|biji|bungkus)|lang|lamang|kada)(?![A-Za-z]))\s*)*$)/i;
 /** 千の位にコンマを書き、小数も普通に書く通貨：区切りの無い 4 桁以上の整数は、小数点が落ちた読みと区別できない */
 const SHORT_OR_GROUPED = /^(?:[1-9]\d{0,2}|(?:0|[1-9]\d{0,4})\.\d{1,2}|[1-9]\d{0,2}(?:,\d{3})+(?:\.\d{2})?)$/;
 /** 共通：行の終わり・括弧・句読点・`/`＋単位・空白か行の終わりが続く横線 */
@@ -108,9 +119,19 @@ const CNY_WORDS = /\u8d77|\u6574|\u6bcf|\u5957\u9910|\u94b1|\u4eba\u6c11\u5e01|\
 /** 人民元でないほかの通貨のコード（大文字だけ。`TRY` は英語の語なので数に接する時だけ） */
 const NOT_CNY_CODES = /(?:^|[^A-Za-z])(?:(?:AED|ARS|AUD|BND|BRL|CAD|CHF|CLP|COP|CUP|CZK|DKK|DOP|EGP|EUR|FJD|GBP|HKD|HUF|IDR|ILS|INR|JPY|KHR|KRW|LAK|LKR|MOP|MUR|MVR|MXN|MYR|NOK|NPR|NTD|NZD|PHP|PKR|PLN|RUB|SAR|SCR|SEK|SGD|THB|TWD|USD|UYU|VND|ZAR)(?![A-Za-z])|TRY(?=[^\S\r\n]?\d))|\d[^\S\r\n]?TRY(?![A-Za-z])/;
 
+/** 「漢字＋币」と、数の隣の「漢字 1〜4 字＋元・圆」＝通貨の名前（数える語・数の字・料理の名の字が混ざる物は除く） */
+const CNY_OTHER_COIN = /(?![\u6c11\u786c\u91d1\u7eb8\u7d19\u620f\u6232])[\u4e00-\u9fff][\u5e01\u5e63]/;
+const NOT_NAME = /[\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\u767e\u5343\u4e07\u842c\u4ebf\u5104\u4e24\u5169\u96f6\u591a\u4f59\u9918\u51e0\u5e7e\u6bcf\u4e2a\u500b\u53ea\u4efd\u7897\u676f\u76d2\u4ef6\u5f20\u5f35\u74f6\u4e32\u5957\u4eba\u6c11\u6b21\u5929\u5757\u584a\u5355\u55ae\u516c\u72b6\u6c64\u6e6f\u6842\u56e2\u5718\u4e38]/.source;
+const NAME = `(?:(?!${NOT_NAME})[\\u4e00-\\u9fff]){1,4}[\\u5143\\u5706\\u5713]`;
+const CNY_OTHER_YUAN = new RegExp(`\\d[^\\S\\r\\n]*${NAME}|${NAME}[^\\S\\r\\n]*[:\\uff1a]?[^\\S\\r\\n]*\\d`);
+
+/** 英語とフィリピン語・マレー語の「千・百万」の語（どの通貨の値札にも英語で添えてある事が在る） */
+const ENGLISH_SCALE = /thousands?|millions?|billions?|trillions?|bilions?|trilion|mil|milyon(?:g|es)?|bilyon(?:g|es)?/.source;
+/**
+ * ILS の倍の語は語幹で見る（確かにしないだけに使う）：`אלפ`／`אלף`・`מילי`・`מליו`・`מלש"ח`・`אש"ח`。`ב`・`ל`・`כ` が前に付いてもよい
+ */
+const SHEKEL_STEM = /[\u05d1\u05dc\u05db]?(?:\u05d0\u05dc[\u05e3\u05e4][\u05d0-\u05ea]{0,2}|(?:\u05de\u05d9\u05dc\u05d9|\u05de\u05dc\u05d9\u05d5)[\u05d0-\u05ea]{0,5}|(?:\u05de\u05dc\u05e9|\u05d0\u05e9)["'\u05f4\u201d]{0,2}\u05d7)(?![\u05d0-\u05ea])/.source;
 // 倍の語：`אלף`・`אלפים`・`אלפי`・`מיליון`・`מיליארד`
-/** 英語の倍の語（字の違う値札にも英語で添えてある事が在る） */
-const ENGLISH_SCALE = 'thousands?|millions?|billions?';
 const SHEKEL_SCALE = /\u05d0\u05dc\u05e3|\u05d0\u05dc\u05e4\u05d9\u05dd|\u05d0\u05dc\u05e4\u05d9|\u05de\u05d9\u05dc\u05d9\u05d5\u05df|\u05de\u05d9\u05dc\u05d9\u05d0\u05e8\u05d3/.source;
 
 export const STRICT: Readonly<Record<string, Strict>> = {
@@ -127,17 +148,27 @@ export const STRICT: Readonly<Record<string, Strict>> = {
     // `角` `毛` `分`（`分钟` は時間）
     minor: /(?:^|\d)[^\S\r\n]*(?:[\u89d2\u6bdb]|\u5206(?![\u949f\u9418]))/,
     minorTouching: /^[\d\u534a]/,
-    ...scales(`${/\u591a?[\u5341\u767e\u5343\u4e07\u842c\u4ebf\u5104]\u5143?/.source}|${ENGLISH_SCALE}`),
+    ...scales({
+      words: `${/\u591a?[\u5341\u767e\u5343\u4e07\u842c\u4ebf\u5104]\u5143?/.source}|${ENGLISH_SCALE}`,
+      marks: /[\u00a5\uffe5\u5143]|RMB|CNY|\u4eba\u6c11\u5e01|\u5757\u94b1?/.source,
+      minor: /[\u89d2\u6bdb\u5206]/.source,
+    }),
     // `单位：万元`・`（千元）`
-    note: /(?:\u5355|\u55ae)\u4f4d[^\S\r\n]*[:\uff1a]?[^\S\r\n]*[\u767e\u5343\u4e07\u842c\u4ebf\u5104]|[\uff08(][^\S\r\n]*[\u767e\u5343\u4e07\u842c\u4ebf\u5104]\u5143[^\S\r\n]*[)\uff09]/,
+    note: /(?:\u5355|\u55ae)\u4f4d[^\S\r\n]*[:\uff1a]?[^\S\r\n]*[\u767e\u5343\u4e07\u842c\u4ebf\u5104]|[\uff08(][^\S\r\n]*[\u767e\u5343\u4e07\u842c\u4ebf\u5104]\u5143[^\S\r\n]*[)\uff09]|(?:^|[^\d\s\uff08(])[^\S\r\n]*(?:[\uff08(][^\S\r\n]*(?:\u4eba\u6c11\u5e01)?[\u767e\u5343\u4e07\u842c\u4ebf\u5104]\u5143?[^\S\r\n]*[)\uff09]|[\/\uff0f][^\S\r\n]*[\u4e07\u842c\u4ebf\u5104]\u5143)/,
     rival: [
       NOT_CNY_CODES,
+      // 「漢字＋币」は、人民币と硬貨などのほかは通貨の名前
+      CNY_OTHER_COIN,
+      // 数の隣の「漢字 1〜4 字＋元・圆」（数える語・数の字・料理の名の字は除く）
+      CNY_OTHER_YUAN,
+      // 英字の付いた `¥`（`JP¥`・`HK¥`）
+      /(?:^|[^A-Za-z])(?!CN)[A-Z]{2}[\u00a5\uffe5]/,
       // ほかの通貨の記号と `円`
       /[$\uff04\u20ac\u00a3\u20a9\uffe6\u0e3f\u20ab\u20b1\u20b9\u20ba\u20aa\u5186\uc6d0]|\u0e1a\u0e32\u0e17/,
       // `X币`・`X元`・`X镑` の名前（`人民币` は入らない）と、ほかの呼び名
       /[\u6e2f\u53f0\u81fa\u8461\u97e9\u97d3\u7f8e\u65e5\u6b27\u6b50\u6fb3\u52a0\u65b0\u6cf0\u82f1][\u5e01\u5e63\u5143\u5706\u5713\u9551\u938a\u94e2\u9296\u91d1]|\u6fb3[\u95e8\u9580][\u5143\u5e01\u5e63]|\u65b0\u52a0\u5761\u5143|[\u9a6c\u99ac][\u5e01\u5e63]|\u6e2f[\u7eb8\u7d19]|\u4ee4\u5409|[\u5362\u76e7][\u5e03\u6bd4]|\u8d8a\u5357\u76fe|\u5370\u5c3c\u76fe|\u6cd5\u90ce|\u91cc\u62c9|\u514b\u6717|\u6bd4\u7d22/,
       // 日本の値札：`税込`・`税抜`・`価`・かな（`の` を除く）
-      /\u7a0e[\u8fbc\u629c]|\u4fa1|[\u3041-\u306d\u306f-\u3093\u30a1-\u30fa]/,
+      /\u7a0e[\u8fbc\u629c\u5225]|[+\uff0b][^\S\r\n]*\u7a0e|\u6d88\u8cbb\u7a0e|\u672c\u4f53|\u4fa1|[\u3041-\u306d\u306f-\u3093\u30a1-\u30fa]/,
     ],
     // 別の数に付いた `RMB`・`CNY`・`人民币`（`¥1,600 (RMB 80)` の `¥` は円）
     rivalLine: /(?:RMB|CNY|\u4eba\u6c11\u5e01)[^\S\r\n]?\d|\d[^\S\r\n]?(?:RMB|CNY)(?![A-Za-z])/,
@@ -163,7 +194,7 @@ export const STRICT: Readonly<Record<string, Strict>> = {
     token: SHORT_OR_GROUPED,
     scale: /^[^\S\r\n]*(?:juta|jt|ribu|rb|ratus|puluh|bilion|trilion|mil|m(?=[^\S\r\n]*(?:$|[^\sA-Za-z])))(?![A-Za-z])/i,
     minor: /(?:^|\d)[^\S\r\n]*sen(?![A-Za-z])/i,
-    ...scales('juta|jt|ribu(?:an)?|rb|ratus|puluh|bilion|billions?|trilion|millions?|mil|mn|thousands?', 'bil'),
+    ...scales({ words: `juta(?:an)?|jt|ribu(?:an)?|rb|ratus|puluh|mn|${ENGLISH_SCALE}`, near: 'bil', marks: 'RM|MYR|ringgit', minor: 'sen' }),
     note: /RM[^\S\r\n]*\(?[^\S\r\n]*['\u2019\u2018][^\S\r\n]?000|RM[^\S\r\n]*(?:juta|ribu|million|billion|mil)(?![A-Za-z])|(?:^|[^A-Za-z])(?:in|dalam)[^\S\r\n]+(?:RM[^\S\r\n]*)?(?:thousands?|millions?|ribu(?:an)?|juta)(?![A-Za-z])/i,
     rival: [],
     // `RM 101`（部屋）・`RM750`（品番）は値段と形が同じ（設計 §13-3 の案 C）
@@ -185,7 +216,7 @@ export const STRICT: Readonly<Record<string, Strict>> = {
     token: SHORT_OR_GROUPED,
     scale: /^[^\S\r\n]*(?:libo(?:ng)?|daan(?:g)?|milyon|bilyon|mn|mil|thou)(?![A-Za-z])/i,
     minor: /(?:^|\d)[^\S\r\n]*(?:centavos?|sentimos?)(?![A-Za-z])/i,
-    ...scales('libo(?:ng)?|daan(?:g)?|milyon|bilyon|millions?|billions?|thousands?|mn|mil|thou', 'bil'),
+    ...scales({ words: `libo(?:ng)?|daan(?:g)?|mn|thou|${ENGLISH_SCALE}`, near: 'bil', marks: /\u20b1|PHP|pesos?|piso/.source, minor: 'centavos?|sentimos?' }),
     note: /(?:[\u20b1P]|PHP)[^\S\r\n]*\(?[^\S\r\n]*['\u2019\u2018][^\S\r\n]?000|(?:\u20b1|PHP|pesos?)[^\S\r\n]*(?:in[^\S\r\n]+)?(?:thousands?|millions?|mn)(?![A-Za-z])|(?:^|[^A-Za-z])in[^\S\r\n]+(?:php[^\S\r\n]+|\u20b1[^\S\r\n]*|pesos?[^\S\r\n]+)?(?:thousands?|millions?)(?![A-Za-z])/i,
     // コードは大文字だけ。地名は画面全体の証拠にしない（国の形容詞は使う）
     rival: [
@@ -210,12 +241,14 @@ export const STRICT: Readonly<Record<string, Strict>> = {
     noValue: /,\d{2}$/,
     scale: /^[^\S\r\n]*(?:lakhs?|lacs?|lkh|crores?|crs?\.?|hazar|arab|mn|thousand|l(?=[^\S\r\n]*(?:$|[*+]|onwards)))(?![A-Za-z])/i,
     minor: /(?:^|\d)[^\S\r\n]*pais[ea]?(?![A-Za-z])/i,
-    ...scales('lakhs?|lacs?|lkh|crores?|crs?|hazar|arab|mn|thousands?|millions?'),
+    ...scales({ words: `lakhs?|lacs?|lkh|crores?|crs?|hazar|arab|mn|${ENGLISH_SCALE}`, marks: /[\u20b9\u20a8]|Rs|INR|rupees?/.source, minor: 'pais[ea]?' }),
     note: /(?:^|[^A-Za-z])(?:in|\u20b9|rs\.?|inr)[^\S\r\n]*\(?[^\S\r\n]*(?:lakhs?|lacs?|crores?|cr\.?|thousands?|['\u2019\u2018][^\S\r\n]?000)(?![A-Za-z])/i,
     // ルピーを使うほかの国。地名だけは画面全体の証拠にしない
     rival: [
       /(?:^|[^A-Za-z])(?:PKR|LKR|NPR|MUR|SCR|MVR|NRs|SLRs|SL ?Rs|Pak ?Rs)(?![A-Za-z])/,
       /(?:^|[^A-Za-z])(?:nepal(?:i|ese)?|pak(?:istani?)?|(?:sri ?)?lankan?|mauriti(?:us|an)|seychell(?:es|ois)|maldiv(?:es|ian))[^\S\r\n]+(?:rs\.?|rupees?|prices?|currency)(?![A-Za-z])/i,
+      // ネパール・スリランカの略号は、大文字小文字を問わない
+      /(?:^|[^A-Za-z])(?:nrs|npr|slr|lkr)(?![A-Za-z])/i,
       // ネパールの `NC`（額の隣・見出し）
       /(?:^|[^A-Za-z])N\.?C\.?[^\S\r\n]*(?:Rs\.?[^\S\r\n]*)?\d|\d[^\S\r\n]*N\.?C\.?(?![A-Za-z])|(?:^|\()[^\S\r\n]*N\.?C\.?(?:[^\S\r\n]+(?:Rs\.?|[Rr]upees?|[Cc]urrency))?[^\S\r\n]*(?:\)|$)/,
     ],
@@ -238,8 +271,9 @@ export const STRICT: Readonly<Record<string, Strict>> = {
     scaleBefore: new RegExp(`(?:^|[^\\u05d0-\\u05ea])(?:${SHEKEL_SCALE})[^\\S\\r\\n]*$`),
     // `agorot`・`אגורות`
     minor: /(?:^|\d)[^\S\r\n]*(?:agorot(?![A-Za-z])|\u05d0\u05d2\u05d5\u05e8\u05d5\u05ea)/i,
-    ...scales(`${SHEKEL_SCALE}|${ENGLISH_SCALE}`),
-    note: /\u05d0\u05dc\u05e4\u05d9[^\S\r\n]*(?:\u20aa|\u05e9["\u05f4]?\u05d7)|(?:NIS|ILS|\u20aa)[^\S\r\n]*(?:in[^\S\r\n]+)?(?:thousands?|millions?)(?![A-Za-z])|(?:^|[^A-Za-z])in[^\S\r\n]+(?:NIS[^\S\r\n]+|ILS[^\S\r\n]+|\u20aa[^\S\r\n]*)?(?:thousands?|millions?)(?![A-Za-z])/i,
+    ...scales({ words: `${SHEKEL_STEM}|${ENGLISH_SCALE}`, marks: /\u20aa|ILS|NIS|\u05e9["\u05f4']?\u05d7/.source, minor: /agorot|\u05d0\u05d2\u05d5\u05e8\u05d5\u05ea|\u05d0\u05d2['\u05f3]?/.source }),
+    scaleLeft: new RegExp(`(?:^|[^\\u05d0-\\u05ea])(?:${SHEKEL_STEM})[\\s*+~)\\]\\uff09\\u3011]*$`, 'i'),
+    note: /\u05d0\u05dc\u05e4\u05d9[^\S\r\n]*(?:\u20aa|\u05e9["\u05f4]?\u05d7)|(?:^|[^\u05d0-\u05ea])[\u05d1\u05dc\u05db](?:(?:\u05d0\u05dc[\u05e3\u05e4]|\u05de\u05d9\u05dc\u05d9|\u05de\u05dc\u05d9\u05d5)[\u05d0-\u05ea]{0,5}[^\S\r\n]*(?:\u20aa|\u05e9["\u05f4']?\u05d7|NIS|ILS)|(?:\u05de\u05dc\u05e9|\u05d0\u05e9)["'\u05f4\u201d]{0,2}\u05d7)|(?:NIS|ILS|\u20aa)[^\S\r\n]*(?:in[^\S\r\n]+)?(?:thousands?|millions?)(?![A-Za-z])|(?:^|[^A-Za-z])in[^\S\r\n]+(?:NIS[^\S\r\n]+|ILS[^\S\r\n]+|\u20aa[^\S\r\n]*)?(?:thousands?|millions?)(?![A-Za-z])/i,
     rival: [],
     codeNeedsTwoDecimals: false,
     oneWay: {
@@ -259,7 +293,7 @@ export type StrictScreen = {
   rival: boolean;
   /** 分かれた小数の下の行（前の印の整数の小数かもしれない） */
   splitCents: boolean;
-  /** 4 桁までの数（コンマで終わってもよい）だけの行（後ろの印の整数の頭かもしれない） */
+  /** 4 桁までの数（コンマで終わってもよい）だけの行か、小数の印で終わる行（後ろの印の整数の頭かもしれない） */
   splitWhole: boolean;
 };
 
@@ -269,7 +303,8 @@ export function strictScreen(currency: string, lines: readonly string[]): Strict
   return {
     rival: lines.some((line) => s.rival.some((re) => re.test(line))),
     splitCents: lines.some((line) => CENTS_LINE.test(line)),
-    splitWhole: lines.some((line) => /^\s*\d{1,4},?\s*$/.test(line)),
+    // 小数の印で終わる行（`¥12.`）の次の行も、小数の下の半分かもしれない
+    splitWhole: lines.some((line) => /^\s*\d{1,4},?\s*$|\d[.,\u00b7]\s*$/.test(line)),
   };
 }
 
@@ -320,10 +355,10 @@ export function strictOk(currency: string, a: StrictAmount, screen: StrictScreen
   if (s.standard?.test(`${a.rawPrefix} ${a.digits}`) === true || s.dashTouching?.test(a.rest) === true) return false;
   // 小数が別の行に分かれた画面の整数
   if (/^\d+$|,\d{3}$/.test(a.digits) && (a.prefix !== '' ? screen.splitCents : screen.splitWhole)) return false;
-  if (s.numbered && /^\d{1,3}$/.test(a.digits) && s.numbered.mark.test(a.prefix) && (s.numbered.before.test(a.before) || s.numbered.line.test(a.line))) return false;
+  if (s.numbered && /^\d{1,3}$/.test(a.digits) && s.numbered.mark.test(a.prefix) && (s.numbered.before.test(a.before) || (a.digits.length < 3 && s.numbered.line.test(a.line)))) return false;
   // `₱ 1. Adobo` の 1 は、品の番号かもしれない
   if (/^\d{1,2}$/.test(a.digits) && /^\.\s+[A-Za-z]/.test(a.rest)) return false;
-  if (s.scaleNear.test(a.rest)) return false;
+  if (s.scaleNear.test(a.rest) || s.scaleLeft?.test(a.before) === true) return false;
   if (!s.token.test(a.digits)) return false;
   if (s.codeNeedsTwoDecimals && marks.every((mark) => /^[a-z]{3}$/.test(mark)) && /^\d$|\.\d$/.test(a.digits)) return false;
   if (s.oneWay && !sameWay(s.oneWay, a.line)) return false;
