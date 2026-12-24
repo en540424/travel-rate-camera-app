@@ -26,33 +26,14 @@ const EXCEPTIONS = {
 };
 const BASELINE = {
   'app/(tabs)/calendar/index.tsx': { role: 7, name: 3, nested: 3 },
-  'app/(tabs)/converter.tsx': { role: 8, input: 1 },
-  'app/(tabs)/history/index.tsx': { role: 5 },
-  'app/(tabs)/history/item-detail.tsx': { role: 3, name: 2 },
-  'app/(tabs)/history/item-edit.tsx': { role: 6, name: 1, input: 2 },
-  'app/(tabs)/index.tsx': { role: 43, name: 3, input: 2 },
-  'app/(tabs)/settings.tsx': { role: 3 },
-  'app/(tabs)/translation.tsx': { role: 4, input: 1 },
-  'app/currency-select.tsx': { role: 1, input: 1 },
-  'app/data-management.tsx': { role: 1 },
-  'app/help.tsx': { role: 1 },
   'app/proplus/event-edit.tsx': { input: 1 },
-  'app/proplus/plans.tsx': { role: 3 },
   'app/proplus/reminders-edit.tsx': { input: 1 },
-  'app/purchase-confirm.tsx': { role: 3 },
   'app/rate-setup.tsx': { role: 1, input: 1 },
-  'app/translation-language-select.tsx': { role: 1, input: 1 },
   'app/trip-create.tsx': { role: 3, input: 5 },
   'app/trip-edit.tsx': { role: 8, input: 5 },
   'app/trip-list.tsx': { role: 5, nested: 1 },
   'app/trip-record-add.tsx': { role: 4, name: 1, input: 3 },
   'app/trip-records.tsx': { role: 5 },
-  'components/camera/CameraPreview.native.tsx': { role: 4 },
-  'components/domain/ActiveTripSwitchSheet.tsx': { role: 2 },
-  'components/domain/PhotoChangeSheet.tsx': { role: 4 },
-  'components/domain/VoiceSelectSheet.tsx': { role: 4 },
-  'components/live-text/LiveTranslationCamera.tsx': { role: 2 },
-  'components/live-text/PhotoTranslationPanel.tsx': { role: 2 },
 };
 
 const SRC = new URL('../', import.meta.url);

@@ -46,6 +46,7 @@ test('FormInput：名前は指定が無ければ見出し（明示の undefined 
   await screen.rerender(h(FormInput, { ...base, accessibilityLabel: '別の名前', error: '長すぎます' }));
   assert.equal(k.of('TextInput').at(-1).accessibilityLabel, '別の名前');
   await screen.rerender(h(FormInput, { ...base, value: 'a', error: '長すぎます' }));
+  await screen.rerender(h(FormInput, { ...base, value: 'ab', error: 'あと 2 文字です' }));
   assert.deepEqual(k.said, ['長すぎます']);
 });
 
@@ -70,6 +71,8 @@ test('SettingRow は押せる時だけボタン・SettingSection の題は見出
   await render(h(SettingRow, { label: 'a', value: 'b' }));
   assert.equal(k.of('Pressable').at(-1).accessibilityRole, undefined);
   assert.equal(k.of('Pressable').at(-1).accessibilityLabel, undefined, '名前を足すと値が読まれなくなる');
+  await render(h(SettingRow, { label: 'a', onPress: noop, selected: true }));
+  assert.deepEqual(k.of('Pressable').at(-1).accessibilityState, { selected: true });
   await render(h(SettingSection, { title: '題' }, null));
   assert.equal(k.of('ThemedText').find((p) => p.children === '題').accessibilityRole, 'header');
 });
@@ -169,6 +172,19 @@ test('accessibilityLiveRegion（iOS では何もしない）を足したファ�
   }
 });
 
+test('値札の読み取り：1 回終わるたびに読む（同じ文が続いても）。候補を使う・残すでは読まない', async () => {
+  const { said, Announce } = (() => { const k = kit(); return { said: k.said, ...k.part('hooks/use-announce.ts') }; })();
+  const scan = (id) => h(Announce, { key: id, message: '読み取りました' });
+  const screen = await render(h('x-screen', null, scan(1)));
+  await screen.rerender(h('x-screen', null, scan(1)));
+  await screen.rerender(h('x-screen', null, scan(2)));
+  assert.deepEqual(said, ['読み取りました', '読み取りました']);
+  const text = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+  assert.equal(text.match(/setScanSpoken\(/g).length, 1, '読み取りの完了だけが番号を進める');
+  assert.ok(text.indexOf('setScanSpoken((') < text.indexOf('if (hasComparableReading('), '候補になる読み直しでも進める');
+  assert.match(text, /key=\{scanSpoken\.id\}/);
+});
+
 test('会話の節：残り時間が変わっても読み直さない（読むのは段の状態）', async () => {
   const k = kit();
   const stubs = Object.fromEntries(['GhostButton', 'PrimaryButton', 'SecondaryButton', 'SectionCard'].map((n) => [`@/components/ui/${n}`, { [n]: k.rec(n) }]));
@@ -179,4 +195,18 @@ test('会話の節：残り時間が変わっても読み直さない（読む�
   assert.deepEqual(k.said, ['接続中']);
   const core = readFileSync(new URL('../lib/ai/ai-conversation-screen-core.ts', import.meta.url), 'utf8');
   assert.match(core, /view\.statusSpoken = t\('aiTranslate\.voice\.status', \{ phase \}\);/);
+});
+
+test('会話の節：聞き取り中・読み上げ中は読まず、失敗は止まった後に 1 回', async () => {
+  const k = kit();
+  const stubs = Object.fromEntries(['GhostButton', 'PrimaryButton', 'SecondaryButton', 'SectionCard'].map((n) => [`@/components/ui/${n}`, { [n]: k.rec(n) }]));
+  const { ConversationPanel } = k.part('components/proplus/conversation-panel.tsx', { ...stubs, '@/components/proplus/proplus-ui': { Notice: k.rec('Notice'), pp: {} } });
+  const view = (over) => ({ usage: [], languages: [], notes: [], talk: [], rows: [], statusSpoken: '通訳中', voiceBusy: false, ...over });
+  const screen = await render(h(ConversationPanel, { view: view({ voiceBusy: true, statusSpoken: '接続中', activity: 'マイクで聞き取り中。話してください' }) }));
+  await screen.rerender(h(ConversationPanel, { view: view({ voiceBusy: true, activity: '訳を読み上げています…', failureSpoken: '中断されました' }) }));
+  assert.deepEqual(k.said, []);
+  await screen.rerender(h(ConversationPanel, { view: view({ failureSpoken: '中断されました' }) }));
+  assert.deepEqual(k.said, ['中断されました']);
+  await screen.rerender(h(ConversationPanel, { view: view({ statusSpoken: null, error: '自分で終えました', endedByUser: true }) }));
+  assert.deepEqual(k.said, ['中断されました']);
 });

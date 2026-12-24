@@ -28,11 +28,12 @@ export function ConversationPanel({ view, onStart, onEnd, onTalk, onDoneTalking,
       {view.usage.map((line) => <ThemedText key={line} style={pp.muted}>{line}</ThemedText>)}
       {view.status && <ThemedText style={pp.muted} accessibilityLiveRegion="polite">{view.status}</ThemedText>}
       {/* 残り時間は刻々と変わるので、読むのは段が替わった時だけ */}
-      <Announce message={view.statusSpoken} />
+      <Announce message={view.statusSpoken} quiet={view.voiceBusy} />
+      <Announce message={view.failureSpoken} hold={view.voiceBusy} />
+      <Announce message={view.endedByUser ? null : view.error} hold={view.voiceBusy} />
       {view.languages.map((line, i) => <ThemedText key={`${i}-${line}`} style={pp.muted}>{line}</ThemedText>)}
       {view.notes.map((line) => <Notice key={line}>{line}</Notice>)}
       {view.activity && <ThemedText accessibilityLiveRegion="polite">{view.activity}</ThemedText>}
-      <Announce message={view.activity} />
       {view.heard && <ThemedText style={pp.muted}>{view.heard}</ThemedText>}
       {view.talk.length > 0 && (
         <View style={pp.rowButtons}>

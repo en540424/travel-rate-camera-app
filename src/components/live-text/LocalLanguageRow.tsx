@@ -39,6 +39,8 @@ export function LocalLanguageRow({ choice, onChoose, variant }: LocalLanguageRow
     <Pressable
       style={({ pressed }) => [camera ? styles.camera : styles.tab, pressed && styles.pressed]}
       onPress={open}
+      // かざす画面の中（枠が overflow: 'hidden'）は広げない
+      hitSlop={camera ? undefined : { top: 7, bottom: 7 }}
       accessibilityRole="button"
       accessibilityLabel={label}>
       <ThemedText style={camera ? styles.cameraText : styles.tabText} numberOfLines={1}>

@@ -69,7 +69,8 @@ const QUERIES = ['', ' ', 'ja', 'en', '日本', '韓国', 'ko', 'zh', 'ポル', 
 
 test('画面：絞り込みと並び（results）・読み込み中／行／「取得できません」の描き（JSX）は変更前（7dc844c）と逐語で同じ', () => {
   ok(SELECT_CODE.includes(before.OLD_SELECT_RESULTS), 'results の式（コメント行を除く）');
-  ok(SELECT_CODE.includes(before.OLD_SELECT_RENDER), '描き（読み込み中・行・取得できません・見つかりません・選択のチェック）');
+  // UX-03 で行に足した読み上げの役と状態の行だけは除いて比べる（見える描きは変えていない）
+  ok(SELECT_CODE.replace(/^ *accessibility(Role|State)=.*\n/gm, '').includes(before.OLD_SELECT_RENDER), '描き（読み込み中・行・取得できません・見つかりません・選択のチェック）');
   // 変更前の読み込み（画面が自分で端末へ読みに行く）はもう無い
   ok(!SELECT.includes('getTranslationEnvironment'));
   ok(!SELECT.includes('text-translation-service'));

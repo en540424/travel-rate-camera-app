@@ -51,7 +51,7 @@ export function FormInput({
   ...rest
 }: FormInputProps) {
   const [focused, setFocused] = useState(false);
-  useAnnounce(error);
+  useAnnounce(error, { onAppear: true });
 
   const isNumeric = keyboardType === 'numeric' || keyboardType === 'decimal-pad' || keyboardType === 'number-pad';
   const borderColor = error != null ? color.danger : focused ? color.primary : color.inputBorder;

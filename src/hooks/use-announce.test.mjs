@@ -58,3 +58,49 @@ test('読み上げの呼び出しが失敗しても、描画は落ちず、次�
   await screen.rerender(show('b'));
   assert.deepEqual(said, ['a', 'b']);
 });
+
+test('hold：外れるまで読まず、外れた後に 1 回。待つ間に消えた文は読まない', async () => {
+  const { said, Announce } = kit();
+  const show = (message, hold) => h(Announce, { message, hold });
+  const screen = await render(show('失敗しました', true));
+  await screen.rerender(show('失敗しました', true));
+  assert.deepEqual(said, []);
+  await screen.rerender(show('失敗しました', false));
+  await screen.rerender(show('失敗しました', true));
+  await screen.rerender(show('失敗しました', false));
+  assert.deepEqual(said, ['失敗しました']);
+  await screen.rerender(show('中断されました', true));
+  await screen.rerender(show(null, true));
+  await screen.rerender(show(null, false));
+  assert.deepEqual(said, ['失敗しました']);
+});
+
+test('quiet：読まずに済ませる。外れても同じ文は読まず、次の文は読む', async () => {
+  const { said, Announce } = kit();
+  const show = (message, quiet) => h(Announce, { message, quiet });
+  const screen = await render(show('通訳中', true));
+  await screen.rerender(show('通訳中', false));
+  assert.deepEqual(said, []);
+  await screen.rerender(show('終了中', false));
+  assert.deepEqual(said, ['終了中']);
+});
+
+test('onAppear：出た時に 1 回。出たままで文が変わっても読まず、消えて出たらまた読む', async () => {
+  const { said, Announce } = kit();
+  const show = (message) => h(Announce, { message, onAppear: true });
+  const screen = await render(show('あと 3 文字'));
+  await screen.rerender(show('あと 2 文字'));
+  await screen.rerender(show(null));
+  await screen.rerender(show('あと 1 文字'));
+  assert.deepEqual(said, ['あと 3 文字', 'あと 1 文字']);
+});
+
+test('once：部品が在る間に 1 回だけ（消えて出直しても読まない）', async () => {
+  const { said, Announce } = kit();
+  const show = (message) => h(Announce, { message, once: true });
+  const screen = await render(show(null));
+  await screen.rerender(show('訳が出ました'));
+  await screen.rerender(show(null));
+  await screen.rerender(show('訳が出ました'));
+  assert.deepEqual(said, ['訳が出ました']);
+});

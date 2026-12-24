@@ -9,6 +9,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CameraPreview } from '@/components/camera/CameraPreview';
 import { FitPhoto } from '@/components/fit-photo';
 import { ThemedText } from '@/components/themed-text';
+import { Announce } from '@/hooks/use-announce';
 import {
   CategorySelector,
   CurrencyFlagImage,
@@ -144,6 +145,8 @@ export default function CameraScreen() {
   const [savePhoto, setSavePhoto] = useState<SavePhotoState>(EMPTY_SAVE_PHOTO_STATE);
   const { pendingPhotoUri, pendingPhotoSource, excludePhotoFromSave, ocrPhotoUri, newPhotoCandidate } = savePhoto;
   // 再読み取りで得た新しい結果（写真込み）。「新しい読み取りを使う」を選ぶまでocrResult・保存写真へは反映しない
+  // 読み上げ用：読み取りが 1 回終わるたびに番号を進める（同じ文が続いても読む。候補を使う・残すでは読まない）
+  const [scanSpoken, setScanSpoken] = useState<{ id: number; prices: number; currency: CurrencyCode } | null>(null);
   const [ocrResultCandidate, setOcrResultCandidate] = useState<{
     photoUri: string | null;
     ocrResult: { raw: string; prices: string[]; memoLines: string[]; currency: CurrencyCode };
@@ -648,6 +651,8 @@ export default function CameraScreen() {
       currency: readCurrency,
     };
 
+    setScanSpoken((last) => ({ id: (last?.id ?? 0) + 1, prices: newResult.prices.length, currency: readCurrency }));
+
     setCameraLive(false); // 読み取り完了→ライブカメラを撮影済みプレビューに切替（表示専用）
 
     if (hasComparableReading(savePhoto, ocrResult != null)) {
@@ -1134,6 +1139,9 @@ export default function CameraScreen() {
               <TouchableOpacity
                 style={[styles.modeSegmentBtn, captureMode === 'ocr' && styles.modeSegmentBtnActive]}
                 onPress={() => setCaptureMode('ocr')}
+                accessibilityRole="button"
+                hitSlop={{ top: 3, bottom: 3 }}
+                accessibilityState={{ selected: captureMode === 'ocr' }}
                 activeOpacity={0.8}>
                 <View style={styles.modeSegmentBtnContent}>
                   <SymbolView
@@ -1151,6 +1159,9 @@ export default function CameraScreen() {
               <TouchableOpacity
                 style={[styles.modeSegmentBtn, captureMode === 'photo' && styles.modeSegmentBtnActive]}
                 onPress={() => setCaptureMode('photo')}
+                accessibilityRole="button"
+                hitSlop={{ top: 3, bottom: 3 }}
+                accessibilityState={{ selected: captureMode === 'photo' }}
                 activeOpacity={0.8}>
                 <View style={styles.modeSegmentBtnContent}>
                   <SymbolView
@@ -1177,11 +1188,12 @@ export default function CameraScreen() {
                     <View style={styles.ocrPhotoPreviewActions}>
                       <TouchableOpacity
                         onPress={() => setOcrPhotoZoomVisible(true)}
+                        accessibilityRole="button"
                         hitSlop={8}
                         activeOpacity={0.7}>
                         <ThemedText style={styles.ocrPhotoPreviewZoom}>{t('home.ocrPreview.zoom')}</ThemedText>
                       </TouchableOpacity>
-                      <TouchableOpacity onPress={handleRescan} hitSlop={8} activeOpacity={0.7}>
+                      <TouchableOpacity onPress={handleRescan} accessibilityRole="button" hitSlop={8} activeOpacity={0.7}>
                         <ThemedText style={styles.ocrPhotoPreviewRescan}>{t('home.ocrPreview.rescan')}</ThemedText>
                       </TouchableOpacity>
                     </View>
@@ -1236,6 +1248,8 @@ export default function CameraScreen() {
                         <TouchableOpacity
                           style={[styles.photoSettingsActionBtn, styles.photoSettingsActionBtnGhost]}
                           onPress={handleKeepCurrentOcrResult}
+                          accessibilityRole="button"
+                          hitSlop={{ top: 4, bottom: 4 }}
                           activeOpacity={0.7}>
                           <ThemedText style={styles.photoSettingsActionBtnGhostText}>
                             {t('home.ocrPreview.keepPrevious')}
@@ -1244,6 +1258,8 @@ export default function CameraScreen() {
                         <TouchableOpacity
                           style={styles.photoSettingsActionBtn}
                           onPress={handleUseOcrResultCandidate}
+                          accessibilityRole="button"
+                          hitSlop={{ top: 4, bottom: 4 }}
                           activeOpacity={0.7}>
                           <ThemedText style={styles.photoSettingsActionBtnText}>
                             {t('home.ocrPreview.useNew')}
@@ -1261,6 +1277,7 @@ export default function CameraScreen() {
                     surface="ocrResult"
                     borderRadius={radius.chip}
                     onPress={() => setOcrPhotoZoomVisible(true)}
+                    accessibilityLabel={t('photoTranslation.zoom.a11y')}
                   />
                 </View>
               ) : (
@@ -1277,6 +1294,7 @@ export default function CameraScreen() {
                   <TouchableOpacity
                     style={styles.productShutterBtn}
                     onPress={handleTakeProductPhoto}
+                    accessibilityRole="button"
                     activeOpacity={0.85}>
                     <ThemedText style={styles.productShutterText}>{t('home.product.shoot')}</ThemedText>
                   </TouchableOpacity>
@@ -1305,6 +1323,8 @@ export default function CameraScreen() {
                         setManualAdjustExpanded(opening);
                         if (opening) scrollToManualAdjust();
                       }}
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: manualAdjustExpanded }}
                       hitSlop={8}
                       activeOpacity={0.7}>
                       <ThemedText style={styles.heroEditLinkText}>
@@ -1371,6 +1391,8 @@ export default function CameraScreen() {
                         {pricesSectionOpen && ocrResult.prices.length > PRICE_PREVIEW_COUNT && (
                           <TouchableOpacity
                             onPress={() => setPricesExpanded((v) => !v)}
+                            accessibilityRole="button"
+                            accessibilityState={{ expanded: pricesExpanded }}
                             hitSlop={8}
                             activeOpacity={0.6}>
                             <ThemedText style={styles.ocrSectionMore}>
@@ -1380,6 +1402,8 @@ export default function CameraScreen() {
                         )}
                         <TouchableOpacity
                           onPress={() => setPricesSectionOpen((v) => !v)}
+                          accessibilityRole="button"
+                          accessibilityState={{ expanded: pricesSectionOpen }}
                           hitSlop={8}
                           activeOpacity={0.6}>
                           <ThemedText style={styles.ocrSectionMore}>
@@ -1402,7 +1426,7 @@ export default function CameraScreen() {
                   {ocrResult.prices.length === 0 ? (
                     <View style={styles.ocrFailBlock}>
                       <View style={styles.ocrFailIconWrap}>
-                        <ThemedText style={styles.ocrFailIcon}>🔍</ThemedText>
+                        <ThemedText style={styles.ocrFailIcon} accessible={false}>🔍</ThemedText>
                       </View>
                       <ThemedText style={styles.ocrFailTitle}>
                         {ocrFailView(ocrResult.currency).unsupported ? t('camera.ocrUnsupported.title') : t('home.ocrFail.title')}
@@ -1442,6 +1466,8 @@ export default function CameraScreen() {
                             key={p}
                             style={[styles.priceCard, isSelected && styles.priceCardSelected]}
                             onPress={() => handlePickPrice(p)}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: isSelected }}
                             activeOpacity={0.8}>
                             <ThemedText
                               style={[styles.priceCardForeign, isSelected && styles.priceCardForeignSelected]}>
@@ -1471,6 +1497,8 @@ export default function CameraScreen() {
                         {memoSectionOpen && ocrResult.memoLines.length > MEMO_PREVIEW_COUNT && (
                           <TouchableOpacity
                             onPress={() => setMemoExpanded((v) => !v)}
+                            accessibilityRole="button"
+                            accessibilityState={{ expanded: memoExpanded }}
                             hitSlop={8}
                             activeOpacity={0.6}>
                             <ThemedText style={styles.ocrSectionMore}>
@@ -1480,6 +1508,8 @@ export default function CameraScreen() {
                         )}
                         <TouchableOpacity
                           onPress={() => setMemoSectionOpen((v) => !v)}
+                          accessibilityRole="button"
+                          accessibilityState={{ expanded: memoSectionOpen }}
                           hitSlop={8}
                           activeOpacity={0.6}>
                           <ThemedText style={styles.ocrSectionMore}>
@@ -1526,6 +1556,9 @@ export default function CameraScreen() {
                               key={line}
                               style={[styles.memoChip, added && styles.memoChipAdded]}
                               onPress={() => handleToggleMemoLine(candidate)}
+                              accessibilityRole="button"
+                              hitSlop={{ top: 4, bottom: 4 }}
+                              accessibilityState={{ selected: added }}
                               activeOpacity={0.75}>
                               <ThemedText
                                 style={[styles.memoChipText, added && styles.memoChipTextAdded]}
@@ -1552,6 +1585,7 @@ export default function CameraScreen() {
               {__DEV__ && (
               <TouchableOpacity
                 onPress={() => setShowOcrDebug((v) => !v)}
+                accessibilityRole="button"
                 style={{ padding: 8, marginTop: 10, backgroundColor: '#1a1a2e', borderRadius: 6 }}
                 activeOpacity={0.8}>
                 <ThemedText style={{ fontSize: 11, color: '#6cb6ff', textAlign: 'center' }}>
@@ -1626,6 +1660,7 @@ export default function CameraScreen() {
               {__DEV__ && (
               <TouchableOpacity
                 onPress={() => setShowVisionBenchmark((v) => !v)}
+                accessibilityRole="button"
                 style={{ padding: 8, marginTop: 6, backgroundColor: '#1a2e1a', borderRadius: 6 }}
                 activeOpacity={0.8}>
                 <ThemedText style={{ fontSize: 11, color: '#7ee6a8', textAlign: 'center' }}>
@@ -1646,6 +1681,7 @@ export default function CameraScreen() {
                     <TouchableOpacity
                       disabled={!ocrPreviewUri || isRunningAllBenchmarks}
                       onPress={runDefaultBenchmarkArms}
+                      accessibilityRole="button"
                       style={{
                         backgroundColor: !ocrPreviewUri || isRunningAllBenchmarks ? '#333' : '#0e9488',
                         borderRadius: 6,
@@ -1721,6 +1757,7 @@ export default function CameraScreen() {
                       {/* 数字キーボードには分かりやすい完了導線がないため、確実に見える位置に常設する */}
                       <TouchableOpacity
                         onPress={() => Keyboard.dismiss()}
+                        accessibilityRole="button"
                         hitSlop={8}
                         activeOpacity={0.7}>
                         <ThemedText style={styles.editPanelClose}>{t('home.manual.dismissKeyboard')}</ThemedText>
@@ -1728,6 +1765,7 @@ export default function CameraScreen() {
                       {ocrSuccess && (
                         <TouchableOpacity
                           onPress={() => setManualAdjustExpanded(false)}
+                          accessibilityRole="button"
                           hitSlop={8}
                           activeOpacity={0.7}>
                           <ThemedText style={styles.editPanelClose}>{t('common.close')}</ThemedText>
@@ -1744,6 +1782,8 @@ export default function CameraScreen() {
                         <TouchableOpacity
                           style={[styles.inputModeBtn, !isReverse && styles.inputModeBtnActive]}
                           onPress={() => switchInputMode('TO_JPY')}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: !isReverse }}
                           activeOpacity={0.75}>
                           <ThemedText style={[styles.inputModeBtnText, !isReverse && styles.inputModeBtnTextActive]}>
                             {currencyForDisplay} → {homeCurrency}
@@ -1752,6 +1792,8 @@ export default function CameraScreen() {
                         <TouchableOpacity
                           style={[styles.inputModeBtn, isReverse && styles.inputModeBtnActive]}
                           onPress={() => switchInputMode('FROM_JPY')}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: isReverse }}
                           activeOpacity={0.75}>
                           <ThemedText style={[styles.inputModeBtnText, isReverse && styles.inputModeBtnTextActive]}>
                             {homeCurrency} → {currencyForDisplay}
@@ -1762,6 +1804,7 @@ export default function CameraScreen() {
                       <TouchableOpacity
                         style={styles.reverseLink}
                         onPress={() => switchInputMode(isReverse ? 'TO_JPY' : 'FROM_JPY')}
+                        accessibilityRole="button"
                         hitSlop={8}
                         activeOpacity={0.7}>
                         <ThemedText style={styles.reverseLinkText}>
@@ -1785,6 +1828,7 @@ export default function CameraScreen() {
                     </ThemedText>
                     <TextInput
                       ref={amountInputRef}
+                      accessibilityLabel={t('home.manual.title')}
                       style={styles.inputAmountField}
                       value={nativeAmount}
                       onChangeText={handleAmountTextChange}
@@ -1822,6 +1866,8 @@ export default function CameraScreen() {
                       {memo.trim().length > 0 && (
                         <TouchableOpacity
                           onPress={handleDeleteMemo}
+                          accessibilityRole="button"
+                          accessibilityLabel={t('common.actionFor', { action: t('common.delete'), name: t('home.saveSettings.memo') })}
                           hitSlop={8}
                           activeOpacity={0.6}>
                           <ThemedText style={styles.memoDeleteBtnText}>{t('common.delete')}</ThemedText>
@@ -1830,6 +1876,7 @@ export default function CameraScreen() {
                     </View>
                     <TextInput
                       ref={memoInputRef}
+                      accessibilityLabel={t('home.saveSettings.memo')}
                       style={styles.memoInputInline}
                       value={memo}
                       onChangeText={setMemo}
@@ -1864,6 +1911,7 @@ export default function CameraScreen() {
                           {pendingPhotoUri != null && (
                             <TouchableOpacity
                               onPress={() => setSavePhoto(toggleExcludePhoto)}
+                              accessibilityRole="button"
                               hitSlop={8}
                               activeOpacity={0.6}>
                               <ThemedText style={styles.photoExcludeLinkText}>
@@ -1882,11 +1930,14 @@ export default function CameraScreen() {
                               surface="savePhoto"
                               borderRadius={radius.chip}
                               onPress={() => setPhotoPreviewVisible(true)}
+                              accessibilityLabel={t('photoTranslation.zoom.a11y')}
                             />
                           ) : (
                             <TouchableOpacity
                               style={styles.photoSettingsThumbWrap}
                               onPress={handleAddPhoto}
+                              accessibilityRole="button"
+                              accessibilityLabel={t('itemEdit.photo.add')}
                               activeOpacity={0.8}>
                               <SymbolView
                                 name={{ ios: 'photo', android: 'image', web: 'image' }}
@@ -1928,6 +1979,7 @@ export default function CameraScreen() {
                               <TouchableOpacity
                                 style={styles.photoSettingsActionBtn}
                                 onPress={handleUseNewPhotoCandidate}
+                                accessibilityRole="button" hitSlop={{ top: 4, bottom: 4 }}
                                 activeOpacity={0.7}>
                                 <ThemedText style={styles.photoSettingsActionBtnText}>
                                   {t('home.photo.newCandidate.use')}
@@ -1936,6 +1988,7 @@ export default function CameraScreen() {
                               <TouchableOpacity
                                 style={[styles.photoSettingsActionBtn, styles.photoSettingsActionBtnGhost]}
                                 onPress={handleKeepCurrentPhoto}
+                                accessibilityRole="button" hitSlop={{ top: 4, bottom: 4 }}
                                 activeOpacity={0.7}>
                                 <ThemedText style={styles.photoSettingsActionBtnGhostText}>
                                   {t('home.photo.newCandidate.keep')}
@@ -1948,6 +2001,7 @@ export default function CameraScreen() {
                           <TouchableOpacity
                             style={styles.photoSettingsActionBtn}
                             onPress={handleTakeProductPhoto}
+                            accessibilityRole="button"
                             activeOpacity={0.7}>
                             <ThemedText style={styles.photoSettingsActionBtnText}>
                               {t('home.photo.take')}
@@ -1956,6 +2010,7 @@ export default function CameraScreen() {
                           <TouchableOpacity
                             style={[styles.photoSettingsActionBtn, styles.photoSettingsActionBtnGhost]}
                             onPress={handleChangePhoto}
+                            accessibilityRole="button" hitSlop={{ top: 4, bottom: 4 }}
                             activeOpacity={0.7}>
                             <ThemedText style={styles.photoSettingsActionBtnGhostText}>{t('home.photo.other')}</ThemedText>
                           </TouchableOpacity>
@@ -1975,6 +2030,8 @@ export default function CameraScreen() {
                           !saveAsPurchased && styles.saveTargetSegmentBtnCandidateActive,
                         ]}
                         onPress={() => setSaveAsPurchased(false)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: !saveAsPurchased }}
                         activeOpacity={0.8}>
                         <ThemedText
                           style={[
@@ -1990,6 +2047,8 @@ export default function CameraScreen() {
                           saveAsPurchased && styles.saveTargetSegmentBtnPurchasedActive,
                         ]}
                         onPress={() => setSaveAsPurchased(true)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: saveAsPurchased }}
                         activeOpacity={0.8}>
                         <ThemedText
                           style={[
@@ -2010,6 +2069,9 @@ export default function CameraScreen() {
                   <TouchableOpacity
                     style={styles.ocrRawToggle}
                     onPress={() => setOcrRawExpanded((v) => !v)}
+                    accessibilityRole="button"
+                    hitSlop={{ top: 5, bottom: 5 }}
+                    accessibilityState={{ expanded: ocrRawExpanded }}
                     activeOpacity={0.7}>
                     <ThemedText style={styles.ocrRawToggleText}>
                       {ocrRawExpanded ? t('home.ocrRaw.expanded') : t('home.ocrRaw.collapsed')}
@@ -2023,6 +2085,8 @@ export default function CameraScreen() {
                       <TouchableOpacity
                         style={styles.ocrCopyBtn}
                         onPress={handleCopyRawToMemo}
+                        accessibilityRole="button"
+                        hitSlop={{ top: 7, bottom: 7 }}
                         activeOpacity={0.75}>
                         <ThemedText style={styles.ocrCopyBtnText}>
                           {t('home.ocrRaw.copyToMemo')}
@@ -2061,6 +2125,8 @@ export default function CameraScreen() {
                 <TouchableOpacity
                   style={styles.nextShotBtn}
                   onPress={handleRescan}
+                  hitSlop={{ top: 5, bottom: 5 }}
+                  accessibilityRole="button"
                   activeOpacity={0.7}>
                   <ThemedText style={styles.nextShotText}>{t('home.save.skipNext')}</ThemedText>
                 </TouchableOpacity>
@@ -2098,7 +2164,7 @@ export default function CameraScreen() {
                     </ThemedText>
                   )}
                 </View>
-                <TouchableOpacity onPress={openManualInput} hitSlop={8} activeOpacity={0.7}>
+                <TouchableOpacity onPress={openManualInput} accessibilityRole="button" hitSlop={8} activeOpacity={0.7}>
                   <ThemedText style={styles.bottomSummaryAction} numberOfLines={1}>
                     {t('home.summary.manualEntry')}
                   </ThemedText>
@@ -2130,6 +2196,8 @@ export default function CameraScreen() {
             <TouchableOpacity
               style={styles.footerNextShot}
               onPress={handleRescan}
+              accessibilityRole="button"
+              hitSlop={{ top: 2, bottom: 12 }}
               activeOpacity={0.7}>
               <ThemedText style={styles.footerNextShotText}>{t('home.save.skipNext')}</ThemedText>
             </TouchableOpacity>
@@ -2163,6 +2231,8 @@ export default function CameraScreen() {
             <TouchableOpacity
               style={styles.photoPreviewCloseBtn}
               onPress={() => setPhotoPreviewVisible(false)}
+              accessibilityRole="button"
+              hitSlop={{ top: 6, bottom: 6 }}
               activeOpacity={0.75}>
               <ThemedText style={styles.photoPreviewCloseBtnText}>{t('common.close')}</ThemedText>
             </TouchableOpacity>
@@ -2197,6 +2267,8 @@ export default function CameraScreen() {
             <TouchableOpacity
               style={styles.photoPreviewCloseBtn}
               onPress={() => setOcrPhotoZoomVisible(false)}
+              accessibilityRole="button"
+              hitSlop={{ top: 6, bottom: 6 }}
               activeOpacity={0.75}>
               <ThemedText style={styles.photoPreviewCloseBtnText}>{t('common.close')}</ThemedText>
             </TouchableOpacity>
@@ -2217,6 +2289,7 @@ export default function CameraScreen() {
           <TouchableOpacity
             style={styles.photoSheetRow}
             onPress={() => closeSheetThen(handlePickPhotoFromLibrary)}
+            accessibilityRole="button"
             activeOpacity={0.7}>
             <ThemedText style={styles.photoSheetRowText}>{t('home.photoSheet.pickFromLibrary')}</ThemedText>
           </TouchableOpacity>
@@ -2224,6 +2297,7 @@ export default function CameraScreen() {
             <TouchableOpacity
               style={styles.photoSheetRow}
               onPress={() => closeSheetThen(handleUseOcrPhoto)}
+              accessibilityRole="button"
               activeOpacity={0.7}>
               <ThemedText style={styles.photoSheetRowText}>{t('home.photoSheet.useOcrPhoto')}</ThemedText>
             </TouchableOpacity>
@@ -2232,6 +2306,7 @@ export default function CameraScreen() {
             <TouchableOpacity
               style={styles.photoSheetRow}
               onPress={() => closeSheetThen(handleRemovePhoto)}
+              accessibilityRole="button"
               activeOpacity={0.7}>
               <ThemedText style={styles.photoSheetRowText}>{t('home.photoSheet.removePhoto')}</ThemedText>
             </TouchableOpacity>
@@ -2239,6 +2314,7 @@ export default function CameraScreen() {
           <TouchableOpacity
             style={[styles.photoSheetRow, styles.photoSheetRowCancel]}
             onPress={() => setPhotoSheetVisible(false)}
+            accessibilityRole="button"
             activeOpacity={0.7}>
             <ThemedText style={[styles.photoSheetRowText, styles.photoSheetRowTextCancel]}>
               {t('common.cancel')}
@@ -2250,6 +2326,15 @@ export default function CameraScreen() {
 
       {/* 保存成功トースト（Alertではない軽量通知・1.5秒程度で自動的に消える）。
           画面のリセット・スクロールとは無関係に最前面へ固定表示する。 */}
+      {/* 値札の読み取りの結果と失敗を 1 回ずつ（始まりはカメラの側） */}
+      {scanSpoken != null && (
+        <Announce
+          key={scanSpoken.id}
+          message={scanSpoken.prices > 0
+            ? t('camera.done')
+            : ocrFailView(scanSpoken.currency).unsupported ? t('camera.ocrUnsupported.title') : t('home.ocrFail.title')}
+        />
+      )}
       <Toast
         message={toastMessage}
         caption={toastCaption ?? undefined}
@@ -2329,6 +2414,7 @@ function VisionBenchmarkArmRow({
         <TouchableOpacity
           disabled={disabled || status === 'running'}
           onPress={onRun}
+          accessibilityRole="button"
           style={{
             backgroundColor: disabled || status === 'running' ? '#333' : '#30363d',
             borderRadius: 4,

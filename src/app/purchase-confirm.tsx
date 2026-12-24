@@ -169,7 +169,7 @@ export default function PurchaseConfirmScreen() {
             <View key={f.labelKey}>
               {i > 0 && <View style={styles.sep} />}
               <View style={styles.featureRow}>
-                <ThemedText style={styles.check}>✓</ThemedText>
+                <ThemedText style={styles.check} accessible={false}>✓</ThemedText>
                 <ThemedText style={styles.featureLabel}>{t(f.labelKey)}</ThemedText>
                 <ThemedText style={styles.featureValue}>{t(f.valueKey)}</ThemedText>
               </View>
@@ -186,12 +186,12 @@ export default function PurchaseConfirmScreen() {
             {t('purchaseConfirm.autoRenew.note')}
           </ThemedText>
           <View style={styles.legalRow}>
-            <Pressable onPress={() => openLegalUrl(t('purchaseConfirm.legal.terms'), EXTERNAL_LINKS.terms, t)} hitSlop={6}>
+            <Pressable onPress={() => openLegalUrl(t('purchaseConfirm.legal.terms'), EXTERNAL_LINKS.terms, t)} hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }} accessibilityRole="link">
               <ThemedText style={styles.legalLink}>{t('purchaseConfirm.legal.terms')}</ThemedText>
             </Pressable>
             {/* 2つのリンクは別々に押す部品なので文にできない。区切りだけのキーは例外（Fable 5.2 の監査 N1） */}
             <ThemedText style={styles.legalSep}>{t('purchaseConfirm.legal.separator')}</ThemedText>
-            <Pressable onPress={() => openLegalUrl(t('purchaseConfirm.legal.privacy'), EXTERNAL_LINKS.privacyPolicy, t)} hitSlop={6}>
+            <Pressable onPress={() => openLegalUrl(t('purchaseConfirm.legal.privacy'), EXTERNAL_LINKS.privacyPolicy, t)} hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }} accessibilityRole="link">
               <ThemedText style={styles.legalLink}>{t('purchaseConfirm.legal.privacy')}</ThemedText>
             </Pressable>
           </View>
@@ -255,6 +255,8 @@ function PlanChip({
     <Pressable
       onPress={onPress}
       disabled={disabled}
+      accessibilityRole="button"
+      accessibilityState={{ selected, disabled }}
       style={[styles.planChip, selected && styles.planChipSelected, disabled && styles.planChipDisabled]}>
       <ThemedText style={[styles.planChipLabel, selected && styles.planChipLabelSelected]}>{label}</ThemedText>
       <ThemedText style={[styles.planChipSub, selected && styles.planChipSubSelected]}>{sub}</ThemedText>

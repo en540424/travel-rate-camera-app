@@ -8,23 +8,41 @@
 import { useEffect, useRef } from 'react';
 import { AccessibilityInfo, Platform } from 'react-native';
 
-export function useAnnounce(message: string | null | undefined): void {
+export type AnnounceOptions = {
+  /** 今は読まず、外れた後に 1 回読む（マイクや声が開いている間の、失敗・止まった・許可が無い） */
+  hold?: boolean;
+  /** 読まずに済ませる。外れても同じ文は読まない（マイクや声が開いている間の、結果や状態） */
+  quiet?: boolean;
+  /** 空から文が出た時だけ読む（出たままの間に文が変わっても読み直さない＝入力の誤り） */
+  onAppear?: boolean;
+  /** この部品が在る間に 1 回だけ読む */
+  once?: boolean;
+};
+
+export function useAnnounce(message: string | null | undefined, { hold = false, quiet = false, onAppear = false, once = false }: AnnounceOptions = {}): void {
   const last = useRef('');
+  const spoken = useRef(false);
   useEffect(() => {
     const text = message?.trim() ?? '';
-    if (text === last.current) return;
+    if (text === '') {
+      last.current = '';
+      return;
+    }
+    if (hold || text === last.current) return;
+    const shown = last.current !== '';
     last.current = text;
-    if (text === '' || Platform.OS !== 'ios') return;
+    if (quiet || (onAppear && shown) || (once && spoken.current) || Platform.OS !== 'ios') return;
+    spoken.current = true;
     try {
       AccessibilityInfo.announceForAccessibility(text);
     } catch {
       // 読み上げに失敗しても、画面の動きは止めない
     }
-  }, [message]);
+  }, [message, hold, quiet, onAppear, once]);
 }
 
 /** 条件つきで描く所に置く形（何も描かない）。描かれた時と、文が変わった時に読む */
-export function Announce({ message }: { message: string | null | undefined }) {
-  useAnnounce(message);
+export function Announce({ message, ...options }: AnnounceOptions & { message: string | null | undefined }) {
+  useAnnounce(message, options);
   return null;
 }

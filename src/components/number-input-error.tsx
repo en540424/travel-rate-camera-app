@@ -72,7 +72,7 @@ export function NumberInputError({
 }) {
   const t = useT();
   const message = numberInputErrorMessage(result, t, integerOnly);
-  useAnnounce(message);
+  useAnnounce(message, { onAppear: true });
   if (message == null) return null;
   return <ThemedText style={[styles.error, style]}>{message}</ThemedText>;
 }

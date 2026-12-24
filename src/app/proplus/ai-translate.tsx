@@ -343,7 +343,7 @@ export default function AiTranslateScreen() {
       {textGate.notice === 'service' && <Notice>{t('aiTranslate.text.serviceUnavailable')}</Notice>}
       <PrimaryButton title={t('aiTranslate.text.translate')} onPress={() => { Keyboard.dismiss(); void translate(); }} loading={busy} disabled={!usable || !textOffered || busy || n === 0 || aiBlocked} />
       {busy && <ThemedText style={pp.muted} accessibilityLiveRegion="polite">{t('aiTranslate.text.translating')}</ThemedText>}
-      {busy && <Announce message={t('aiTranslate.text.translating')} />}
+      {busy && <Announce message={t('aiTranslate.text.translating')} quiet={conversationView.voiceBusy} />}
       {result && (
         <SectionCard>
           {/* 結果の見出し：向き（日本語 → 英語 等）。模擬の時は「翻訳ではない」ことを本文と分けて先に出す */}
@@ -369,7 +369,6 @@ export default function AiTranslateScreen() {
           {speaking ? (
             <>
               <ThemedText style={pp.muted} accessibilityLiveRegion="polite">{t('aiTranslate.speech.speaking')}</ThemedText>
-              <Announce message={t('aiTranslate.speech.speaking')} />
               <PrimaryButton title={t('translation.speak.stopLabel')} onPress={() => { void pressSpeech(); }} />
             </>
           ) : (
@@ -380,6 +379,8 @@ export default function AiTranslateScreen() {
               disabled={voiceActive}
             />
           )}
+          {/* 読み上げの失敗は、声が止まった後に 1 回読む */}
+          <Announce message={!speaking && speech.issue ? t(speech.issue === 'unsupported' ? 'translation.tts.unsupported' : 'translation.tts.failed') : null} hold={conversationView.voiceBusy} />
           {!speaking && speech.issue && (
             <ThemedText style={pp.muted}>{t(speech.issue === 'unsupported' ? 'translation.tts.unsupported' : 'translation.tts.failed')}</ThemedText>
           )}
@@ -402,6 +403,9 @@ export default function AiTranslateScreen() {
         }}
       />
 
+      {/* 訳せた・失敗を 1 回ずつ（訳の文そのものは読まない） */}
+      <Announce message={result ? t('translation.done') : null} quiet={conversationView.voiceBusy} />
+      <Announce message={err?.message ?? null} hold={conversationView.voiceBusy} />
       {err && (
         <SectionCard>
           <ThemedText style={pp.error}>{err.message}</ThemedText>

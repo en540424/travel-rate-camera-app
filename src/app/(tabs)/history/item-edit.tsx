@@ -364,6 +364,7 @@ export default function ItemEditScreen() {
         <ThemedText style={styles.missingText}>{t('itemEdit.notFound')}</ThemedText>
         <Pressable
           onPress={() => (router.canGoBack() ? router.back() : router.replace(itemExitPathFor(pathname)))}
+          accessibilityRole="button"
           style={styles.missingBtn}>
           <ThemedText style={styles.missingBtnText}>{t('common.back')}</ThemedText>
         </Pressable>
@@ -601,6 +602,7 @@ export default function ItemEditScreen() {
                   saved
                   borderRadius={radius.chip}
                   onPress={() => setPhotoOpen(true)}
+                  accessibilityLabel={t('photoTranslation.zoom.a11y')}
                 />
               ) : (
                 <View style={styles.thumb}>
@@ -617,6 +619,8 @@ export default function ItemEditScreen() {
             {Platform.OS !== 'web' && (
               <Pressable
                 onPress={handlePhoto}
+                accessibilityRole="button"
+                hitSlop={{ top: 2, bottom: 2 }}
                 disabled={isSaving}
                 style={({ pressed }) => [styles.photoBtn, pressed && styles.pressed, isSaving && styles.disabled]}>
                 <ThemedText style={styles.photoBtnText}>{draftPhotoUri ? t('itemEdit.photo.change') : t('itemEdit.photo.add')}</ThemedText>
@@ -631,6 +635,7 @@ export default function ItemEditScreen() {
               <TextInput
                 style={styles.amountInput}
                 value={amount}
+                accessibilityLabel={isForeign ? t('itemEdit.amount.foreign') : t('itemEdit.amount.label')}
                 onChangeText={(next) =>
                   setAmount((prev) =>
                     acceptAmountTextChange(prev, next, { decimalSeparator: deviceDecimalSeparator(), maxFractionDigits: editAmountDecimals(item) })
@@ -678,6 +683,7 @@ export default function ItemEditScreen() {
             <TextInput
               style={styles.memoInput}
               value={memo}
+              accessibilityLabel={t('itemEdit.memo.label')}
               onChangeText={setMemo}
               placeholder={t('itemEdit.memo.placeholder')}
               placeholderTextColor={color.faint2}
@@ -698,12 +704,16 @@ export default function ItemEditScreen() {
             <View style={styles.toggle}>
               <Pressable
                 style={[styles.toggleBtn, !isPurchased && styles.toggleBtnCandidate]}
-                onPress={() => setIsPurchased(false)}>
+                onPress={() => setIsPurchased(false)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: !isPurchased }}>
                 <ThemedText style={[styles.toggleText, !isPurchased && styles.toggleTextCandidate]}>{t('converter.status.candidate')}</ThemedText>
               </Pressable>
               <Pressable
                 style={[styles.toggleBtn, isPurchased && styles.toggleBtnPurchased]}
-                onPress={() => setIsPurchased(true)}>
+                onPress={() => setIsPurchased(true)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: isPurchased }}>
                 <ThemedText style={[styles.toggleText, isPurchased && styles.toggleTextPurchased]}>{t('converter.status.purchased')}</ThemedText>
               </Pressable>
             </View>
@@ -716,11 +726,12 @@ export default function ItemEditScreen() {
       <View style={styles.footer}>
         <Pressable
           onPress={handleSave}
+          accessibilityRole="button"
           disabled={isSaving}
           style={({ pressed }) => [styles.saveBtn, pressed && styles.pressed, isSaving && styles.disabled]}>
           <ThemedText style={styles.saveBtnText}>{isSaving ? t('itemEdit.save.saving') : t('itemEdit.save.action')}</ThemedText>
         </Pressable>
-        <Pressable onPress={handleDelete} disabled={isSaving} style={styles.deleteLink}>
+        <Pressable onPress={handleDelete} accessibilityRole="button" disabled={isSaving} style={styles.deleteLink} hitSlop={{ top: 4, bottom: 15 }}>
           <ThemedText style={styles.deleteLinkText}>{t('itemEdit.deleteLink')}</ThemedText>
         </Pressable>
       </View>

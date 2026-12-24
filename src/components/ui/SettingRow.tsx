@@ -24,13 +24,13 @@ export interface SettingRowProps {
 }
 
 /** 設定・データ管理の1行（左ラベル / 右に値・バッジ・シェブロン）。SettingSection 内で使用。 */
-export function SettingRow({ label, value, badge, icon, onPress, danger, busy = false, shrinkValue = false, expanded }: SettingRowProps) {
+export function SettingRow({ label, value, badge, icon, onPress, danger, busy = false, shrinkValue = false, expanded, selected }: SettingRowProps) {
   return (
     <Pressable
       onPress={onPress}
       disabled={onPress == null || busy}
       accessibilityRole={onPress != null ? 'button' : undefined}
-      accessibilityState={busy ? { busy: true, disabled: true } : expanded === undefined ? undefined : { expanded }}
+      accessibilityState={busy ? { busy: true, disabled: true } : expanded !== undefined ? { expanded } : selected === undefined ? undefined : { selected }}
       style={({ pressed }) => [styles.row, pressed && onPress != null && styles.pressed]}>
       {icon != null && <View style={styles.icon}>{icon}</View>}
       <ThemedText style={[styles.label, shrinkValue && styles.labelWhole, danger && styles.labelDanger]} numberOfLines={shrinkValue ? undefined : 1}>

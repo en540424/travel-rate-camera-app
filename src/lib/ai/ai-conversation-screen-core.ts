@@ -103,6 +103,9 @@ export function availabilityAfterEnd(checked: ConversationAvailability, state: C
 /** もう一度押して話す事を求める知らせ：話すボタンが押せる段だけで出す */
 const TALK_AGAIN_NOTICES: readonly ConversationNotice[] = ['no_speech', 'mic_failed', 'interrupted', 'sent_before_switch'];
 
+/** 読み上げる知らせ（失敗・中断・使えない）。それ以外の知らせは画面の文だけ */
+const FAILURE_NOTICES: readonly ConversationNotice[] = ['no_speech', 'mic_failed', 'interrupted', 'language_unavailable', 'language_unverified'];
+
 /** 会話が動いている段（準備中を含む）。この間は向き・相手の言語を変えられず、訳文の読み上げを始めない */
 export function isConversationLive(link: ConversationLink): link is Exclude<ConversationLink, 'idle' | 'ended'> {
   return link !== 'idle' && link !== 'ended';
@@ -170,6 +173,10 @@ export type ConversationView = {
   status: string | null;
   /** 読み上げる段の状態（残り時間を入れない） */
   statusSpoken: string | null;
+  /** マイクが開いているか、訳の声が流れている（この間は知らせを読まない） */
+  voiceBusy: boolean;
+  /** 読み上げる失敗・止まった・許可が無いの知らせ（`voiceBusy` が外れてから読む） */
+  failureSpoken: string | null;
   /** 聞いている・訳している・読み上げている */
   activity: string | null;
   /** 聞いている途中の文 */
@@ -240,7 +247,7 @@ function row(e: ConversationEntry, periodEnd: string | null, trial: boolean, t: 
 export function buildConversationView(input: ConversationViewInput, t: TypedTranslator): ConversationView {
   const { state, availability, ready, blocked, quota } = input;
   const view: ConversationView = {
-    intro: null, usage: [], status: null, statusSpoken: null, activity: null, heard: null, notes: [], languages: [], talk: [], doneTalking: null,
+    intro: null, usage: [], status: null, statusSpoken: null, voiceBusy: false, failureSpoken: null, activity: null, heard: null, notes: [], languages: [], talk: [], doneTalking: null,
     stopSpeech: null, start: null, end: null, error: null, endedByUser: false, recovery: null, rows: [],
   };
   const live = isConversationLive(state.link);
@@ -271,6 +278,8 @@ export function buildConversationView(input: ConversationViewInput, t: TypedTran
   const recovered = (state.notice === 'language_unavailable' || state.notice === 'language_unverified') && !live && availability !== null
     && !sides.some((side) => state.unavailable[side] !== null && availability[side] !== null);
   if (state.notice && !recovered && (state.link === 'active' || !TALK_AGAIN_NOTICES.includes(state.notice))) view.notes.push(t(NOTICE_KEYS[state.notice]));
+  // 画面に出していない知らせは読まない
+  if (state.notice !== null && FAILURE_NOTICES.includes(state.notice) && view.notes.includes(t(NOTICE_KEYS[state.notice]))) view.failureSpoken = t(NOTICE_KEYS[state.notice]);
 
   if (!isConversationLive(state.link)) {
     view.intro = t('aiTranslate.conv.intro');
@@ -284,7 +293,10 @@ export function buildConversationView(input: ConversationViewInput, t: TypedTran
     const ended = describeConversationEnd(state, periodEnd, t, quota.trial);
     view.error = ended?.message ?? null;
     view.endedByUser = state.end?.reason === 'stopped' || state.end?.reason === 'left';
+    // 始められない理由（許可が無い 等）は、言語ごとの行が画面の文
     if (ended) view.recovery = recoveryButton(ended.recovery, t);
+    // 始められない理由（許可が無い 等）は、言語ごとの行が画面の文。終わった理由がある時はそちらだけ読む（2 つ同時に読まない）
+    if (none && !view.error) view.failureSpoken = view.languages.join(' ');
     // 「もう一度」は始めるのと同じ門：始められない時は出さない
     if (view.recovery?.kind === 'retry' && view.start.disabled) view.recovery = null;
     if (none && state.end?.issue !== 'no_language_available' && state.end?.issue !== 'languages_lost') view.notes.push(t('aiTranslate.conv.issue.noLanguage'));
@@ -301,6 +313,7 @@ export function buildConversationView(input: ConversationViewInput, t: TypedTran
   view.end = { label: t('aiTranslate.voice.stop'), disabled: state.link === 'draining' && state.closing === null };
 
   const turn = state.turn;
+  view.voiceBusy = turn.kind === 'mic' || turn.kind === 'speaking';
   if (turn.kind === 'mic') {
     view.activity = t(turn.phase === 'stopping' ? 'aiTranslate.conv.activity.finishing' : turn.phase === 'starting' ? 'aiTranslate.conv.phase.preparing' : 'aiTranslate.voice.listening');
     view.heard = heard(turn.final, turn.interim).trim() || null;
