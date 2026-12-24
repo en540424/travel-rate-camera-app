@@ -278,8 +278,8 @@
 
 **決めた内容（規則を1つに。第2版で改めた）**：**翻訳が要る ⇔ 現地の言語（U8 で選んだ言語を含む）が使う文字種のうち、「その旅行の OCR が読む文字種」のどれかで、§2-2 の行ごとの訳元が null でない**。legacy の表が効く所（表示 ja×7通貨）では「主な訳元が null でない」（JPY だけ偽。今と同じ）。
 
-- 「OCR が読む文字種」は `getOcrLanguagesForCurrency(L)`（`src/config/ocr-languages.ts:23-27`）の言語から引く（§4-3 の `OCR_LANGUAGE_SCRIPTS`）。今は7通貨と HKD（2026-12-24・H-X68）が専用の言語＋`en-US`、ほかの25通貨は `en-US`（ラテン文字）だけ。**GX-19（W-20）で OCR の言語の表に足せば、要否はコードを変えずに自動で真になる**
-- 第1版は OCR を見ていなかったので、漢字・アラビア文字・ヘブライ文字・デーヴァナーガリーの行しか理由の無い組で、何も訳さない「翻訳」の切り替えを出していた（56組：ja×CNY・en×HKD・en×INR・全表示言語×EGP・ILS・SAR など。全部の一覧は §6-1 の数の表）。第2版でこれらは「不要」になる
+- 「OCR が読む文字種」は `getOcrLanguagesForCurrency(L)`（`src/config/ocr-languages.ts`）の言語から引く（§4-3 の `OCR_LANGUAGE_SCRIPTS`）。今は7通貨と HKD（2026-12-24・H-X68）が専用の言語＋`en-US`、ほかの25通貨は `en-US`（ラテン文字）だけ。**GX-19（W-20）で OCR の言語の表に足せば、要否はコードを変えずに自動で真になる**
+- 第1版は OCR を見ていなかったので、漢字・アラビア文字・ヘブライ文字・デーヴァナーガリーの行しか理由の無い組で、何も訳さない「翻訳」の切り替えを出していた（56組：ja×CNY・en×HKD・en×INR・全表示言語×EGP・ILS・SAR など。全部の一覧は §6-1 の数の表）。第2版でこれらは「不要」になる（en×HKD は 2026-12-24・H-X68 で繁体字を読むようになり「要る」へ戻った。表の #13）
 - ja×7通貨で今出ている物は1つも消えない（legacy の分岐。§6 で全組を確かめた：ja×7通貨の要否の差0）
 - **基準通貨（H）は翻訳の要否に関係しない**（換算の要否だけに関係する：§2-4）
 
@@ -672,7 +672,7 @@ export function memoSourceGroups(lines: readonly string[], plan: TranslationPlan
 
 （太字は第1版から変わった値。第1版は primary を「languages のうち訳先と違う最初の言語」と定義していたので、要否が偽の CAD・EUR(fr)・CHF(de) でも fr・es・fr を返していた）
 
-注：`primarySource` は「要否」と独立に返す（翻訳タブの初期値には、要否が false でも訳先と違う言語を出したい。例：英語の利用者の香港で、打ち込んだ中国語を訳す）。スマートカメラ・メモの翻訳は `needsTranslation` が false なら翻訳しない。
+注：`primarySource` は「要否」と独立に返す（翻訳タブの初期値には、要否が false でも訳先と違う言語を出したい。例：英語の利用者の中国〈人民元は今 en-US だけ＝漢字を読まない〉で、打ち込んだ中国語を訳す。香港ドルは H-X68 で要否も true になった）。スマートカメラ・メモの翻訳は `needsTranslation` が false なら翻訳しない。
 
 **メモの組の例（`memoSourceGroups`）**：表示 en・L＝JPY、行 `['チーズ','CHEESE','牛肉','떡볶이']` → `[{ source:'ja', lineIndexes:[0,2] }, { source:'ko', lineIndexes:[3] }]`（`CHEESE` は英語＝訳先なので送らない）。表示 ko・L＝JPY → `[{ ja:[0,2] }, { en:[1] }]`（`떡볶이` は韓国語＝訳先なので送らない）。表示 en・L＝SGD → `[]`（要否が偽。第1版は英語の行も zh-Hans として送っていた）。legacy（表示 ja・L＝USD）→ 全行を `en` の1組（今と同じ）。
 
