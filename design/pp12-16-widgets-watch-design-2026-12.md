@@ -26,6 +26,7 @@
 | 第2.7版 | 2026-12-05 | AW-01e の確認の検品（commit `492ec74`）の反映（AW-01f）。**§番号は変えていない**。直した節：§3-4（窓へ足す日の足し方を「予定の日付だけで窓を一度求め、予定の日付がその窓に無い予定だけ、予定の端末の日付を足して求め直す」に改めた〈足した日が空の日にならず、古い日を押し出さない〉・足す日は今日か明日だけで最大 2 日・押し出されるのは最大 2 日・「今日が `days` に入るのは」に端末の日付が明日になる形を足した・新-3 の「Swift が行う」を案の言い方にした）。試作 `wp-days`：「今日が一覧に無い」を別の種類（gap）にし、最初に開く日に ▶ を付けた。**Human が決める事（H-X38）**：窓へ足す日の足し方（今の形・窓を 61 日以上にする・足さない・AW-01e の形）・最初に開く日と「今日」のページ |
 | 第2.8版 | 2026-12-05 | AW-01f の確認の検品（commit `5b7c1b8`）の反映（AW-01g）。**§番号は変えていない**。直した節：§3-4（足して窓が変わると別の予定の予定の日付の日が押し出されてその予定が窓から消える事があったので、求め直した窓でも同じ確かめを繰り返す〈新しく足す日が出るのは最大 2 回〉・押し出される日の言い方を「今日以降が 60 日いっぱいなら一番遠い日・そうでなければ過去の一番古い日」に直した）。**Human が決める事（H-X38）**：変わらない（足し方の選択肢は第 2.7 版のとおり） |
 | 第2.9版 | 2026-12-24 | AW-04（JS の橋渡し）の独立検品の反映。**§番号は変えていない**。直した節：§3-8（知らせの口を `addListener('onOps', cb)` に・AW-05〜AW-08 への約束を足した） |
+| 第2.10版 | 2026-12-24 | AW-10（Swift の共通の論理と見本）。**§番号は変えていない**。親の決定：共通の置き場を `targets/` の外の `apple-shared/` に・`ack` を待つ操作は一度に 100 件まで・ウィジェットの overlay は `ops/` の残りから作る。直した節：§3-3・§3-7・§4-3・§5-5・§5-6・§6-1・§6-2・§7-1・§8（H-AW15〜H-AW18） |
 
 第2版で直した節（world-data の第2版の決め。分担は world-data D-27・§5-5：射影の型の細部〈欄・件数・大きさ・`validUntil`・`labels`・`links`・`timelineHints`・`ack`〉の正本は本書 §3-2〜§3-5、権限・入れないもの・止める条件〈INV-19・INV-23〉・操作の種類・競合の規則の正本は world-data §5-5）：
 
@@ -74,7 +75,7 @@
 
 ### 0-3. Human が決めること（§8 の要約）
 
-H-AW01 方式と依存の追加／H-AW02 target と bundle ID／H-AW03 App Group の ID／H-AW04 Apple Developer での登録（Human-only）／H-AW05 EAS の枠と profile／H-AW06 Watch の実機・iOS と watchOS の下限／H-AW07 Mac の CI の追加／H-AW08 ウィジェット上のチェック（PP-12 の未決定）／H-AW09 ロック画面と文字盤の表示の範囲／H-AW10 失効後の形（PP-13 §6-3）／H-AW11 射影の有効期限の上限／H-AW12 公開の Build に入れる条件／H-AW13 H-PP06（Watch の UX と文字盤の表示の種類）／H-AW14 プライバシーの記載。
+H-AW01 方式と依存の追加／H-AW02 target と bundle ID／H-AW03 App Group の ID／H-AW04 Apple Developer での登録（Human-only）／H-AW05 EAS の枠と profile／H-AW06 Watch の実機・iOS と watchOS の下限／H-AW07 Mac の CI の追加／H-AW08 ウィジェット上のチェック（PP-12 の未決定）／H-AW09 ロック画面と文字盤の表示の範囲／H-AW10 失効後の形（PP-13 §6-3）／H-AW11 射影の有効期限の上限／H-AW12 公開の Build に入れる条件／H-AW13 H-PP06（Watch の UX と文字盤の表示の種類）／H-AW14 プライバシーの記載／H-AW15 残り時間の出し方／H-AW16 終日の予定の見せ方／H-AW17 辞書に無い文／H-AW18 Watch の「今日」の時刻帯。
 
 ### 0-4. build なしで確かめられる範囲・確かめられない範囲
 
@@ -434,6 +435,8 @@ Watch からの操作（world-data §5-5 の `WatchOp` の形のまま。`kind` 
 { "opId": "c47a…", "kind": "uncomplete_reminder", "targetId": "r1", "at": "2026-12-20T09:05:40.000Z", "deviceId": "watch-3b2e…" }
 ```
 
+（2026-12-24 に追加）Watch は、`ack` の来ていない操作を**古い順に 100 件まで**しか送らない（§3-7）。ウィジェットの `ops/` の操作も `ack` の 100 件の枠を使う。
+
 ### 3-4. 版・有効期限・大きさ・書く契機
 
 **版**：`version: 1`。受け手（Swift）は `version > 1` を読まず「iPhone のアプリを更新してください」の固定の文を出す（world-data の `newer_version` と同じ考え）。版を上げるのは欄の意味を変える時だけ。欄を足すだけなら版 1 のまま（受け手は知らない欄を無視する）。
@@ -562,6 +565,9 @@ Watch からの操作（world-data §5-5 の `WatchOp` の形のまま。`kind` 
   - Watch は context を受けたら、その中の状態を正とし、outbox の操作のうち `ack` に出たものを外す。`ack` が `stale`・`missing`・`rejected_locked` の時は、表示を context の値に戻す（短い通知の文：「iPhone 側の変更を使いました」）
   - **中身が空の context（`full` × `empty`・`trip: null`）を受けても、Watch は outbox（未送信の一覧）を捨てない**。外すのは `ack` に出た操作だけ（`locked` の context で outbox を捨てるのは §5-6 のとおり、操作が反映されない時だけ）。`empty` の間は iPhone が操作を取り込まないので `ack` が返らず、outbox に残り、`ok` に戻った後で取り込まれる
   - **データが消えない**：操作は2つの欄（チェック・完了）を変えるだけで、項目を作る・消す操作は Watch に無い。負けた操作は捨てても元のデータは残る
+- **送る数（2026-12-24 に追加）**：`ack` は直近 100 件で、outbox は 500 件まで持つ。Watch は **outbox の古い順の先頭 100 件（`APPLE_COMPANION.watchMaxAck`）だけ**を `transferUserInfo` に渡し、`ack` で消えた分だけ次を送る。起動の時の送り直しも同じ 100 件の枠の中。`transferUserInfo` が失敗した操作は送り直す。outbox が 500 件で一杯の時は新しい操作を断る（古い物を黙って捨てない。案内の文が要る：H-AW17）
+  - iPhone の側（`widget-bridge-runtime.ts`）：同じ `opId` は反映せず、控え（kv・500 件）の末尾へ移して `ack` を返し直す。したがって、同じ回にウィジェットの操作が混ざって `ack` から落ちた操作も、送り直しで戻る。届いたのに `ack` が来ない操作の送り直しは起動の時だけなので、それまで 100 件の枠がふさがり得る
+  - 後の回に届いた古い操作は `stale`（届く順が変わっても値は同じ）。**例外**：時計が進んだ Watch の 2 つの操作は、どちらも `now` に切られるため、同じ回なら先の方・2 回に分かれると後の方が残る（`apple-watch-window.test.mjs` が現状を固定）
 - **時刻のずれ**：`at` は送り手の端末の時刻。Watch と iPhone の時刻は通常そろうが、ずれは検査できない（§9-4）
 
 ### 3-8. ウィジェットの更新を JS から頼む道
@@ -625,7 +631,9 @@ export type AppleCompanion = {
   1. 再読み込みは**アプリが前面の時に中身が変わった時だけ**頼む（§3-4）。前面の時は予算に数えない
   2. 時刻で変わる表示（次の予定・今日の日付・有効期限）は、射影の `timelineHints` の時刻に entry を並べて1回の timeline で済ませる（最大24個）。`policy` は `.after(最後の hint か、次の日付の変わり目)`
   3. 残り時間は `Text(timerInterval:)` で、entry を増やさない
-  4. App Intent（チェック）の後は、拡張の中で射影の写し（楽観的な overlay `widget-overlay-v1.json`）を書いて timeline を再読み込み（予算に数えない）。アプリが反映した後の射影で overlay を消す
+  4. App Intent（チェック）の後は、（2026-12-24 に変更）overlay のファイル `widget-overlay-v1.json` は**作らない**。timeline を再読み込み（予算に数えない）し、拡張が **`ops/` に残っている `.json`（まだ反映していない操作。Watch から届いた物を含む）を射影の上に重ねて**表示する（`Logic` の `TabirateOps.pending`・`overlay`）
+     - iPhone が `ops/` のファイルを消すのは、**保存と控え（kv）の後・射影の書き直しの前**（`drainOps` の後に `publish`）。消してから書き直すまでの間にウィジェットが読み直すと、一瞬だけ古い値に戻る。JS は中身が変わって書いた後に読み直しを頼むので、直る
+     - 全部が `stale` の回は射影が変わらず、読み直しも頼まれない。ウィジェットは次の読み直しまで重ねた値を見せ得る（残った操作は書き直した後の射影にも重なるので、書き直しでは消えない。`drainOps` は前面へ戻った時に先に走るため、起きるのは「操作の後・取り込みの前」に iPhone で同じ項目を変えた時に限られる）
 - 更新はリアルタイムではない（PP-13 の注記）：iPhone で変えた後、アプリが前面の間に反映される。背景での更新はしない（world-data D-12 と同じ考え）
 
 ### 4-4. プランごとの表示・空の状態
@@ -719,15 +727,15 @@ watchOS の WidgetKit（`TabirateWatchWidgets`）で作る。
 
 §3-7 のとおり（競合の規則の正本は world-data §5-5：操作の対象の欄〈`ListItem.checkChangedAt`・`Reminder.doneChangedAt`。無い時は `createdAt`〉の時刻より `min(op.at, now)` が新しい時だけ反映し、同じか古い時は `stale` で iPhone の値が残る。`at` は `Z`・`±hh:mm` 付きの ISO 8601 だけ。取り込みは `full` × `ok` の時だけ。同じ回に届いた操作は `(at, deviceId, opId)` の順に当てる。iPhone での題名などの変更は欄の時刻を変えない）。Watch 側の流れ：
 1. `didReceiveApplicationContext` → `version` を確かめる → 控え `context-v1.json` に保存（`.tmp` から置き換え）→ outbox から `ack` に出た操作を外す → 画面を更新 → Watch の App Group へ文字盤用の要約を書き、文字盤の timeline を再読み込み
-2. チェック・完了・その取り消し → 表示へすぐ反映（overlay）→ outbox `outbox-v1.json` に足す → `transferUserInfo`
-3. 起動の時：outbox に残っていて `transferUserInfo` の未配達の一覧（`outstandingUserInfoTransfers`）に無い操作を送り直す（重複は iPhone が `opId` で捨てる）
+2. チェック・完了・その取り消し → 表示へすぐ反映（overlay）→ outbox `outbox-v1.json` に足す → `transferUserInfo`（2026-12-24 に変更：古い順の先頭 100 件だけ。§3-7）
+3. 起動の時：outbox に残っていて `transferUserInfo` の未配達の一覧（`outstandingUserInfoTransfers`）に無い操作を送り直す（2026-12-24 に変更：先頭 100 件の枠の中で）（重複は iPhone が `opId` で捨てる）
 
 ### 5-6. Watch 側の保存
 
 | ファイル（Watch の中） | 中身 | 消す時 |
 |---|---|---|
 | `context-v1.json` | 最後に受けた `WatchContextV1` | locked の context を受けた時・`validUntil` を過ぎた時は**中身の配列を消し**、外枠（locked・案内の文）だけを残す |
-| `outbox-v1.json` | 未反映の操作（最大 500） | `ack` を受けた時。locked の時は捨てる（反映されないので）。**中身が空の context（`empty`）では捨てない**（§3-7） |
+| `outbox-v1.json` | 未反映の操作（最大 500。2026-12-24 に追加：一杯の時は新しい操作を断る・送るのは古い順の先頭 100 件だけ〈§3-7〉） | `ack` を受けた時。locked の時は捨てる（反映されないので）。**中身が空の context（`empty`）では捨てない**（§3-7） |
 | Watch の App Group の `complication-v1.json` | 文字盤用の要約（次の予定・件数） | context と同じ |
 
 - **失効の後に Watch に古い中身を残さない**（PP-13 の考えを Watch にも当てる）：locked・期限切れで中身を消す。iPhone のデータは残るので、再契約の後の context で戻る
@@ -759,21 +767,21 @@ watchOS の WidgetKit（`TabirateWatchWidgets`）で作る。
 | 操作 | `applyWatchOps`（4種類・欄ごとの時刻の規則）のテストは world-data W-12（world-data §5-5 のテスト①〜⑥）。本書はその上に、ウィジェットの `deviceId`（`widget-<UUID>`）の操作と、結果から `ack`（直近100件）を作る部分を足す |
 | 金額が無い | 射影の型と JSON に `amount`・`rate`・`currency` の欄が無い（静的） |
 | 文字 | `apple.*` のキーが13言語にある・`Localizable.xcstrings` が `gen-strings.mjs` の出力と一致 |
-| 見本の共有 | `targets/_shared/fixtures/*.json`（射影・操作・ack の見本）を TS の関数で作り直すと一致する（Swift の XCTest が同じ見本を読む：§6-2） |
+| 見本の共有 | `apple-shared/fixtures/*.json`（2026-12-24 に変更）（射影・操作・ack の見本）を TS の関数で作り直すと一致する（Swift の XCTest が同じ見本を読む：§6-2） |
 
 ### 6-2. (b) Swift のコードを Windows でどこまで検査できるか
 
 - **この PC には Swift の toolchain が無い**（2026-12-03 に `swift`・`swiftc` が無いことを確認）
 - Swift の公式の Windows 版（6.4.3・winget・Visual Studio 2022 が前提）はある（[S11]）。ただしその文書は SwiftUI・WidgetKit・WatchConnectivity に触れておらず、これらは Apple の SDK の部品なので、**Windows ではウィジェット・Watch の画面のコードの構文・型の検査はできない**（Foundation と XCTest が Windows 版に入っているかも、その文書では**未確認**）
 - できる工夫：
-  1. Swift の論理（JSON の読み書き・locked の判定・outbox・ack の処理）を `targets/_shared/Logic/*.swift` に分け、SwiftUI・WidgetKit を import しない。Windows に toolchain を入れれば（Human の判断）その部分だけは型の検査ができる見込み（**未確認**）
+  1. Swift の論理（JSON の読み書き・locked の判定・outbox・ack の処理）を `apple-shared/Logic/*.swift`（2026-12-24 に変更） に分け、SwiftUI・WidgetKit を import しない。Windows に toolchain を入れれば（Human の判断）その部分だけは型の検査ができる見込み（**未確認**）
   2. 同じ論理を TS にも持ち（§6-1 の見本の共有）、結果が同じことを見本の JSON で揃える
   3. 型・構文の検査の本命は **Mac の CI**（次項）
 
 **Mac の CI（EAS の枠を使わない）**：この repo は公開で、`.github/workflows/store-assets-ios.yml` が既に無料の `macos-26` のランナーで `npx expo prebuild --platform ios --no-install`（:78）→ `pod install` → `xcodebuild … -sdk iphonesimulator … CODE_SIGNING_ALLOWED=NO`（:94-96）を実行している。同じ形の別のワークフロー `apple-companion-compile.yml` で
 1. `xcodebuild` で iPhone のアプリとウィジェットの拡張を simulator 向けにコンパイル（署名なし）
 2. Watch アプリと文字盤の scheme を `-sdk watchsimulator` でコンパイル
-3. `targets/_shared` の XCTest（見本の JSON）を simulator で実行
+3. `apple-shared/` の XCTest（見本の JSON）を simulator で実行
 を行えば、Swift のコンパイルの誤りを EAS の前に全部見つけられる。**署名・provisioning はこれでは確かめられない**。追加は Human の承認（H-AW07：Swift のコードとログが公開になる・secrets を使わない・起動は専用の branch への push だけ）
 
 ### 6-3. (c) config plugin の出力を Windows で確かめる方法
@@ -834,7 +842,7 @@ watchOS の WidgetKit（`TabirateWatchWidgets`）で作る。
 | **AW-07** | iPhone のウィジェット（3種類・timeline・App Intent・設定） | `targets/widgets/*.swift`・`Info.plist` | Mac の CI でコンパイル／XCTest：見本の射影で各状態の表示の分岐（locked・期限切れ・新しい版） | 独立検品 | Mac の CI／EAS・実機 |
 | **AW-08** | Watch アプリ（5ページ・控え・outbox・ack） | `targets/watch/*.swift` | Mac の CI でコンパイル／XCTest：outbox と ack・locked で控えを消す | 独立検品 | Mac の CI／EAS・実機 |
 | **AW-09** | Watch の文字盤・Smart Stack | `targets/watch-widgets/*.swift` | Mac の CI でコンパイル | 独立検品 | Mac の CI／EAS・実機 |
-| **AW-10** | Swift の共通の論理と見本 | `targets/_shared/Logic/*.swift`・`targets/_shared/fixtures/*.json`・`scripts/apple/sync-shared.mjs`（各 target へ写す） | 写しが元と一致（node のテスト）／TS で作り直した見本が一致（§6-1） | 独立検品 | 不要（Swift の実行は Mac の CI） |
+| **AW-10** | Swift の共通の論理と見本 | `apple-shared/Logic/*.swift`・`apple-shared/fixtures/*.json`・`apple-shared/Tests/*.swift`・`scripts/apple/sync-shared.mjs`（`Logic/` だけを各 target の `Shared/` へ写す）。2026-12-24 に変更：`targets/_shared/` は apple-targets が本体と全部の target につなぐので使わない | 写しが元と一致（node のテスト）／TS で作り直した見本が一致（§6-1） | 独立検品 | 不要（Swift の実行は Mac の CI） |
 | **AW-11** | Mac の CI | `.github/workflows/apple-companion-compile.yml`（新規） | 専用の branch への push で、3つの scheme のコンパイルと XCTest が通る | **Human の承認（H-AW07）** | EAS の枠を使わない |
 | **AW-12** | EAS Build 1回目 | `scripts/apple/check-ipa.mjs`（新規：成果物の検査。Build は Human が `eas build`） | 成果物の `.ipa` を検査するスクリプトが合格：①`Payload/*.app/PlugIns/TabirateWidgets.appex` がある ②`Payload/*.app/Watch/` の下に Watch アプリがあり、その中に文字盤の `.appex` がある ③4つの bundle の `embedded.mobileprovision`（署名付きの plist。`openssl cms -verify -noverify` か `openssl smime` で中を読む）の entitlements に App Group の ID がある ④4つの bundle ID が H-AW02 の表どおり。展開は Git Bash の `unzip`（Windows で動く）。EAS のログの prebuild の成功と既存の機能の確認（§6-4 の 5）は Human | Human・スクリプト | **EAS** |
 | **AW-13** | 実機確認 | `TEST_CHECKLIST.md`（W-1〜W-8・A-1〜A-6 を足す。文書だけなので AW-00 の後いつでも） | TEST_CHECKLIST の W-1〜A-6 の全項目に Human が合格を記録 | Human | **EAS・実機** |
@@ -878,6 +886,10 @@ watchOS の WidgetKit（`TabirateWatchWidgets`）で作る。
 | **H-AW12** | 公開の Build に入れる条件 | ①ウィジェット A は Pro+ の公開と関係なく入れ、B・C・Watch は Pro+ の公開（`SHOW_PRO_PLUS`：`src/config/feature-flags.ts:27`）と同じ Build で入れる ②全部を Pro+ の公開と同じ Build で | **②**（target の有無を env で切り替え、開発の Build では先に入れる） | B・C と Watch アプリは入れた時点で利用者に見える（Watch アプリはインストールされ、ギャラリーに出る）。未公開の機能を見せない（索引 H-R2 の読み替え） | 本番の Build |
 | **H-AW13** | H-PP06：Watch の UX と文字盤・Smart Stack の表示の種類の承認 | §5-1・§5-4 の案（AW-00 の試作）を承認／修正 | 案のとおり | 正本が Human の承認を求めている | AW-08・AW-09 の画面の確定 |
 | **H-AW14** | プライバシーの記載 | ウィジェット・Watch へ端末の中で旅行のデータの一部を渡すこと（外部への送信なし）を、プライバシーポリシーに書くか | world-data §9-2 **HX-4** に含めて更新 | 外部へは送らないが、Watch へ渡る範囲を説明できるように | 公開 |
+| **H-AW15** | 残り時間の出し方（§3-6 は `Text(timerInterval:)` と固定の文 `apple.inMinutes`・`apple.inHoursMinutes` の両方を書く）。画面の承認（H-X38）と一緒に決める | ①`Text(timerInterval:)`・`style: .relative`（entry を増やさない・言い方は OS 任せ） ②固定の文（分ごとの entry が要る） | **①**（固定の文は、分単位で変えなくてよい面だけ） | 24 個の `timelineHints` では分ごとに更新できない | AW-07〜AW-09 |
+| **H-AW16** | 終日の予定を「次の予定」に出すか・残り時間をどう見せるか（開始が 0:00 なので、前の日は「あと n 時間」になる）。H-X38 と一緒に | ①出して残り時間は出さない（日付と「終日」） ②出して残り時間も出す ③次の予定から除く | **①** | 0:00 までの時間に意味が無い | AW-07〜AW-09 |
+| **H-AW17** | 辞書に無い文：ウィジェット 3 種類の説明・名前「クイック起動」「マイリスト」（本書に日本語だけ）・設定の「両方」と項目名・文字盤の種類の名前と説明・App Intent の名前・「iPhone 側の変更を使いました」（§3-7 に日本語だけ）・outbox が一杯の時の案内。H-X38 と一緒に | ①画面の承認の時に日本語を決めて 13 言語へ訳す ②説明などを省く | **①** | 訳を作り直さない | AW-07〜AW-09 |
+| **H-AW18** | Watch の「今日」の時刻帯（context に時刻帯の欄が無い。JS は旅行先・Swift は端末で、出発前は食い違い得る）。H-X38 と一緒に | ①端末の時刻帯（今の §3-4 の案） ②context に時刻帯の欄を足して旅行先 | **①**（Watch は身に着けている場所の日付） | 欄を足すのは JS の変更が要る | AW-08 |
 
 **Human ではないと判断したもの**（本書の推奨で進め、報告で確認）：ウィジェットの kind の名前・大きさの割り当て（§4-1）・timeline の方針・射影の上限の数（32KB・128KB・各件数）・外の道の名前（§4-5）・Watch の保存の形。
 
