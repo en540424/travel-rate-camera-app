@@ -1298,6 +1298,8 @@ export const ja = {
   'shareInbox.discard': '捨てる',
   'shareInbox.discard.title': '共有されたお店を捨てますか？',
   'shareInbox.discard.body': 'この 1 件は、後から元に戻せません。',
+  'shareInbox.ext.saved': '保存しました。アプリを開くと登録できます（Pro+ の機能です）',
+  'shareInbox.ext.full': 'これ以上は保存できません。アプリで登録するか、14 日たつと空きます',
   'proplus.itinerary.checking': '確認しています',
   'proplus.itinerary.tripFailed': '旅行の情報を読めませんでした',
   'proplus.itinerary.leaveReading': '読み取っている途中で戻ると、結果は受け取れず、使った回数（2 回分）が戻らないことがあります。読み取った内容も残りません',

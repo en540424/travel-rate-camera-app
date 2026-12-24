@@ -1295,6 +1295,8 @@ export const ko: Record<MessageKey, DictValue> = {
   'shareInbox.discard': '버리기',
   'shareInbox.discard.title': '이 공유된 장소를 버릴까요?',
   'shareInbox.discard.body': '버린 항목은 되돌릴 수 없습니다.',
+  'shareInbox.ext.saved': '저장했습니다. 앱을 열면 등록할 수 있습니다(Pro+ 기능).',
+  'shareInbox.ext.full': '더 이상 저장할 수 없습니다. 앱에서 등록하거나 14일이 지나면 공간이 생깁니다.',
   'proplus.itinerary.checking': '확인하는 중입니다',
   'proplus.itinerary.tripFailed': '여행 정보를 읽지 못했습니다',
   'proplus.itinerary.leaveReading': '읽는 중에 돌아가면 결과를 받을 수 없고, 사용한 2회분이 돌아오지 않을 수 있습니다. 이 화면의 내용도 남지 않습니다',

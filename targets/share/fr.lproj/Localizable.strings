@@ -1,0 +1,4 @@
+/* scripts/apple/gen-share-strings.mjs が作る。直接直さない */
+"shareExt.saved" = "Enregistré. Ouvrez l’app pour l’ajouter (fonction Pro+).";
+"shareExt.failed" = "Non enregistré";
+"shareExt.full" = "Impossible d’enregistrer davantage. Ajoutez les lieux dans l’app ou attendez 14 jours pour libérer de la place.";

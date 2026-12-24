@@ -1295,6 +1295,8 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'shareInbox.discard': '丢弃',
   'shareInbox.discard.title': '要丢弃这个分享来的店铺吗？',
   'shareInbox.discard.body': '丢弃后无法恢复。',
+  'shareInbox.ext.saved': '已保存。打开 App 即可添加（Pro+ 的功能）。',
+  'shareInbox.ext.full': '无法再保存。请在 App 中添加，或等 14 天后腾出空位。',
   'proplus.itinerary.checking': '正在确认',
   'proplus.itinerary.tripFailed': '无法读取旅行信息',
   'proplus.itinerary.leaveReading': '识别中返回会收不到结果，已使用的 2 次额度可能不会退回。此画面上的内容也不会保留',

@@ -1,0 +1,4 @@
+/* scripts/apple/gen-share-strings.mjs が作る。直接直さない */
+"shareExt.saved" = "Guardado. Abre la app para añadirlo (función de Pro+).";
+"shareExt.failed" = "No se pudo guardar";
+"shareExt.full" = "No se puede guardar más. Añade los lugares en la app o espera 14 días para liberar espacio.";

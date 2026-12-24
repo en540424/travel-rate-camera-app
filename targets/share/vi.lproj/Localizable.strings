@@ -1,0 +1,4 @@
+/* scripts/apple/gen-share-strings.mjs が作る。直接直さない */
+"shareExt.saved" = "Đã lưu. Mở ứng dụng để thêm (tính năng của Pro+).";
+"shareExt.failed" = "Không thể lưu";
+"shareExt.full" = "Không thể lưu thêm. Hãy thêm các địa điểm trong ứng dụng hoặc đợi 14 ngày để có chỗ trống.";

@@ -1295,6 +1295,8 @@ export const fr: Record<MessageKey, DictValue> = {
   'shareInbox.discard': 'Abandonner',
   'shareInbox.discard.title': 'Abandonner ce lieu partagé ?',
   'shareInbox.discard.body': 'Cet élément ne pourra pas être récupéré.',
+  'shareInbox.ext.saved': 'Enregistré. Ouvrez l’app pour l’ajouter (fonction Pro+).',
+  'shareInbox.ext.full': 'Impossible d’enregistrer davantage. Ajoutez les lieux dans l’app ou attendez 14 jours pour libérer de la place.',
   'proplus.itinerary.checking': 'Vérification…',
   'proplus.itinerary.tripFailed': 'Impossible de charger les informations du voyage',
   'proplus.itinerary.leaveReading': 'Si vous revenez pendant le scan, vous ne recevrez pas le résultat et les 2 utilisations peuvent ne pas être rendues. Le contenu de cet écran ne sera pas non plus conservé',
