@@ -1,0 +1,465 @@
+diff --git a/scripts/gx18-g7-mutation-check.mjs b/scripts/gx18-g7-mutation-check.mjs
+index 0cf3d0f..45bd82d 100644
+--- a/scripts/gx18-g7-mutation-check.mjs
++++ b/scripts/gx18-g7-mutation-check.mjs
+@@ -78,3 +78,3 @@ const MUTANTS = [
+   { id: 'G7-43（小5）書き出しの時に読み込みの終わりを待たない', file: PREF, find: 'if (enabled === true && pending) await pending;', replace: '' },
+-  { id: 'G7-44（小5）画面が書き出しの形式を、待たずに今の値で決める', file: SCREEN, find: 'REGIONAL_FORMATS ? await csvChoice.formatForExport() : csvChoice.current()', replace: 'csvChoice.current()' },
++  { id: 'G7-44（小5）書き出しの形式を、待たずに今の値で決める', file: TRIP_CSV, find: 'await choice.formatForExport()', replace: 'choice.current()' },
+   { id: 'G7-45（小5）読み込みを記録しない（待つ物が無い）', file: PREF, find: '      pending = loadCsvFormat(true).then((value) => {\n        if (!chosen) saved = value;\n      });\n      return pending;', replace: '      return loadCsvFormat(true).then((value) => {\n        if (!chosen) saved = value;\n      });' },
+diff --git a/src/app/data-management.tsx b/src/app/data-management.tsx
+index 2a15306..d633a94 100644
+--- a/src/app/data-management.tsx
++++ b/src/app/data-management.tsx
+@@ -17,3 +17,2 @@ import type { CsvFormat } from '@/lib/csv-export-core';
+ import { createCsvFormatChoice } from '@/lib/csv-format-preference';
+-import { shareHistoryCsv } from '@/lib/trip-csv-export';
+ import { color, radius, shadow } from '@/theme/tokens';
+@@ -32,3 +31,3 @@ function StatCard({ label, value, tone }: { label: string; value: string; tone?:
+ export default function DataManagementScreen() {
+-  const { history, totalCount, budgetTotals, clearAll, reload } = useHistory();
++  const { totalCount, budgetTotals, clearAll, reload } = useHistory();
+   const { activeTrip, loadTrips } = useTrips();
+@@ -37,3 +36,2 @@ export default function DataManagementScreen() {
+   const [tripCount, setTripCount] = useState(0);
+-  const [isExporting, setIsExporting] = useState(false);
+   // CSV の形式（G7）。公開フラグが偽の間は選びを出さず・kv を読まず・待たず、いつも comma（今のバイト）
+@@ -71,46 +69,8 @@ export default function DataManagementScreen() {
+   /**
+-   * CSV書き出し（Pro専用）。
+-   *
+-   * ■ 書き出す範囲
+-   * `useHistory()`が読み込んでいる**現在の旅行の保存記録**をそのまま出す。
+-   * 分析画面の「購入済みかつ期間内」という絞り込みは**流用しない**
+-   * （CSVは履歴データの書き出しが目的なので、候補も含めて全件出し、
+-   * 購入/候補は「状態」列として持たせ、受け取った側が自由に絞れる形にする）。
+-   *
+-   * ■ 読み込み上限との関係
+-   * `useHistory()`は表示用に最大500件しか読み込まない。保存件数がそれを超えている場合、
+-   * **黙って足りないCSVを渡さない**（完全な書き出しに見えて実際は欠けている状態が一番危ない）。
+-   * 件数が食い違う時は何件書き出すのかを明示し、ユーザーの了解を取ってから続行する。
+-   *
+-   * ■ Free時
+-   * ボタンは隠さず、押したらPro画面へ送る（何が得られるか分かる導線を優先）。
++   * CSV書き出し（Pro専用）。書き出しは旅行ごとの一覧（`/trip-csv-export`）で行う：終了した旅行も・各旅行の全件。
++   * 使用中の旅行が無い時・記録が0件の時も開く（0件の行は一覧が押せなくする）。
++   * ボタンは隠さず、無料版で押したらPro画面へ送る（何が得られるか分かる導線を優先）。
+    */
+   function handleExportCsv() {
+-    if (!isPro) {
+-      router.push('/pro');
+-      return;
+-    }
+-    if (activeTrip == null || history.length === 0) {
+-      Alert.alert(t('dataManagement.alert.noRecords.title'), t('dataManagement.alert.noRecords.body'), [
+-        { text: t('common.ok') },
+-      ]);
+-      return;
+-    }
+-
+-    if (history.length < totalCount) {
+-      Alert.alert(
+-        t('dataManagement.alert.partial.title'),
+-        t('dataManagement.alert.partial.body', { total: totalCount, shown: history.length }),
+-        [
+-          { text: t('common.cancel'), style: 'cancel' },
+-          {
+-            text: t('dataManagement.alert.partial.confirm', { count: history.length }),
+-            onPress: () => void runCsvExport(),
+-          },
+-        ],
+-      );
+-      return;
+-    }
+-
+-    void runCsvExport();
++    router.push(isPro ? '/trip-csv-export' : '/pro');
+   }
+@@ -123,28 +83,2 @@ export default function DataManagementScreen() {
+ 
+-  /** 実際の書き出し・共有。件数の確認は`handleExportCsv`側で済ませてから呼ぶ */
+-  async function runCsvExport() {
+-    if (activeTrip == null) return;
+-
+-    setIsExporting(true);
+-    DATA_WORK_MARK.current += 1;
+-    try {
+-      // 形式：フラグが偽なら待たずに comma。真なら、選びの読み込みが終わっていなければ終わりを待ってから決める（読みは失敗しても例外にならない）
+-      const format = REGIONAL_FORMATS ? await csvChoice.formatForExport() : csvChoice.current();
+-      // 行の組み立てと共有は trip-csv-export（旅行の削除の前の書き出しと同じ道）。失敗は投げずに status で返る
+-      const result = await shareHistoryCsv(history, activeTrip.name, t, format);
+-      if (result.status === 'unavailable') {
+-        Alert.alert(t('dataManagement.alert.unavailable.title'), t('dataManagement.alert.unavailable.body'), [
+-          { text: t('common.ok') },
+-        ]);
+-      } else if (result.status === 'error') {
+-        Alert.alert(t('dataManagement.alert.exportFailed.title'), t('dataManagement.alert.exportFailed.body'), [
+-          { text: t('common.ok') },
+-        ]);
+-      }
+-    } finally {
+-      DATA_WORK_MARK.current -= 1;
+-      setIsExporting(false);
+-    }
+-  }
+-
+   function handleClearAll() {
+@@ -203,3 +137,3 @@ export default function DataManagementScreen() {
+             端末内だけに残るデータを手元へ持ち出す手段としてつなげる。
+-            日常のCSV導線はここ1か所だけにする（複数画面へ重複配置しない。例外は完全削除の前の書き出し：旅行の削除の確認と、全データの削除の確認から開く一覧 `trip-csv-export`）。 */}
++            日常のCSV導線はここ1か所だけにする（複数画面へ重複配置しない。例外は完全削除の前の書き出し：旅行の削除の確認と、全データの削除の確認）。行は旅行ごとの一覧 `trip-csv-export` を開く。 */}
+         {SHOW_PRO && Platform.OS !== 'web' && (
+@@ -207,6 +141,5 @@ export default function DataManagementScreen() {
+             <SettingRow
+-              label={isExporting ? t('dataManagement.export.running') : t('dataManagement.export.button')}
+-              value={activeTrip != null ? t('dataManagement.export.count', { count: history.length }) : undefined}
++              label={t('dataManagement.export.button')}
+               badge={isPro ? undefined : 'Pro'}
+-              onPress={isExporting ? undefined : handleExportCsv}
++              onPress={handleExportCsv}
+             />
+diff --git a/src/app/trip-csv-export.tsx b/src/app/trip-csv-export.tsx
+index 453fc5f..50dbeb6 100644
+--- a/src/app/trip-csv-export.tsx
++++ b/src/app/trip-csv-export.tsx
+@@ -1,3 +1,3 @@
+ /**
+- * 旅行ごとの CSV の書き出しの一覧（H-X55・設計書 §15-2）：全データの削除の 1 回目の確認から開く。Pro 以上・Web 以外。
++ * 旅行ごとの CSV の書き出しの一覧（H-X55・設計書 §15-2）：データ管理の CSV の行と、全データの削除の 1 回目の確認から開く。Pro 以上・Web 以外。
+  * 決めは `lib/trip-csv-export-screen-core.ts`。ここは口を結んで描くだけ（読み取りと書き出しだけ。何も消さない）。
+diff --git a/src/components/data-management-delete-all.test.mjs b/src/components/data-management-delete-all.test.mjs
+index 8afd5c9..ad98db9 100644
+--- a/src/components/data-management-delete-all.test.mjs
++++ b/src/components/data-management-delete-all.test.mjs
+@@ -2,3 +2,3 @@
+  * HD-10 の結線の描く試験：本物の `data-management.tsx` を描く。全データの削除の部品は代役で、渡る値（`busy`・CSV・注記）と置き場所を見る。
+- * CSV の書き出し・履歴の削除の途中は `busy` が真で、画面を外して描き直しても変わらない。終われば（失敗でも）偽に戻る。
++ * 履歴の削除の途中は `busy` が真で、画面を外して描き直しても変わらない。終われば（失敗でも）偽に戻る。
+  */
+@@ -22,3 +22,3 @@ const saving = load('hooks/history-save-mark.ts');
+ 
+-async function mount({ isPro = true, share, clearAll } = {}) {
++async function mount({ isPro = true, clearAll } = {}) {
+   const log = { rows: {}, order: [], alerts: [], props: null };
+@@ -48,3 +48,2 @@ async function mount({ isPro = true, share, clearAll } = {}) {
+     '@/lib/csv-format-preference': { createCsvFormatChoice: () => ({ current: () => 'comma' }) },
+-    '@/lib/trip-csv-export': { shareHistoryCsv: share },
+     '@/theme/tokens': { color: {}, radius: {}, shadow: {} },
+@@ -65,18 +64,2 @@ test('節は「危険な操作」の後。CSV の案内は Pro 以上、閲覧
+ 
+-test('CSV の書き出し中は busy。画面を開き直しても busy で、終わる・失敗すると戻る', async () => {
+-  for (const end of ['resolve', 'reject']) {
+-    const running = deferred();
+-    const first = await mount({ share: () => running.promise.catch(() => ({ status: 'error' })) });
+-    equal(first.log.props.busy(), false);
+-    await first.act(() => first.log.rows['dataManagement.export.button']());
+-    equal(first.log.props.busy(), true);
+-    await first.ui.unmount();
+-    const again = await mount();
+-    equal(again.log.props.busy(), true, '開き直しても');
+-    await again.act(() => running[end]({ status: 'shared' }));
+-    equal(again.log.props.busy(), false);
+-    await again.ui.unmount();
+-  }
+-});
+-
+ test('履歴の削除の途中は busy。失敗しても戻る', async () => {
+diff --git a/src/i18n/dict/de.ts b/src/i18n/dict/de.ts
+index ec5fefa..272f643 100644
+--- a/src/i18n/dict/de.ts
++++ b/src/i18n/dict/de.ts
+@@ -1203,7 +1203,2 @@ export const de: Record<MessageKey, DictValue> = {
+   'dataManagement.back': '‹ Zurück zu Einstellungen',
+-  'dataManagement.alert.noRecords.title': 'Keine Einträge zum Exportieren',
+-  'dataManagement.alert.noRecords.body': 'Diese Reise hat noch keine gespeicherten Einträge. Speichere einen Eintrag und versuche es dann erneut.',
+-  'dataManagement.alert.partial.title': 'Nicht alle Einträge exportierbar',
+-  'dataManagement.alert.partial.body': 'Diese Reise hat {total} Einträge, exportiert werden können aber nur die neuesten {shown}.',
+-  'dataManagement.alert.partial.confirm': { one: '{count} Eintrag exportieren', other: '{count} Einträge exportieren' },
+   'dataManagement.alert.unavailable.title': 'Export auf diesem Gerät nicht möglich',
+diff --git a/src/i18n/dict/en.ts b/src/i18n/dict/en.ts
+index f5c1dba..3b5afc4 100644
+--- a/src/i18n/dict/en.ts
++++ b/src/i18n/dict/en.ts
+@@ -1206,7 +1206,2 @@ export const en: Record<MessageKey, DictValue> = {
+   'dataManagement.back': '‹ Back to Settings',
+-  'dataManagement.alert.noRecords.title': 'No records to export',
+-  'dataManagement.alert.noRecords.body': 'This trip doesn’t have any saved records yet. Save a record, then try again.',
+-  'dataManagement.alert.partial.title': 'Can’t export all records',
+-  'dataManagement.alert.partial.body': 'This trip has {total} records, but only the newest {shown} can be exported.',
+-  'dataManagement.alert.partial.confirm': { one: 'Export {count} record', other: 'Export {count} records' },
+   'dataManagement.alert.unavailable.title': 'Can’t export on this device',
+diff --git a/src/i18n/dict/es.ts b/src/i18n/dict/es.ts
+index a5460d2..958d9af 100644
+--- a/src/i18n/dict/es.ts
++++ b/src/i18n/dict/es.ts
+@@ -1206,7 +1206,2 @@ export const es: Record<MessageKey, DictValue> = {
+   'dataManagement.back': '‹ Volver a Ajustes',
+-  'dataManagement.alert.noRecords.title': 'No hay registros que exportar',
+-  'dataManagement.alert.noRecords.body': 'Este viaje aún no tiene registros guardados. Guarda un registro e inténtalo de nuevo.',
+-  'dataManagement.alert.partial.title': 'No se pueden exportar todos los registros',
+-  'dataManagement.alert.partial.body': 'Este viaje tiene {total} registros, pero solo se pueden exportar los {shown} más recientes.',
+-  'dataManagement.alert.partial.confirm': { one: 'Exportar {count} registro', other: 'Exportar {count} registros' },
+   'dataManagement.alert.unavailable.title': 'No se puede exportar en este dispositivo',
+diff --git a/src/i18n/dict/fr.ts b/src/i18n/dict/fr.ts
+index 746d419..735954d 100644
+--- a/src/i18n/dict/fr.ts
++++ b/src/i18n/dict/fr.ts
+@@ -1203,7 +1203,2 @@ export const fr: Record<MessageKey, DictValue> = {
+   'dataManagement.back': '‹ Retour aux Réglages',
+-  'dataManagement.alert.noRecords.title': 'Aucun enregistrement à exporter',
+-  'dataManagement.alert.noRecords.body': 'Ce voyage ne contient encore aucun enregistrement. Enregistrez-en un, puis réessayez.',
+-  'dataManagement.alert.partial.title': 'Impossible d’exporter tous les enregistrements',
+-  'dataManagement.alert.partial.body': 'Ce voyage compte {total} enregistrements, mais seuls les {shown} plus récents peuvent être exportés.',
+-  'dataManagement.alert.partial.confirm': { one: 'Exporter {count} enregistrement', other: 'Exporter {count} enregistrements' },
+   'dataManagement.alert.unavailable.title': 'Export impossible sur cet appareil',
+diff --git a/src/i18n/dict/id.ts b/src/i18n/dict/id.ts
+index c0650d4..d8ddaf7 100644
+--- a/src/i18n/dict/id.ts
++++ b/src/i18n/dict/id.ts
+@@ -1203,7 +1203,2 @@ export const id: Record<MessageKey, DictValue> = {
+   'dataManagement.back': '‹ Kembali ke Pengaturan',
+-  'dataManagement.alert.noRecords.title': 'Tidak ada catatan untuk diekspor',
+-  'dataManagement.alert.noRecords.body': 'Perjalanan ini belum memiliki catatan tersimpan. Simpan catatan, lalu coba lagi.',
+-  'dataManagement.alert.partial.title': 'Tidak semua catatan dapat diekspor',
+-  'dataManagement.alert.partial.body': 'Perjalanan ini memiliki {total} catatan, tetapi hanya {shown} catatan terbaru yang dapat diekspor.',
+-  'dataManagement.alert.partial.confirm': { other: 'Ekspor {count} catatan' },
+   'dataManagement.alert.unavailable.title': 'Tidak dapat mengekspor di perangkat ini',
+diff --git a/src/i18n/dict/it.ts b/src/i18n/dict/it.ts
+index 9510967..69e9f14 100644
+--- a/src/i18n/dict/it.ts
++++ b/src/i18n/dict/it.ts
+@@ -1206,7 +1206,2 @@ export const it: Record<MessageKey, DictValue> = {
+   'dataManagement.back': '‹ Torna a Impostazioni',
+-  'dataManagement.alert.noRecords.title': 'Nessuna registrazione da esportare',
+-  'dataManagement.alert.noRecords.body': 'Questo viaggio non ha ancora registrazioni salvate. Salva una registrazione e riprova.',
+-  'dataManagement.alert.partial.title': 'Non tutte le registrazioni si possono esportare',
+-  'dataManagement.alert.partial.body': 'Questo viaggio ha {total} registrazioni, ma si possono esportare solo le {shown} più recenti.',
+-  'dataManagement.alert.partial.confirm': { one: 'Esporta {count} registrazione', other: 'Esporta {count} registrazioni' },
+   'dataManagement.alert.unavailable.title': 'Impossibile esportare su questo dispositivo',
+diff --git a/src/i18n/dict/ja.ts b/src/i18n/dict/ja.ts
+index ea47a15..8a1bc94 100644
+--- a/src/i18n/dict/ja.ts
++++ b/src/i18n/dict/ja.ts
+@@ -1206,7 +1206,2 @@ export const ja = {
+   'dataManagement.back': '‹ 設定に戻る',
+-  'dataManagement.alert.noRecords.title': '書き出せる記録がありません',
+-  'dataManagement.alert.noRecords.body': 'この旅行にはまだ保存された記録がありません。記録を保存してからお試しください。',
+-  'dataManagement.alert.partial.title': 'すべての記録は書き出せません',
+-  'dataManagement.alert.partial.body': 'この旅行には{total}件の記録がありますが、書き出せるのは新しい方から{shown}件です。',
+-  'dataManagement.alert.partial.confirm': { other: '{count}件を書き出す' },
+   'dataManagement.alert.unavailable.title': 'この端末では書き出せません',
+diff --git a/src/i18n/dict/ko.ts b/src/i18n/dict/ko.ts
+index 0c3ab51..5d65a7a 100644
+--- a/src/i18n/dict/ko.ts
++++ b/src/i18n/dict/ko.ts
+@@ -1203,7 +1203,2 @@ export const ko: Record<MessageKey, DictValue> = {
+   'dataManagement.back': '‹ 설정으로 돌아가기',
+-  'dataManagement.alert.noRecords.title': '내보낼 기록이 없습니다',
+-  'dataManagement.alert.noRecords.body': '이 여행에는 아직 저장된 기록이 없습니다. 기록을 저장한 후 다시 시도해 주세요.',
+-  'dataManagement.alert.partial.title': '모든 기록을 내보낼 수 없습니다',
+-  'dataManagement.alert.partial.body': '이 여행에는 기록이 {total}건 있지만, 내보낼 수 있는 것은 최신순 {shown}건입니다.',
+-  'dataManagement.alert.partial.confirm': { other: '{count}건 내보내기' },
+   'dataManagement.alert.unavailable.title': '이 기기에서는 내보낼 수 없습니다',
+diff --git a/src/i18n/dict/pt.ts b/src/i18n/dict/pt.ts
+index b0b1d01..204b872 100644
+--- a/src/i18n/dict/pt.ts
++++ b/src/i18n/dict/pt.ts
+@@ -1203,7 +1203,2 @@ export const pt: Record<MessageKey, DictValue> = {
+   'dataManagement.back': '‹ Voltar para Ajustes',
+-  'dataManagement.alert.noRecords.title': 'Não há registros para exportar',
+-  'dataManagement.alert.noRecords.body': 'Esta viagem ainda não tem registros salvos. Salve um registro e tente de novo.',
+-  'dataManagement.alert.partial.title': 'Não dá para exportar todos os registros',
+-  'dataManagement.alert.partial.body': 'Esta viagem tem {total} registros, mas só é possível exportar os {shown} mais recentes.',
+-  'dataManagement.alert.partial.confirm': { one: 'Exportar {count} registro', other: 'Exportar {count} registros' },
+   'dataManagement.alert.unavailable.title': 'Não é possível exportar neste aparelho',
+diff --git a/src/i18n/dict/th.ts b/src/i18n/dict/th.ts
+index 4004c4f..f66b063 100644
+--- a/src/i18n/dict/th.ts
++++ b/src/i18n/dict/th.ts
+@@ -1203,7 +1203,2 @@ export const th: Record<MessageKey, DictValue> = {
+   'dataManagement.back': '‹ กลับไปที่การตั้งค่า',
+-  'dataManagement.alert.noRecords.title': 'ไม่มีรายการที่ส่งออกได้',
+-  'dataManagement.alert.noRecords.body': 'ทริปนี้ยังไม่มีรายการที่บันทึก โปรดบันทึกรายการแล้วลองอีกครั้ง',
+-  'dataManagement.alert.partial.title': 'ส่งออกรายการได้ไม่ครบทั้งหมด',
+-  'dataManagement.alert.partial.body': 'ทริปนี้มี {total} รายการ แต่ส่งออกได้เฉพาะ {shown} รายการล่าสุด',
+-  'dataManagement.alert.partial.confirm': { other: 'ส่งออก {count} รายการ' },
+   'dataManagement.alert.unavailable.title': 'ส่งออกบนอุปกรณ์นี้ไม่ได้',
+diff --git a/src/i18n/dict/vi.ts b/src/i18n/dict/vi.ts
+index 73a24e3..451ffd2 100644
+--- a/src/i18n/dict/vi.ts
++++ b/src/i18n/dict/vi.ts
+@@ -1205,7 +1205,2 @@ export const vi: Record<MessageKey, DictValue> = {
+   'dataManagement.back': '‹ Quay lại Cài đặt',
+-  'dataManagement.alert.noRecords.title': 'Không có bản ghi để xuất',
+-  'dataManagement.alert.noRecords.body': 'Chuyến đi này chưa có bản ghi nào được lưu. Hãy lưu bản ghi rồi thử lại.',
+-  'dataManagement.alert.partial.title': 'Không thể xuất toàn bộ bản ghi',
+-  'dataManagement.alert.partial.body': 'Chuyến đi này có {total} bản ghi, nhưng chỉ xuất được {shown} bản ghi mới nhất.',
+-  'dataManagement.alert.partial.confirm': { other: 'Xuất {count} bản ghi' },
+   'dataManagement.alert.unavailable.title': 'Không thể xuất trên thiết bị này',
+diff --git a/src/i18n/dict/zh-Hans.ts b/src/i18n/dict/zh-Hans.ts
+index cdae459..cdb5a42 100644
+--- a/src/i18n/dict/zh-Hans.ts
++++ b/src/i18n/dict/zh-Hans.ts
+@@ -1203,7 +1203,2 @@ export const zhHans: Record<MessageKey, DictValue> = {
+   'dataManagement.back': '‹ 返回设置',
+-  'dataManagement.alert.noRecords.title': '没有可导出的记录',
+-  'dataManagement.alert.noRecords.body': '此旅行还没有已保存的记录。请先保存记录后再试。',
+-  'dataManagement.alert.partial.title': '无法导出全部记录',
+-  'dataManagement.alert.partial.body': '此旅行有 {total} 条记录，但只能导出最新的 {shown} 条。',
+-  'dataManagement.alert.partial.confirm': { other: '导出 {count} 条' },
+   'dataManagement.alert.unavailable.title': '此设备无法导出',
+diff --git a/src/i18n/dict/zh-Hant.ts b/src/i18n/dict/zh-Hant.ts
+index cd1deb9..7eb0f18 100644
+--- a/src/i18n/dict/zh-Hant.ts
++++ b/src/i18n/dict/zh-Hant.ts
+@@ -1203,7 +1203,2 @@ export const zhHant: Record<MessageKey, DictValue> = {
+   'dataManagement.back': '‹ 返回設定',
+-  'dataManagement.alert.noRecords.title': '沒有可匯出的記錄',
+-  'dataManagement.alert.noRecords.body': '此旅行尚無已儲存的記錄。請先儲存記錄後再試一次。',
+-  'dataManagement.alert.partial.title': '無法匯出所有記錄',
+-  'dataManagement.alert.partial.body': '此旅行共有 {total} 筆記錄，但只能匯出最新的 {shown} 筆。',
+-  'dataManagement.alert.partial.confirm': { other: '匯出 {count} 筆' },
+   'dataManagement.alert.unavailable.title': '此裝置無法匯出',
+diff --git a/src/i18n/gx07g-screens.test.mjs b/src/i18n/gx07g-screens.test.mjs
+index 55059d9..1878955 100644
+--- a/src/i18n/gx07g-screens.test.mjs
++++ b/src/i18n/gx07g-screens.test.mjs
+@@ -110,6 +110,2 @@ test('Pro+ の Stack：題のキーと、ja が従来の題と同じ。フラグ
+ test('データ管理：画面の ja は従来の文と1文字も違わない（補間・改行・複数形を含む）', () => {
+-  for (const [total, shown] of [[501, 500], [3, 2], [1234, 500]]) {
+-    equal(ja('dataManagement.alert.partial.body', { total, shown }), `この旅行には${total}件の記録がありますが、書き出せるのは新しい方から${shown}件です。`);
+-    equal(ja('dataManagement.alert.partial.confirm', { count: shown }), `${shown}件を書き出す`);
+-  }
+   for (const n of [0, 1, 7, 500]) equal(ja('dataManagement.export.count', { count: n }), `${n}件`);
+@@ -119,5 +115,2 @@ test('データ管理：画面の ja は従来の文と1文字も違わない（
+   equal(ja('dataManagement.note.local.body'), '記録と写真は、この端末の中に保存します。開発元のサーバーへは送りません。端末のバックアップ（iCloudなど）を使っている場合は、その中に入ることがあります。');
+-  equal(ja('dataManagement.alert.noRecords.title'), '書き出せる記録がありません');
+-  equal(ja('dataManagement.alert.noRecords.body'), 'この旅行にはまだ保存された記録がありません。記録を保存してからお試しください。');
+-  equal(ja('dataManagement.alert.partial.title'), 'すべての記録は書き出せません');
+   equal(ja('dataManagement.alert.unavailable.title'), 'この端末では書き出せません');
+@@ -378,3 +371,3 @@ test('GX-07 G1 の新しいキー：en に日本語・直線の引用符が無
+ 
+-test('データ管理の配線：全削除の確認の題・削除ボタン・件数の食い違い・書き出し中・注記の題を固定（Fable 5.2 の監査 should-fix 1）', () => {
++test('データ管理の配線：全削除の確認の題・削除ボタン・書き出しの行・注記の題を固定（Fable 5.2 の監査 should-fix 1）', () => {
+   const dm = src('../app/data-management.tsx').replace(/\r\n/g, '\n');
+@@ -383,4 +376,3 @@ test('データ管理の配線：全削除の確認の題・削除ボタン・
+   ok(/text: t\('common\.delete'\),\s*style: 'destructive',/.test(dm));
+-  ok(dm.includes("t('dataManagement.alert.partial.body', { total: totalCount, shown: history.length })"));
+-  ok(dm.includes("label={isExporting ? t('dataManagement.export.running') : t('dataManagement.export.button')}"));
++  ok(dm.includes("label={t('dataManagement.export.button')}"));
+   ok(dm.includes("{t('dataManagement.note.local.title')}"));
+diff --git a/src/lib/csv-export-g7.test.mjs b/src/lib/csv-export-g7.test.mjs
+index 111b026..c34988d 100644
+--- a/src/lib/csv-export-g7.test.mjs
++++ b/src/lib/csv-export-g7.test.mjs
+@@ -459,3 +459,3 @@ function settingRowAttrs(sf, labelKey) {
+ 
+-test('(H) 静的：data-management.tsx の配線（フラグが真の時だけ選びを出す・読む。書き出しの形式は選びの object から。全削除の処理に触れない）', () => {
++test('(H) 静的：data-management.tsx の配線（フラグが真の時だけ選びを出す・読む。書き出しは一覧の側で選びの object から。全削除の処理に触れない）', () => {
+   const raw = read('app', 'data-management.tsx');
+@@ -466,4 +466,5 @@ test('(H) 静的：data-management.tsx の配線（フラグが真の時だけ
+   ok(src.includes('if (REGIONAL_FORMATS) void csvChoice.load()'), '読むのはフラグが真の時だけ');
+-  ok(src.includes('const format = REGIONAL_FORMATS ? await csvChoice.formatForExport() : csvChoice.current();'), '書き出しの形式：フラグが真なら読みの終わりを待つ・偽なら待たない');
+-  ok(src.includes('await shareHistoryCsv(history, activeTrip.name, t, format)'), '上の形式を組み立てへ渡す');
++  const exporter = read('lib', 'trip-csv-export.ts');
++  ok(exporter.includes('const format = await choice.formatForExport();'), '書き出しの形式：端末の選びの読みの終わりを待つ');
++  ok(exporter.includes('return shareHistoryCsv(history, name, t, format);'), '上の形式を組み立てへ渡す');
+   ok(/^\s+format,$/m.test(read('lib', 'trip-csv-export.ts')), 'buildHistoryCsv の format は渡された値');
+diff --git a/src/lib/trip-csv-export.test.mjs b/src/lib/trip-csv-export.test.mjs
+index 4979d82..87988c0 100644
+--- a/src/lib/trip-csv-export.test.mjs
++++ b/src/lib/trip-csv-export.test.mjs
+@@ -155,6 +155,6 @@ test('読み取り・組み立て・共有の失敗は投げずに error。共
+ 
+-test('静的：データ管理は読み込み済みの行を渡す（全件の読み直しに替えない）', () => {
++test('静的：データ管理は自分では CSV を組み立てない（旅行ごとの一覧を開く）', () => {
+   const screen = readFileSync(new URL('../app/data-management.tsx', import.meta.url), 'utf8');
+-  ok(screen.includes('const result = await shareHistoryCsv(history, activeTrip.name, t, format);'));
+-  ok(!screen.includes('exportTripCsv') && !screen.includes('buildHistoryCsv'));
++  ok(screen.includes("router.push(isPro ? '/trip-csv-export' : '/pro');"));
++  ok(!screen.includes('@/lib/trip-csv-export') && !screen.includes('buildHistoryCsv'));
+ });
+diff --git a/src/lib/trip-csv-export.ts b/src/lib/trip-csv-export.ts
+index e43624b..e695089 100644
+--- a/src/lib/trip-csv-export.ts
++++ b/src/lib/trip-csv-export.ts
+@@ -2,3 +2,3 @@
+  * 旅行 1 件の記録の CSV を組み立てて共有する（PX-07 の単位 HD-08・`design/px07-08-hard-delete-design-2026-12.md` §6-1・§12）。
+- * データ管理の画面と、旅行の削除の前の書き出し、全データの削除の前の旅行ごとの一覧（H-X55）が同じ道を通る。ここは画面を出さない（Alert は呼び手）。Pro の判定も呼び手がする。
++ * 旅行の削除の前の書き出しと、旅行ごとの一覧（H-X55。データ管理の CSV の行と全データの削除の前）が同じ道を通る。ここは画面を出さない（Alert は呼び手）。Pro の判定も呼び手がする。
+  * CSV の文字列の決めは `csv-export-core.ts`、ファイルと共有は `csv-export-service.ts`。
+diff --git a/src/components/data-management-csv-render.test.mjs b/src/components/data-management-csv-render.test.mjs
+new file mode 100644
+index 0000000..a56aed5
+--- /dev/null
++++ b/src/components/data-management-csv-render.test.mjs
+@@ -0,0 +1,69 @@
++/**
++ * データ管理の CSV の行：旅行ごとの一覧（`/trip-csv-export`。終了した旅行も・全件）を開く。無料版は Pro の画面へ。
++ * 本物の `data-management.tsx` を描く。一覧の画面の中身（全件・終了した旅行・0件）は `trip-csv-export-render.test.mjs`。
++ */
++import { deepEqual, equal } from 'node:assert/strict';
++import { test } from 'node:test';
++
++import { h, host, load, React, render } from '../../tools/test-helpers/mini-render.mjs';
++
++async function screen({ isPro = true, activeTrip = { id: 1, name: 'a' }, records = 1 } = {}) {
++  const log = { rows: {}, pushed: [], alerts: 0, shared: 0 };
++  const Screen = load('app/data-management.tsx', {
++    'expo-router': { router: { push: (href) => log.pushed.push(href), back() {} }, useFocusEffect: () => {} },
++    'react-native': {
++      Alert: { alert: () => (log.alerts += 1) },
++      Platform: { OS: 'ios' }, ScrollView: host('scroll'), View: host('view'), Pressable: host('pressable'), StyleSheet: { create: (o) => o },
++    },
++    '@/components/domain/AllDataDeleteSheet': { AllDataDelete: () => null },
++    '@/components/themed-text': { ThemedText: host('text') },
++    '@/components/ui': {
++      SettingRow: (props) => ((log.rows[props.label] = props), null),
++      SettingSection: ({ children }) => h('section', null, children),
++    },
++    '@/config/feature-flags': { SHOW_PRO: true },
++    '@/hooks/data-work-mark': load('hooks/data-work-mark.ts'),
++    '@/hooks/history-save-mark': load('hooks/history-save-mark.ts'),
++    '@/hooks/use-history': {
++      useHistory: () => ({
++        history: Array(records).fill({}), totalCount: records, budgetTotals: { candidateCount: records, purchasedCount: 0 },
++        clearAll: async () => ({ imageUris: [] }), reload: () => {},
++      }),
++    },
++    '@/hooks/use-purchases': { useIsPro: () => isPro },
++    '@/hooks/use-trips': { useTrips: () => ({ activeTrip, loadTrips: async () => [] }) },
++    '@/i18n': { useT: () => (key) => key },
++    '@/i18n/region-format': { REGION_FORMAT: { separators: { decimal: '.' } }, REGIONAL_FORMATS: false },
++    '@/lib/csv-export-core': {},
++    '@/lib/csv-format-preference': { createCsvFormatChoice: () => ({ current: () => 'comma' }) },
++    '@/lib/trip-csv-export': { shareHistoryCsv: async () => ((log.shared += 1), { status: 'shared' }) },
++    '@/theme/tokens': { color: {}, radius: {}, shadow: {} },
++    '@/utils/resolve-image-uri': { deleteStoredPhotoFile: async () => {} },
++  }).default;
++  const ui = await render(h(Screen));
++  const press = () => React.act(async () => log.rows['dataManagement.export.button'].onPress());
++  return { log, ui, press };
++}
++
++for (const [label, options] of [
++  ['使用中の旅行が在る', {}],
++  ['使用中の旅行が無い（全部の旅行が終了）', { activeTrip: null, records: 0 }],
++  ['記録が 0 件', { records: 0 }],
++  ['500 件より多い', { records: 501 }],
++]) {
++  test(`Pro・${label}：確認を挟まず旅行ごとの一覧を開く。行に件数は出さない`, async () => {
++    const s = await screen(options);
++    equal(s.log.rows['dataManagement.export.button'].value, undefined);
++    await s.press();
++    deepEqual([s.log.pushed, s.log.alerts, s.log.shared], [['/trip-csv-export'], 0, 0]);
++    await s.ui.unmount();
++  });
++}
++
++test('無料版：行に Pro の札。押すと Pro の画面', async () => {
++  const s = await screen({ isPro: false, activeTrip: null, records: 0 });
++  equal(s.log.rows['dataManagement.export.button'].badge, 'Pro');
++  await s.press();
++  deepEqual([s.log.pushed, s.log.alerts], [['/pro'], 0]);
++  await s.ui.unmount();
++});

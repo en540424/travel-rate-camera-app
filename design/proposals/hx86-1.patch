@@ -1,0 +1,383 @@
+diff --git a/src/app/data-management.tsx b/src/app/data-management.tsx
+index 2a15306..3b7a4c5 100644
+--- a/src/app/data-management.tsx
++++ b/src/app/data-management.tsx
+@@ -150,5 +150,4 @@ export default function DataManagementScreen() {
+   function handleClearAll() {
+-    const scoped = activeTrip != null;
+     Alert.alert(
+-      scoped ? t('dataManagement.alert.clear.title.trip') : t('dataManagement.alert.clear.title.all'),
++      t('dataManagement.alert.clear.title.trip'),
+       t('dataManagement.alert.clear.body'),
+@@ -236,10 +235,8 @@ export default function DataManagementScreen() {
+ 
+-        {/* 危険な操作 */}
+-        <SettingSection title={t('dataManagement.section.danger')}>
+-          <SettingRow
+-            label={activeTrip != null ? t('dataManagement.clear.row.trip') : t('dataManagement.clear.row.all')}
+-            danger
+-            onPress={handleClearAll}
+-          />
+-        </SettingSection>
++        {/* 危険な操作。使用中の旅行が無い時は出さない（全部を消すのは下の「すべてのデータを削除」だけ） */}
++        {activeTrip != null && (
++          <SettingSection title={t('dataManagement.section.danger')}>
++            <SettingRow label={t('dataManagement.clear.row.trip')} danger onPress={handleClearAll} />
++          </SettingSection>
++        )}
+ 
+diff --git a/src/hooks/use-history.ts b/src/hooks/use-history.ts
+index a25b4c0..ca71355 100644
+--- a/src/hooks/use-history.ts
++++ b/src/hooks/use-history.ts
+@@ -6,3 +6,2 @@ import type { CurrencyCode } from '@/constants/currencies';
+ import {
+-  clearHistory,
+   clearHistoryForTrip,
+@@ -132,3 +131,3 @@ export function useHistory() {
+   /**
+-   * 現在の旅行（なければ全件）の履歴を削除する。
++   * 現在の旅行の履歴を削除する。使用中の旅行が無ければ何もしない（全件は消さない）。
+    * 戻り値は削除した記録が参照していた写真URI。**DB削除が成功した後**に呼び出し側がfileを片付ける
+@@ -137,9 +136,5 @@ export function useHistory() {
+   async function clearAll(): Promise<{ imageUris: string[] }> {
+-    const tripId = activeTrip?.id ?? null;
+-    const imageUris = await getImageUris(db, tripId);
+-    if (tripId != null) {
+-      await clearHistoryForTrip(db, tripId);
+-    } else {
+-      await clearHistory(db);
+-    }
++    if (!activeTrip) return { imageUris: [] };
++    const imageUris = await getImageUris(db, activeTrip.id);
++    await clearHistoryForTrip(db, activeTrip.id);
+     await reloadAfterWrite();
+diff --git a/src/hooks/use-history.web.ts b/src/hooks/use-history.web.ts
+index 164168c..b84fe29 100644
+--- a/src/hooks/use-history.web.ts
++++ b/src/hooks/use-history.web.ts
+@@ -150,10 +150,7 @@ export function useHistory() {
+   async function clearAll(): Promise<{ imageUris: string[] }> {
++    if (!activeTrip) return { imageUris: [] };
+     const all = loadAll();
+-    const target = activeTrip ? all.filter((r) => r.trip_id === activeTrip.id) : all;
++    const target = all.filter((r) => r.trip_id === activeTrip.id);
+     const imageUris = Array.from(new Set(target.map((r) => r.image_uri).filter((u): u is string => !!u)));
+-    if (activeTrip) {
+-      persistAll(all.filter((r) => r.trip_id !== activeTrip.id));
+-    } else {
+-      persistAll([]);
+-    }
++    persistAll(all.filter((r) => r.trip_id !== activeTrip.id));
+     load();
+diff --git a/src/i18n/dict/de.ts b/src/i18n/dict/de.ts
+index ec5fefa..a20ba0a 100644
+--- a/src/i18n/dict/de.ts
++++ b/src/i18n/dict/de.ts
+@@ -1201,3 +1201,2 @@ export const de: Record<MessageKey, DictValue> = {
+   'dataManagement.clear.row.trip': 'Gesamten Verlauf dieser Reise löschen',
+-  'dataManagement.clear.row.all': 'Gesamten Verlauf löschen',
+   'dataManagement.back': '‹ Zurück zu Einstellungen',
+@@ -1213,3 +1212,2 @@ export const de: Record<MessageKey, DictValue> = {
+   'dataManagement.alert.clear.title.trip': 'Verlauf dieser Reise löschen?',
+-  'dataManagement.alert.clear.title.all': 'Gesamten Verlauf löschen?',
+   'dataManagement.alert.clear.body': 'Das lässt sich nicht rückgängig machen. Gelöschte Einträge können nicht wiederhergestellt werden.',
+diff --git a/src/i18n/dict/en.ts b/src/i18n/dict/en.ts
+index f5c1dba..324fd4c 100644
+--- a/src/i18n/dict/en.ts
++++ b/src/i18n/dict/en.ts
+@@ -1204,3 +1204,2 @@ export const en: Record<MessageKey, DictValue> = {
+   'dataManagement.clear.row.trip': 'Delete all history for this trip',
+-  'dataManagement.clear.row.all': 'Delete all history',
+   'dataManagement.back': '‹ Back to Settings',
+@@ -1216,3 +1215,2 @@ export const en: Record<MessageKey, DictValue> = {
+   'dataManagement.alert.clear.title.trip': 'Delete this trip’s history?',
+-  'dataManagement.alert.clear.title.all': 'Delete all history?',
+   'dataManagement.alert.clear.body': 'This can’t be undone. Deleted records can’t be restored.',
+diff --git a/src/i18n/dict/es.ts b/src/i18n/dict/es.ts
+index a5460d2..31d2623 100644
+--- a/src/i18n/dict/es.ts
++++ b/src/i18n/dict/es.ts
+@@ -1204,3 +1204,2 @@ export const es: Record<MessageKey, DictValue> = {
+   'dataManagement.clear.row.trip': 'Eliminar todo el historial de este viaje',
+-  'dataManagement.clear.row.all': 'Eliminar todo el historial',
+   'dataManagement.back': '‹ Volver a Ajustes',
+@@ -1216,3 +1215,2 @@ export const es: Record<MessageKey, DictValue> = {
+   'dataManagement.alert.clear.title.trip': '¿Eliminar el historial de este viaje?',
+-  'dataManagement.alert.clear.title.all': '¿Eliminar todo el historial?',
+   'dataManagement.alert.clear.body': 'Esta acción no se puede deshacer. Los registros eliminados no se pueden recuperar.',
+diff --git a/src/i18n/dict/fr.ts b/src/i18n/dict/fr.ts
+index 746d419..d7c6310 100644
+--- a/src/i18n/dict/fr.ts
++++ b/src/i18n/dict/fr.ts
+@@ -1201,3 +1201,2 @@ export const fr: Record<MessageKey, DictValue> = {
+   'dataManagement.clear.row.trip': 'Supprimer tout l’historique de ce voyage',
+-  'dataManagement.clear.row.all': 'Supprimer tout l’historique',
+   'dataManagement.back': '‹ Retour aux Réglages',
+@@ -1213,3 +1212,2 @@ export const fr: Record<MessageKey, DictValue> = {
+   'dataManagement.alert.clear.title.trip': 'Supprimer l’historique de ce voyage ?',
+-  'dataManagement.alert.clear.title.all': 'Supprimer tout l’historique ?',
+   'dataManagement.alert.clear.body': 'Cette action est irréversible. Les enregistrements supprimés ne peuvent pas être restaurés.',
+diff --git a/src/i18n/dict/id.ts b/src/i18n/dict/id.ts
+index c0650d4..57b220c 100644
+--- a/src/i18n/dict/id.ts
++++ b/src/i18n/dict/id.ts
+@@ -1201,3 +1201,2 @@ export const id: Record<MessageKey, DictValue> = {
+   'dataManagement.clear.row.trip': 'Hapus semua riwayat perjalanan ini',
+-  'dataManagement.clear.row.all': 'Hapus semua riwayat',
+   'dataManagement.back': '‹ Kembali ke Pengaturan',
+@@ -1213,3 +1212,2 @@ export const id: Record<MessageKey, DictValue> = {
+   'dataManagement.alert.clear.title.trip': 'Hapus riwayat perjalanan ini?',
+-  'dataManagement.alert.clear.title.all': 'Hapus semua riwayat?',
+   'dataManagement.alert.clear.body': 'Tindakan ini tidak dapat dibatalkan. Catatan yang dihapus tidak dapat dikembalikan.',
+diff --git a/src/i18n/dict/it.ts b/src/i18n/dict/it.ts
+index 9510967..4cf1d17 100644
+--- a/src/i18n/dict/it.ts
++++ b/src/i18n/dict/it.ts
+@@ -1204,3 +1204,2 @@ export const it: Record<MessageKey, DictValue> = {
+   'dataManagement.clear.row.trip': 'Elimina tutta la cronologia di questo viaggio',
+-  'dataManagement.clear.row.all': 'Elimina tutta la cronologia',
+   'dataManagement.back': '‹ Torna a Impostazioni',
+@@ -1216,3 +1215,2 @@ export const it: Record<MessageKey, DictValue> = {
+   'dataManagement.alert.clear.title.trip': 'Eliminare la cronologia di questo viaggio?',
+-  'dataManagement.alert.clear.title.all': 'Eliminare tutta la cronologia?',
+   'dataManagement.alert.clear.body': 'Questa azione non può essere annullata. Le registrazioni eliminate non possono essere ripristinate.',
+diff --git a/src/i18n/dict/ja.ts b/src/i18n/dict/ja.ts
+index ea47a15..b4d1e0f 100644
+--- a/src/i18n/dict/ja.ts
++++ b/src/i18n/dict/ja.ts
+@@ -1204,3 +1204,2 @@ export const ja = {
+   'dataManagement.clear.row.trip': 'この旅行の履歴をすべて削除',
+-  'dataManagement.clear.row.all': 'すべての履歴を削除',
+   'dataManagement.back': '‹ 設定に戻る',
+@@ -1216,3 +1215,2 @@ export const ja = {
+   'dataManagement.alert.clear.title.trip': 'この旅行の履歴を削除しますか？',
+-  'dataManagement.alert.clear.title.all': 'すべての履歴を削除しますか？',
+   'dataManagement.alert.clear.body': 'この操作は取り消せません。削除した記録は元に戻せません。',
+diff --git a/src/i18n/dict/ko.ts b/src/i18n/dict/ko.ts
+index 0c3ab51..7d2529e 100644
+--- a/src/i18n/dict/ko.ts
++++ b/src/i18n/dict/ko.ts
+@@ -1201,3 +1201,2 @@ export const ko: Record<MessageKey, DictValue> = {
+   'dataManagement.clear.row.trip': '이 여행의 기록 모두 삭제',
+-  'dataManagement.clear.row.all': '모든 기록 삭제',
+   'dataManagement.back': '‹ 설정으로 돌아가기',
+@@ -1213,3 +1212,2 @@ export const ko: Record<MessageKey, DictValue> = {
+   'dataManagement.alert.clear.title.trip': '이 여행의 기록을 삭제할까요?',
+-  'dataManagement.alert.clear.title.all': '모든 기록을 삭제할까요?',
+   'dataManagement.alert.clear.body': '이 작업은 취소할 수 없습니다. 삭제한 기록은 복구할 수 없습니다.',
+diff --git a/src/i18n/dict/pt.ts b/src/i18n/dict/pt.ts
+index b0b1d01..8bd9058 100644
+--- a/src/i18n/dict/pt.ts
++++ b/src/i18n/dict/pt.ts
+@@ -1201,3 +1201,2 @@ export const pt: Record<MessageKey, DictValue> = {
+   'dataManagement.clear.row.trip': 'Apagar todo o histórico desta viagem',
+-  'dataManagement.clear.row.all': 'Apagar todo o histórico',
+   'dataManagement.back': '‹ Voltar para Ajustes',
+@@ -1213,3 +1212,2 @@ export const pt: Record<MessageKey, DictValue> = {
+   'dataManagement.alert.clear.title.trip': 'Apagar o histórico desta viagem?',
+-  'dataManagement.alert.clear.title.all': 'Apagar todo o histórico?',
+   'dataManagement.alert.clear.body': 'Esta ação não pode ser desfeita. Os registros apagados não podem ser recuperados.',
+diff --git a/src/i18n/dict/th.ts b/src/i18n/dict/th.ts
+index 4004c4f..b7a4b85 100644
+--- a/src/i18n/dict/th.ts
++++ b/src/i18n/dict/th.ts
+@@ -1201,3 +1201,2 @@ export const th: Record<MessageKey, DictValue> = {
+   'dataManagement.clear.row.trip': 'ลบประวัติทั้งหมดของทริปนี้',
+-  'dataManagement.clear.row.all': 'ลบประวัติทั้งหมด',
+   'dataManagement.back': '‹ กลับไปที่การตั้งค่า',
+@@ -1213,3 +1212,2 @@ export const th: Record<MessageKey, DictValue> = {
+   'dataManagement.alert.clear.title.trip': 'ลบประวัติของทริปนี้ไหม?',
+-  'dataManagement.alert.clear.title.all': 'ลบประวัติทั้งหมดไหม?',
+   'dataManagement.alert.clear.body': 'ไม่สามารถยกเลิกการดำเนินการนี้ได้ รายการที่ลบแล้วกู้คืนไม่ได้',
+diff --git a/src/i18n/dict/vi.ts b/src/i18n/dict/vi.ts
+index 73a24e3..d3e12c6 100644
+--- a/src/i18n/dict/vi.ts
++++ b/src/i18n/dict/vi.ts
+@@ -1203,3 +1203,2 @@ export const vi: Record<MessageKey, DictValue> = {
+   'dataManagement.clear.row.trip': 'Xóa toàn bộ lịch sử của chuyến đi này',
+-  'dataManagement.clear.row.all': 'Xóa toàn bộ lịch sử',
+   'dataManagement.back': '‹ Quay lại Cài đặt',
+@@ -1215,3 +1214,2 @@ export const vi: Record<MessageKey, DictValue> = {
+   'dataManagement.alert.clear.title.trip': 'Xóa lịch sử của chuyến đi này?',
+-  'dataManagement.alert.clear.title.all': 'Xóa toàn bộ lịch sử?',
+   'dataManagement.alert.clear.body': 'Thao tác này không thể hoàn tác. Các bản ghi đã xóa không thể khôi phục.',
+diff --git a/src/i18n/dict/zh-Hans.ts b/src/i18n/dict/zh-Hans.ts
+index cdae459..e4c2ade 100644
+--- a/src/i18n/dict/zh-Hans.ts
++++ b/src/i18n/dict/zh-Hans.ts
+@@ -1201,3 +1201,2 @@ export const zhHans: Record<MessageKey, DictValue> = {
+   'dataManagement.clear.row.trip': '删除此旅行的全部历史记录',
+-  'dataManagement.clear.row.all': '删除全部历史记录',
+   'dataManagement.back': '‹ 返回设置',
+@@ -1213,3 +1212,2 @@ export const zhHans: Record<MessageKey, DictValue> = {
+   'dataManagement.alert.clear.title.trip': '要删除此旅行的历史记录吗？',
+-  'dataManagement.alert.clear.title.all': '要删除全部历史记录吗？',
+   'dataManagement.alert.clear.body': '此操作无法撤销。删除的记录无法恢复。',
+diff --git a/src/i18n/dict/zh-Hant.ts b/src/i18n/dict/zh-Hant.ts
+index cd1deb9..44cee0a 100644
+--- a/src/i18n/dict/zh-Hant.ts
++++ b/src/i18n/dict/zh-Hant.ts
+@@ -1201,3 +1201,2 @@ export const zhHant: Record<MessageKey, DictValue> = {
+   'dataManagement.clear.row.trip': '刪除此旅行的所有記錄',
+-  'dataManagement.clear.row.all': '刪除所有記錄',
+   'dataManagement.back': '‹ 返回設定',
+@@ -1213,3 +1212,2 @@ export const zhHant: Record<MessageKey, DictValue> = {
+   'dataManagement.alert.clear.title.trip': '要刪除此旅行的記錄嗎？',
+-  'dataManagement.alert.clear.title.all': '要刪除所有記錄嗎？',
+   'dataManagement.alert.clear.body': '此操作無法復原。刪除的記錄無法還原。',
+diff --git a/src/i18n/gx07g-screens.test.mjs b/src/i18n/gx07g-screens.test.mjs
+index 55059d9..32064a7 100644
+--- a/src/i18n/gx07g-screens.test.mjs
++++ b/src/i18n/gx07g-screens.test.mjs
+@@ -127,3 +127,2 @@ test('データ管理：画面の ja は従来の文と1文字も違わない（
+   equal(ja('dataManagement.alert.clear.title.trip'), 'この旅行の履歴を削除しますか？');
+-  equal(ja('dataManagement.alert.clear.title.all'), 'すべての履歴を削除しますか？');
+   equal(ja('dataManagement.alert.clear.body'), 'この操作は取り消せません。削除した記録は元に戻せません。');
+@@ -137,3 +136,2 @@ test('データ管理：画面の ja は従来の文と1文字も違わない（
+   equal(ja('dataManagement.clear.row.trip'), 'この旅行の履歴をすべて削除');
+-  equal(ja('dataManagement.clear.row.all'), 'すべての履歴を削除');
+   // 件数の見出しは既存のキー
+@@ -380,3 +378,3 @@ test('データ管理の配線：全削除の確認の題・削除ボタン・
+   const dm = src('../app/data-management.tsx').replace(/\r\n/g, '\n');
+-  ok(dm.includes("scoped ? t('dataManagement.alert.clear.title.trip') : t('dataManagement.alert.clear.title.all'),"));
++  ok(dm.includes("t('dataManagement.alert.clear.title.trip'),"));
+   ok(dm.includes("t('dataManagement.alert.clear.body'),"));
+diff --git a/src/components/data-management-clear-render.test.mjs b/src/components/data-management-clear-render.test.mjs
+new file mode 100644
+index 0000000..5a3d273
+--- /dev/null
++++ b/src/components/data-management-clear-render.test.mjs
+@@ -0,0 +1,132 @@
++/**
++ * データ管理の「この旅行の履歴を削除」：使用中の旅行が無い時は行も節の見出しも出さない。`clearAll` は旅行が無ければ何も消さない。
++ * 本物の `data-management.tsx`・`use-history.ts`／`use-history.web.ts`・記録の読み書き（node:sqlite）。
++ */
++import { deepEqual, equal, ok } from 'node:assert/strict';
++import { register } from 'node:module';
++import { test } from 'node:test';
++
++import { h, host, load, React, render } from '../../tools/test-helpers/mini-render.mjs';
++
++globalThis.__DEV__ = false;
++register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
++const { openExpoSqliteCompat } = await import('../../tools/store-assets/engine/fixtures/expo-sqlite-node.mjs');
++const { migrateDatabase } = await import('../db/schema.ts');
++const H = await import('../db/queries/history.ts');
++const T = await import('../db/queries/trips.ts');
++const budgetCore = await import('../utils/budget-core.ts');
++
++async function screen(activeTrip) {
++  const log = { rows: {}, sections: [], alerts: [] };
++  const Screen = load('app/data-management.tsx', {
++    'expo-router': { router: { push() {}, back() {} }, useFocusEffect: () => {} },
++    'react-native': {
++      Alert: { alert: (title, body, buttons) => log.alerts.push({ title, buttons }) },
++      Platform: { OS: 'ios' }, ScrollView: host('scroll'), View: host('view'), Pressable: host('pressable'), StyleSheet: { create: (o) => o },
++    },
++    '@/components/domain/AllDataDeleteSheet': { AllDataDelete: () => h('delete-all', null, 'delete-all') },
++    '@/components/themed-text': { ThemedText: host('text') },
++    '@/components/ui': {
++      SettingRow: ({ label, onPress }) => ((log.rows[label] = onPress), null),
++      SettingSection: ({ title, children }) => (log.sections.push(title), h('section', null, children)),
++    },
++    '@/config/feature-flags': { SHOW_PRO: true },
++    '@/hooks/data-work-mark': load('hooks/data-work-mark.ts'),
++    '@/hooks/history-save-mark': load('hooks/history-save-mark.ts'),
++    '@/hooks/use-history': {
++      useHistory: () => ({ history: [], totalCount: 0, budgetTotals: { candidateCount: 0, purchasedCount: 0 }, clearAll: async () => ({ imageUris: [] }), reload: () => {} }),
++    },
++    '@/hooks/use-purchases': { useIsPro: () => true },
++    '@/hooks/use-trips': { useTrips: () => ({ activeTrip, loadTrips: async () => [] }) },
++    '@/i18n': { useT: () => (key) => key },
++    '@/i18n/region-format': { REGION_FORMAT: { separators: { decimal: '.' } }, REGIONAL_FORMATS: false },
++    '@/lib/csv-export-core': {},
++    '@/lib/csv-format-preference': { createCsvFormatChoice: () => ({ current: () => 'comma' }) },
++    '@/lib/trip-csv-export': {},
++    '@/theme/tokens': { color: {}, radius: {}, shadow: {} },
++    '@/utils/resolve-image-uri': { deleteStoredPhotoFile: async () => {} },
++  }).default;
++  const ui = await render(h(Screen));
++  return { log, ui, act: (run) => React.act(async () => run()) };
++}
++
++test('使用中の旅行が無い：履歴の削除の行も「危険な操作」の見出しも出ない。すべてのデータの削除は出る', async () => {
++  const s = await screen(null);
++  ok(!s.log.sections.includes('dataManagement.section.danger'), s.log.sections.join());
++  deepEqual(Object.keys(s.log.rows).filter((k) => k.startsWith('dataManagement.clear')), []);
++  ok(s.ui.text().includes('delete-all'));
++  await s.ui.unmount();
++});
++
++test('使用中の旅行が在る：今のまま、この旅行の履歴の行と確認', async () => {
++  const s = await screen({ id: 1, name: 'a' });
++  ok(s.log.sections.includes('dataManagement.section.danger'));
++  await s.act(() => s.log.rows['dataManagement.clear.row.trip']());
++  equal(s.log.alerts[0].title, 'dataManagement.alert.clear.title.trip');
++  await s.ui.unmount();
++});
++
++async function database() {
++  const db = openExpoSqliteCompat(':memory:');
++  await migrateDatabase(db);
++  const ids = [];
++  for (const name of ['a', 'b']) ids.push(await T.insertTrip(db, { name, budget_jpy: 0, base_currency: 'USD', manual_rate: 150 }));
++  for (const id of [ids[0], ids[1], ids[1]]) {
++    await H.insertHistory(db, { currency: 'USD', foreign_amount: 1, jpy_amount: 150, rate_used: 150, trip_id: id }, undefined, `p${id}.jpg`);
++  }
++  const count = async () => (await db.getFirstAsync('SELECT COUNT(*) AS n FROM conversion_history')).n;
++  return { db, ids, count };
++}
++
++async function hook(db, activeTrip) {
++  let result;
++  const { useHistory } = load('hooks/use-history.ts', {
++    'expo-sqlite': { useSQLiteContext: () => db },
++    '@/config/limits': { canSaveEntry: () => true },
++    '@/db/queries/history': H,
++    '@/db/queries/history-save-flow': {},
++    '@/hooks/use-purchases': { useIsPro: () => true },
++    '@/stores/trip-store': { useTripStore: (select) => select({ activeTrip }) },
++    '@/utils/budget-core': budgetCore,
++  });
++  const Probe = () => ((result = useHistory()), null);
++  const ui = await render(h(Probe));
++  return { ui, clearAll: async () => {
++    let out;
++    await ui.act(async () => void (out = await result.clearAll()));
++    return out;
++  } };
++}
++
++test('clearAll（端末）：旅行が無ければ 1 件も消さない。在ればその旅行だけ', async () => {
++  const { db, ids, count } = await database();
++  const none = await hook(db, null);
++  deepEqual([await none.clearAll(), await count()], [{ imageUris: [] }, 3]);
++  const one = await hook(db, { id: ids[0] });
++  deepEqual([await one.clearAll(), await count()], [{ imageUris: [`p${ids[0]}.jpg`] }, 2]);
++});
++
++test('clearAll（Web）：旅行が無ければ何も書かない', async () => {
++  const writes = [];
++  const stored = [{ id: 1, trip_id: 1, image_uri: 'x' }];
++  globalThis.localStorage = { getItem: () => JSON.stringify(stored), setItem: (k, v) => writes.push([k, v]) };
++  let result;
++  const stubs = {
++    '@/hooks/use-history-core': {},
++    '@/lib/device-time-zone': {},
++    '@/stores/trip-store': { useTripStore: (select) => select({ activeTrip: null }) },
++    '@/hooks/use-purchases': { useIsPro: () => true },
++    '@/config/limits': { canSaveEntry: () => true },
++    '@/utils/budget-core': budgetCore,
++    '@/hooks/use-history-web-rows-core': { storedHistoryRowFromJson: (r) => r },
++    '@/utils/home-currency-core': { tripHomesFromJson: () => [], attachHomeCurrencyFromTrips: (rows) => rows, stripHomeCurrency: (r) => r },
++  };
++  const { useHistory } = load('hooks/use-history.web.ts', stubs);
++  const Probe = () => ((result = useHistory()), null);
++  const ui = await render(h(Probe));
++  writes.length = 0;
++  let out;
++  await ui.act(async () => void (out = await result.clearAll()));
++  deepEqual([out, writes], [{ imageUris: [] }, []]);
++  delete globalThis.localStorage;
++});
