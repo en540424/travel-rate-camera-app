@@ -37,6 +37,7 @@ import { useDiscardUnsavedPhoto } from '@/hooks/use-discard-unsaved-photo';
 import { useScreenTranslation } from '@/hooks/use-screen-translation';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useRates } from '@/hooks/use-rates';
+import { useStackWhenWrapped } from '@/hooks/use-stack-when-wrapped';
 import { useTrips } from '@/hooks/use-trips';
 import { takeRecordName } from '@/stores/record-name-handoff';
 import { useSettingsStore } from '@/stores/settings-store';
@@ -114,6 +115,8 @@ type Phase = 'camera' | 'scanning' | 'result';
 
 export default function CameraScreen() {
   const insets = useSafeAreaInsets();
+  const [scrollViewHeight, setScrollViewHeight] = useState(0);
+  const [contentHeight, setContentHeight] = useState(0);
   // 保存成功トースト（Alertではない軽量通知）。文言が入ると表示、Toast側で自動的にnullへ戻す。
   // hideToastはuseCallbackで参照を固定し、他state変化での再renderでToast内部のuseEffectが
   // 毎回再始動してフェードが終わらなくなる事態を防ぐ。
@@ -240,6 +243,7 @@ export default function CameraScreen() {
   const discardUnsavedPhoto = useDiscardUnsavedPhoto();
   const { activeTrip } = useTrips();
   const t = useT();
+  const ocrFailStack = useStackWhenWrapped(`${t('home.ocrFail.rescan')}|${t('home.ocrFail.savePhoto')}`);
   const rateLabels = useRateLabels();
 
   const tripName = activeTrip?.name ?? t('home.fallbackTripName');
@@ -1051,6 +1055,9 @@ export default function CameraScreen() {
     />
   );
 
+  // 下の余白（`paddingBottom`）は数えない：中身そのものが画面より長い時だけ
+  const startOverflows = scrollViewHeight > 0 && styles.scroll.paddingTop + contentHeight > scrollViewHeight + 1;
+
   return (
     <View style={styles.screen}>
       {/* 翻訳ホストView（透明・絶対配置・タッチ透過）。これがマウントされている間だけ
@@ -1065,11 +1072,13 @@ export default function CameraScreen() {
           // 撮影前の純粋なスタート画面（OCR結果なし・手入力/保存設定が未展開）は1画面に収まるため、
           // 上下スワイプで動いてしまわないようスクロールそのものを止める。結果・保存設定表示中は通常通り有効。
           // 旅行が無い時も、小さい画面・大きな文字で「読み取る」へ届くようにスクロールできる（旅行がある時は今のまま）
-          scrollEnabled={showInputCard || !activeTrip}
+          // 開始画面の中身が画面より長い時（大きな文字・小さい画面）も届くように、その時だけ許す
+          scrollEnabled={showInputCard || !activeTrip || startOverflows}
+          onLayout={(e) => setScrollViewHeight(e.nativeEvent.layout.height)}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>
 
-          <View style={styles.container}>
+          <View style={styles.container} onLayout={(e) => setContentHeight(e.nativeEvent.layout.height)}>
 
             {/* 上部：旅行名 ＋ 小さいレートチップ（v4撮影前ヘッダー） */}
             {activeTrip ? (
@@ -1439,19 +1448,21 @@ export default function CameraScreen() {
                         onPress={openManualInput}
                         style={styles.ocrFailPrimary}
                       />
-                      <View style={styles.ocrFailSubRow}>
+                      <View style={[styles.ocrFailSubRow, ocrFailStack.rowStyle]}>
                         {/* 読み取りに対応していない通貨は、撮り直しても読めないので出さない（手入力・写真を残す導線は残す） */}
                         {ocrFailView(ocrResult.currency).showRescan && (
                           <SecondaryButton
                             title={t('home.ocrFail.rescan')}
                             onPress={handleRescan}
-                            style={styles.ocrFailSubBtn}
+                            style={ocrFailStack.buttonStyle(styles.ocrFailSubBtn)}
+                            onTitleLayout={ocrFailStack.onTitleLayout}
                           />
                         )}
                         <SecondaryButton
                           title={t('home.ocrFail.savePhoto')}
                           onPress={handleTakeProductPhoto}
-                          style={styles.ocrFailSubBtn}
+                          style={ocrFailStack.buttonStyle(styles.ocrFailSubBtn)}
+                          onTitleLayout={ocrFailStack.onTitleLayout}
                         />
                       </View>
                     </View>
@@ -2164,7 +2175,7 @@ export default function CameraScreen() {
                     </ThemedText>
                   )}
                 </View>
-                <TouchableOpacity onPress={openManualInput} accessibilityRole="button" hitSlop={8} activeOpacity={0.7}>
+                <TouchableOpacity style={styles.bottomSummaryActionBox} onPress={openManualInput} accessibilityRole="button" hitSlop={8} activeOpacity={0.7}>
                   <ThemedText style={styles.bottomSummaryAction} numberOfLines={1}>
                     {t('home.summary.manualEntry')}
                   </ThemedText>
@@ -2279,7 +2290,7 @@ export default function CameraScreen() {
       {/* 保存写真アクションシート（メイン画面・Alert置換）。
           閉じている時は描画しない＝透明Modal/backdropがタップを奪わないようにする。 */}
       {photoSheetVisible && (
-      <ActionSheet visible={photoSheetVisible} onClose={() => setPhotoSheetVisible(false)}>
+      <ActionSheet visible={photoSheetVisible} onClose={() => setPhotoSheetVisible(false)} scroll>
         <View style={styles.photoSheetGrabber} />
         <ThemedText style={styles.photoSheetTitle}>{t('home.photoSheet.title')}</ThemedText>
         <ThemedText style={styles.photoSheetSubtitle}>
@@ -2603,7 +2614,7 @@ const styles = StyleSheet.create({
     color: color.candidateText,
   },
   productShutterBtn: {
-    height: 52,
+    minHeight: 52,
     borderRadius: radius.button,
     backgroundColor: color.productShutter, // チャコール（teal CTAと区別・純黒不可）
     alignItems: 'center',
@@ -2731,6 +2742,8 @@ const styles = StyleSheet.create({
   },
   editPanelHead: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    rowGap: 6,
     alignItems: 'center',
     justifyContent: 'space-between',
   },
@@ -2743,6 +2756,8 @@ const styles = StyleSheet.create({
   // 「キーボードを閉じる」「閉じる」を並べる（両方出る場合のみ間隔をあける）
   editPanelHeadActions: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginLeft: 'auto',
     alignItems: 'center',
     gap: 12,
   },
@@ -3112,6 +3127,8 @@ const styles = StyleSheet.create({
   },
   saveSettingsSectionLabelRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    rowGap: 4,
     alignItems: 'center',
     justifyContent: 'space-between',
   },
@@ -3249,6 +3266,8 @@ const styles = StyleSheet.create({
   // 横1列のコンパクトバー（カード化しない・見本準拠）。camera-stage直下の間隔も少し詰める。
   bottomSummary: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    rowGap: 4,
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 3,
@@ -3256,9 +3275,10 @@ const styles = StyleSheet.create({
     marginTop: -6,
   },
   bottomSummaryLeft: {
-    flex: 1,
+    flexGrow: 1,
     flexShrink: 1,
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 8,
   },
@@ -3280,6 +3300,8 @@ const styles = StyleSheet.create({
   },
   // 残り保存件数は候補色（アンバー系）で軽く注意を引く。赤（danger）は使わず煽らない
   bottomSummaryWarn: { color: color.candidateStrong },
+  // 下の行へ回った時も右端
+  bottomSummaryActionBox: { marginLeft: 'auto' },
   bottomSummaryAction: {
     fontSize: 13,
     fontWeight: '700',

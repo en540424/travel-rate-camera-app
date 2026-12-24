@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 
 import { button, typography } from '@/theme/tokens';
 
@@ -10,10 +10,12 @@ export interface PrimaryButtonProps {
   disabled?: boolean;
   icon?: ReactNode;
   style?: StyleProp<ViewStyle>;
+  /** 題の文の大きさを知る（横並びで 2 行になったら縦に積むため） */
+  onTitleLayout?: (e: LayoutChangeEvent) => void;
 }
 
-/** 主アクション（ティール塗り＋影）。高さ52・radius15・shadow.cta。disabled時はbutton.disabled */
-export function PrimaryButton({ title, onPress, loading = false, disabled = false, icon, style }: PrimaryButtonProps) {
+/** 主アクション（ティール塗り＋影）。高さ52（2 行の題の時は伸びる）・radius15・shadow.cta。disabled時はbutton.disabled */
+export function PrimaryButton({ title, onPress, loading = false, disabled = false, icon, style, onTitleLayout }: PrimaryButtonProps) {
   const isDisabled = disabled || loading;
   const tokens = isDisabled ? button.disabled : button.primary;
 
@@ -28,7 +30,7 @@ export function PrimaryButton({ title, onPress, loading = false, disabled = fals
         styles.base,
         {
           backgroundColor: tokens.bg,
-          height: tokens.height,
+          minHeight: tokens.height,
           borderRadius: tokens.radius,
         },
         !isDisabled && button.primary.shadow,
@@ -40,7 +42,8 @@ export function PrimaryButton({ title, onPress, loading = false, disabled = fals
       ) : (
         <View style={styles.content}>
           {icon}
-          <Text style={[styles.label, { color: tokens.fg }]} numberOfLines={1}>
+          <Text style={[styles.label, { color: tokens.fg }]} numberOfLines={2}
+            onLayout={onTitleLayout}>
             {title}
           </Text>
         </View>
@@ -54,6 +57,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 20,
+    paddingVertical: 4,
   },
   pressed: {
     opacity: 0.85,
@@ -62,8 +66,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    maxWidth: '100%',
   },
   label: {
     ...typography.title,
+    flexShrink: 1,
+    textAlign: 'center',
   },
 });

@@ -36,6 +36,7 @@ async function mount(screen, { row = record(), fromHistory = true } = {}) {
     StyleSheet: { create: (o) => o, hairlineWidth: 1 },
     Alert: { alert: nothing },
     Keyboard: { addListener: () => ({ remove: nothing }) },
+    useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1 }),
   };
   const common = {
     'expo-router': {
@@ -66,6 +67,7 @@ async function mount(screen, { row = record(), fromHistory = true } = {}) {
     '@/theme/tokens': { color: {}, radius: {}, shadow: { card: {}, cta: {} } },
     '@/utils/home-currency-core': { isDomesticRecord: () => false, normalizeHomeCurrency: (v) => v, editHomeContextFor: () => ({}) },
     '@/utils/item-route-core': { itemExitPathFor: () => '/history', itemEditPathnameFor: () => '/history/item-edit' },
+    '@/utils/text-fit': { MIN_AMOUNT_SCALE: 0.6, shrinkFloorWidth: () => 0 },
     '@/utils/resolve-image-uri': { deleteStoredPhotoFile: async () => {} },
     '@/utils/format': { formatForeign: String, formatHomeAmount: String, formatTripRate: String, formatManualRate: String, amountInputDecimals: () => 2, amountKeyboard: () => ({ keyboardType: 'decimal-pad' }) },
     '@/i18n': { useT: () => (key) => key, useAppLanguage: () => 'ja' },

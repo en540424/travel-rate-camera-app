@@ -603,7 +603,7 @@ const styles = StyleSheet.create({
   resultRate: { fontSize: 12, fontWeight: '500', color: color.primaryDark, opacity: 0.7 },
   resultPlaceholder: { fontSize: 13, fontWeight: '500', color: color.muted, textAlign: 'center' },
   useToCameraBtn: {
-    height: 48,
+    minHeight: 48,
     borderRadius: radius.button,
     alignItems: 'center',
     justifyContent: 'center',

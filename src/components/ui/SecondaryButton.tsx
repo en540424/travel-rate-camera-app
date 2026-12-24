@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 
 import { button, color, typography } from '@/theme/tokens';
 
@@ -10,10 +10,12 @@ export interface SecondaryButtonProps {
   disabled?: boolean;
   icon?: ReactNode;
   style?: StyleProp<ViewStyle>;
+  /** 題の文の大きさを知る（横並びで 2 行になったら縦に積むため） */
+  onTitleLayout?: (e: LayoutChangeEvent) => void;
 }
 
 /** 副アクション（白＋枠）。枠1.5・inputBorder */
-export function SecondaryButton({ title, onPress, loading = false, disabled = false, icon, style }: SecondaryButtonProps) {
+export function SecondaryButton({ title, onPress, loading = false, disabled = false, icon, style, onTitleLayout }: SecondaryButtonProps) {
   const isDisabled = disabled || loading;
 
   return (
@@ -27,7 +29,7 @@ export function SecondaryButton({ title, onPress, loading = false, disabled = fa
         styles.base,
         {
           backgroundColor: button.secondary.bg,
-          height: button.secondary.height,
+          minHeight: button.secondary.height,
           borderRadius: button.secondary.radius,
           borderWidth: button.secondary.borderWidth,
           borderColor: button.secondary.borderColor,
@@ -43,7 +45,8 @@ export function SecondaryButton({ title, onPress, loading = false, disabled = fa
           {icon}
           <Text
             style={[styles.label, { color: isDisabled ? color.faint2 : button.secondary.fg }]}
-            numberOfLines={1}>
+            numberOfLines={2}
+            onLayout={onTitleLayout}>
             {title}
           </Text>
         </View>
@@ -57,6 +60,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 20,
+    paddingVertical: 4,
   },
   pressed: {
     opacity: 0.7,
@@ -68,8 +72,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    maxWidth: '100%',
   },
   label: {
     ...typography.title,
+    flexShrink: 1,
+    textAlign: 'center',
   },
 });

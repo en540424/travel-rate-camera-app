@@ -186,11 +186,14 @@ export default function PurchaseConfirmScreen() {
             {t('purchaseConfirm.autoRenew.note')}
           </ThemedText>
           <View style={styles.legalRow}>
-            <Pressable onPress={() => openLegalUrl(t('purchaseConfirm.legal.terms'), EXTERNAL_LINKS.terms, t)} hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }} accessibilityRole="link">
-              <ThemedText style={styles.legalLink}>{t('purchaseConfirm.legal.terms')}</ThemedText>
-            </Pressable>
-            {/* 2つのリンクは別々に押す部品なので文にできない。区切りだけのキーは例外（Fable 5.2 の監査 N1） */}
-            <ThemedText style={styles.legalSep}>{t('purchaseConfirm.legal.separator')}</ThemedText>
+            {/* 区切りは前のリンクと組にする：入りきらず折り返した時に、行の頭に来ない */}
+            <View style={styles.legalPair}>
+              <Pressable onPress={() => openLegalUrl(t('purchaseConfirm.legal.terms'), EXTERNAL_LINKS.terms, t)} hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }} accessibilityRole="link">
+                <ThemedText style={styles.legalLink}>{t('purchaseConfirm.legal.terms')}</ThemedText>
+              </Pressable>
+              {/* 2つのリンクは別々に押す部品なので文にできない。区切りだけのキーは例外（Fable 5.2 の監査 N1） */}
+              <ThemedText style={styles.legalSep}>{t('purchaseConfirm.legal.separator')}</ThemedText>
+            </View>
             <Pressable onPress={() => openLegalUrl(t('purchaseConfirm.legal.privacy'), EXTERNAL_LINKS.privacyPolicy, t)} hitSlop={{ top: 12, bottom: 12, left: 6, right: 6 }} accessibilityRole="link">
               <ThemedText style={styles.legalLink}>{t('purchaseConfirm.legal.privacy')}</ThemedText>
             </Pressable>
@@ -321,12 +324,14 @@ const styles = StyleSheet.create({
   planName: { fontSize: 20, fontWeight: '700', color: '#FFFFFF', letterSpacing: -0.3 },
   planPriceRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
     gap: 10,
   },
   planSub: { fontSize: 12, fontWeight: '500', color: color.darkSub, flexShrink: 1 },
   planPrice: {
+    marginLeft: 'auto',
     fontSize: 26,
     lineHeight: 32,
     fontWeight: '700',
@@ -368,7 +373,8 @@ const styles = StyleSheet.create({
     padding: 14,
   },
   noteText: { fontSize: 12.5, fontWeight: '500', color: color.body, lineHeight: 19 },
-  legalRow: { flexDirection: 'row', alignItems: 'center', marginTop: 8 },
+  legalRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', rowGap: 12, marginTop: 8 },
+  legalPair: { flexDirection: 'row', alignItems: 'center' },
   legalLink: { fontSize: 12.5, fontWeight: '700', color: color.primaryDark, textDecorationLine: 'underline' },
   legalSep: { fontSize: 12.5, color: color.muted, marginHorizontal: 4 },
   actions: { gap: 10, marginTop: 4 },

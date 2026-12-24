@@ -37,6 +37,7 @@ import type { HistoryRow } from '@/db/queries/history';
 import { useOpenMapLink } from '@/hooks/use-open-map-link';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
+import { useStackWhenWrapped } from '@/hooks/use-stack-when-wrapped';
 import { useTripRecords } from '@/hooks/use-trip-records';
 import { useT } from '@/i18n';
 import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
@@ -61,6 +62,8 @@ const KIND_DOT: Record<MapPin['kind'], string> = { purchased: color.purchased, c
 
 export default function ShoppingMapScreen() {
   const t = useT();
+  const draftStack = useStackWhenWrapped(`${t('proplus.map.draft.cancel')}|${t('proplus.map.draft.use')}`);
+  const mapStack = useStackWhenWrapped(`${t('proplus.map.here')}|${t('proplus.map.add')}`);
   const access = useProPlusAccess();
   const { data, blockedReason, status } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
@@ -212,17 +215,17 @@ export default function ShoppingMapScreen() {
         <SectionCard>
           <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.map.draft.title')}</ThemedText>
           <ThemedText style={pp.muted}>{t('proplus.map.draft.body', { lat: coordText(draft.lat), lng: coordText(draft.lng) })}</ThemedText>
-          <View style={pp.rowButtons}>
-            <SecondaryButton title={t('proplus.map.draft.cancel')} onPress={() => setDraft(null)} style={{ flex: 1 }} />
-            <PrimaryButton title={t('proplus.map.draft.use')} onPress={registerDraft} style={{ flex: 1 }} />
+          <View style={[pp.rowButtons, draftStack.rowStyle]}>
+            <SecondaryButton title={t('proplus.map.draft.cancel')} onPress={() => setDraft(null)} style={draftStack.buttonStyle({ flex: 1 })} onTitleLayout={draftStack.onTitleLayout} />
+            <PrimaryButton title={t('proplus.map.draft.use')} onPress={registerDraft} style={draftStack.buttonStyle({ flex: 1 })} onTitleLayout={draftStack.onTitleLayout} />
           </View>
         </SectionCard>
       ) : (
         editable && <ThemedText style={pp.muted}>{t('proplus.map.longPressHint')}</ThemedText>
       )}
-      <View style={pp.rowButtons}>
-        <SecondaryButton title={locating ? t('proplus.map.locating') : t('proplus.map.here')} onPress={locate} disabled={locating} style={{ flex: 1 }} />
-        {editable && <PrimaryButton title={t('proplus.map.add')} onPress={() => router.push({ pathname: '/proplus/place-edit', params: addParams })} style={{ flex: 1 }} />}
+      <View style={[pp.rowButtons, mapStack.rowStyle]}>
+        <SecondaryButton title={locating ? t('proplus.map.locating') : t('proplus.map.here')} onPress={locate} disabled={locating} style={mapStack.buttonStyle({ flex: 1 })} onTitleLayout={mapStack.onTitleLayout} />
+        {editable && <PrimaryButton title={t('proplus.map.add')} onPress={() => router.push({ pathname: '/proplus/place-edit', params: addParams })} style={mapStack.buttonStyle({ flex: 1 })} onTitleLayout={mapStack.onTitleLayout} />}
       </View>
       {editable && <SecondaryButton title={t('proplus.import.entry')} onPress={() => router.push({ pathname: '/proplus/import', params: importParams })} />}
       {/* 相談は開いている旅行の分だけ。「すべての旅行」の表示中は出さない */}

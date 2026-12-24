@@ -1,6 +1,7 @@
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { ActionSheet } from '@/components/ui';
@@ -51,6 +52,7 @@ export function VoiceSelectSheet({
   onSelect,
 }: VoiceSelectSheetProps) {
   const t = useT();
+  const insets = useSafeAreaInsets();
   const [isPreviewing, setIsPreviewing] = useState(false);
 
   /**
@@ -108,7 +110,7 @@ export function VoiceSelectSheet({
   }
 
   return (
-    <ActionSheet visible={visible} onClose={onClose}>
+    <ActionSheet visible={visible} onClose={onClose} style={{ flexShrink: 1, marginTop: insets.top }}>
       <ThemedText style={styles.title}>{t('voiceSelect.title')}</ThemedText>
       <ThemedText style={styles.subtitle}>{t('voiceSelect.currentLanguage', { language: languageDisplayName })}</ThemedText>
 
@@ -183,7 +185,8 @@ export function VoiceSelectSheet({
 const styles = StyleSheet.create({
   title: { fontSize: 17, fontWeight: '700', color: color.text, textAlign: 'center' },
   subtitle: { fontSize: 13, fontWeight: '500', color: color.muted, textAlign: 'center', marginTop: 4, marginBottom: 14 },
-  list: { maxHeight: 340 },
+  // 画面が低い時は一覧が縮み、題と下のボタンが残る
+  list: { maxHeight: 340, flexShrink: 1 },
   listContent: {
     backgroundColor: color.card,
     borderRadius: radius.card,

@@ -24,6 +24,11 @@ const gitShow = (rel) => execFileSync('git', ['show', `${OLD_REV}:${rel}`], { en
 const SWITCH_ROW = 'style={styles.activeToggle}>';
 const OLD = { 'trip-edit': gitShow('src/app/trip-edit.tsx').replace(SWITCH_ROW, `accessibilityRole="switch" ${SWITCH_ROW}`), 'rate-setup': gitShow('src/app/rate-setup.tsx') };
 ok(OLD['trip-edit'].includes('accessibilityRole="switch"'), '旧い版のスイッチの行が見つからない');
+// H-X72 の案：保存のボタンは高さの固定→最小の高さ（文字が大きい時だけ伸びる）。旧い版の側へ同じ指定を当てて比べる
+for (const name of Object.keys(OLD)) {
+  ok(OLD[name].includes('saveBtn: { height: 52,'), `旧い版の保存のボタンの行が見つからない：${name}`);
+  OLD[name] = OLD[name].replace('saveBtn: { height: 52,', 'saveBtn: { minHeight: 52,');
+}
 const readNow = async (name) => (await import('node:fs')).readFileSync(new URL(`../app/${name}.tsx`, import.meta.url), 'utf8');
 const NEW = { 'trip-edit': await readNow('trip-edit'), 'rate-setup': await readNow('rate-setup') };
 

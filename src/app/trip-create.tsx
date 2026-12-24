@@ -507,6 +507,8 @@ const styles = StyleSheet.create({
   rateSuffix: { fontSize: 15, fontWeight: '600', color: color.body },
   preview: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    rowGap: 4,
     alignItems: 'center',
     justifyContent: 'space-between',
     backgroundColor: color.primarySoft,
@@ -515,7 +517,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   previewLabel: { fontSize: 12.5, fontWeight: '700', color: color.primaryDark },
-  previewValue: { fontSize: 14, lineHeight: 19, fontWeight: '700', color: color.primaryDark, fontVariant: ['tabular-nums'] },
+  previewValue: { marginLeft: 'auto', fontSize: 14, lineHeight: 19, fontWeight: '700', color: color.primaryDark, fontVariant: ['tabular-nums'] },
   budgetRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -543,7 +545,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   createBtn: {
-    height: 52,
+    minHeight: 52,
     borderRadius: radius.button,
     backgroundColor: color.primary,
     alignItems: 'center',

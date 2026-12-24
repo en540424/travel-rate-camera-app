@@ -63,7 +63,7 @@ export function TripLimitSheet({
 
   if (confirming && onEndCurrent) {
     return (
-      <ActionSheet visible={visible} onClose={close}>
+      <ActionSheet visible={visible} onClose={close} scroll>
         <View style={styles.iconWrap}><ThemedText style={styles.icon} accessible={false}>🗄</ThemedText></View>
         <ThemedText style={styles.title}>{currentTripName ? t('tripLimit.confirm.title.named', { name: currentTripName }) : t('tripLimit.confirm.title.current')}</ThemedText>
         <ThemedText style={styles.body}>{t('tripLimit.confirm.body')}</ThemedText>
@@ -76,7 +76,7 @@ export function TripLimitSheet({
   }
 
   return (
-    <ActionSheet visible={visible} onClose={close}>
+    <ActionSheet visible={visible} onClose={close} scroll>
       <View style={styles.iconWrap}><ThemedText style={styles.icon} accessible={false}>🧳</ThemedText></View>
       {/* 「累積1件」ではなく「記録中（非アーカイブ）の旅行が1件」。終了した旅行は件数に関係なく残り、閲覧できる */}
       <ThemedText style={styles.title}>{t('tripLimit.title', { limit: FREE_LIMITS.trips })}</ThemedText>
@@ -113,8 +113,8 @@ const styles = StyleSheet.create({
   icon: { fontSize: 24 },
   title: { fontSize: 17, fontWeight: '700', color: color.text, textAlign: 'center' },
   body: { fontSize: 13, fontWeight: '500', color: color.muted, textAlign: 'center', lineHeight: 20, marginTop: 6 },
-  quota: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 16 },
+  quota: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 8, rowGap: 2, marginTop: 16 },
   quotaLabel: { fontSize: 12.5, fontWeight: '600', color: color.body },
-  quotaValue: { fontSize: 13, fontWeight: '700', color: color.candidateStrong, fontVariant: ['tabular-nums'] },
+  quotaValue: { marginLeft: 'auto', fontSize: 13, fontWeight: '700', color: color.candidateStrong, fontVariant: ['tabular-nums'] },
   actions: { gap: 8, marginTop: 18 },
 });

@@ -206,6 +206,7 @@ export default function DataManagementScreen() {
           <SettingSection title={t('dataManagement.section.export')}>
             <SettingRow
               label={isExporting ? t('dataManagement.export.running') : t('dataManagement.export.button')}
+              wrapLabel
               value={activeTrip != null ? t('dataManagement.export.count', { count: history.length }) : undefined}
               badge={isPro ? undefined : 'Pro'}
               onPress={isExporting ? undefined : handleExportCsv}
@@ -219,12 +220,14 @@ export default function DataManagementScreen() {
             <SettingSection title={t('dataManagement.csvFormat.title')}>
               <SettingRow
                 label={t('dataManagement.csvFormat.comma')}
+                wrapLabel
                 value={csvFormat === 'comma' ? '✓' : undefined}
                 selected={csvFormat === 'comma'}
                 onPress={() => chooseCsvFormat('comma')}
               />
               <SettingRow
                 label={t('dataManagement.csvFormat.semicolon')}
+                wrapLabel
                 value={csvFormat === 'semicolon' ? '✓' : undefined}
                 selected={csvFormat === 'semicolon'}
                 onPress={() => chooseCsvFormat('semicolon')}
@@ -239,6 +242,7 @@ export default function DataManagementScreen() {
           <SettingRow
             label={activeTrip != null ? t('dataManagement.clear.row.trip') : t('dataManagement.clear.row.all')}
             danger
+            wrapLabel
             onPress={handleClearAll}
           />
         </SettingSection>

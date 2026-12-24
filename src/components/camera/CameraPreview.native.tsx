@@ -413,7 +413,7 @@ const styles = StyleSheet.create({
   },
 
   scanCta: {
-    height: 52,
+    minHeight: 52,
     borderRadius: 15,
     backgroundColor: color.primary, // v2 teal CTA（枠の外・下・フルワイド）
     alignItems: 'center',

@@ -852,8 +852,8 @@ const styles = StyleSheet.create({
     lineHeight: 15,
   },
   todayBubble: {
-    width: 18,
-    height: 18,
+    minWidth: 18,
+    minHeight: 18,
     borderRadius: 9,
     backgroundColor: CALENDAR_REFINED.todayBg,
     alignItems: 'center',
@@ -1067,18 +1067,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
     gap: 8,
   },
+  // 金額が入らない時は、右のレートとバッジが下の段へ回る（重ねない）
   cardLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    flex: 1,
+    flexGrow: 1,
   },
   // レート（補助情報）＋購入済み/候補バッジの右上スタック。
   // flex指定なし（内容幅のみ）にすることで、cardLeftのflex:1が金額表示を優先し、
   // 金額が長くても崩れないようにする。
   cardTopRight: {
+    marginLeft: 'auto',
     alignItems: 'flex-end',
     gap: 3,
     flexShrink: 0,

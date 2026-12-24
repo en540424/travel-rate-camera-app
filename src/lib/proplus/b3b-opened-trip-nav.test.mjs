@@ -362,6 +362,7 @@ const MAP_OVERRIDES = {
   '@/components/proplus/map-canvas': { MapCanvas: 'MapCanvas' },
   '@/components/ui/GhostButton': { GhostButton: 'GhostButton' },
   '@/config/categories': Categories,
+  '@/hooks/use-stack-when-wrapped': { useStackWhenWrapped: () => ({ rowStyle: null, buttonStyle: (s) => s, onTitleLayout: () => {} }) },
   '@/hooks/use-trip-records': { useTripRecords: (ids) => { RECORD_CALLS.push([...new Set(ids)].sort((a, b) => a - b).join(',')); return HISTORY; } },
   '@/lib/proplus/device-services': { getCurrentLocation: async () => ({ status: 'denied' }), openExternalUrl: async () => true },
   '@/lib/proplus/places-core': Places,

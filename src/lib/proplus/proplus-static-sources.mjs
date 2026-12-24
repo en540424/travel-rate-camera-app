@@ -886,6 +886,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/components/ui/SectionCard': ['SectionCard'],
     '@/hooks/use-opened-trip': ['useOpenedTrip'],
     '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
+    '@/hooks/use-stack-when-wrapped': ['useStackWhenWrapped'],
     '@/i18n': ['useT'],
     '@/lib/proplus/attachment-owner-core': ['ownerAddParams', 'parseRouteOwner', 'resolveAttachmentTarget'],
     '@/lib/proplus/attachments-screen-core': [
@@ -1372,6 +1373,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/hooks/use-open-map-link': ['useOpenMapLink'],
     '@/hooks/use-opened-trip': ['useOpenedTrip'],
     '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
+    '@/hooks/use-stack-when-wrapped': ['useStackWhenWrapped'],
     '@/hooks/use-trip-records': ['useTripRecords'],
     '@/i18n': ['useT'],
     '@/lib/proplus/device-services': ['getCurrentLocation', 'openExternalUrl'],
