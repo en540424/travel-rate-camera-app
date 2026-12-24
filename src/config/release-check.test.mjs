@@ -4,6 +4,7 @@
  * 公開の設定を変えたら、決めの表 scripts/release/release-scope.json も直す（下の 1 つ目が見る。承認の有無はここでは見ない）。
  */
 import { deepEqual, equal, match, ok, throws } from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
