@@ -644,7 +644,7 @@ export default function CameraScreen() {
       raw,
       // 旅行の現地通貨ではありえない通貨の印（€・US$・CHF など）のある行は価格の候補にしない（押して保存する誤りを防ぐ）。メモの候補は変えない
       prices: extractPriceCandidates(blankForeignCurrencyLines(raw, readCurrency), readCurrency),
-      memoLines: extractMemoLines(raw),
+      memoLines: extractMemoLines(raw, readCurrency),
       currency: readCurrency,
     };
 

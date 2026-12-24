@@ -22,9 +22,12 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { register } from 'node:module';
 
 globalThis.__DEV__ = false;
 
+// extract-prices.ts は price-reading-spec を拡張子なしで import する
+register('./proplus/ts-resolve-hook.mjs', import.meta.url);
 const { extractConfidentPriceCandidates } = await import('../utils/extract-prices.ts');
 const core = await import('./live-text-core.ts');
 const {

@@ -20,10 +20,13 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { register } from 'node:module';
 
 // dbg() が __DEV__ を参照するため、モジュール読み込み前に定義しておく
 globalThis.__DEV__ = false;
 
+// extract-prices.ts は price-reading-spec を拡張子なしで import する
+register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
 const { extractPriceCandidates } = await import('./extract-prices.ts');
 
 test('KRW: 正常価格を拾う', async (t) => {

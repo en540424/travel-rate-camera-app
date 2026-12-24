@@ -77,6 +77,7 @@ import {
 import { useT } from '@/i18n';
 import { color, radius, shadow } from '@/theme/tokens';
 import { extractConfidentPriceCandidates } from '@/utils/extract-prices';
+import { screenHasUnitNote } from '@/utils/price-unit-note';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { type ConversionText, type ShownConversion, conversionListTitle, formatConversionRateLine } from '@/utils/conversion-display-core';
 
@@ -214,16 +215,18 @@ export function LiveTranslationCamera({
   const priceEntries = useMemo(() => {
     if (conversion == null || frameSize == null || onScreenRegion == null) return [];
     const currency = conversion.local;
+    const unitNote = screenHasUnitNote(tracked.map((line) => line.text), currency);
     // 他の通貨の印のある行は、価格の行にも、近くの価格の品名の候補にもしない（組み立てる前に外す）
     return buildTranslationPriceEntries(
       excludeForeignCurrencyLines(tracked, currency, TRANSLATION_TAB_MARKER_OPTIONS),
-      (text) => extractTranslationPrices(text, currency, (value) => extractConfidentPriceCandidates(value, currency)),
+      (text) => extractTranslationPrices(text, currency, (value) => extractConfidentPriceCandidates(value, currency, { unitNote })),
       {
         maxEntries: MAX_PRICE_ENTRIES,
         maxTextLength: MAX_LIVE_TEXT_LENGTH,
         minHits: 2,
         visibleRegion: onScreenRegion,
         imageSize: frameSize,
+        currency,
       },
     );
   }, [tracked, frameSize, onScreenRegion, conversion]);
@@ -250,8 +253,9 @@ export function LiveTranslationCamera({
       visibleRegion: attentionRegion,
       imageSize: frameSize,
       previousIds: previousOverlayIds,
+      currency: conversion?.local,
     });
-  }, [tracked, attentionRegion, frameSize, previousOverlayIds]);
+  }, [tracked, attentionRegion, frameSize, previousOverlayIds, conversion]);
   const overlayIdsKey = overlayEntries.map((entry) => entry.id).join('|');
   const [previousOverlayKey, setPreviousOverlayKey] = useState('');
   if (previousOverlayKey !== overlayIdsKey) {
@@ -268,8 +272,9 @@ export function LiveTranslationCamera({
       minHits: 2,
       visibleRegion: onScreenRegion,
       imageSize: frameSize,
+      currency: conversion?.local,
     });
-  }, [tracked, onScreenRegion, frameSize]);
+  }, [tracked, onScreenRegion, frameSize, conversion]);
 
   // 翻訳を送る順：帯の商品名 → 訳を重ねる行 → 残りの価格の商品名・説明 → 先に訳しておく行（同じ文字は1回だけ）
   const translationItems = useMemo(

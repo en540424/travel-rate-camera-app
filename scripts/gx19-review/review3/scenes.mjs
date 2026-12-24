@@ -1,0 +1,26 @@
+// 複数行の見本 [通貨, 行の並び, 正しい額の全部]
+export default [
+  ['AUD', ['BREAKFAST', 'Bacon & Egg Roll', '$12.50', 'Acai Bowl', '$18.90', 'Extra shot $0.70'], [12.5, 18.9, 0.7]],
+  ['AUD', ['WOOLWORTHS METRO', 'TAX INVOICE ABN 88 000 014 675', 'Milk Full Cream 2L 3.60', 'Bread Wholemeal 4.20', '2 @ $1.50 EACH 3.00', 'TOTAL $10.80', 'Visa **** 4821 $10.80', 'GST Included $0.98'], [3.6, 4.2, 1.5, 3, 10.8, 0.98]],
+  ['AUD', ['Prices in AUD', 'Surf Lesson 2hrs', '$75', 'Board Hire', '$25 / hr'], [75, 25]],
+  ['CAD', ['MENU', 'Poutine', '11,50 $', 'Hot Dog Steamé', '4,25 $', 'Taxes en sus'], [11.5, 4.25]],
+  ['CAD', ['TIM HORTONS', '1 LRG DD', '$2.49', 'HST $0.32', 'TOTAL $2.81', 'DEBIT $2.81'], [2.49, 0.32, 2.81]],
+  ['CAD', ['$24.99 US', '$32.99 CAN', 'ISBN 978-0-7710-3851-4'], [32.99]],
+  ['NZD', ['LUNCH MENU', 'Seafood Chowder', '$18.50', 'Venison Burger', '$24.00'], [18.5, 24]],
+  ['NZD', ['Skyline Queenstown', 'Adult', '$64', 'Child', '$46', 'Ph 03 441 0101'], [64, 46]],
+  ['SGD', ['Maxwell Food Centre', 'Chicken Rice', '$5.00', 'Roast Chicken', '$6.50', '(GST incl.)'], [5, 6.5]],
+  ['SGD', ['SUBTOTAL $40.00', 'SVC CHG 10% $4.00', 'GST 9% $3.96', 'TOTAL $47.96', 'CASH $50.00', 'CHANGE $2.04'], [40, 4, 3.96, 47.96, 50, 2.04]],
+  ['HKD', ['翠華餐廳', '奶油豬仔包', '$24', '咖喱牛腩飯', '$68', '加一服務費'], [24, 68]],
+  ['HKD', ['HKD 1,280', 'RMB 1,180', 'USD 164'], [1280]],
+  ['MXN', ['TAQUERÍA EL GÜERO', 'Pastor', '$22', 'Bistec', '$26', 'Gringa', '$65'], [22, 26, 65]],
+  ['MXN', ['Subtotal $300.00', 'IVA $48.00', 'Total $348.00', 'Efectivo $500.00', 'Cambio $152.00'], [300, 48, 348, 500, 152]],
+  ['IDR', ['WARUNG MADE', 'Nasi Campur', 'Rp 45.000', 'Es Jeruk', 'Rp 12.000'], [45000, 12000]],
+  ['IDR', ['INDOMARET', 'AQUA 600ML 1 4.000 4.000', 'ROTI 2 7.500 15.000', 'TOTAL 19.000', 'TUNAI 50.000', 'KEMBALI 31.000'], [4000, 7500, 15000, 19000, 50000, 31000]],
+  ['IDR', ['Harga dalam ribuan rupiah', 'Nasi Goreng', 'Rp 35', 'Mie Goreng', 'Rp 32'], [35000, 32000]],
+  ['VND', ['THỰC ĐƠN', 'Phở bò tái', '50.000đ', 'Bún bò Huế', '55.000đ'], [50000, 55000]],
+  ['VND', ['Highlands Coffee', 'Phin Sữa Đá', 'S 29.000', 'M 39.000', 'L 45.000'], [29000, 39000, 45000]],
+  ['VND', ['HÓA ĐƠN', 'Phở bò 2 50.000 100.000', 'Trà đá 2 5.000 10.000', 'Tổng cộng 110.000đ', 'Tiền khách đưa 200.000đ', 'Tiền thối 90.000đ'], [50000, 100000, 5000, 10000, 110000, 200000, 90000]],
+  // 単位の見出しが別の行
+  ['IDR', ['Rp.000', 'Kamar Deluxe', 'Rp 1.250'], [1250000]],
+  ['VND', ['ĐV: 1.000đ', 'Phở bò', '35.000đ'], [35000000]],
+];

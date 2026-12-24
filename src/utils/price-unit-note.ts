@@ -1,0 +1,40 @@
+/** 追加通貨の値札（GX-19・設計 §2-C の最後）：画面の全行から 1 回だけ決める単位の見出し */
+
+/**
+ * 千の単位の断り書き。`screen` の行は画面のどこに在っても全部の額にかかる（IDR・VND）。
+ * 前の方は見出しの言い回し、後ろの方は印（設計 §2-D）。最後の行は同じ行の額だけ
+ */
+const NOTES: readonly { re: RegExp; screen?: boolean }[] = [
+  { re: /dalam\s+ribu(?:an)?(?![a-z])/i, screen: true },
+  { re: /(?:prices?|amounts?)\b.{0,20}\bin\s+thousands?(?![a-z])|in\s+thousands?\s+(?:of\s+)?(?:rupiah|dong|vnd|idr)/i, screen: true },
+  { re: /rp\.\s?000(?![.,]?\d)/i, screen: true },
+  // 括弧は、`x`・単位の語・値段の語がある時か、行がそれだけの時（`Kerupuk (Rp 1.000)` はただの値段）
+  { re: /(?:\(\s*(?:unit|satuan)\s*:?|\(\s*[x×]|(?:giá|gia|harga|prices?)\s*:?\s*\(\s*[x×]?)\s*(?:rp\.?\s*|idr\s*|vnd\s*|đ\s*)?(?:1[.,]?000|['’‘]000s?)(?:\s?(?:đ|vnđ|vnd))?\s*\)/i, screen: true },
+  { re: /^\s*\(\s*(?:rp\.?\s*|idr\s*|vnd\s*|đ\s*)?(?:1[.,]000|['’]000)(?:\s?(?:đ|vnđ|vnd))?\s*\)\s*$/i, screen: true },
+  { re: /(?:^|[^A-Za-zÀ-ỹ])(?:đơn vị(?:\s+tính)?|đvt|đv|unit|satuan)\s*:?\s*(?:(?:[x×]\s*)?(?:rp\.?\s*|idr\s*|vnd\s*)?(?:1[.,]000(?![.,]?\d)|1000(?=\s*(?:đ|vnđ|vnd)?\s*\)?\s*$))|['’‘]000)/i, screen: true },
+  { re: /(?:(?:đơn vị(?:\s+tính)?|đvt|đv)\s*:?|(?:giá|gia)\s*\()\s*(?:nghìn|ngàn|nghin|ngan)/i, screen: true },
+  { re: /(?:^|[(:]|(?:giá|gia|harga|prices?|rp\.?|idr|vnd))\s*[x×]\s*(?:rp\.?\s*|idr\s*|vnd\s*)?1[.,]000(?![.,]?\d)/i, screen: true },
+  { re: /(?:prices?\s+(?:are\s+)?in|harga\s+(?:dalam\s+)?|dalam)\s+(?:rp\.?\s*|idr\s*|vnd\s*)1[.,]000(?![.,]?\d)|prices?\s+(?:are\s+)?in\s+1[.,]000(?![.,]?\d)/i, screen: true },
+  // ここから下は印で見る（設計 §2-D）
+  // 長い数の一部でない `000`・`'000`（`1.000`・`25 000`・電話番号の `0812-000-123` の一部は印でない）
+  { re: /(?:^|[^\d.,'’\s\-\/]|(?:^|[^\d])[.,'’\s])000(?!\d|[-\/]\d)/, screen: true },
+  // 直前に数の無い千の語（`ngan` はガチョウの料理の名なので声調の無い形は入れない）
+  { re: /(?:^\s*|[^\d\s.,]\s+|[^\d\s.,a-zà-ỹ])(?:ribuan|nghìn|ngàn|nghin|thousands?)(?![a-zà-ỹ])/i, screen: true },
+  // `x1000`・`x 1.000`（`5 x 1.000đ` は単価）
+  { re: /(?:^\s*|[^\d\sa-zà-ỹ]\s*|[a-zà-ỹ.]\s+)[x×]\s*(?:rp\.?\s*|idr\s*|vnd\s*)?1[.,]?000(?![.,]?\d)/i, screen: true },
+  // 括弧か単位の語に続く `1000đ`
+  { re: /(?:\(|(?:^|[^a-zà-ỹ])(?:đơn vị(?:\s+tính)?|đvt|đv|unit|satuan)\s*:?)\s*1[.,]?000\s*(?:đ|vnđ|vnd)(?![a-zà-ỹ])/i, screen: true },
+  { re: /ribuan|(?:^|[^\d])['’‘]000s?(?!\d)|\(\s*['’‘]?000s?\s*\)|\(\s*[x×]\s?1[.,]?000(?![.,]?\d)|[x×]\s?1[.,]?000(?![.,]?\d|\s?(?:[a-z]|đ|₫|\$))|in thousands|(?:^|[(:（：])\s*(?:nghìn|ngàn|nghin|ngan)\s+(?:đồng|dong|vnđ|vnd|đ)|(?:đơn vị(?:\s+tính)?|đvt)\s*:?\s*1[.,]?000/i },
+];
+
+const inThousands = (currency: string): boolean => currency === 'IDR' || currency === 'VND';
+
+/** この行に断り書きがある。見出しの形は千の位を省く通貨だけ（`Rice Unit 1000 g $4.50`） */
+export const lineHasUnitNote = (line: string, currency: string): boolean =>
+  NOTES.some(({ re, screen }) => (screen !== true || inThousands(currency)) && re.test(line));
+
+/** 画面（全部の行）に単位の見出しがある。1 行ずつ読む経路は、これを先に求めて読み取りへ渡す */
+export function screenHasUnitNote(lines: readonly string[], currency: string): boolean {
+  if (!inThousands(currency)) return false;
+  return lines.some((text) => text.normalize('NFC').split(/\r\n|\r|\n/).some((line) => NOTES.some(({ re, screen }) => screen === true && re.test(line))));
+}
