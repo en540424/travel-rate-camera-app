@@ -149,7 +149,8 @@ enum TabirateDisplay {
     }
 
     /// Watch の今日のリマインダー。context に時刻帯の欄が無いので、時刻帯は呼び手が渡す（H-AW18）。
-    /// 作った日より後の日は、全部載っている（削られず件数の上限内）か、その日より後の分が在る時だけ出す
+    /// 作った日より後の日は、全部載っている（削られず件数の上限内）か、その日より後の分が在る時だけ出す。
+    /// 作った日でも、一覧が空でそのどちらでもなければ `outdated`（大きさの上限で全部削られた物を「ありません」と言わない）
     static func todayReminders(_ v: TabirateVisible<TabirateWatchContext>, zone: TimeZone) -> TabirateDayList<TabirateReminder> {
         let time = TabirateTime()
         guard let generated = time.parse(v.value.generatedAt) else { return .outdated }
@@ -160,7 +161,8 @@ enum TabirateDisplay {
             time.parse(r.fireAt).map { TabirateTime.localDate($0, in: zone) > today } ?? false
         }
         guard today == madeDay || (today > madeDay && (whole || later)) else { return .outdated }
-        return .listed(reminders(v.value.reminders, on: today, madeDay: madeDay, zone: zone))
+        let shown = reminders(v.value.reminders, on: today, madeDay: madeDay, zone: zone)
+        return shown.isEmpty && !(whole || later) ? .outdated : .listed(shown)
     }
 
     /// `fireAt` がその日の物。`fireAt` の無い物は完了済みだけで、JS は「作った日に完了した物」を載せるので、作った日にだけ出す
@@ -176,7 +178,7 @@ enum TabirateDisplay {
     /// どちらも無ければ、`dateLocal` に暦でいちばん近い日（同じ近さなら前の日）。`days` は連続と限らない。
     /// nil は、その id の予定が無いか `days` が空の時だけ。
     /// 呼び手の決まり：`trimmed.events` が true の時、空の日を「予定はありません」と言えるのは、その日より後の日の予定が context に在り、
-    /// かつ、その日が作った日（`generatedAt`）以後か、その日より前の日の予定も在る時だけ。ほかは `apple.expired`
+    /// かつ、その日が作った日（`generatedAt`）より後か、その日より前の日の予定も在る時だけ。ほかは `apple.expired`
     static func dayKey(eventId: String, in v: TabirateVisible<TabirateWatchContext>, zone: TimeZone) -> String? {
         guard let event = v.value.events.first(where: { $0.id == eventId }) else { return nil }
         let days = v.value.days.map { $0.dateLocal }

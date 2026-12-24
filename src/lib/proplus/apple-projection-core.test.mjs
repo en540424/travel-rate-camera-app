@@ -2753,6 +2753,32 @@ test('upcoming：作った時刻より後に始まる予定が載っていない
   assert.deepEqual([long.trimmed.events, long.trimmed.upcoming], [false, true]);
 });
 
+test('境目の日付は today.tz で求める（UTC の日付ではない）：パリの 0:30 に作ると、期限の日は UTC より 1 日後', () => {
+  const now = new Date('2026-12-20T23:30:00.000Z');
+  const events = [...cutTen('2026-12-21T20:00'), cutEv(10, '2026-12-28T10:00')];
+  const s = wTrip(stateOf({ events }), { now });
+  assert.equal(s.validUntil, '2026-12-27T23:30:00.000Z');
+  assert.equal(s.trimmed.events, true);
+});
+
+test('大きさの上限でリマインダーが全部削られた Watch の context：件数は残り、一覧は空（予定 200 件・題 30 字・メモ 150 字・リマインダー 5 件）', () => {
+  const events = Array.from({ length: 200 }, (_, i) => cutEv(i, '2026-12-20T20:00', { title: '題'.repeat(30), memo: 'メ'.repeat(150) }));
+  const reminders = Array.from({ length: 5 }, (_, i) => mkRem(i));
+  const c = P.buildWatchContext(input({ trip: { id: 1, name: 't' }, state: stateOf({ events, reminders }) })).snapshot;
+  assert.equal(c.reminders.length, 0);
+  assert.equal(c.totals.reminders, 5);
+  assert.equal(c.trimmed.reminders, true);
+});
+
+test('laterReminderAt：鳴らない物（無効・完了）とほかの旅行の物は数えない', () => {
+  const at = (i, o = {}) => mkRem(i, { trigger: { kind: 'absolute', atLocal: '2026-12-22T15:00', tz: 'Europe/Paris' }, ...o });
+  const run = (r) => wTrip(stateOf({ reminders: [r] })).laterReminderAt;
+  assert.equal(run(at(1)), '2026-12-22T14:00:00.000Z');
+  assert.equal(run(at(1, { enabled: false })), null);
+  assert.equal(run(at(1, { doneAt: '2026-12-20T05:00:00.000Z' })), null);
+  assert.equal(run(at(1, { tripId: 2 })), null);
+});
+
 test('laterReminderAt：作った日より後で最初に鳴る物。今日の分・期限の日より後・終了した旅行・旅行なしは null', () => {
   const at = (i, atLocal) => mkRem(i, { trigger: { kind: 'absolute', atLocal, tz: 'Europe/Paris' } });
   const run = (reminders, o) => wTrip(stateOf({ reminders }), o).laterReminderAt;
