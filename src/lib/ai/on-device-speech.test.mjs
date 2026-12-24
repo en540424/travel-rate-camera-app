@@ -58,7 +58,10 @@ function body(text, marker) {
 const RECOGNIZER = 'TabirateOnDeviceRecognizer.swift';
 const ENGINE = 'TabirateOnDeviceSpeechEngine.swift';
 const MODULE = 'TabirateOnDeviceSpeechModule.swift';
-const SWIFT = Object.fromEntries(readdirSync(new URL('ios/', HOME)).filter((n) => n.endsWith('.swift')).sort().map((n) => [n, read(`ios/${n}`)]));
+const PODSPEC = 'TabirateOnDeviceSpeech.podspec';
+/** `ios/` の中身（階層ごと）。podspec の `source_files` は下の階層と Objective-C も拾うので、Swift だけを数えない */
+const IOS_FILES = readdirSync(new URL('ios/', HOME), { recursive: true }).map((n) => String(n).replaceAll('\\', '/')).sort();
+const SWIFT = Object.fromEntries([RECOGNIZER, ENGINE, MODULE].map((n) => [n, read(`ios/${n}`)]));
 
 /** 認識器と要求を作り、始める所。ファイルまるごとの形 */
 const RECOGNIZER_CODE = `
@@ -305,8 +308,7 @@ const ENGINE_BODIES = {
 
 /** 検査。引数はファイル名 → Swift の文（コメントつき） */
 const SWIFT_CHECKS = {
-  'ファイルは3つ・囲むコメントと条件つきの組み立てが無い（この検査の目をくぐるため）'(s) {
-    assert.deepEqual(Object.keys(s), [RECOGNIZER, ENGINE, MODULE]);
+  '囲むコメントと条件つきの組み立てが無い（この検査の目をくぐるため）'(s) {
     for (const [name, text] of Object.entries(s)) assert.doesNotMatch(text, /\/\*|\*\/|^\s*#(?!available)\w/m, name);
   },
   '端末内の指定と対応の答えを、書き換える道が無い'(s) {
@@ -326,6 +328,8 @@ const SWIFT_CHECKS = {
     const engine = code(s[ENGINE]);
     for (const [marker, expected] of Object.entries(ENGINE_BODIES)) assert.equal(flat(body(engine, marker)), flat(expected), marker);
     assert.match(engine, /private static let maxReattachments = [1-9]\n/);
+    // 状態は、この直列の queue の上だけで触る（並列にすると、止める・始めるが重なる）
+    assert.deepEqual(engine.split('\n').filter((l) => l.includes('DispatchQueue')).map((l) => l.trim()), ['let queue = DispatchQueue(label: "TabirateOnDeviceSpeech")']);
   },
   '始め直さない・マイクと音声の渡し先は1つずつ'(s) {
     const all = code(Object.values(s).join('\n'));
@@ -360,6 +364,7 @@ const SWIFT_BREAKS = [
   [2, '開始の直前の確かめを外す', RECOGNIZER, 'guard staysOnDevice(recognizer, request) else { return nil }\n', ''],
   [2, '確かめを OR にする', RECOGNIZER, 'request.requiresOnDeviceRecognition && recognizer', 'request.requiresOnDeviceRecognition || recognizer'],
   [2, '開始が自分で認識器を作る', ENGINE, 'TabirateOnDeviceRecognizer.make(for: locale) else', 'SFSpeechRecognizer(locale: Locale(identifier: locale)) else'],
+  [3, 'queue を並列にする', ENGINE, 'DispatchQueue(label: "TabirateOnDeviceSpeech")', 'DispatchQueue(label: "TabirateOnDeviceSpeech", attributes: .concurrent)'],
   [3, 'stop でマイクを止めない', ENGINE, '      self.detachAudio(run)\n      run.request.endAudio()', '      run.request.endAudio()'],
   [3, 'stop で endAudio を消す', ENGINE, '      run.request.endAudio()\n', ''],
   [3, 'stop で finish を消す', ENGINE, '      run.task?.finish()\n', ''],
@@ -417,13 +422,38 @@ function checkWithBreaks(checks, source, breaks) {
 }
 checkWithBreaks(Object.fromEntries(Object.entries(SWIFT_CHECKS).map(([k, v]) => [`Swift：${k}`, v])), SWIFT, SWIFT_BREAKS);
 
-test('設定と podspec：module の名前・最低の OS・フォルダーの名前が合っている', () => {
+test('ios/ の中身は4ファイルだけ（下の階層・Objective-C も Build に入る）', () => assert.deepEqual(IOS_FILES, [RECOGNIZER, PODSPEC, ENGINE, MODULE].sort()));
+
+checkWithBreaks({
+  'podspec は、説明の文のほかはこの形だけ（依存は ExpoModulesCore だけ）'(s) {
+    assert.equal(flat(s[PODSPEC].replace(/^ {2}s\.(summary|description) .*$/gm, '')), flat(`
+      Pod::Spec.new do |s|
+        s.name = 'TabirateOnDeviceSpeech'
+        s.version = '1.0.0'
+        s.author = ''
+        s.homepage = 'https://docs.expo.dev/modules/'
+        s.platforms = {
+          :ios => '16.4'
+        }
+        s.source = { git: '' }
+        s.static_framework = true
+        s.dependency 'ExpoModulesCore'
+        s.frameworks = 'Speech', 'AVFoundation'
+        s.pod_target_xcconfig = {
+          'DEFINES_MODULE' => 'YES',
+        }
+        s.source_files = "**/*.{h,m,mm,swift,hpp,cpp}"
+      end`));
+  },
+}, { [PODSPEC]: read(`ios/${PODSPEC}`) }, [
+  [0, '別の依存を足す', PODSPEC, "  s.dependency 'ExpoModulesCore'\n", "  s.dependency 'ExpoModulesCore'\n  s.dependency 'ExpoSpeechRecognition'\n"],
+  [0, 'ほかの場所のコードも組む', PODSPEC, '  s.source_files = "**/*', '  s.source_files = "../**/*'],
+]);
+
+test('設定：module の名前が合っている', () => {
   assert.deepEqual(JSON.parse(read('expo-module.config.json')), { platforms: ['apple'], apple: { modules: ['TabirateOnDeviceSpeechModule'] } });
   assert.match(SWIFT[MODULE], /public class TabirateOnDeviceSpeechModule: Module \{/);
   assert.match(SWIFT[MODULE], /\n\s*Name\("TabirateOnDeviceSpeech"\)/);
-  const spec = read('ios/TabirateOnDeviceSpeech.podspec');
-  assert.match(spec, /s\.name\s+= 'TabirateOnDeviceSpeech'/);
-  assert.match(spec, /:ios => '16\.4'/);
 });
 
 test('失敗の名前：Swift が送る名前を、入口が画面の種類へ読める', async () => {

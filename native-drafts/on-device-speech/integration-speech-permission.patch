@@ -55,6 +55,40 @@ index 91cdf8f40764165abec3d19d24fffaa54ec50dae..86730309c4b3b31ddb6f3027786366f2
  });
  
  test('公開のフラグは偽。会話の hook を使う画面は AI 翻訳の画面だけ', () => {
+diff --git a/src/lib/ai/ai-conversation-hook.test.mjs b/src/lib/ai/ai-conversation-hook.test.mjs
+index ccb2f4c1b1f06160493a55d61a906d160312dfd9..09afaf51c455eb360b7b034f6735f153cf06eec9 100644
+--- a/src/lib/ai/ai-conversation-hook.test.mjs
++++ b/src/lib/ai/ai-conversation-hook.test.mjs
+@@ -31,7 +31,7 @@ doc.defaultView = globalThis;
+ const require = createRequire(import.meta.url);
+ const React = require('react');
+ const { createRoot } = require('react-dom/client');
+-const h = (globalThis.__hook = { app: 'active', appSubs: new Set(), log: [], consent: true, mic: null, Focus: React.createContext(true) });
++const h = (globalThis.__hook = { app: 'active', appSubs: new Set(), log: [], consent: true, granted: true, mic: null, Focus: React.createContext(true) });
+ const { useConversationSession } = await import('../../hooks/use-conversation-session.ts');
+ const { createMockGateway } = await import('./ai-gateway-mock.ts');
+ 
+@@ -144,6 +144,20 @@ test('同意が無ければ始めない', async () => {
+   await act(() => root.unmount());
+ });
+ 
++test('音声認識かマイクの許可が断られたら始めない：つながず、聞き取りも始めず、許可の文で終える', async () => {
++  Object.assign(h, { app: 'active', log: [], consent: true, mic: null, granted: false });
++  try {
++    const v = host(createMockGateway());
++    await v.render('ja', 'en');
++    await act(() => v.cur.start('ja', 'en'));
++    await eventually(() => assert.deepEqual([v.cur.state.link, v.cur.state.end?.reason, v.cur.state.end?.issue], ['ended', 'unavailable', 'mic_denied']));
++    assert.equal(h.mic, null);
++    await v.unmount();
++  } finally {
++    h.granted = true;
++  }
++});
++
+ /** 選んだ組・中継の種類を変えて描く */
+ function host(gateway) {
+   const view = {};
 diff --git a/src/lib/ai/ai-conversation-render-kit.test.mjs b/src/lib/ai/ai-conversation-render-kit.test.mjs
 index 424447056140fcf4a0364669dbac29bff29a22f1..1d8c5a21f815d7a84eda023e34e5ceed04e38665 100644
 --- a/src/lib/ai/ai-conversation-render-kit.test.mjs
@@ -96,7 +130,7 @@ index c6188090e5ba094ed1f2758a3a8a7b937d85e28a..54b8ff4d763380248ea35fd1de99cc6b
  
  test('S-7 始められない：公開フラグが偽・Pro+ が無い・中継が未設定・使えない組・同意の前', () => {
 diff --git a/src/lib/ai/conversation-hook-test-hook.mjs b/src/lib/ai/conversation-hook-test-hook.mjs
-index 0c3cd00cea46de7a7e7ac3620978c6bf63cb2528..2ade3dc56ea225e9a2c4f80cdeb4f817879ca42d 100644
+index 0c3cd00cea46de7a7e7ac3620978c6bf63cb2528..93c5587bcff8c895b2aab1bbe1c557fec0e805eb 100644
 --- a/src/lib/ai/conversation-hook-test-hook.mjs
 +++ b/src/lib/ai/conversation-hook-test-hook.mjs
 @@ -10,7 +10,7 @@ const STUBS = {
@@ -104,7 +138,7 @@ index 0c3cd00cea46de7a7e7ac3620978c6bf63cb2528..2ade3dc56ea225e9a2c4f80cdeb4f817
    '@/lib/speech-synthesis-service': `export const getSpeechSynthesisEnvironment = async () => ({ available: true, voices: [{ identifier: 'v', name: 'v', language: 'en-US', quality: 'Default' }] }); export const speakText = async (p) => { ${G}.log.push('speak ' + p.language); return 'started'; }; export const stopSpeaking = async () => { ${G}.log.push('speech-stop'); };`,
    '@/lib/tts-voice-preferences': 'export const getVoicePreferences = async () => ({});',
 -  'expo-speech-recognition': 'export const ExpoSpeechRecognitionModule = { requestMicrophonePermissionsAsync: async () => ({ granted: true }) };',
-+  'expo-speech-recognition': 'export const ExpoSpeechRecognitionModule = { requestPermissionsAsync: async () => ({ granted: true }) };',
++  'expo-speech-recognition': `export const ExpoSpeechRecognitionModule = { requestPermissionsAsync: async () => ({ granted: ${G}.granted }) };`,
  };
  
  export async function resolve(specifier, context, next) {
