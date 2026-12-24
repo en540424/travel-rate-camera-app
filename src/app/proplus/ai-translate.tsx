@@ -84,7 +84,8 @@ export default function AiTranslateScreen() {
   // 結果は、訳した時の向き・言語・原文と一緒に持つ（訳した後に向きや欄を変えても、表示と読み上げが結果と食い違わない）
   const [result, setResult] = useState<{ text: string; source: string; direction: AiDirection; partner: string; pair?: AiPair } | null>(null);
   // 'region_uncounted'＝届いたか分からない送信の後に地域で断られた（前の送信が数えられたかもしれないので、回数に触れない文を出す）
-  const [error, setError] = useState<AiErrorCode | 'region_uncounted' | null>(null);
+  // 'update_required'＝中継が同意の版を断った（端末では同意済み）。端末の未同意の 'consent_required' と分ける
+  const [error, setError] = useState<AiErrorCode | 'region_uncounted' | 'update_required' | null>(null);
   const [busy, setBusy] = useState(false);
   // 送信中の印（押した瞬間に判定する。state の busy は再描画を待つので、すばやい2回押しで2回送らないように ref で止める）
   const inFlightRef = useRef(false);
@@ -249,15 +250,19 @@ export default function AiTranslateScreen() {
         // 同じキーを使い続けるのは、届いたか分からない時（offline）と中継で処理中の時（busy）だけ。答えが返った後は新しいキーにする
         // （中継は同じキーの再送に 409 を返すので、失敗の後に同じキーでは二度と通らない。2026-11-25 検収 B2）
         const sent: { body: string; key: string; lost?: boolean } = keyRef.current;
-        if (!r.ok && keepIdempotencyKey(r.code)) sent.lost = true;
+        // 中継が受け付けていないと分かる失敗は、結果を失った扱いにしない。前に失っていれば、そのキーは捨てない（捨てると 2 回数えられ得る）
+        const unsent = !r.ok && r.sent === false;
+        if (!r.ok && !unsent && keepIdempotencyKey(r.code)) sent.lost = true;
         // 届いたか分からない送信の後の地域の断りは、前の送信の結果が分からないまま。キーは捨てない（同じ文は同じキーで送る）
         const uncounted = !r.ok && r.code === 'region_unavailable' && sent.lost === true;
         if (!keepIdempotencyKey(r.ok ? 'success' : r.code)) keyRef.current = { body, key: newLocalId() };
-        if (uncounted) keyRef.current = sent;
+        if (uncounted || (unsent && sent.lost)) keyRef.current = sent;
         if (r.ok) { setResult({ text: r.translation, source: text.trim(), direction, partner, ...(requestPair ? { pair: requestPair } : {}) }); break; }
         if (!shouldRetryText(r.code, attempt)) {
           setError(r.code);
           if (uncounted) setError('region_uncounted');
+          // 端末はいつも今のアプリの同意の版を送る。断られるのは版が古い時か、中継の登録表が新しい版をまだ知らない時（中継を先に出す：ai-consent.ts の冒頭）。同意し直しでは通らない
+          if (r.code === 'consent_required') setError('update_required');
           // 停止・予算・未設定の後は、テキストを提供できるかを取り直す（停止の切り替えの後もボタンが前のまま残らない。N-5）
           if (shouldRecheckService(r.code)) refreshQuota();
           break;
@@ -318,6 +323,7 @@ export default function AiTranslateScreen() {
   }
 
   const err = error === 'region_uncounted' ? { message: t('aiTranslate.text.regionUnavailable'), recovery: 'use_device_translation' as const }
+    : error === 'update_required' ? { message: t('apple.newerVersion'), recovery: 'use_device_translation' as const }
     : error ? describeAiError(error, t) : null;
   const shownQuota = voiceUnknown || !hasVoice ? { ...quota, voiceRemainingMs: null } : quota;
   const quotaLine = conversationQuotaLine(shownQuota, link, t);

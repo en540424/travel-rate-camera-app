@@ -23,7 +23,8 @@ import type { AiErrorCode, AiQuota, AiRegion, TextTranslateRequest, VoiceServerM
 
 export type TextTranslateResult =
   | { ok: true; translation: string; quota: Partial<AiQuota> }
-  | { ok: false; code: AiErrorCode; quota?: Partial<AiQuota> };
+  /** `sent: false`：中継が受け付けていない（送る前の失敗か、本人の確認で断られた）＝回数に数えていないと分かる */
+  | { ok: false; code: AiErrorCode; quota?: Partial<AiQuota>; sent?: false };
 
 /** 送る物はこの 3 つだけ（旅行の名前・予算・記録・場所の一覧は送らない。設計書 pp09 §5-2） */
 export type ItineraryExtractRequest = {
@@ -37,14 +38,14 @@ export type ItineraryExtractRequest = {
 export type ItineraryExtractResult =
   /** `body` は検査していない値。`parseItineraryResponse`（itinerary-draft-core）に通してから使う */
   | { ok: true; body: unknown; quota: Partial<AiQuota> }
-  /** `counted`：`already_processed` の時だけ、中継が回数に数えたか */
-  | { ok: false; code: AiErrorCode; counted?: boolean; quota?: Partial<AiQuota> };
+  /** `counted`：`already_processed` の時だけ、中継が回数に数えたか。`sent: false` は `TextTranslateResult` と同じ */
+  | { ok: false; code: AiErrorCode; counted?: boolean; quota?: Partial<AiQuota>; sent?: false };
 
 /** 相談 1 回の答え。形は取り込みと同じで、`body` は検査していない値（`readAssistAnswer`〈assist-answer-core〉に通してから使う） */
 export type AssistAskResult =
   | { ok: true; body: unknown; quota: Partial<AiQuota> }
-  /** `counted`：`already_processed` は中継が回数に数えたか。`out_of_scope`・`need_more` は数えていないと中継が確かめた時だけ false */
-  | { ok: false; code: AiErrorCode; counted?: boolean; quota?: Partial<AiQuota> };
+  /** `counted`：`already_processed` は中継が回数に数えたか。`out_of_scope`・`need_more` は数えていないと中継が確かめた時だけ false。`sent: false` は `TextTranslateResult` と同じ */
+  | { ok: false; code: AiErrorCode; counted?: boolean; quota?: Partial<AiQuota>; sent?: false };
 
 export type VoiceHandlers = {
   onMessage: (m: VoiceServerMessage) => void;

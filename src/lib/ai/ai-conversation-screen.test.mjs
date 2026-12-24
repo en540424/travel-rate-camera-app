@@ -50,7 +50,7 @@ test('S-1 理由・知らせ・断り・開始の失敗の全部の値に、13�
   const core = 'lib/ai/ai-conversation-core.ts';
   const tables = [
     [S.END_REASON_KEYS, unionOf(core, 'ConversationEndReason'), 13],
-    [S.ISSUE_KEYS, unionOf(core, 'ConversationIssue'), 11],
+    [S.ISSUE_KEYS, unionOf(core, 'ConversationIssue'), 12],
     [S.NOTICE_KEYS, unionOf(core, 'ConversationNotice'), 8],
     [S.REFUSAL_KEYS, unionOf(core, 'ConversationListenRefusal'), 5],
     [S.START_FAILURE_KEYS, unionOf('lib/ai/ai-voice-recognition-core.ts', 'StrictStartFailure'), 7],
@@ -371,4 +371,32 @@ test('G-4 体験の人には「今月の」残り少ないの文を出さない'
   const text = t('aiTranslate.conv.monthLow');
   assert.ok(view(active({ warnRemainingMs: 50_000 })).notes.includes(text));
   assert.ok(!view(active({ warnRemainingMs: 50_000 }), { quota: { ...QUOTA, trial: true } }).notes.includes(text));
+});
+
+test('中継が古い同意の版を断った時は、同意の確認ではなくアプリの更新を案内する（端末の未同意は今までどおり）', () => {
+  const update = t('apple.newerVersion');
+  const consentText = t('aiTranslation.error.consentRequired');
+  const serverError = (link) => {
+    let state = make({ link, conn: 1, socket: true });
+    state = C.stepConversation(state, { type: 'server', conn: 1, now: 1, message: { type: 'error', code: 'consent_required' } }).state;
+    return state;
+  };
+  for (const link of ['connecting', 'active', 'reconnecting']) {
+    const state = serverError(link);
+    assert.deepEqual([state.link, state.end.code, state.end.issue], ['ended', 'consent_required', 'update_required'], link);
+    const v = view(state);
+    assert.deepEqual([v.error, v.recovery?.kind], [update, 'translation'], link);
+  }
+  // 端末の中の検査（未同意）の終わりは、同意の文のまま
+  assert.equal(view(ended({ reason: 'error', code: 'consent_required' }), { consent: false }).error, consentText);
+  // 発話ごとの断りは中継からだけ来る
+  const rows = view(active({ entries: [entry({ status: 'failed', error: 'consent_required', speech: 'skipped' })] })).rows;
+  assert.equal(rows[0].status, update);
+});
+
+test('テキストの翻訳：中継の consent_required はアプリの更新の文にし、端末の未同意の印とは分ける', () => {
+  const screen = src('app/proplus/ai-translate.tsx');
+  assert.match(screen, /setError\(r\.code\);\n[\s\S]{0,200}?if \(r\.code === 'consent_required'\) setError\('update_required'\);/);
+  assert.match(screen, /error === 'update_required' \? \{ message: t\('apple\.newerVersion'\), recovery: 'use_device_translation' as const \}/);
+  assert.equal(screen.split("setError('consent_required')").length - 1, 2, '端末の検査の 2 か所は今までどおり');
 });

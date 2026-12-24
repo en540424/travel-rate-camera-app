@@ -155,6 +155,8 @@ function createHttpGateway(base: string): AiGateway {
       // 403 not_entitled：商品の変更・再購読の後の古い取引のトークンかもしれない。そのトークンにつき1回だけ交換し直して送り直す
       if (r && shouldReexchangeAfterDenied(r.status, r.body?.error, attempt)) {
         const fresh = await reexchangeAfterDenied(base, id, tok.token);
+        // 端末の証拠を確かめられなかった：中継の「契約が無い」をそのまま出さない
+        if (fresh?.ok === false) return { early: fresh.code };
         if (fresh) {
           const again = await fetchJson(`${base}${path}`, {
             ...init,
@@ -180,7 +182,7 @@ function createHttpGateway(base: string): AiGateway {
         headers: { 'idempotency-key': key, 'x-ai-consent-version': String(AI_CONSENT_VERSION) },
         body: JSON.stringify({ text: req.text, source, target }),
       });
-      if ('early' in a) return { ok: false, code: a.early };
+      if ('early' in a) return { ok: false, code: a.early, sent: false };
       const r = a.response;
       if (!r) return { ok: false, code: 'offline' };
       if (r.status === 200 && typeof r.body.translation === 'string') {
@@ -196,7 +198,7 @@ function createHttpGateway(base: string): AiGateway {
         headers: { 'idempotency-key': key, 'x-ai-itinerary-consent-version': String(AI_ITINERARY_CONSENT_VERSION) },
         body: JSON.stringify({ lines: req.lines, lang: req.lang, ...(trip ? { trip } : {}) }),
       }, ITINERARY_TIMEOUT_MS);
-      if ('early' in a) return { ok: false, code: a.early };
+      if ('early' in a) return { ok: false, code: a.early, sent: false };
       return countedResult(a.response);
     },
     async askAssistant(req, key): Promise<AssistAskResult> {
@@ -205,7 +207,7 @@ function createHttpGateway(base: string): AiGateway {
         headers: { 'idempotency-key': key, 'x-ai-assistant-consent-version': String(AI_ASSISTANT_CONSENT_VERSION) },
         body: JSON.stringify(assistRequestOf(req)),
       }, ASSISTANT_TIMEOUT_MS);
-      if ('early' in a) return { ok: false, code: a.early };
+      if ('early' in a) return { ok: false, code: a.early, sent: false };
       return countedResult(a.response);
     },
     async getQuota() {

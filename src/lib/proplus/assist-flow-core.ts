@@ -246,7 +246,8 @@ export function receiveAnswer(
   if (sent.epoch !== s.epoch || s.stage.at !== 'sending') {
     // 画面に出さない。成功は数えた後。失敗は「減っていない」と言わない
     const judged = result === null || result.ok ? null : judgeAssistFailure(result.code, result.counted, lost).quota;
-    const quota: AssistCharge = result?.ok ? 'charged' : judged === 'charged' ? 'charged' : 'unsaid';
+    const unsent = result !== null && !result.ok && result.sent === false && !lost;
+    const quota: AssistCharge = result?.ok ? 'charged' : judged === 'charged' ? 'charged' : unsent ? 'unchanged' : 'unsaid';
     return { ...s, read, notice: { kind: 'discarded', quota } };
   }
   const answer = result === null

@@ -65,7 +65,10 @@ export function reexchangeAllowed(p: { deniedToken: string; deniedFor: string | 
   return p.lastAt === null || p.now - p.lastAt >= (p.minIntervalMs ?? REEXCHANGE_MIN_INTERVAL_MS);
 }
 
-/** 証拠が取れない時の扱い（端末に Pro+ の取引が無い・StoreKit が使えない）：Pro+ ではないものとして案内する */
+/**
+ * 証拠が取れない時の語。Pro+ の取引が無い＝`not_entitled`（契約が無いとして案内する）。StoreKit が使えない＝`unconfigured`（準備中の文）。
+ * 返って来ないなど確かめられない＝`unknown`（もう一度。契約が無いとは言わない）
+ */
 export function proofUnavailableCode(reason: 'no_transaction' | 'unsupported' | 'error'): AiErrorCode {
   if (reason === 'no_transaction') return 'not_entitled';
   if (reason === 'unsupported') return 'unconfigured';

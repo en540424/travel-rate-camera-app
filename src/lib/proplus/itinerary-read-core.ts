@@ -183,7 +183,8 @@ export function beginItineraryRead(state: ItineraryReadState, request: Itinerary
  */
 export function finishItineraryRead(state: ItineraryReadState, result: ItineraryExtractResult | null): ItineraryReadState {
   const code: AiErrorCode | null = result === null ? 'offline' : result.ok ? null : result.code;
-  const lost = state.lost || code === 'offline';
+  // 中継が受け付けていないと分かる失敗（`sent: false`）は、結果を失った扱いにしない
+  const lost = state.lost || (code === 'offline' && !(result !== null && !result.ok && result.sent === false));
   const keep = code !== null && !SETTLES[code] && (lost || keepIdempotencyKey(code));
   return { sending: false, request: state.request, key: keep ? state.key : null, lost: keep && lost };
 }

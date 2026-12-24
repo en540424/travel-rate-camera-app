@@ -175,7 +175,7 @@ test('トークンを取れない時は、その語を返して中継へ送ら�
   try {
     for (const code of ['pending_link', 'not_entitled', 'rate_limited', 'offline', 'unconfigured']) {
       globalThis.__token = { ok: false, code };
-      assert.deepEqual(await getAiGateway().extractItinerary(REQ, KEY), { ok: false, code });
+      assert.deepEqual(await getAiGateway().extractItinerary(REQ, KEY), { ok: false, code, sent: false });
     }
   } finally {
     delete globalThis.__token;
@@ -290,4 +290,18 @@ test('同意の記録：翻訳と別のファイル・版が違えば無効・�
   assert.equal(await Consent.saveAiItineraryConsent(), false);
   assert.equal(await Consent.deleteAiItineraryConsent(), false);
   assert.equal(await Consent.hasAiItineraryConsent(), false);
+});
+
+test('403 の後の交換し直しで証拠が確かめられなければ、中継の not_entitled を出さない（契約が無いと言わない）', async () => {
+  fakeFetch({ status: 403, body: { error: 'not_entitled' } });
+  globalThis.__reexchange = { ok: false, code: 'unknown' };
+  try {
+    const gw = getAiGateway();
+    const want = { ok: false, code: 'unknown', sent: false };
+    assert.deepEqual(await gw.translateText({ text: 'a', direction: 'from_ja', partnerLang: 'en' }, KEY), want);
+    assert.deepEqual(await gw.extractItinerary(REQ, KEY), want);
+    assert.equal(calls.length, 2, '送り直さない');
+  } finally {
+    delete globalThis.__reexchange;
+  }
 });

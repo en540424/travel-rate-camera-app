@@ -182,7 +182,7 @@ export const SEARCH_GROUP_HEADINGS: Record<SearchGroupKind, MessageKey> = {
   history: 'proplus.search.group.history',
 };
 
-/** 行を押した時の行き先。**画面がまだ無い種類（予定・場所）は `none`**（押せない行）。添付は添付の詳細（`attachments-detail`。W-17） */
+/** 行を押した時の行き先。`none`＝押せない行（今の `searchTargetFor` はどの種類にも行き先を返す）。添付は添付の詳細（`attachments-detail`。W-17） */
 export type SearchTarget =
   | { kind: 'none' }
   | { kind: 'route'; pathname: SearchRoutePath; params: { id: string } };
