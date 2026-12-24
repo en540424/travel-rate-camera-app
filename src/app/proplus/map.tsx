@@ -39,7 +39,7 @@ import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useTripRecords } from '@/hooks/use-trip-records';
 import { useT } from '@/i18n';
-import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
+import { canEditProPlusData, canViewProPlusData } from '@/lib/proplus/proplus-access-core';
 import { getCurrentLocation, openExternalUrl } from '@/lib/proplus/device-services';
 import { openableMapUrl } from '@/lib/proplus/map-link-core';
 import { openedTripBannerMessage, openedTripView, parseRouteTripId, routeAddParams, routeTripParams, screenTripId } from '@/lib/proplus/opened-trip-core';
@@ -48,7 +48,7 @@ import {
   type Place, type PlaceRecordSummary, type PlaceWithDistance,
 } from '@/lib/proplus/places-core';
 import { coordText } from '@/lib/proplus/proplus-nav-core';
-import { navGate, parsePlaceParam, resolveMapScreen } from '@/lib/proplus/schedule-nav-core';
+import { navGate, navUpsellOnly, parsePlaceParam, resolveMapScreen } from '@/lib/proplus/schedule-nav-core';
 import { useTripStore } from '@/stores/trip-store';
 import { color, radius, spacing } from '@/theme/tokens';
 import { formatDisplayNumberText, formatHomeAmount } from '@/utils/format';
@@ -62,7 +62,7 @@ const KIND_DOT: Record<MapPin['kind'], string> = { purchased: color.purchased, c
 export default function ShoppingMapScreen() {
   const t = useT();
   const access = useProPlusAccess();
-  const { data, blockedReason, status } = useProPlusData();
+  const { data, blockedReason, status, deleteIncomplete } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
   const activeTripId = activeTrip?.id ?? null;
   const [here, setHere] = useState<{ lat: number; lng: number } | null>(null);
@@ -175,6 +175,9 @@ export default function ShoppingMapScreen() {
     if (!ok) Alert.alert(t('proplus.map.openFailed'));
   }
 
+  if (navUpsellOnly({ access, status, blockedReason, deleteIncomplete })) {
+    return <ScrollView style={pp.screen} contentContainerStyle={pp.content}><AccessNotice access={access} /></ScrollView>;
+  }
   if (screen.kind === 'loading') {
     return <View style={pp.content}><ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText></View>;
   }
@@ -250,6 +253,8 @@ export default function ShoppingMapScreen() {
               <PlaceCard
                 place={p}
                 summary={summaries.get(p.id) ?? null}
+                hasLinks={data.links.some((l) => l.placeId === p.id)}
+                viewOnly={!editable && canViewProPlusData(access)}
                 selected={p.id === selectedId}
                 onNavigate={(app) => navigate(p, app)}
                 onOpenLink={gate.open && openableMapUrl(p) !== null ? () => openMapLink(p) : null}
@@ -270,13 +275,19 @@ export default function ShoppingMapScreen() {
 function PlaceCard({
   place,
   summary,
+  hasLinks,
   selected,
+  viewOnly,
   onNavigate,
   onOpenLink,
 }: {
   place: PlaceWithDistance;
   summary: PlaceRecordSummary<HistoryRow> | null;
+  /** 紐付きが在る（読む上限の外などで記録を出せない時も真） */
+  hasLinks: boolean;
   selected: boolean;
+  /** 見られるが書けない時は「編集」と言わない（場所の画面は読むだけ） */
+  viewOnly: boolean;
   onNavigate: (app: 'apple' | 'google') => void;
   /** 登録した地図のリンクを開く（開けるリンクが無ければ null） */
   onOpenLink: (() => void) | null;
@@ -293,12 +304,12 @@ function PlaceCard({
       <Pressable
         onPress={() => router.push({ pathname: '/proplus/place-edit', params: { id: place.id } })}
         accessibilityRole="button"
-        accessibilityLabel={t('proplus.map.card.editA11y', { name: place.name })}
+        accessibilityLabel={viewOnly ? t('common.actionFor', { action: t('itemDetail.place.label'), name: place.name }) : t('proplus.map.card.editA11y', { name: place.name })}
         style={({ pressed }) => [styles.head, pressed && styles.pressed]}>
         <View style={styles.headRow}>
           <View style={[styles.dot, { backgroundColor: KIND_DOT[kind] }]} />
           <ThemedText style={styles.name} numberOfLines={2}>{place.name}</ThemedText>
-          <ThemedText style={styles.editLink}>{t('proplus.map.card.edit')} ›</ThemedText>
+          <ThemedText style={styles.editLink}>{t(viewOnly ? 'itemDetail.place.label' : 'proplus.map.card.edit')} ›</ThemedText>
         </View>
         {selected && (
           <View style={styles.selectedBadge}>
@@ -311,7 +322,7 @@ function PlaceCard({
 
       <View style={styles.records}>
         {total === 0 ? (
-          <ThemedText style={styles.recordsEmpty}>{t('proplus.map.card.noRecords')}</ThemedText>
+          hasLinks ? null : <ThemedText style={styles.recordsEmpty}>{t('proplus.map.card.noRecords')}</ThemedText>
         ) : (
           <>
             <ThemedText style={styles.recordsHead}>
@@ -321,7 +332,7 @@ function PlaceCard({
               <RecordLine key={h.id} record={h} divider={i > 0} />
             ))}
             {total > shown.length && (
-              <ThemedText style={styles.more}>{t('proplus.map.card.more', { count: total - shown.length })}</ThemedText>
+              <ThemedText style={styles.more}>{t(viewOnly ? 'proplus.place.events.more' : 'proplus.map.card.more', { count: total - shown.length })}</ThemedText>
             )}
           </>
         )}

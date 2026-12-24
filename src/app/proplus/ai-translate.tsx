@@ -6,7 +6,7 @@
  * - リアルタイム音声は会話（use-conversation-session：端末内の認識の文字だけを中継へ送る）。出す物は
  *   ai-conversation-screen-core が決める。実機で確かめるまで（AI_CONVERSATION_READY）は、模擬の中継以外では「準備中」
  */
-import { router, useFocusEffect } from 'expo-router';
+import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Keyboard, ScrollView, View } from 'react-native';
 
@@ -50,7 +50,17 @@ const LOSS_SPEECH_HOLD_MS = 3_000;
 /** 音声の残りを除いた枠（`mergeQuota` は undefined の欄を前のまま残す） */
 const withoutVoice = (q: Partial<AiQuota>): Partial<AiQuota> => ({ ...q, voiceRemainingMs: undefined });
 
-export default function AiTranslateScreen() {
+/**
+ * 設定の行（AIテキスト翻訳）が出ない Build では、直の URL で開いても Pro+ のホームへ戻す（行と同じ `useProPlusFeatures` の一覧で見る）。
+ * 画面の本体を分けるのは、戻す時に同意の読み込み・残量の照会・会話の hook を動かさないため
+ */
+export default function AiTranslateRoute() {
+  const { features } = useProPlusFeatures();
+  if (!features.some((f) => f.key === 'aiText')) return <Redirect href="/proplus" />;
+  return <AiTranslateScreen />;
+}
+
+function AiTranslateScreen() {
   const t = useT();
   const access = useProPlusAccess();
   // 公開用の Build で音声が準備中の間は、音声の節と音声の残りを出さない（判定は Pro+ の機能一覧と同じ1か所）

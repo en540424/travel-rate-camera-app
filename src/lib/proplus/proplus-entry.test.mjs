@@ -182,7 +182,7 @@ test('買い物マップの場所のカード（2026-12-02）：場所の段は�
   ok(map.includes("router.push({ pathname: '/proplus/item-detail', params: { id: String(record.id) } })"));
   ok(!map.includes("'/history/item-detail'"));
   // 押す所ごとに文言で分ける
-  ok(map.includes("t('proplus.map.card.edit')") && map.includes("t('proplus.map.card.viewRecord')"));
+  ok(map.includes("t(viewOnly ? 'itemDetail.place.label' : 'proplus.map.card.edit')") && map.includes("t('proplus.map.card.viewRecord')"));
   // カテゴリーは既知の値の時だけ（「未分類」を名前にしない）
   ok(map.includes('recordNameSource(record.memo, normalizeCategoryId(record.category))'));
   // ピンの色と一覧は同じ要約から

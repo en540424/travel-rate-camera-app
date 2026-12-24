@@ -89,18 +89,21 @@ const CHIP_HIT_SLOP = { top: 4, bottom: 4 };
  * `accessibilityLabel`・`hitSlop` は省略できる（`hitSlop` を省略すると `CHIP_HIT_SLOP`。見た目は変わらない）。同じ文字の小さなボタンが並ぶ一覧（メモの固定・上へ・下へ）で、
  * 読み上げに対象の名前を足し、押せる範囲を広げる時に使う
  */
-export function Chip({ label, selected, onPress, accessibilityLabel, hitSlop = CHIP_HIT_SLOP }: {
+export function Chip({ label, selected, onPress, accessibilityLabel, hitSlop = CHIP_HIT_SLOP, disabled }: {
   label: string; selected?: boolean; onPress: () => void; accessibilityLabel?: string; hitSlop?: PressableProps['hitSlop'];
+  /** 押せない形（書けない人の入力の札）。札が中身そのものなので字は薄くせず、地と枠の色で示す（選びは色の付いた地と枠・太字）。読み上げにも「使えない」を伝える */
+  disabled?: boolean;
 }) {
   return (
     <Pressable
       onPress={onPress}
-      style={[styles.chip, selected && styles.chipOn]}
+      disabled={disabled}
+      style={[styles.chip, selected && styles.chipOn, disabled && (selected ? styles.chipOnOff : styles.chipOff)]}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ selected }}
+      accessibilityState={disabled ? { selected, disabled } : { selected }}
       hitSlop={hitSlop}>
-      <ThemedText style={[styles.chipText, selected && styles.chipTextOn]}>{label}</ThemedText>
+      <ThemedText style={[styles.chipText, selected && styles.chipTextOn, disabled && selected && styles.chipTextOnOff]}>{label}</ThemedText>
     </Pressable>
   );
 }
@@ -199,6 +202,9 @@ const styles = StyleSheet.create({
   chipOn: { backgroundColor: color.primary, borderColor: color.primary },
   chipText: { fontSize: 13, color: color.body },
   chipTextOn: { color: '#fff', fontWeight: '700' },
+  chipOff: { backgroundColor: color.line2, borderColor: color.inputBorder },
+  chipOnOff: { backgroundColor: color.primarySoft, borderColor: color.primary },
+  chipTextOnOff: { color: color.primaryDark },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: color.line3 },
   rowTitle: { fontSize: 15, color: color.text, fontWeight: '600' },
   rowSub: { fontSize: 12, color: color.muted, marginTop: 2 },

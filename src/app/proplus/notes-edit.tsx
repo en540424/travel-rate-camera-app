@@ -261,13 +261,14 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
           <>
             <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.notes.field.event')}</ThemedText>
             <View style={pp.chips}>
-              <Chip label={t('proplus.notes.event.none')} selected={selectedEvent === null} onPress={() => set({ eventId: null })} />
+              <Chip label={t('proplus.notes.event.none')} selected={selectedEvent === null} disabled={!controls.fieldsEditable} onPress={() => set({ eventId: null })} />
               {choices.map((c) => (
                 <Chip
                   key={c.id}
                   label={joinSubParts([t('date.monthDayWeekday', { month: c.month, day: c.day, weekday: t(WEEKDAY_SHORT_KEYS[c.weekday]) }), c.title], t)}
                   selected={selectedEvent === c.id}
                   onPress={() => set({ eventId: c.id })}
+                  disabled={!controls.fieldsEditable}
                 />
               ))}
             </View>

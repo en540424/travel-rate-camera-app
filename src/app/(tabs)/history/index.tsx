@@ -15,7 +15,7 @@ import type { HistoryRow } from '@/db/queries/history';
 import { useHistory } from '@/hooks/use-history';
 import { useIsPro } from '@/hooks/use-purchases';
 import { ProPlusShortcut } from '@/components/proplus/proplus-shortcut';
-import { useProPlusEntryVisible } from '@/hooks/use-proplus';
+import { useProPlusEntryVisible, useProPlusShortcutBodyKey } from '@/hooks/use-proplus';
 import { useActiveTripRate } from '@/hooks/use-active-trip-rate';
 import { useTrips } from '@/hooks/use-trips';
 import { type AppLanguage, type MessageKey, type TypedTranslator, useAppLanguage, useT } from '@/i18n';
@@ -83,6 +83,7 @@ export default function HistoryScreen() {
   const isLimited = !isPro && totalCount >= FREE_HISTORY_LIMIT;
   const { activeTrip } = useTrips();
   const proPlusEntryVisible = useProPlusEntryVisible();
+  const proPlusBodyKey = useProPlusShortcutBodyKey('history.proPlusMap.body');
   // 表示の基準通貨（旅行の `target_currency`。円の旅行は今と同じ円の表示）
   const homeCurrency = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
 
@@ -230,7 +231,7 @@ export default function HistoryScreen() {
       {proPlusEntryVisible && (
         <ProPlusShortcut
           title={t('history.proPlusMap.title')}
-          body={t('history.proPlusMap.body')}
+          body={t(proPlusBodyKey)}
           actions={[{ label: t('history.proPlusMap.open'), onPress: () => router.push('/proplus/map') }]}
         />
       )}

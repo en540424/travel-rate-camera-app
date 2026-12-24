@@ -592,6 +592,8 @@ test('静的：schedule-nav-core は時計・端末の時刻帯・日付の書�
     './map-link-core:openableMapUrl',
     './places-core:Place,hasCoordinate',
     './proplus-access-core:ProPlusAccess,canViewProPlusData',
+    // 期待の変更の理由：権利もデータも無い人に案内だけを出す判定（`navUpsellOnly`）が、権限の表（`proPlusCapability`。時計・端末を読まない純粋な核）を引く
+    './proplus-permissions-core:proPlusCapability',
     './proplus-projection-core:localDateIn',
     './proplus-v2-core:isLive',
     './trip-events-core:EventDay,TripEvent,continuesInto,continuingOn,endZone,eventRange,findOverlaps,groupEventsByDay,hasUsableEnd,isNotableOverlap,isValidTimeZone,localToDate',

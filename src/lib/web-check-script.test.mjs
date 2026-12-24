@@ -308,6 +308,16 @@ test('形の表：どの行も「見る」か「見ない・理由」・文の�
   throws(() => shapeRows('P9', SCREENS));
 });
 
+test('形の表：契約切れの編集の画面は、編集・長押し・紐付けの文を出さず、編集の札を押せない物に数える', () => {
+  const rows = shapeRows('P2', SCREENS).rows.filter((r) => ['map', 'event-edit', 'notes-edit', 'place-edit'].includes(r.file) && !r.root && r.group !== 'states');
+  deepEqual([...new Set(rows.map((r) => r.file))].sort(), ['event-edit', 'map', 'notes-edit', 'place-edit']);
+  for (const row of rows) {
+    const forbidden = row.forbid.map((e) => e.key);
+    for (const key of ['proplus.map.card.edit', 'proplus.place.coord.set', 'proplus.place.records.help']) ok(forbidden.includes(key), `${row.name} ${key}`);
+    for (const key of ['proplus.event.place.none', 'proplus.event.endTz.same', 'proplus.notes.event.none']) ok(row.forbidControls.includes(key), `${row.name} ${key}`);
+  }
+});
+
 test('形の引数と合否：--shape は全部の組が既定・出てはいけない物は失敗・行き止まりと書き込める欄は要確認', () => {
   const withShapes = { ...opts, shapeRows };
   const args = parseArgs(['--shape', 'P3'], withShapes);

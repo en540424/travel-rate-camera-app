@@ -9,15 +9,17 @@ import { AI_CONVERSATION_READY } from '@/config/ai-gateway';
 import { RESOLVED_AI_GATEWAY_URL } from '@/config/ai-gateway-resolved';
 import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_PRO_PLUS } from '@/config/feature-flags';
 import { FREE_LIMITS } from '@/config/limits';
-import { useT } from '@/i18n';
+import { useT, type MessageKey } from '@/i18n';
 import { useHasTier } from '@/hooks/use-purchases';
 import { useDevPlanOverride } from '@/lib/dev-plan-override';
-import { resolveProPlusFlags, type ProPlusAccess } from '@/lib/proplus/proplus-access-core';
+import { canEditProPlusData, canViewProPlusData, resolveProPlusFlags, type ProPlusAccess } from '@/lib/proplus/proplus-access-core';
 import { deleteFailureMessageKey, proPlusDataDeleteRow, shouldLoadOnScreenOpen, shouldLoadProPlusOnBoot, shouldRunCleanupOnBoot } from '@/lib/proplus/proplus-boot-core';
 import { resolveProPlusAccess } from '@/lib/proplus/proplus-permissions-core';
 import { planComparison, proPlusFeatures, shownProPlusFeatures, type ComparisonRow, type ProPlusFeature } from '@/lib/proplus/proplus-purchase-core';
 import { hasAnyProPlusData } from '@/lib/proplus/proplus-store-core';
+import { rightsSettled } from '@/lib/rights-settled-core';
 import { useProPlusStore } from '@/stores/proplus-store';
+import { usePurchasesStore } from '@/stores/purchases-store';
 
 const FLAGS = resolveProPlusFlags({ showProPlus: SHOW_PRO_PLUS, devPreview: DEV_PRO_PLUS_PREVIEW, qa: PRO_PLUS_QA });
 
@@ -118,6 +120,18 @@ export function useProPlusDataDelete(): { visible: boolean; run: () => void } {
  */
 export function useProPlusEntryVisible(): boolean {
   return useProPlusAccess() !== 'hidden';
+}
+
+/**
+ * 下タブ（履歴・カレンダー）の Pro+ の入口のカードの説明。書ける人は画面の文のまま。見るだけの人には閲覧のみの文・権利もデータも無い人には
+ * 「Pro+ の機能」（できない事を「できます」と言わない）。購入の権利の確認（契約中の人も届く前は `free`）と Pro+ のデータの読み込みが済むまでは、画面の文のまま（ここからは読み込まない）
+ */
+export function useProPlusShortcutBodyKey(editKey: MessageKey): MessageKey {
+  const access = useProPlusAccess();
+  const status = useProPlusStore((s) => s.status);
+  const settled = usePurchasesStore(rightsSettled);
+  if (canEditProPlusData(access) || !settled || status === 'idle' || status === 'loading') return editKey;
+  return canViewProPlusData(access) ? 'proplus.ui.access.readOnly' : 'itemDetail.place.upsell';
 }
 
 /**

@@ -10,7 +10,7 @@ const REACT = new URL('../../../node_modules/react/index.js', import.meta.url).h
 const SRC = new URL('../../', import.meta.url).href;
 const comp = (n) => `export const ${n} = Object.assign((p) => (typeof p.children === 'function' ? null : (p.children ?? null)), { displayName: '${n}' });`;
 const STUBS = {
-  'expo-router': `import React from ${JSON.stringify(REACT)}; export const router = { push: (p) => ${G}.log.push('push ' + p) }; export const useFocusEffect = (cb) => { const focused = React.useContext(${G}.Focus); React.useEffect(() => (focused ? cb() : undefined), [cb, focused]); };`,
+  'expo-router': `import React from ${JSON.stringify(REACT)}; export const router = { push: (p) => ${G}.log.push('push ' + p) }; export const Redirect = () => null; export const useFocusEffect = (cb) => { const focused = React.useContext(${G}.Focus); React.useEffect(() => (focused ? cb() : undefined), [cb, focused]); };`,
   'react-native': `export const AppState = { get currentState() { return ${G}.app; }, addEventListener: (_t, fn) => { ${G}.appSubs.add(fn); return { remove: () => ${G}.appSubs.delete(fn) }; } }; export const Platform = { OS: 'ios' }; export const Alert = { alert: () => {} }; export const Keyboard = { dismiss() {} }; export const StyleSheet = { create: (x) => x }; ${['ScrollView', 'View', 'Pressable', 'Text'].map(comp).join(' ')}`,
   '@/components/proplus/proplus-ui': `${['AccessNotice', 'Chip', 'Notice'].map(comp).join(' ')} export const pp = new Proxy({}, { get: (_t, k) => String(k) }); export const ProPlusError = Object.assign((p) => p.children ?? null, { displayName: 'ThemedText' });`,
   '@/components/themed-text': comp('ThemedText'),
@@ -21,7 +21,7 @@ const STUBS = {
   '@/components/ui/SecondaryButton': comp('SecondaryButton'),
   '@/components/ui/SectionCard': comp('SectionCard'),
   '@/config/external-links': "export const EXTERNAL_LINKS = { contact: 'x' };",
-  '@/hooks/use-proplus': `import React from ${JSON.stringify(REACT)}; export const useProPlusAccess = () => React.useSyncExternalStore((f) => { ${G}.accessSubs.add(f); return () => ${G}.accessSubs.delete(f); }, () => ${G}.access); export const useProPlusFeatures = () => ({ hasVoice: true });`,
+  '@/hooks/use-proplus': `import React from ${JSON.stringify(REACT)}; export const useProPlusAccess = () => React.useSyncExternalStore((f) => { ${G}.accessSubs.add(f); return () => ${G}.accessSubs.delete(f); }, () => ${G}.access); export const useProPlusFeatures = () => ({ hasVoice: true, features: [{ key: 'aiText' }] });`,
   '@/hooks/use-announce': "export const Announce = Object.assign(() => null, { displayName: 'Announce' });",
   '@/i18n': `export const useT = () => ${G}.t; export const useAppLanguage = () => 'ja';`,
   '@/lib/ai/ai-consent': `export const hasAiConsent = async () => ${G}.consent; export const saveAiConsent = async () => true;`,

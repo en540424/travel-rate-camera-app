@@ -1536,7 +1536,7 @@ export const it: Record<MessageKey, DictValue> = {
   'proplus.hub.shoppingDaily': 'Quotidiano: {count} da comprare',
   'proplus.hub.upsell': 'Con Pro+ puoi raccogliere qui programma, bagagli, lista della spesa e altro di questo viaggio',
   'proplus.place.events.title': { one: '{count} evento in questo luogo', other: '{count} eventi in questo luogo' },
-  'proplus.place.events.more': { one: '{count} altro', other: '{count} altri' },
+  'proplus.place.events.more': { one: 'Ancora {count}', other: 'Ancora {count}' },
   'aiTranslate.dev.mock': 'Funziona con un relay simulato per lo sviluppo. La traduzione è solo una copia del testo inserito, non una vera traduzione (nessuna connessione, nessun addebito).',
   'aiTranslate.consent.title': 'Prima di usare la traduzione IA',
   'aiTranslate.consent.body': 'La traduzione IA invia il testo che inserisci, tramite il server di inoltro di {app}, a un’IA di Anthropic (Claude), che lo traduce. Il server di inoltro non salva né il testo né la traduzione. Per gestire il numero di utilizzi e verificare usi impropri, viene inviato anche un codice utente che non contiene nome né recapiti. Anthropic può conservarlo per un periodo limitato per esaminare usi impropri, ma non lo usa per addestrare l’IA.\nLa traduzione è generata dall’IA, quindi può contenere errori. Per cose importanti come allergie, medicinali o prezzi, controlla con il personale del negozio o sui cartelli.\nSe hai meno di 18 anni, leggi queste informazioni insieme a un genitore o tutore prima di usare il servizio.\nLa voce in tempo reale è in preparazione. Quando sarà disponibile, ti informeremo di nuovo su dove viene inviata.\nLa traduzione normale (scheda Traduci) funziona sul dispositivo e non invia nulla.',

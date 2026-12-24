@@ -17,13 +17,10 @@ import { proPlusPlatform } from '@/lib/proplus/proplus-storage';
 import { tripTimeZone } from '@/lib/proplus/schedule-nav-core';
 import { tripDate } from '@/lib/proplus/trip-hub-core';
 import { appleCompanion, type AppleCompanion, type CompanionFacts } from '@/lib/proplus/widget-bridge';
+import { rightsSettled } from '@/lib/rights-settled-core';
 import { useProPlusStore } from '@/stores/proplus-store';
 import { usePurchasesStore } from '@/stores/purchases-store';
 import { useTripStore } from '@/stores/trip-store';
-
-/** 権利の確認が終わったか（終わる前は `free` に見える）。通知の予約も同じ条件を使う */
-export const rightsSettled = (s: { isInitialized: boolean; customerInfo: unknown; isConfigured: boolean }): boolean =>
-  s.isInitialized && (s.customerInfo !== null || !s.isConfigured);
 
 export function AppleCompanionBoot(): ReactElement | null {
   const companion = appleCompanion();

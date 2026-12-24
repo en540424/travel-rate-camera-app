@@ -46,7 +46,7 @@ import {
 import { buildRemovePlaceOp, buildSavePlaceOp, buildToggleLinkOp } from '@/lib/proplus/places-ops-core';
 import {
   applyPlaceDraftPatch, blurredLinkPatch, chosenCoord, clearedLinkPatch, coordNoteKey, linkRecordOf, livePlaceById, manualCoordPatch, openPlaceDraft, parsePlaceEntryParams, pickedCoordPatch,
-  pastedLinkPatch, placeDraftPin, placeFormControls, placeLinkedHistoryIds, placeLinkView, placeOtherPins, PLACE_RECORD_CHIPS_MAX, resolvePlaceEdit,
+  pastedLinkPatch, placeDraftPin, placeFormControls, placeLinkedHistoryIds, placeLinkView, placeOtherPins, resolvePlaceEdit, buildPlaceRecordsView,
   type PlaceDraft,
 } from '@/lib/proplus/places-screen-core';
 import { placeEventsSection } from '@/lib/proplus/schedule-nav-core';
@@ -177,6 +177,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
   // 紐付けの候補：この場所の旅行（新規なら開いた時の旅行）の記録。既存の場所は登録時の旅行のまま。記録の詳細から来た時は、その記録の旅行
   const records = useTripRecords(tripId !== null ? [tripId] : []);
   const linked = placeLinkedHistoryIds(data.links, placeId);
+  const shownRecords = buildPlaceRecordsView({ access, records, linked });
   const linkRecord = linkRecordOf(records, linkHistoryId);
   // 他の旅行の場所を開いた時（id で直接）は、その旅行の名前を出す（終了した〈アーカイブ済み〉旅行でも名前を出す。旅行が消えていて名前を引けない時は名前なしの案内）
   const otherTrip = editOtherTripNotice({
@@ -188,6 +189,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
   // 地図：今の座標（入力の文字列から読めた時だけ）と、同じ旅行のほかの場所（位置の目安）
   const chosen = chosenCoord(draft);
   const otherPins = placeOtherPins(data.places, placeId, tripId);
+  const coordNote = coordNoteKey({ chosen: chosen !== null, pickedOnMap, coordSource: draft.coordSource, editable: controls.fieldsEditable });
   // 地図のリンク：保存済みの値は文字を出さず、種類の名前だけ。入力欄は空から始まる（クリップボードは読まない）
   const storedLink = livePlaceById(data.places, placeId)?.mapUrl;
   const link = placeLinkView(draft, storedLink);
@@ -296,9 +298,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
         draftPin={placeDraftPin(chosen, draft.name, t('proplus.map.draft.pin'))}
         onLongPress={controls.fieldsEditable ? pickOnMap : undefined}
       />
-      <ThemedText style={pp.muted}>
-        {t(coordNoteKey({ chosen: chosen !== null, pickedOnMap, coordSource: draft.coordSource, editable: controls.fieldsEditable }))}
-      </ThemedText>
+      {coordNote !== null && <ThemedText style={pp.muted}>{t(coordNote)}</ThemedText>}
       {controls.showLocationTools && <SecondaryButton title={t('proplus.place.fillHere')} onPress={fillHere} />}
       {/* 緯度・経度の手入力は任意（通常は地図の長押しか現在地）。開いた時だけ出す */}
       {controls.showLocationTools && (
@@ -331,12 +331,15 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
       {controls.showRecords && (
         <>
           <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.place.records.heading')}</ThemedText>
-          <ThemedText style={pp.muted}>{t('proplus.place.records.help')}</ThemedText>
+          {controls.toggleLinkEnabled && <ThemedText style={pp.muted}>{t('proplus.place.records.help')}</ThemedText>}
           {records.length === 0 ? (
             <ThemedText style={pp.muted}>{t('proplus.place.records.empty')}</ThemedText>
+          ) : shownRecords.length === 0 ? (
+            // 紐付きが在るのに出せないのは、読む上限（新しい順に 500 件）の外など。「無い」とは言わない
+            linked.size > 0 ? null : <ThemedText style={pp.muted}>{t('proplus.map.card.noRecords')}</ThemedText>
           ) : (
             <View style={pp.chips}>
-              {records.slice(0, PLACE_RECORD_CHIPS_MAX).map((h) => (
+              {shownRecords.map((h) => (
                 <Chip
                   key={h.id}
                   label={t('proplus.place.record.label', {
@@ -346,6 +349,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
                   })}
                   selected={linked.has(h.id)}
                   onPress={() => toggleLink(h.id)}
+                  disabled={!controls.toggleLinkEnabled}
                 />
               ))}
             </View>
