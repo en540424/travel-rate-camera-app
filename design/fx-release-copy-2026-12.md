@@ -16,7 +16,7 @@
 |---|---|---|
 | `rate` | `help.faq.rate.a` を置き換え | `FX_RELAY_URL` |
 | `net` | `help.faq.network.a` の「翻訳の言語データ」の行の次に 1 行足す | `FX_RELAY_URL` |
-| `plansFx` | `help.faq.plans.a` の末尾に足す | `FX_RELAY_URL` |
+| `plansFx` | `help.faq.plans.a` の末尾に足す。`plansPlus` が先に入っている時は、その前に入れる | `FX_RELAY_URL` |
 | `plansBoth` | さらに末尾に足す（既存の `fx.settings.periodicProPlusOnly` と同じ文） | `FX_RELAY_URL` と `SHOW_PRO_PLUS` の両方 |
 | `plansPlusQ` | `help.faq.plans.q` を置き換え | `SHOW_PRO_PLUS` |
 | `plansPlus` | `help.faq.plans.a` の末尾に足す | `SHOW_PRO_PLUS` |
