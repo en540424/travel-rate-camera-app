@@ -520,6 +520,8 @@ export function resolveTripRate(
 | `rate-setup.tsx` | 入力（初期値 `:33`）→ H='JPY' なら `saveRate`（`:51`）→ `editTrip({ manual_rate })`（`:52`） | 自動の値・レート日付・取得日時・出典・状態を出し、「再取得」と「手動に切り替える」。「手動に切り替える」→ 入力欄（初期値は今の自動の値を**提案**として表示用に丸めた値）→ 確定で `switchTripToManual(value)`（H='JPY' なら手動の時と同じく `saveRate` も。利用者の入力なので INV-08 に当たらない）。`editTrip({ manual_rate })` は呼ばない |
 | 手動→自動 | 「自動にする」→ 確認（「前に入力したレート（◯◯）は使わなくなります」）→ `switchTripToAuto` | — |
 
+入口が出せない時（無料版・出所なし）は、自動の旅行でも `trip-edit.tsx`・`rate-setup.tsx` にレートの欄を出す（608 行の「手入力は無料の機能」のため・2026-12-24）。
+
 **自動の値の表示（指摘8）**：基準通貨が円の時、`formatShortRate`（`format.ts:108`）と `formatManualRate`（`format.ts:118`）は数を丸めずに出す（`` `¥${rate}` ``・`` `1 ${local} = ¥${rate}` ``）。手入力の値は短いのでこれで良いが、自動の値（クロスレート）は `¥152.37894736842105` になる。決め：
 
 - 2つの関数に省略できる引数 `source: 'manual' | 'auto'`（既定 `'manual'`）を足し、`'auto'` かつ H='JPY' の時だけ数を `formatRateNumber`（`money-core.ts:163-174`：100以上は小数2桁・1未満は有効数字4桁）に通す（例：`1 USD = ¥152.38`・`¥0.1095`）。**既定値の時の出力は今と1文字も変わらない**（INV-07。§2-8 の格子比較に `source` 省略を入れる）

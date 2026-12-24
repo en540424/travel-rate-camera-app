@@ -233,7 +233,8 @@ function noticeDays(view: Pick<FxProvenanceView, 'daysAgo' | 'date'>, now: Date)
  */
 export function describeProvenanceLines(
   resolved: Pick<ResolvedTripRate, 'mode' | 'provenance' | 'staleness' | 'manualEnteredWhileAuto' | 'rate'>,
-  ctx: { now: Date; staleConfirmed: boolean },
+  /** `canFetch: false`＝取得の入口が出せない（無料など）。使えない値の文は、手で入れる事だけを言う */
+  ctx: { now: Date; staleConfirmed: boolean; canFetch?: boolean },
 ): FxProvenanceLines {
   const view = describeProvenance(resolved, ctx);
   if (view.kind !== 'auto') return { view, lines: [], showStaleUse: false, showSwitchToManual: false };
@@ -244,7 +245,8 @@ export function describeProvenanceLines(
   if (view.noticeKey !== null) {
     // 日数は取得日時とレート日付の**古い方**（取得は1時間前でも、レート日付が6日前なら「6日前」。「0日前」と出さない：W-10b2・小-8）
     const count = noticeDays(view, ctx.now);
-    lines.push(count !== null ? fxText(view.noticeKey, { count }) : fxText(view.noticeKey));
+    const key = view.noticeKey === FX_KEYS.noticeUnavailable && ctx.canFetch === false ? FX_KEYS.noticeUnavailableManual : view.noticeKey;
+    lines.push(count !== null ? fxText(key, { count }) : fxText(key));
   }
   if (view.referenceNoticeKey !== null) lines.push(fxText(view.referenceNoticeKey));
   lines.push(fxText(FX_KEYS.noticeUsage));
@@ -425,6 +427,7 @@ export const FX_TRIP_SCREEN_KEYS: readonly string[] = [
   FX_KEYS.noticeStale,
   FX_KEYS.noticeNeedsConfirmation,
   FX_KEYS.noticeUnavailable,
+  FX_KEYS.noticeUnavailableManual,
   FX_KEYS.noticeFutureFetched,
   FX_KEYS.staleUse,
   FX_KEYS.confirmSurge,
@@ -458,6 +461,7 @@ export const FX_TRIP_SCREEN_KEYS: readonly string[] = [
   FX_KEYS.editNotFound,
   FX_KEYS.editRateLocked,
   FX_KEYS.editNotApplied,
+  FX_KEYS.editRateNotApplied,
   FX_KEYS.editInvalidAutoRate,
   FX_KEYS.editBrokenValue,
   FX_KEYS.createConfirmFirst,

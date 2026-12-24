@@ -417,7 +417,7 @@ export function useFxTripScreen(input: {
       trip !== null && editPlan.auto ? describeEditSummary({ local, home: normalizeHomeCurrency(trip.target_currency), mixed: editPlan.mixed }) : null,
     changeLocal,
     switchToManual,
-    describeProvenance: (resolved) => ((enabled || autoRow) && resolved !== null ? describeProvenanceLines(resolved, { now: new Date(), staleConfirmed }) : null),
+    describeProvenance: (resolved) => ((enabled || autoRow) && resolved !== null ? describeProvenanceLines(resolved, { now: new Date(), staleConfirmed, canFetch: enabled }) : null),
     confirmStale: (fetchedAt) => {
       if (!(enabled || autoRow) || trip === null || fetchedAt === null) return;
       useFxStore.getState().confirmStale(trip.id, fetchedAt);

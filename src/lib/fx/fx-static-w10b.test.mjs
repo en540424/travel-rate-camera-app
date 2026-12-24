@@ -98,8 +98,8 @@ test('5 辞書：FX_TRIP_SCREEN_KEYS（旅行の画面）と FX_SETTINGS_SCREEN_
   const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
   const { APP_LANGUAGES } = await import('../../i18n/i18n-core.ts');
   equal(new Set(FX_TRIP_SCREEN_KEYS).size, FX_TRIP_SCREEN_KEYS.length, '重複なし');
-  // 54（W-10b）＋7（W-10b2：自動の旅行の「再取得」5・L の変更の注 2）＋4（W-10c：再取得の間隔の時刻なしの文・反映できなかった本文・取り直せなかった古い値の1行・同意の画面への入口）
-  equal(FX_TRIP_SCREEN_KEYS.length, 65);
+  // 54（W-10b）＋7（W-10b2：自動の旅行の「再取得」5・L の変更の注 2）＋4（W-10c：再取得の間隔の時刻なしの文・反映できなかった本文・取り直せなかった古い値の1行・同意の画面への入口）＋2（PX-05 の検品の小：入口が出せない時の古い値の文・旅行の内容は書けてレートだけ書けなかった文）
+  equal(FX_TRIP_SCREEN_KEYS.length, 67);
   // W-10c：同意の画面・為替の設定の画面の文（同意 11・使い方の限り 1・設定 17・プランの文 1・定期更新を明示的に選ばせる文 3）
   equal(new Set(FX_SETTINGS_SCREEN_KEYS).size, FX_SETTINGS_SCREEN_KEYS.length, '重複なし');
   equal(FX_SETTINGS_SCREEN_KEYS.length, 35);
