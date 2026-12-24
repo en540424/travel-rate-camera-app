@@ -158,6 +158,7 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
     pp: {},
     AccessNotice: ({ blocked }) => h('access', null, `(blocked:${blocked})`),
     Notice: host('notice'),
+    ProPlusError: ({ children }) => h('text', null, ...[children].flat()), ProPlusAnnounce: () => null,
     LinkRow: ({ title, sub, onPress }) => { press(title, onPress); return h('row', null, `${title}|${sub}`); },
     Row: ({ title, onPress }) => { press(title, onPress); return h('row', null, title); },
     Chip: ({ label, accessibilityLabel, selected, onPress }) => { press(accessibilityLabel ?? label, onPress); return h('chip', null, selected ? `[*${label}]` : `[${label}]`); },

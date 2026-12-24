@@ -392,6 +392,7 @@ async function screen(w, o = {}) {
     return h(type, null, typeof props.children === 'function' ? null : props.children);
   };
   const names = (...n) => Object.fromEntries(n.map((x) => [x, cap(x)]));
+  const errorLine = cap('ThemedText');
   const alerts = [];
   const saves = [];
   const nav = { backs: 0 };
@@ -437,7 +438,7 @@ async function screen(w, o = {}) {
     '@/components/proplus/itinerary-review': names('ItineraryReview'),
     '@/components/proplus/map-link-paste-button': names('MapLinkPasteButton'),
     '@/components/proplus/no-trip-guide': names('NoTripGuide'),
-    '@/components/proplus/proplus-ui': { ...names('AccessNotice', 'Chip', 'Notice'), pp: {}, joinSubParts: (p) => p.filter(Boolean).join('・') },
+    '@/components/proplus/proplus-ui': { ProPlusError: o.ProPlusError ?? (({ children }) => [children].flat().map((line) => h(errorLine, { key: line, style: 'error' }, line))), ...names('AccessNotice', 'Chip', 'Notice'), pp: {}, joinSubParts: (p) => p.filter(Boolean).join('・') },
     '@/components/themed-text': names('ThemedText'),
     '@/components/ui/FormInput': names('FormInput'),
     '@/components/ui/KeyboardDoneBar': names('KeyboardDoneBar'),
@@ -519,6 +520,32 @@ test('画面：保存が失敗したら残る。もう一度押して成功し�
   s.ctl.result = { ok: true };
   await s.save();
   assert.deepEqual([w.names(), s.nav.backs], [[], 1]);
+});
+
+test('画面（受け箱の確認）：保存の失敗は、本物の部品で 1 回読む。開いただけでは読まず、もう一度の失敗はまた読む', async (tc) => {
+  const said = [];
+  const announce = load('hooks/use-announce.ts', { 'react-native': { AccessibilityInfo: { announceForAccessibility: (x) => said.push(x) }, Platform: { OS: 'ios' } } });
+  const ui = load('components/proplus/proplus-ui.tsx', {
+    'expo-router': { router: {}, useIsFocused: () => true },
+    'react-native': { Pressable: host('pressable'), View: host('view'), StyleSheet: { create: (x) => x } },
+    '@/components/themed-text': { ThemedText: host('text') },
+    '@/hooks/use-announce': announce,
+    '@/i18n': { useT: () => t },
+    '@/theme/tokens': { color: {}, radius: {}, spacing: {} },
+  });
+  const w = filled(tc, [[name(1), G]]);
+  const s = await screen(w, { ProPlusError: ui.ProPlusError });
+  await s.type('店');
+  assert.deepEqual(said, []);
+  s.ctl.result = { ok: false, errors: ['保存できません'] };
+  await s.save();
+  await s.type('店 2');
+  assert.deepEqual(said, ['保存できません']);
+  // 保存を待っている間に前の失敗が消え、また失敗する（ファイルへの保存は待ちが入る）
+  s.ctl.hold = true;
+  await s.save();
+  await s.act(() => s.saves.at(-1).finish({ ok: false, errors: ['保存できません'] }));
+  assert.deepEqual(said, ['保存できません', '保存できません']);
 });
 
 test('画面：保存の途中は 2 回押しても 1 回。途中で画面を閉じても、成功した後に消す。失敗なら残る', async (tc) => {

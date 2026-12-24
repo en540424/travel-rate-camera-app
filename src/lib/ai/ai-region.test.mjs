@@ -180,7 +180,7 @@ test('辞書：地域の4つのキーが13言語にあり、ja は「使えま�
   const plans = src('../../app/proplus/plans.tsx');
   assert.match(plans, /<ThemedText style=\{styles\.note\}>\{featuresNote\}<\/ThemedText>\}\s*\{regionNote != null && <ThemedText style=\{styles\.note\}>\{regionNote\}<\/ThemedText>\}/);
   // 旅程の読み取りか相談を出す Build だけ、AI の機能全体の文。どちらも出さない時（公開用）は今のまま
-  assert.match(plans, /const showsAiBeyondTranslation = SHOW_ITINERARY_IMPORT \|\| SHOW_AI_ASSISTANT \|\| DEV_PRO_PLUS_PREVIEW \|\| PRO_PLUS_QA;/);
+  assert.match(plans, /const showsAiBeyondTranslation = DEV_PRO_PLUS_PREVIEW \|\| PRO_PLUS_QA \|\| \(hasAi && \(SHOW_ITINERARY_IMPORT \|\| SHOW_AI_ASSISTANT\)\);/);
   assert.match(plans, /const regionNote = showsAiBeyondTranslation \? t\('proplusPlans\.features\.regionNoteAll'\) : hasAi \? t\('proplusPlans\.features\.regionNote'\) : null;/);
   // 既存の注記は、AI を出さない時・使えない行が無い時に替わる（T09）。使えない行がある時は今の文
   assert.match(plans, /const featuresNote = hasPreparing \? t\('proplusPlans\.features\.note'\) : hasAi \? t\('proplusPlans\.features\.quotaNote'\) : null;/);

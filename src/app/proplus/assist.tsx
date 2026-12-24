@@ -17,7 +17,7 @@ import {
   AssistAskBox, AssistConsentBox, AssistDraftList, AssistLines, AssistOfferBox, AssistPreviewList, AssistSaveConfirm, AssistSavedBox, AssistSendBox,
 } from '@/components/proplus/assist-parts';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
-import { AccessNotice, joinSubParts, Notice, pp, Row } from '@/components/proplus/proplus-ui';
+import { AccessNotice, joinSubParts, Notice, pp, ProPlusAnnounce, Row } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
 import { GhostButton } from '@/components/ui/GhostButton';
@@ -139,7 +139,8 @@ function AssistBody({ tripId, banner, onRetry, entry, onEntry }: BodyProps) {
   const [typed, setTyped] = useState('');
   const [destination, setDestination] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
-  const [consentFailed, setConsentFailed] = useState(false);
+  // 同意の保存に失敗した回数（0 は失敗なし。同じ文の 2 回目からも読み上げるため）
+  const [consentFailures, setConsentFailures] = useState(0);
 
   const hub = useTripHub(tripId, { categories: asked !== null && matchRule(asked.text, language)?.rule === 'record_totals' });
   const history = useHistoryMemoSearch(asked?.text ?? '', asked !== null && [...asked.text].length <= 500, asked?.n);
@@ -337,9 +338,9 @@ function AssistBody({ tripId, banner, onRetry, entry, onEntry }: BodyProps) {
   );
   const again = <GhostButton title={t('proplus.assist.another')} tone="primary" onPress={another} disabled={busy} />;
   // 保存の結果が不明の間は、知らせは画面の上の 1 つだけ
-  const saveErrors = saveUnknown ? null : flow.errors.map((e) => (
-    <Notice key={e} tone="danger">{assistant.undoing && e === t('proplus.error.saveFailed') ? t('proplus.assist.undo.failed') : e}</Notice>
-  ));
+  // 読むのは下の 1 か所（何件でも 1 回。置き場が替わっても読み直さない）
+  const saveLines = saveUnknown ? [] : flow.errors.map((e) => (assistant.undoing && e === t('proplus.error.saveFailed') ? t('proplus.assist.undo.failed') : e));
+  const saveErrors = saveLines.map((line, n) => <Notice key={`${n}:${line}`} tone="danger" quiet>{line}</Notice>);
   // 書いている間・結果が不明の間は、入ったとも戻ったとも言わない
   const unsettled = saveUnknown || busy;
 
@@ -377,9 +378,10 @@ function AssistBody({ tripId, banner, onRetry, entry, onEntry }: BodyProps) {
     if (assistant.consentOpen) {
       return (
         <AssistConsentBox
-          failed={consentFailed}
-          onAgree={() => { void assistant.agree().then((ok) => setConsentFailed(!ok)); }}
-          onDecline={() => { setConsentFailed(false); assistant.closeConsent(); }}
+          failed={consentFailures > 0}
+          attempt={consentFailures}
+          onAgree={() => { void assistant.agree().then((ok) => setConsentFailures((n) => (ok ? 0 : n + 1))); }}
+          onDecline={() => { setConsentFailures(0); assistant.closeConsent(); }}
         />
       );
     }
@@ -522,7 +524,7 @@ function AssistBody({ tripId, banner, onRetry, entry, onEntry }: BodyProps) {
         return (
           <>
             <View accessibilityLiveRegion="polite">
-              <Notice tone="danger">{failure.text}</Notice>
+              <Notice tone="danger" quiet>{failure.text}</Notice>
               <Announce message={failure.text} />
             </View>
             {failure.charge !== null && <ThemedText style={pp.muted}>{failure.charge}</ThemedText>}
@@ -569,6 +571,7 @@ function AssistBody({ tripId, banner, onRetry, entry, onEntry }: BodyProps) {
         {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
         {/* 置き場は段で替わるので、読むのはここの 1 か所（置き場ごとに読むと、同じ文を読み直す） */}
         <Announce message={noticeLine} />
+        <ProPlusAnnounce lines={saveLines} token={flow.errors} />
         {!askShown && noticeBox}
         {body()}
       </ScrollView>

@@ -8,7 +8,7 @@ import { createRequire, register } from 'node:module';
 import { test } from 'node:test';
 
 import { allowListViolations, readSource as readRepo, stripComments } from './proplus-static-sources.mjs';
-import { findAll, loadExports, mountScreen, readSource, textOf } from './schedule-screen-harness.mjs';
+import { findAll, loadExports, mountScreen, readSource, textOf, ProPlusErrorStub } from './schedule-screen-harness.mjs';
 import { clock, seeded } from './proplus-v2-fixtures.mjs';
 
 register('./ts-resolve-hook.mjs', import.meta.url);
@@ -552,7 +552,7 @@ function screen(o = {}) {
     '@/hooks/use-discard-guard': guard.module,
     'react-native': { ...names('ScrollView', 'View', 'Switch'), Alert: { alert: (...a) => alerts.push(a) } },
     '@/components/proplus/map-link-paste-button': names('MapLinkPasteButton'),
-    '@/components/proplus/proplus-ui': { ...names('AccessNotice', 'Chip', 'Notice'), pp: { h2: 'h2', muted: 'muted', error: 'error' }, joinSubParts: (p) => p.filter(Boolean).join('・') },
+    '@/components/proplus/proplus-ui': { ProPlusError: ProPlusErrorStub, ...names('AccessNotice', 'Chip', 'Notice'), pp: { h2: 'h2', muted: 'muted', error: 'error' }, joinSubParts: (p) => p.filter(Boolean).join('・') },
     '@/components/ui/FormInput': names('FormInput'),
     '@/components/ui/KeyboardDoneBar': names('KeyboardDoneBar'),
     '@/hooks/use-proplus': { useProPlusAccess: () => state.access, useProPlusData: () => ({ data: state.data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: state.saveUnknown === true }) },

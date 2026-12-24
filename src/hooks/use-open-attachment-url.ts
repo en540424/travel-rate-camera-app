@@ -12,12 +12,16 @@ import { openHttpsUrl, openOutcomeMessage } from '@/lib/proplus/attachments-scre
 export function useOpenAttachmentUrl() {
   const t = useT();
   const [error, setError] = useState<string | null>(null);
+  // 失敗の回数（同じ文の 2 回目からも読み上げるため）
+  const [failures, setFailures] = useState(0);
 
   const open = useCallback((url: string): void => {
     void openHttpsUrl({ canOpen: (u) => Linking.canOpenURL(u), open: (u) => Linking.openURL(u) }, url).then((outcome) => {
-      setError(openOutcomeMessage(outcome, t));
+      const message = openOutcomeMessage(outcome, t);
+      setError(message);
+      if (message !== null) setFailures((n) => n + 1);
     });
   }, [t]);
 
-  return { error, open };
+  return { error, failures, open };
 }

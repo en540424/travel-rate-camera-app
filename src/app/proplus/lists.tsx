@@ -21,7 +21,7 @@ import { ScrollView, View } from 'react-native';
 
 import { AssistEntry } from '@/components/proplus/assist-entry';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
-import { AccessNotice, Chip, joinSubParts, Notice, pp, Row } from '@/components/proplus/proplus-ui';
+import { AccessNotice, Chip, joinSubParts, Notice, pp, ProPlusError, Row } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
@@ -201,7 +201,7 @@ export default function ListsScreen() {
       {screen.list === 'packing' && (
         <AssistEntry consultTripId={screen.tripId} use="packing_missing" tripDates={span.range} />
       )}
-      {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
+      <ProPlusError quiet={screen.notice !== null} token={flow.errors}>{flow.errors}</ProPlusError>
       {view.empty !== null ? (
         <EmptyState
           title={t('proplus.lists.empty.title')}

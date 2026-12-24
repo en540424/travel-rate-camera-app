@@ -49,8 +49,15 @@ export function h(type, props, ...children) {
   const flat = [];
   const push = (c) => { if (Array.isArray(c)) c.forEach(push); else if (c !== null && c !== undefined && c !== false && c !== true) flat.push(c); };
   children.forEach(push);
+  if (type?.expands) return type({ ...props, children: flat });
   return { type, props: props ?? {}, children: flat };
 }
+
+/** 画面の代役の `ProPlusError`：本物と同じく、行ごとの `ThemedText`（誤りの色）にする。読み上げは本物の部品の試験（`proplus-error-announce-render`）が見る */
+export const ProPlusErrorStub = Object.assign(
+  ({ children }) => h('Fragment', null, [children].flat().map((line) => h('ThemedText', { style: 'error' }, line))),
+  { expands: true },
+);
 
 /** 木の中の、型名が `type` の要素を全部（深さ優先・出てくる順） */
 export function findAll(node, type) {
