@@ -127,6 +127,82 @@ index 453fc5f..50dbeb6 100644
 - * 旅行ごとの CSV の書き出しの一覧（H-X55・設計書 §15-2）：全データの削除の 1 回目の確認から開く。Pro 以上・Web 以外。
 + * 旅行ごとの CSV の書き出しの一覧（H-X55・設計書 §15-2）：データ管理の CSV の行と、全データの削除の 1 回目の確認から開く。Pro 以上・Web 以外。
   * 決めは `lib/trip-csv-export-screen-core.ts`。ここは口を結んで描くだけ（読み取りと書き出しだけ。何も消さない）。
+diff --git a/src/components/data-management-csv-render.test.mjs b/src/components/data-management-csv-render.test.mjs
+new file mode 100644
+index 0000000..420a4a4
+--- /dev/null
++++ b/src/components/data-management-csv-render.test.mjs
+@@ -0,0 +1,70 @@
++/**
++ * データ管理の CSV の行：旅行ごとの一覧（`/trip-csv-export`。終了した旅行も・全件）を開く。無料版は Pro の画面へ。
++ * 本物の `data-management.tsx` を描く。一覧の画面の中身（全件・終了した旅行・0件）は `trip-csv-export-render.test.mjs`。
++ */
++import { deepEqual, equal } from 'node:assert/strict';
++import { test } from 'node:test';
++
++import { h, host, load, React, render } from '../../tools/test-helpers/mini-render.mjs';
++
++async function screen({ isPro = true, activeTrip = { id: 1, name: 'a' }, records = 1 } = {}) {
++  const log = { rows: {}, pushed: [], alerts: 0, shared: 0 };
++  const Screen = load('app/data-management.tsx', {
++    'expo-router': { router: { push: (href) => log.pushed.push(href), back() {} }, useFocusEffect: () => {} },
++    'react-native': {
++      Alert: { alert: () => (log.alerts += 1) },
++      Platform: { OS: 'ios' }, ScrollView: host('scroll'), View: host('view'), Pressable: host('pressable'), StyleSheet: { create: (o) => o },
++    },
++    '@/components/domain/AllDataDeleteSheet': { AllDataDelete: () => null },
++    '@/components/themed-text': { ThemedText: host('text') },
++    '@/components/ui': {
++      SettingRow: (props) => ((log.rows[props.label] = props), null),
++      SettingSection: ({ children }) => h('section', null, children),
++    },
++    '@/config/feature-flags': { SHOW_PRO: true },
++    '@/hooks/data-work-mark': load('hooks/data-work-mark.ts'),
++    '@/hooks/history-save-mark': load('hooks/history-save-mark.ts'),
++    '@/hooks/use-discard-unsaved-photo': { useDiscardUnsavedPhotos: () => async () => {} },
++    '@/hooks/use-history': {
++      useHistory: () => ({
++        history: Array(records).fill({}), totalCount: records, budgetTotals: { candidateCount: records, purchasedCount: 0 },
++        clearAll: async () => ({ imageUris: [] }), reload: () => {},
++      }),
++    },
++    '@/hooks/use-purchases': { useIsPro: () => isPro },
++    '@/hooks/use-trips': { useTrips: () => ({ activeTrip, loadTrips: async () => [] }) },
++    '@/i18n': { useT: () => (key) => key },
++    '@/i18n/region-format': { REGION_FORMAT: { separators: { decimal: '.' } }, REGIONAL_FORMATS: false },
++    '@/lib/csv-export-core': {},
++    '@/lib/csv-format-preference': { createCsvFormatChoice: () => ({ current: () => 'comma' }) },
++    '@/lib/trip-csv-export': { shareHistoryCsv: async () => ((log.shared += 1), { status: 'shared' }) },
++    '@/theme/tokens': { color: {}, radius: {}, shadow: {} },
++    '@/utils/resolve-image-uri': { deleteStoredPhotoFile: async () => {} },
++  }).default;
++  const ui = await render(h(Screen));
++  const press = () => React.act(async () => log.rows['dataManagement.export.button'].onPress());
++  return { log, ui, press };
++}
++
++for (const [label, options] of [
++  ['使用中の旅行が在る', {}],
++  ['使用中の旅行が無い（全部の旅行が終了）', { activeTrip: null, records: 0 }],
++  ['記録が 0 件', { records: 0 }],
++  ['500 件より多い', { records: 501 }],
++]) {
++  test(`Pro・${label}：確認を挟まず旅行ごとの一覧を開く。行に件数は出さない`, async () => {
++    const s = await screen(options);
++    equal(s.log.rows['dataManagement.export.button'].value, undefined);
++    await s.press();
++    deepEqual([s.log.pushed, s.log.alerts, s.log.shared], [['/trip-csv-export'], 0, 0]);
++    await s.ui.unmount();
++  });
++}
++
++test('無料版：行に Pro の札。押すと Pro の画面', async () => {
++  const s = await screen({ isPro: false, activeTrip: null, records: 0 });
++  equal(s.log.rows['dataManagement.export.button'].badge, 'Pro');
++  await s.press();
++  deepEqual([s.log.pushed, s.log.alerts], [['/pro'], 0]);
++  await s.ui.unmount();
++});
 diff --git a/src/components/data-management-delete-all.test.mjs b/src/components/data-management-delete-all.test.mjs
 index 8afd5c9..ad98db9 100644
 --- a/src/components/data-management-delete-all.test.mjs
@@ -164,6 +240,16 @@ index 8afd5c9..ad98db9 100644
 -});
 -
  test('履歴の削除の途中は busy。失敗しても戻る', async () => {
+diff --git a/src/components/trip-csv-export-render.test.mjs b/src/components/trip-csv-export-render.test.mjs
+index 8ea2d4b..7a4c09d 100644
+--- a/src/components/trip-csv-export-render.test.mjs
++++ b/src/components/trip-csv-export-render.test.mjs
+@@ -175,3 +175,4 @@ test('書き出しの間は DATA_WORK_MARK・回る印・ほかの行を押せ
+   await flush();
+-  deepEqual([left.marks.DATA_WORK_MARK.current, left.log.alerts], [0, []]);
++  // 画面を離れた後の失敗も知らせる
++  deepEqual([left.marks.DATA_WORK_MARK.current, left.log.alerts], [0, [['dataManagement.alert.exportFailed.title', 'dataManagement.alert.exportFailed.body']]]);
+ });
 diff --git a/src/i18n/dict/de.ts b/src/i18n/dict/de.ts
 index ec5fefa..272f643 100644
 --- a/src/i18n/dict/de.ts
@@ -365,6 +451,16 @@ index 111b026..c34988d 100644
 +  ok(exporter.includes('const format = await choice.formatForExport();'), '書き出しの形式：端末の選びの読みの終わりを待つ');
 +  ok(exporter.includes('return shareHistoryCsv(history, name, t, format);'), '上の形式を組み立てへ渡す');
    ok(/^\s+format,$/m.test(read('lib', 'trip-csv-export.ts')), 'buildHistoryCsv の format は渡された値');
+diff --git a/src/lib/trip-csv-export-screen-core.ts b/src/lib/trip-csv-export-screen-core.ts
+index de4c4dc..cd5fd56 100644
+--- a/src/lib/trip-csv-export-screen-core.ts
++++ b/src/lib/trip-csv-export-screen-core.ts
+@@ -110,3 +110,4 @@ export function createTripCsvScreen() {
+       }
+-      if (!alive || status === 'shared') return;
++      // 書き出しの途中で画面を離れても、失敗は知らせる（知らせは画面に結び付かない）
++      if (status === 'shared') return;
+       const kind = status === 'unavailable' ? 'unavailable' : 'exportFailed';
 diff --git a/src/lib/trip-csv-export.test.mjs b/src/lib/trip-csv-export.test.mjs
 index 4979d82..87988c0 100644
 --- a/src/lib/trip-csv-export.test.mjs
@@ -388,78 +484,3 @@ index e43624b..e695089 100644
 - * データ管理の画面と、旅行の削除の前の書き出し、全データの削除の前の旅行ごとの一覧（H-X55）が同じ道を通る。ここは画面を出さない（Alert は呼び手）。Pro の判定も呼び手がする。
 + * 旅行の削除の前の書き出しと、旅行ごとの一覧（H-X55。データ管理の CSV の行と全データの削除の前）が同じ道を通る。ここは画面を出さない（Alert は呼び手）。Pro の判定も呼び手がする。
   * CSV の文字列の決めは `csv-export-core.ts`、ファイルと共有は `csv-export-service.ts`。
-diff --git a/src/components/data-management-csv-render.test.mjs b/src/components/data-management-csv-render.test.mjs
-new file mode 100644
-index 0000000..a56aed5
---- /dev/null
-+++ b/src/components/data-management-csv-render.test.mjs
-@@ -0,0 +1,69 @@
-+/**
-+ * データ管理の CSV の行：旅行ごとの一覧（`/trip-csv-export`。終了した旅行も・全件）を開く。無料版は Pro の画面へ。
-+ * 本物の `data-management.tsx` を描く。一覧の画面の中身（全件・終了した旅行・0件）は `trip-csv-export-render.test.mjs`。
-+ */
-+import { deepEqual, equal } from 'node:assert/strict';
-+import { test } from 'node:test';
-+
-+import { h, host, load, React, render } from '../../tools/test-helpers/mini-render.mjs';
-+
-+async function screen({ isPro = true, activeTrip = { id: 1, name: 'a' }, records = 1 } = {}) {
-+  const log = { rows: {}, pushed: [], alerts: 0, shared: 0 };
-+  const Screen = load('app/data-management.tsx', {
-+    'expo-router': { router: { push: (href) => log.pushed.push(href), back() {} }, useFocusEffect: () => {} },
-+    'react-native': {
-+      Alert: { alert: () => (log.alerts += 1) },
-+      Platform: { OS: 'ios' }, ScrollView: host('scroll'), View: host('view'), Pressable: host('pressable'), StyleSheet: { create: (o) => o },
-+    },
-+    '@/components/domain/AllDataDeleteSheet': { AllDataDelete: () => null },
-+    '@/components/themed-text': { ThemedText: host('text') },
-+    '@/components/ui': {
-+      SettingRow: (props) => ((log.rows[props.label] = props), null),
-+      SettingSection: ({ children }) => h('section', null, children),
-+    },
-+    '@/config/feature-flags': { SHOW_PRO: true },
-+    '@/hooks/data-work-mark': load('hooks/data-work-mark.ts'),
-+    '@/hooks/history-save-mark': load('hooks/history-save-mark.ts'),
-+    '@/hooks/use-history': {
-+      useHistory: () => ({
-+        history: Array(records).fill({}), totalCount: records, budgetTotals: { candidateCount: records, purchasedCount: 0 },
-+        clearAll: async () => ({ imageUris: [] }), reload: () => {},
-+      }),
-+    },
-+    '@/hooks/use-purchases': { useIsPro: () => isPro },
-+    '@/hooks/use-trips': { useTrips: () => ({ activeTrip, loadTrips: async () => [] }) },
-+    '@/i18n': { useT: () => (key) => key },
-+    '@/i18n/region-format': { REGION_FORMAT: { separators: { decimal: '.' } }, REGIONAL_FORMATS: false },
-+    '@/lib/csv-export-core': {},
-+    '@/lib/csv-format-preference': { createCsvFormatChoice: () => ({ current: () => 'comma' }) },
-+    '@/lib/trip-csv-export': { shareHistoryCsv: async () => ((log.shared += 1), { status: 'shared' }) },
-+    '@/theme/tokens': { color: {}, radius: {}, shadow: {} },
-+    '@/utils/resolve-image-uri': { deleteStoredPhotoFile: async () => {} },
-+  }).default;
-+  const ui = await render(h(Screen));
-+  const press = () => React.act(async () => log.rows['dataManagement.export.button'].onPress());
-+  return { log, ui, press };
-+}
-+
-+for (const [label, options] of [
-+  ['使用中の旅行が在る', {}],
-+  ['使用中の旅行が無い（全部の旅行が終了）', { activeTrip: null, records: 0 }],
-+  ['記録が 0 件', { records: 0 }],
-+  ['500 件より多い', { records: 501 }],
-+]) {
-+  test(`Pro・${label}：確認を挟まず旅行ごとの一覧を開く。行に件数は出さない`, async () => {
-+    const s = await screen(options);
-+    equal(s.log.rows['dataManagement.export.button'].value, undefined);
-+    await s.press();
-+    deepEqual([s.log.pushed, s.log.alerts, s.log.shared], [['/trip-csv-export'], 0, 0]);
-+    await s.ui.unmount();
-+  });
-+}
-+
-+test('無料版：行に Pro の札。押すと Pro の画面', async () => {
-+  const s = await screen({ isPro: false, activeTrip: null, records: 0 });
-+  equal(s.log.rows['dataManagement.export.button'].badge, 'Pro');
-+  await s.press();
-+  deepEqual([s.log.pushed, s.log.alerts], [['/pro'], 0]);
-+  await s.ui.unmount();
-+});
