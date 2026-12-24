@@ -1,9 +1,8 @@
 /** 追加通貨の値札（GX-19・設計 §2-C の最後）：画面の全行から 1 回だけ決める単位の見出し */
 
 /**
- * 千の単位の断り書き。`screen` の行は見出しの形で、画面のどこに在っても全部の額にかかる（IDR・VND）。
- * ほかは同じ行の額だけ（`5 x 1.000đ` の単価・`ribuan pelanggan` を画面全体にかけない）。
- * `nghìn đồng` は額の言葉でもあるので、行の頭・`(`・`:`・`ĐVT` の後ろだけ
+ * 千の単位の断り書き。`screen` の行は画面のどこに在っても全部の額にかかる（IDR・VND）。
+ * 前の方は見出しの言い回し、後ろの方は印（設計 §2-D）。最後の行は同じ行の額だけ
  */
 const NOTES: readonly { re: RegExp; screen?: boolean }[] = [
   { re: /dalam\s+ribu(?:an)?(?![a-z])/i, screen: true },
@@ -16,6 +15,15 @@ const NOTES: readonly { re: RegExp; screen?: boolean }[] = [
   { re: /(?:(?:đơn vị(?:\s+tính)?|đvt|đv)\s*:?|(?:giá|gia)\s*\()\s*(?:nghìn|ngàn|nghin|ngan)/i, screen: true },
   { re: /(?:^|[(:]|(?:giá|gia|harga|prices?|rp\.?|idr|vnd))\s*[x×]\s*(?:rp\.?\s*|idr\s*|vnd\s*)?1[.,]000(?![.,]?\d)/i, screen: true },
   { re: /(?:prices?\s+(?:are\s+)?in|harga\s+(?:dalam\s+)?|dalam)\s+(?:rp\.?\s*|idr\s*|vnd\s*)1[.,]000(?![.,]?\d)|prices?\s+(?:are\s+)?in\s+1[.,]000(?![.,]?\d)/i, screen: true },
+  // ここから下は印で見る（設計 §2-D）
+  // 長い数の一部でない `000`・`'000`（`1.000`・`25 000`・電話番号の `0812-000-123` の一部は印でない）
+  { re: /(?:^|[^\d.,'’\s\-\/]|(?:^|[^\d])[.,'’\s])000(?!\d|[-\/]\d)/, screen: true },
+  // 直前に数の無い千の語（`ngan` はガチョウの料理の名なので声調の無い形は入れない）
+  { re: /(?:^\s*|[^\d\s.,]\s+|[^\d\s.,a-zà-ỹ])(?:ribuan|nghìn|ngàn|nghin|thousands?)(?![a-zà-ỹ])/i, screen: true },
+  // `x1000`・`x 1.000`（`5 x 1.000đ` は単価）
+  { re: /(?:^\s*|[^\d\sa-zà-ỹ]\s*|[a-zà-ỹ.]\s+)[x×]\s*(?:rp\.?\s*|idr\s*|vnd\s*)?1[.,]?000(?![.,]?\d)/i, screen: true },
+  // 括弧か単位の語に続く `1000đ`
+  { re: /(?:\(|(?:^|[^a-zà-ỹ])(?:đơn vị(?:\s+tính)?|đvt|đv|unit|satuan)\s*:?)\s*1[.,]?000\s*(?:đ|vnđ|vnd)(?![a-zà-ỹ])/i, screen: true },
   { re: /ribuan|(?:^|[^\d])['’‘]000s?(?!\d)|\(\s*['’‘]?000s?\s*\)|\(\s*[x×]\s?1[.,]?000(?![.,]?\d)|[x×]\s?1[.,]?000(?![.,]?\d|\s?(?:[a-z]|đ|₫|\$))|in thousands|(?:^|[(:（：])\s*(?:nghìn|ngàn|nghin|ngan)\s+(?:đồng|dong|vnđ|vnd|đ)|(?:đơn vị(?:\s+tính)?|đvt)\s*:?\s*1[.,]?000/i },
 ];
 

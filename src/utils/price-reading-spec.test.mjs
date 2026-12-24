@@ -766,7 +766,8 @@ test('千の単位の断り書きがある行は確かにしない・`đ/c` は�
   paths(['VND'], ['25.000đ/kg', '25.000đ/phần', '25.000 đ/ly', '25.000đ/con'].map((t) => [t, ['25000']]));
   paths(['VND'], [['35 ngàn đồng', ['35000']]]);
   paths(['IDR'], [['3 x Rp 15.000', ['15000']]]);
-  paths(['VND'], [['125.000đ (một trăm hai mươi lăm nghìn đồng)', ['125000']], ['5 x 1.000đ', ['1000']]]);
+  // §2-D：数の無い千の語（額を言葉で書いた行）も断り書きの印なので、この行は確かにしない
+  paths(['VND'], [['125.000đ (một trăm hai mươi lăm nghìn đồng)', []], ['5 x 1.000đ', ['1000']]]);
   paths(['CAD'], [['3 x 1,000 $', ['1000.00']]]);
   paths(['VND'], ['ĐVT: 1.000đ 45.000đ', 'Đơn vị tính: 1.000đ 45.000đ', 'Đơn vị tính: nghìn đồng 45.000đ', 'ĐVT: nghìn đồng 45.000đ', '(x 1.000đ) 25.000đ'].map((t) => [t, []]));
 });
@@ -799,7 +800,7 @@ const { rows: labelRows } = await import('../../scripts/gx19-review/labels-combo
 test('2-C：前向き・後ろ向き・決められない', () => {
   paths(['SGD'], [['USD: $25.00 SGD: $33.00', ['33.00']], ['$25.00 USD $33.00 SGD', ['33.00']]]);
   paths(['CAD'], [['$12 US $16 CAN $14 US $19 CAN', ['16.00', '19.00']], ['Canadian $25.00 American $18.00', ['25.00']], ['25,00 $ CAN 18,00 $ US', ['25.00']]]);
-  paths(['AUD'], [['FIJI $25 AUD $18', ['18.00']], ['US $25 AUD: 38', ['38.00']]]);
+  paths(['AUD'], [['FIJI $25 AUD $18', ['18.00']], ['US $25 AUD: 38', []]]);
   paths(['MXN'], [['Dólares: $20 Pesos: $350', ['350.00']], ['PERÚ $45.90 MÉXICO $250', ['250.00']]]);
   paths(['IDR'], [['USD: 10 IDR: 160.000', ['160000']]]);
   // 決められない（両端にラベル）は、記号の印の額だけ
@@ -843,7 +844,14 @@ test('2-C：単位の見出しは画面の全部の行から求め、3 つの経
       deepEqual(L.extractTranslationPrices(price, currency, (v) => X.extractConfidentPriceCandidates(v, currency, { unitNote: true })), [], `tab ${currency} ${note}`);
     }
   }
-  for (const line of ['Kerupuk (Rp 1.000)', 'Túi (1.000đ)', '5 x 1.000đ', 'Kami melayani ribuan pelanggan', 'Teh 2 x 1.000', '35 nghìn đồng']) equal(U.screenHasUnitNote([line], 'VND'), false, line);
+  for (const line of ['Kerupuk (Rp 1.000)', '5 x 1.000đ', 'Air mineral 1.000', 'Giá: 1.000đ', 'Box 1.000', 'Bún ngan 45.000đ', '25 000đ', 'Teh 2 x 1.000', '35 nghìn đồng']) equal(U.screenHasUnitNote([line], 'VND'), false, line);
+  // §2-D：印で見るので、次の 2 つは普通の値段や宣伝でも断り書きになる
+  for (const line of ['Túi (1.000đ)', 'Kami melayani ribuan pelanggan']) equal(U.screenHasUnitNote([line], 'VND'), true, line);
+  // 画面の全部が下がらない（普通の値段の行だけの画面）
+  for (const [currency, line] of [['IDR', 'Kerupuk (Rp 1.000)'], ['VND', '5 x 1.000đ'], ['IDR', 'Air mineral 1.000'], ['VND', 'Giá: 1.000đ']]) {
+    const price = currency === 'IDR' ? 'Rp 35.000' : '35.000đ';
+    ok(X.extractConfidentPriceCandidates(`${line}\n${price}`, currency).includes(price.replace(/\D/g, '')), line);
+  }
   for (const currency of [...DECIMAL, ...SEVEN]) equal(U.screenHasUnitNote(['Unit: 1,000 VND'], currency), false, currency);
 });
 
@@ -934,10 +942,13 @@ test('§9-1 C：文の終わりのコードと次の文の整数がつながっ�
   confidentOf('AUD', 'AUD 15 per person', ['15.00']);
   // 品の名の後ろのコードは見出しでない
   confidentOf('AUD', 'Surf Lesson AUD 75 per person', ['75.00']);
-  confidentOf('AUD', 'Adult Ticket AUD 45 Child AUD 25', ['45.00', '25.00']);
-  confidentOf('MXN', 'Precio final MXN 300 Incluye desayuno', ['300.00']);
+  // §2-D：後ろに語が続く 45 は確かにしない
+  confidentOf('AUD', 'Adult Ticket AUD 45 Child AUD 25', ['25.00']);
+  // §2-D の代償：後ろに語が続く
+  confidentOf('MXN', 'Precio final MXN 300 Incluye desayuno', []);
   // 外貨の記号の後ろのコードは、後ろの数の物
-  confidentOf('SGD', '45.000đ SGD 3', ['3.00']);
+  // §2-D の代償：コードより前にほかの数がある
+  confidentOf('SGD', '45.000đ SGD 3', []);
   // 単位の見出しの形は IDR・VND だけ。住所の 1000 は見出しでない
   confidentOf('AUD', 'Rice Unit 1000 g $4.50', ['4.50']);
   confidentOf('AUD', 'Rice Unit 1,000 g $4.50', ['4.50']);
@@ -961,3 +972,33 @@ test('試験の穴：確かにしない形', () => {
   }
 });
 
+test('§2-D：英字のコードだけが頼りの整数は、前に数が無く、後ろが値段の終わり方の時だけ確か', () => {
+  // [通貨, 行, 確かにしてはいけない整数]
+  for (const [currency, text, count] of [
+    ['MXN', '$145 MXN 2 huevos', '2.00'], ['AUD', '$2K AUD 5 nights', '5.00'], ['CAD', '$899* CAD 7 nights', '7.00'],
+    ['VND', '6,99 triệu VND 2026', '2026'], ['VND', '2 triệu 500 VND 2026', '2026'], ['CAD', 'Prices in CAD 2 night minimum', '2.00'],
+    ['AUD', 'All prices AUD 15 minute', '15.00'], ['AUD', 'AUD 5 nights', '5.00'], ['AUD', 'AUD 2 kg bag', '2.00'], ['CAD', 'CAD 2-night minimum', '2.00'],
+  ]) {
+    ok(!confident(text, currency).includes(count), text);
+  }
+  confidentOf('AUD', 'Room 5 165 AUD 2 nights', []);
+  // 国の形容詞・`24/7` は値段の終わりでない
+  confidentOf('AUD', 'Prices in AUD 2 Thai massages', []);
+  confidentOf('MXN', 'All prices MXN 2 American pancakes', []);
+  confidentOf('AUD', 'Prices in AUD 24/7 reception', []);
+  // 単位の見出し：単位の語の後ろの通貨の印は省ける・電話番号の 000 は印でない
+  for (const line of ['Giá (1000)', "Harga '000", 'ĐVT: 1.000', 'ĐVT: ngan dong', 'Harga (Rp 1.000)', '(Rp 1.000)', 'Satuan Rp 1.000']) ok(U.screenHasUnitNote([line], 'VND'), line);
+  for (const line of ['No. 000-123', 'Telp 0812-000-123', 'Call 1-500-000', 'Unit 1000, 5 Nguyễn Huệ']) equal(U.screenHasUnitNote([line], 'VND'), false, line);
+  // 別のラベルは値段の終わり・単位の見出しの形は AUD に当てない
+  confidentOf('AUD', 'AUD 45 USD 30', ['45.00']);
+  confidentOf('AUD', 'Thousand Island Burger $14.50', ['14.50']);
+  confidentOf('AUD', 'Prices in AUD 15 each', ['15.00']);
+  for (const text of ['AUD 15', 'AUD 15 + GST', 'AUD 15 - adults', 'AUD 15/night', 'AUD 15 per night', 'AUD 15 pp']) confidentOf('AUD', text, ['15.00']);
+  confidentOf('SGD', 'USD 45 SGD 61', ['61.00']);
+  confidentOf('AUD', 'USD:25 AUD:38', ['38.00']);
+  ok(U.screenHasUnitNote(['(dalam ribu) Rp 1.250'], 'IDR'));
+});
+
+test('§9：HKD のメモの値札の行は残る（門が閉じている）', () => {
+  for (const line of ['HKD 120', '港幣 120']) deepEqual(E.extractMemoLines(`${line}\nDim Sum`, 'HKD'), E.extractMemoLines(`${line}\nDim Sum`), line);
+});
