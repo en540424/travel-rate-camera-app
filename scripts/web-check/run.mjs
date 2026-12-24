@@ -1,0 +1,222 @@
+// 書き出した Web（`dist`）を localhost で配り、画面なしの Chromium で Pro+ の画面を開いて見る。書き出しはしない。使い方は README.md
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+import {
+  BROWSER_LOCALES, NOT_FOUND_KEYS, exitCodeOf, findRawKeys, parseArgs, partOf, problemsOf, routeFiles, screenMismatch, summarize,
+} from './core.mjs';
+import { APP_LANGUAGES, DICTIONARIES, translate } from './load.mjs';
+import { SCREENS, UNSUPPORTED } from './screens.mjs';
+import { buildSeed } from './seed.mjs';
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const TIME_ZONE = 'Asia/Tokyo';
+const SCREEN_TIMEOUT_MS = 8000;
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json',
+  '.wasm': 'application/wasm', '.png': 'image/png', '.ico': 'image/x-icon', '.ttf': 'font/ttf',
+};
+
+function stop(message) {
+  console.error(message);
+  process.exit(2);
+}
+
+const mismatch = screenMismatch(routeFiles(fs.readdirSync(path.join(REPO, 'src/app/proplus'))), SCREENS, UNSUPPORTED);
+if (Object.values(mismatch).some((v) => v.length > 0)) stop(`画面の表が src/app/proplus/ と食い違う: ${JSON.stringify(mismatch)}`);
+
+let args;
+try {
+  args = parseArgs(process.argv.slice(2), { languages: APP_LANGUAGES, screens: SCREENS.map((s) => s.name) });
+} catch (e) {
+  stop(e.message);
+}
+if (!args.dist || !args.out) stop('使い方: node scripts/web-check/run.mjs --dist <書き出した場所> --out <結果を置く場所> [--lang ja,en] [--width 320,393] [--screens notes,lists] [--part 1/3] [--shots] [--limit-ms 55000]');
+const DIST = path.resolve(args.dist);
+const OUT = path.resolve(args.out);
+if (!fs.existsSync(path.join(DIST, 'index.html'))) stop(`書き出しが無い: ${path.join(DIST, 'index.html')}`);
+const fromRepo = path.relative(REPO, OUT);
+if (!fromRepo.startsWith('..') && !path.isAbsolute(fromRepo)) stop('--out は repo の外に置く');
+fs.mkdirSync(path.join(OUT, args.shots ? 'shots' : '.'), { recursive: true });
+
+const isFile = (p) => fs.existsSync(p) && fs.statSync(p).isFile();
+const server = http.createServer((req, res) => {
+  const asked = path.join(DIST, decodeURIComponent((req.url ?? '/').split('?')[0]));
+  if (asked !== DIST && !asked.startsWith(DIST + path.sep)) return void res.writeHead(403).end();
+  const file = [asked, path.join(asked, 'index.html'), `${asked}.html`].find(isFile) ?? path.join(DIST, 'index.html');
+  res.setHeader('content-type', MIME[path.extname(file)] ?? 'application/octet-stream');
+  fs.createReadStream(file).pipe(res);
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const BASE = `http://127.0.0.1:${server.address().port}`;
+
+const build = String(Math.round(fs.statSync(path.join(DIST, 'index.html')).mtimeMs));
+const seed = buildSeed(new Date(new Date().toLocaleString('en-US', { timeZone: TIME_ZONE })));
+const dictKeys = new Set(Object.keys(DICTIONARIES.ja));
+const screens = partOf(args.screens, args.part).map((name) => SCREENS.find((s) => s.name === name));
+const resultFile = path.join(OUT, `result-${Date.now()}-${process.pid}.json`);
+const rows = [];
+const save = () => fs.writeFileSync(resultFile, JSON.stringify({ build, unsupported: UNSUPPORTED, rows }, null, 2));
+
+/** ページの中で見る：読める文・幅を越える部品・省略の指定が無いまま切れている文 */
+function measure() {
+  const viewport = document.documentElement.clientWidth;
+  const hidden = (el) => el.closest('[aria-hidden="true"]') !== null || getComputedStyle(el).visibility === 'hidden';
+  const inSideScroller = (el) => {
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if ((s.overflowX === 'auto' || s.overflowX === 'scroll') && s.overflowY === 'hidden') return true;
+    }
+    return false;
+  };
+  const outside = (el) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && (r.right > viewport + 1 || r.left < -1);
+  };
+  const label = (el) => (el.innerText || el.value || el.getAttribute('aria-label') || el.tagName).replace(/\s+/g, ' ').slice(0, 80);
+  // 文の部品そのものは広がっていても、親の枠（ボタン・カード）を左右に越えていれば切れて見える。横に送る列と、重ねて置く部品（absolute）はそこで終わり
+  const framedBy = (el) => {
+    const r = el.getBoundingClientRect();
+    for (let child = el, p = el.parentElement; p && p !== document.body; child = p, p = p.parentElement) {
+      if (getComputedStyle(child).position === 'absolute') return null;
+      const s = getComputedStyle(p);
+      if ((s.overflowX === 'auto' || s.overflowX === 'scroll') && s.overflowY === 'hidden') return null;
+      const box = p.getBoundingClientRect();
+      if (box.width > 0 && (r.right > box.right + 1 || r.left < box.left - 1)) return box;
+    }
+    return null;
+  };
+  const overflow = [];
+  const clipped = [];
+  const extra = [];
+  for (const el of document.body.querySelectorAll('*')) {
+    if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE' || el.getClientRects().length === 0 || hidden(el)) continue;
+    const isInput = el.tagName === 'INPUT' || el.tagName === 'TEXTAREA';
+    if (isInput) extra.push(el.value, el.getAttribute('placeholder') ?? '');
+    const aria = el.getAttribute('aria-label');
+    if (aria) extra.push(aria);
+    if (outside(el) && !(el.parentElement && outside(el.parentElement)) && !inSideScroller(el)) {
+      const r = el.getBoundingClientRect();
+      overflow.push({ text: label(el), left: Math.round(r.left), right: Math.round(r.right), viewport });
+    }
+    if (isInput || ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim() !== '')) continue;
+    const s = getComputedStyle(el);
+    const omits = s.textOverflow === 'ellipsis' || (s.webkitLineClamp !== '' && s.webkitLineClamp !== 'none');
+    if (s.display !== 'inline' && !omits && el.scrollWidth > el.clientWidth + 1) {
+      clipped.push({ text: label(el), scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, viewport });
+    }
+    const frame = s.display === 'inline' ? null : framedBy(el);
+    if (frame !== null) {
+      clipped.push({ kind: 'outsideParent', text: label(el), width: Math.round(el.getBoundingClientRect().width), parentWidth: Math.round(frame.width), viewport });
+    }
+  }
+  return { text: document.body.innerText, extra: extra.filter(Boolean).join('\n'), overflow: overflow.slice(0, 20), clipped: clipped.slice(0, 20) };
+}
+
+const plain = (s) => s.replace(/\s+/g, ' ').toLowerCase();
+
+async function look(context, lang, width, screen, external) {
+  const t = (key, params) => translate(DICTIONARIES, lang, key, params);
+  const wanted = [
+    ...(screen.titleKey === null ? [] : [t(screen.titleKey)]),
+    ...screen.expect.map((e) => (typeof e === 'string' ? e : t(e.key, e.params))),
+  ];
+  const pathname = screen.file === 'index' ? '/proplus' : `/proplus/${screen.file}`;
+  const query = new URLSearchParams(screen.query).toString();
+  const started = Date.now();
+  const page = await context.newPage();
+  const crashed = [];
+  const consoleErrors = [];
+  const before = external.length;
+  page.on('pageerror', (e) => crashed.push(String(e).slice(0, 300)));
+  page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 200)); });
+  page.on('websocket', (ws) => { if (!ws.url().startsWith(BASE.replace('http', 'ws'))) external.push(ws.url().slice(0, 120)); });
+  let seen = { text: '', extra: '', overflow: [], clipped: [] };
+  let url = '';
+  try {
+    await page.goto(`${BASE}${pathname}${query ? `?${query}` : ''}`, { waitUntil: 'load', timeout: SCREEN_TIMEOUT_MS * 2 });
+    // 最初の描画は必ず日本語なので、その言語の文が出て「読み込み中」が消えるまで待つ。時間切れは下の `missing` に出る
+    await page.waitForFunction(({ need, loading }) => {
+      const all = [document.body.innerText, ...[...document.querySelectorAll('input, textarea')].flatMap((el) => [el.value, el.placeholder])].join(' ').replace(/\s+/g, ' ').toLowerCase();
+      return need.every((n) => all.includes(n)) && !all.includes(loading);
+    }, { need: wanted.map(plain), loading: plain(t('proplus.ui.loading')) }, { timeout: SCREEN_TIMEOUT_MS }).catch(() => undefined);
+    await page.waitForTimeout(300);
+    seen = await page.evaluate(measure);
+    url = page.url();
+    if (args.shots) await page.screenshot({ path: path.join(OUT, 'shots', `${lang}-${width}-${screen.name}.png`) });
+  } catch (e) {
+    crashed.push(`check: ${String(e).slice(0, 300)}`);
+  } finally {
+    await page.close();
+  }
+  const all = plain(`${seen.text}\n${seen.extra}`);
+  if (/must be used within|Uncaught \w*Error/.test(seen.text)) crashed.push(seen.text.slice(0, 300));
+  const missing = wanted.filter((n) => !all.includes(plain(n)));
+  if (all.includes(plain(t('proplus.ui.loading')))) missing.push('(読み込み中のまま)');
+  const at = url ? new URL(url).pathname.replace(/\/$/, '') : '';
+  return {
+    lang, width, screen: screen.name, file: screen.file, at: Date.now(), build, ms: Date.now() - started,
+    crashed,
+    notFound: NOT_FOUND_KEYS.map((k) => t(k)).filter((n) => all.includes(plain(n))),
+    external: external.slice(before),
+    missing,
+    wrongPath: at === pathname ? null : at,
+    rawKeys: findRawKeys(`${seen.text}\n${seen.extra}`, dictKeys),
+    overflow: seen.overflow,
+    clipped: seen.clipped,
+    console: consoleErrors.slice(0, 10),
+  };
+}
+
+const require = createRequire(path.join(REPO, 'package.json'));
+const { chromium } = require('playwright');
+const startedAll = Date.now();
+let slowest = 0;
+let stopped = false;
+const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1'] });
+try {
+  for (const lang of args.langs) {
+    for (const width of args.widths) {
+      if (stopped) break;
+      const context = await browser.newContext({ viewport: { width, height: 852 }, locale: BROWSER_LOCALES[lang], timezoneId: TIME_ZONE });
+      const external = [];
+      // 後に足した route が先に効く：外への通信は止めて数え、見本を入れる空のページだけ自分で返す
+      await context.route('**/*', (route) => {
+        const u = route.request().url();
+        if (!/^https?:/.test(u) || u.startsWith(`${BASE}/`)) return route.continue();
+        external.push(u.slice(0, 120));
+        return route.abort();
+      });
+      await context.route('**/__seed', (route) => route.fulfill({ contentType: 'text/html', body: '<html></html>' }));
+      const first = await context.newPage();
+      await first.goto(`${BASE}/__seed`);
+      await first.evaluate((s) => { localStorage.clear(); for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); }, seed.storage);
+      await first.close();
+      for (const screen of screens) {
+        // 1 回を `--limit-ms` の中で終える：次の 1 画面が収まらなさそうなら止める（残りは「未実施」）
+        if (rows.length > 0 && Date.now() - startedAll + slowest > args.limitMs) { stopped = true; break; }
+        const row = await look(context, lang, width, screen, external);
+        slowest = Math.max(slowest, row.ms);
+        rows.push(row);
+        save();
+        const problems = problemsOf(row);
+        console.log(`${problems.length === 0 ? 'ok  ' : 'NG  '}${lang} ${width} ${screen.name} ${row.ms}ms ${problems.join(',')}`);
+      }
+      await context.close();
+    }
+  }
+} finally {
+  await browser.close();
+  server.close();
+  save();
+}
+
+const summary = summarize(rows, { langs: args.langs, widths: args.widths, screens: screens.map((s) => s.name) });
+console.log(`\n合格 ${summary.passed}／失敗 ${summary.failed.length}／未実施 ${summary.notRun.length}（全 ${summary.total}）`);
+if (stopped) console.log(`時間の上限で止めた。残り: ${summary.notRun.map((n) => `${n.lang}/${n.width}/${n.screen}`).join(' ')}`);
+console.log(`Web では開かない画面（合格に数えない）: ${UNSUPPORTED.map((u) => u.file).join(', ')}`);
+console.log(`結果: ${resultFile}`);
+process.exit(exitCodeOf(summary));
