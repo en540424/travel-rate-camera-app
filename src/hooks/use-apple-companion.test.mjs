@@ -186,6 +186,14 @@ test('背景へ移る時に、待っている書き込みを1回だけ流す', a
   assert.equal(w.calls.publish.length, 1, '流した timer は残らず、待ちが無ければ何もしない');
 });
 
+test('待ちを捨てた後（すぐ書いた後）は、背景へ移っても流さない', async (t) => {
+  const w = await world(t);
+  await w.view.act(() => w.rights.setState({ access: 'read_only' }));
+  const n = w.calls.publish.length;
+  await w.app('background');
+  assert.equal(w.calls.publish.length, n);
+});
+
 test('権利の期限を材料に入れる', async (t) => {
   const w = await world(t);
   await w.view.act(() => w.rights.setState({ expirationDate: '2026-12-30T00:00:00.000Z' }));
@@ -199,6 +207,41 @@ test('権利の確認が終わったら書き直す', async (t) => {
   const n = w.calls.publish.length;
   await w.view.act(() => w.purchases.setState({ isInitialized: true }));
   assert.equal(w.calls.publish.length, n + 1);
+});
+
+test('材料：時刻帯は旅行の予定の物', async (t) => {
+  const w = await world(t);
+  const event = { id: 'e1', tripId: 1, tz: 'Europe/Paris', startsLocal: '2026-12-20T10:00', endsLocal: null, allDay: false, deletedAt: null };
+  await w.view.act(() => w.proplus.setState({ data: { ...EMPTY_PROPLUS_STATE_V2, events: [event] } }));
+  await w.tick();
+  assert.equal((await w.facts()).tz, 'Europe/Paris');
+});
+
+test('材料：データは旅行の一覧を読んだ後の物', async (t) => {
+  const w = await world(t);
+  await w.tick();
+  const later = { ...EMPTY_PROPLUS_STATE_V2 };
+  w.trips.onRead = () => React.act(() => w.proplus.setState({ data: later }));
+  assert.equal((await w.facts()).state, later);
+});
+
+test('取り込みと書き直しの契機：読み込みの終わり・結果不明の解消・full になった時', async (t) => {
+  const w = await world(t, { access: 'upsell' });
+  const changes = [
+    () => w.rights.setState({ access: 'full' }),
+    () => w.proplus.setState({ loadStatus: { status: 'loading' } }),
+    () => w.proplus.setState({ loadStatus: { status: 'ok' } }),
+    () => w.proplus.setState({ saveUnknown: true }),
+    () => w.proplus.setState({ saveUnknown: false }),
+  ];
+  for (const change of changes) {
+    await w.tick();
+    const [p, d] = [w.calls.publish.length, w.calls.drain.length];
+    await w.view.act(change);
+    await w.tick();
+    assert.equal(w.calls.drain.length, d + 1, String(change));
+    assert.equal(w.calls.publish.length, p + 1, String(change));
+  }
 });
 
 // ─── store の配線 ─────────────────────────────────────────────────────────────────────
