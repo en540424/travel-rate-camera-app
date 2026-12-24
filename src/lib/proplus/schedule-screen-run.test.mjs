@@ -46,7 +46,7 @@ function scene(o = {}) {
     nowMs: o.nowMs ?? tokyo('2026-12-08T10:00:00'),
     activeTrip: 'activeTrip' in o ? o.activeTrip : { id: 1, name: '旅', started_at: o.start ?? null, ended_at: o.end ?? null },
     params: o.params ?? {},
-    data: { events: o.events ?? [], places: o.places ?? [] },
+    data: { events: o.events ?? [], places: o.places ?? [], ...(o.attachments ? { attachments: o.attachments } : {}) },
   };
 }
 const draw = (src, state) => mountScreen(src, state).render();
@@ -629,4 +629,29 @@ test('React Compiler を通した画面：選んだ日の流れは、何も変�
   m.render();
   m.render();
   assert.equal(calls, settled);
+});
+
+// ─── PP-07 U3：予定の行の添付の印 ────────────────────────────────────────────────
+
+let attSeq = 0;
+const att = (type, id, over = {}) => ({ id: `att${++attSeq}`, tripId: 1, owner: type === 'trip' ? { type } : { type, id }, kind: 'url', deletedAt: null, ...over });
+/** 同じ時刻の 2 件（重なりの印が出る）。`b` は時刻帯が違う（時刻帯の補足が出る） */
+const marked = (attachments) => scene({ events: [ev('2026-12-08', '10:00', { id: 'a' }), ev('2026-12-08', '10:00', { id: 'b' }), ev('2026-12-08', '10:00', { id: 'z', tz: 'Europe/Paris' })], attachments });
+const noise = [att('trip'), att('event', 'other'), att('note', 'a'), att('listItem', 'a'), att('note', 'linked'), att('event', 'a', { deletedAt: '2026-12-01T00:00:00.000Z' })];
+
+test('PP-07 予定の行：その予定の添付が 0 件なら、紛らわしい添付があっても変更前と 1 文字も違わない', () => {
+  const s = scene({ events: [ev('2026-12-10', '10:00', { id: 'a' }), ev('2026-12-11', '11:00', { id: 'b' })], attachments: noise });
+  assert.deepEqual(view(s).sections, old(s).sections);
+});
+
+test('PP-07 予定の行：件数は重なりの後・時刻帯の補足の前に、その予定の行だけに出る', () => {
+  const subs = (attachments) => view(marked(attachments)).sections.flatMap((x) => x.rows).map((r) => r.sub);
+  const before = subs(noise);
+  const after = subs([...noise, att('event', 'a'), att('event', 'a'), att('event', 'z')]);
+  const changed = after.map((sub, i) => (sub === before[i] ? null : sub)).filter((x) => x !== null);
+  assert.equal(changed.length, 2, JSON.stringify([before, after]));
+  const two = changed.find((x) => x.includes('添付2件'));
+  const zoned = changed.find((x) => x.includes('添付1件'));
+  assert.ok(two.indexOf('時間が重なっています') < two.indexOf('添付2件'), two);
+  assert.ok(zoned.indexOf('添付1件') < zoned.indexOf('Europe/Paris'), zoned);
 });

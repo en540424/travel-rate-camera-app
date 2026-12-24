@@ -186,8 +186,8 @@ test('各 core の noTripMessageKey（メモ・リマインダー・リスト・
   assert.equal(NOTES.resolveNotesScreen({ ...base, access: 'full', loadStatus: { status: 'loading' } }).kind, 'loading');
   assert.deepEqual(REMINDERS.resolveRemindersScreen({ ...base, access: 'full' }), { kind: 'noTrip', editable: true });
   assert.equal(REMINDERS.resolveRemindersScreen({ ...base, access: 'upsell' }).kind, 'upsell');
-  assert.equal(ATTACHMENTS.resolveAttachmentsScreen({ ...base, access: 'full' }).kind, 'noTrip');
-  assert.equal(ATTACHMENTS.resolveAttachmentsScreen({ ...base, access: 'upsell' }).kind, 'upsell');
+  assert.equal(ATTACHMENTS.resolveAttachmentsScreen({ ...base, access: 'full', target: { kind: 'trip' } }).kind, 'noTrip');
+  assert.equal(ATTACHMENTS.resolveAttachmentsScreen({ ...base, access: 'upsell', target: { kind: 'trip' } }).kind, 'upsell');
   assert.equal(LISTS.resolveListsScreen({ ...lbase, access: 'full', list: 'packing', scope: 'trip' }).kind, 'noTrip');
   assert.equal(LISTS.resolveListsScreen({ ...lbase, access: 'upsell', list: 'packing', scope: 'trip' }).kind, 'upsell');
   // 日常の買い物は旅行を要らない（旅行が無くても案内を出さず一覧）

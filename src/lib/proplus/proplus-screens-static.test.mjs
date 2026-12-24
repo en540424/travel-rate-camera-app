@@ -1036,7 +1036,7 @@ test('W-17：添付の画面・hook は import の許可リストと外へ出る
   const attScreens = fs.readdirSync(dir).filter((n) => /^attachments.*\.tsx$/.test(n)).map((n) => `${dir}/${n}`).sort();
   assert.deepEqual(attScreens, [ATT_ADD, ATT_DETAIL, ATT_LIST].sort(), '添付の画面を足したら、許可リスト・EXPECTED_RUNS・この一覧へ足す');
   for (const p of attScreens) assert.ok(ATTACHMENT_ALLOW_PATHS.includes(p), `${p}: 許可リストの対象`);
-  assert.deepEqual([...ATTACHMENT_ALLOW_PATHS].sort(), [...attScreens, ATT_IMAGE_HOOK, ATT_OPEN_HOOK, 'src/hooks/attachment-file-uri.ts'].sort());
+  assert.deepEqual([...ATTACHMENT_ALLOW_PATHS].sort(), [...attScreens, ATT_IMAGE_HOOK, ATT_OPEN_HOOK, 'src/hooks/attachment-file-uri.ts', 'src/components/proplus/attachment-entry.tsx'].sort());
   for (const p of ATTACHMENT_ALLOW_PATHS) {
     assert.ok(Object.hasOwn(SEARCH_IMPORT_ALLOW, p), `${p}: 許可リストにある`);
     assert.deepEqual(allowListViolations(codeOf(p), p), [], p);
@@ -1111,29 +1111,39 @@ const ATT_MUTATIONS = [
   ['A1 追加の保存の入口の確かめを外す', ATT_ADD, 'function save() {\n    if (!controls.saveEnabled) return;', 'function save() {', ['saveGuard']],
   // H-X25 5-B（B2a）：状態の決めの引数に `openedGate` が入ったので、入れ替え元の文字を `openedGate` まで含めて直した（意味は同じ：追加の旅行に使用中の旅行を渡す書き換えは止まる）
   ['A2 追加の旅行に使用中の旅行を渡す', ATT_ADD, 'tripId: openedTripId, openedGate: opened.gate, attachmentId: null', 'tripId: activeTripId, openedGate: opened.gate, attachmentId: null', ['tripPin']],
-  ['A3 追加を保存した後に画面を離れる動きを足す', ATT_ADD, 'flow.run(buildSaveUrlOp({ tripId, draft }), { leaveOnSuccess: true, requireTripId: tripId });', 'flow.run(buildSaveUrlOp({ tripId, draft }), { leaveOnSuccess: true, requireTripId: tripId });\n    router.back();', ['handlerRouter']],
+  ['A3 追加を保存した後に画面を離れる動きを足す', ATT_ADD, 'flow.run(buildSaveUrlOp({ tripId, owner, draft }), { leaveOnSuccess: true, requireTripId: tripId });', 'flow.run(buildSaveUrlOp({ tripId, owner, draft }), { leaveOnSuccess: true, requireTripId: tripId });\n    router.back();', ['handlerRouter']],
   ['A4 削除の結果を読む', ATT_DETAIL, "{ text: t('common.delete'), style: 'destructive', onPress: () => flow.run(", "{ text: t('common.delete'), style: 'destructive', onPress: () => flow.run(", []],
   ['A5 詳細で access を比べる', ATT_DETAIL, 'const detail = buildAttachmentDetail(', "const ok = access === 'full';\n  const detail = buildAttachmentDetail(", ['access']],
   ['A6 削除に離れる動きを渡す', ATT_DETAIL, '{ leaveOnSuccess: true, intent: \'delete\' }', '{ leaveOnSuccess: true, intent: \'delete\', onLeave: () => undefined }', ['runArg', 'handlers']],
   ['A7 詳細で store の apply を取り出す', ATT_DETAIL, 'const { data, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();', 'const { data, apply, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();', ['dataHook', 'apply']],
   ['A8 一覧が下書きを持つ', ATT_LIST, "const tapGate = useRef(createTapGate(Date.now));", "const tapGate = useRef(createTapGate(Date.now));\n  const [d, setDraft] = useRef('');", ['draft']],
   ['A9 追加の画面で await する', ATT_ADD, 'function pick() {', 'async function pick() {\n    await Promise.resolve();', ['result']],
-  ['A10 追加の画面で展開する', ATT_ADD, 'imageAdd.add({ tripId, title: draft.title });', 'imageAdd.add({ ...{ tripId }, title: draft.title });', ['spread']],
+  ['A10 追加の画面で展開する', ATT_ADD, 'imageAdd.add({ tripId, owner, title: draft.title });', 'imageAdd.add({ ...{ tripId }, owner, title: draft.title });', ['spread']],
   // H-X25 5-B（B2a）：添付の追加・詳細は持ち方②（経路の引数を読む形）。メモの追加の書き換え（R1〜R12）と同じ穴を、添付の2画面にも入れる
   ['A11 追加の旅行を使用中の旅行にする（保存先）', ATT_ADD, 'const openedTripId = settledPin.tripId;', 'const openedTripId = activeTripId;', ['tripPin']],
   ['A12 追加：固定の作り直しを書かない', ATT_ADD, 'if (settledPin !== pin) setPin(settledPin);', '', ['tripPin']],
   ['A13 追加：固定を今の経路の引数に合わせない', ATT_ADD, 'const settledPin = settleOpenedPin(pin, activeTripId, route);', 'const settledPin = pin;', ['tripPin']],
   ['A14 追加：経路の引数を読まない（常に none）', ATT_ADD, 'const route = parseRouteTripId(tripParam);', 'const route = ROUTE_TRIP_NONE;', ['tripPin']],
-  ['A15 追加：フォームの key から経路の引数の鍵を外す', ATT_ADD, "key={`${mode ?? 'image'}:${settledPin.key}`}", "key={mode ?? 'image'}", ['tripPin']],
-  ['A16 追加：URL の追加の戻り先から経路の旅行を外す', ATT_ADD, "const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });", "const flow = useApplyFlow({ fallback: '/proplus/attachments' });", ['tripPin']],
-  ['A17 追加：画像の追加の戻り先から経路の旅行を外す（画像で追加した後に使用中の旅行の一覧へ移る）', ATT_ADD, "const imageAdd = useAttachmentImageAdd({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });", "const imageAdd = useAttachmentImageAdd({ fallback: '/proplus/attachments' });", ['tripPin']],
-  ['A18 追加：画像の追加の戻り先の経路の旅行を使用中の旅行にする', ATT_ADD, "const imageAdd = useAttachmentImageAdd({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });", "const imageAdd = useAttachmentImageAdd({ fallback: { pathname: '/proplus/attachments', params: { tripId: String(activeTripId) } } });", ['tripPin']],
+  ['A15 追加：フォームの key から経路の引数の鍵を外す', ATT_ADD, "key={`${mode ?? 'image'}:${attachmentOwnerKey(state.owner)}:${settledPin.key}`}", "key={mode ?? 'image'}", ['tripPin']],
+  ['A16 追加：URL の追加の戻り先から経路の旅行を外す', ATT_ADD, "const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: ownerFallbackParams(route, ownerRoute) } });", "const flow = useApplyFlow({ fallback: '/proplus/attachments' });", ['tripPin']],
+  ['A17 追加：画像の追加の戻り先から経路の旅行を外す（画像で追加した後に使用中の旅行の一覧へ移る）', ATT_ADD, "const imageAdd = useAttachmentImageAdd({ fallback: { pathname: '/proplus/attachments', params: ownerFallbackParams(route, ownerRoute) } });", "const imageAdd = useAttachmentImageAdd({ fallback: '/proplus/attachments' });", ['tripPin']],
+  ['A18 追加：画像の追加の戻り先の経路の旅行を使用中の旅行にする', ATT_ADD, "const imageAdd = useAttachmentImageAdd({ fallback: { pathname: '/proplus/attachments', params: ownerFallbackParams(route, ownerRoute) } });", "const imageAdd = useAttachmentImageAdd({ fallback: { pathname: '/proplus/attachments', params: { tripId: String(activeTripId) } } });", ['tripPin']],
   ['A19 追加：フォームへ渡す旅行を使用中の旅行にする', ATT_ADD, 'tripId={state.tripId}', 'tripId={activeTripId}', ['tripPin']],
   ['A20 詳細：削除の戻り先から経路の旅行を外す', ATT_DETAIL, "const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });", "const flow = useApplyFlow({ fallback: '/proplus/attachments' });", ['tripPin']],
   ['A21 詳細：削除の戻り先の経路の旅行を使用中の旅行にする', ATT_DETAIL, "const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });", "const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: { tripId: String(activeTripId) } } });", ['tripPin']],
   ['A22 詳細：経路の引数を読まない（常に none）', ATT_DETAIL, 'const route = parseRouteTripId(tripParam);', 'const route = ROUTE_TRIP_NONE;', ['tripPin']],
   ['A23 詳細：部品の key から経路の引数の鍵を外す', ATT_DETAIL, 'key={`${state.attachment.id}:${settledPin.key}`}', 'key={state.attachment.id}', ['tripPin']],
   ['A24 詳細：固定を今の経路の引数に合わせない', ATT_DETAIL, 'const settledPin = settleOpenedPin(pin, activeTripId, route);', 'const settledPin = pin;', ['tripPin']],
+  // PP-07：持ち主つきの添付（別の物・旅行の添付へ付く書き換え）
+  ['A31 追加：URL の追加の戻り先が持ち主を落とす', ATT_ADD, "const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: ownerFallbackParams(route, ownerRoute) } });", "const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });", ['tripPin']],
+  ['A32 追加：画像の追加の戻り先が持ち主を落とす', ATT_ADD, "useAttachmentImageAdd({ fallback: { pathname: '/proplus/attachments', params: ownerFallbackParams(route, ownerRoute) } });", "useAttachmentImageAdd({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });", ['tripPin']],
+  ['A30 追加：状態の決めへ旅行の持ち主を直書き', ATT_ADD, 'deleting: flow.deleting, target,', "deleting: flow.deleting, target: { kind: 'trip' },", ['attachOwner']],
+  ['A25 追加：持ち主の引数を読まない', ATT_ADD, 'const ownerRoute = parseRouteOwner(ownerParam);', 'const ownerRoute = parseRouteOwner(undefined);', ['attachOwner']],
+  ['A26 追加：持ち主を旅行にすり替える', ATT_ADD, 'const target = resolveAttachmentTarget({ state: data, route, ownerRoute });', "const target = { kind: 'trip' };", ['attachOwner']],
+  ['A27 追加：フォームへ旅行の持ち主を渡す', ATT_ADD, 'owner={state.owner}', "owner={{ type: 'trip' }}", ['attachOwner']],
+  ['A28 追加：URL の保存の持ち主を旅行にする', ATT_ADD, 'buildSaveUrlOp({ tripId, owner, draft })', "buildSaveUrlOp({ tripId, owner: { type: 'trip' }, draft })", ['attachOwner']],
+  ['A31 追加：フォームの中で旅行の持ち主を作る（二重引用符）', ATT_ADD, 'function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd }: FormProps) {', 'function AttachmentAddForm({ addMode, tripId, banner, flow, imageAdd }: FormProps) { const owner = { type: "trip" } as const;', ['attachOwner']],
+  ['A29 追加：画像の追加の持ち主を旅行にする', ATT_ADD, 'imageAdd.add({ tripId, owner, title: draft.title });', "imageAdd.add({ tripId, owner: { type: 'trip' }, title: draft.title });", ['attachOwner']],
 ];
 
 test('W-17：添付の画面の規則は空振りしていない：誤った書き方を実際の画面へ入れると止まる（A1〜A24。A11〜A24 は H-X25 5-B の B2a で足した、経路の旅行の持ち方②・戻り先）', () => {

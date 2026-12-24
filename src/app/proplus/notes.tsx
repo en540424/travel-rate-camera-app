@@ -23,6 +23,7 @@ import { useApplyFlow } from '@/hooks/use-apply-flow';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
+import { attachmentRowPart } from '@/lib/proplus/attachment-owner-core';
 import { buildMoveOp, buildPinOp } from '@/lib/proplus/notes-ops-core';
 import {
   buildNotesListView, NOTE_ACTION_HIT_SLOP, noTripMessageKey, resolveNotesScreen, WRITE_NOTICE_KEYS,
@@ -91,6 +92,11 @@ export default function NotesScreen() {
   };
   const move = (plan: NoteMovePlan) => flow.run(buildMoveOp(plan));
 
+  const rowMark = (id: string) => {
+    const mark = attachmentRowPart(data.attachments, { type: 'note', id });
+    return mark ? t(mark.key, mark.params) : null;
+  };
+
   const renderItem = ({ row, pin, up, down }: NoteListItem) => (
     <View key={row.note.id}>
       <Row
@@ -98,6 +104,7 @@ export default function NotesScreen() {
         sub={joinSubParts([
           row.note.pinned ? t('proplus.notes.row.pinned') : null,
           row.eventTitle !== null ? t('proplus.notes.row.event', { title: row.eventTitle }) : null,
+          rowMark(row.note.id),
           row.preview,
         ], t)}
         onPress={() => openNote(row.note.id)}

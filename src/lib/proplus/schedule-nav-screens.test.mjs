@@ -33,7 +33,8 @@ const OLD_SUB = "joinSubParts([eventKindLabel(e.kind, t), placeName(e.placeId), 
 // 期待の変更の理由（H-X56 E3）：行の描き方を `eventRow(e, time, isTarget, overlapped)` にまとめた（途中の日の「続いている予定」の行と共通）。時刻の文と重なりの印は呼び出し側が渡す。
 // 副の文の並びは、重なりの印を時刻帯の補足より前にした（行の副の文は 2 行で切れる。E3 の検品の中）。補足が無い予定の文は変更前と同じ。始まりの日の行が渡す値は下で固定する。時刻帯の補足は `eventZoneNote`（終わりの時刻帯が違う予定だけ文が変わる。それ以外は `timeZoneNote` と同じ文＝hx56-schedule.test.mjs）
 const NEW_TITLE = "t('proplus.event.rowTitle', { time, title: e.title })";
-const NEW_SUB = "joinSubParts([eventKindLabel(e.kind, t), placeName(e.placeId), overlapped ? t('proplus.schedule.overlapRow') : null, eventZoneNote(e, tz, t)], t)";
+// PP-07 U3 で、重なりの印の後に添付の印（0 件は無し）を足した
+const NEW_SUB = "joinSubParts([eventKindLabel(e.kind, t), placeName(e.placeId), overlapped ? t('proplus.schedule.overlapRow') : null, mark ? t(mark.key, mark.params) : null, eventZoneNote(e, tz, t)], t)";
 const START_DAY_ROW = "return eventRow(e, formatEventTimeLocal(e, t, REGION_FORMAT.clock, language), isTarget, overlapIds.has(e.id));";
 const OLD_PLACE_NAME = "(id: string | null) => (id ? data.places.find((p) => p.id === id && p.deletedAt === null)?.name ?? null : null)";
 const OLD_DAYS = "useMemo(() => (activeTrip ? groupEventsByDay(data.events, activeTrip.id) : []), [data.events, activeTrip])";
