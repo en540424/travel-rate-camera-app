@@ -207,7 +207,10 @@ function screenStubs(w, ui) {
     'expo-file-system/legacy': fileSystem,
     'expo-image-picker': {
       launchImageLibraryAsync: async () => ({ canceled: false, assets: [{ uri: SOURCE }] }),
-      requestCameraPermissionsAsync: async () => world.permission ?? { granted: true },
+      requestCameraPermissionsAsync: async () => {
+        world.asked = (world.asked ?? 0) + 1;
+        return world.permission ?? { granted: true };
+      },
       launchCameraAsync: async () => {
         world.launched = (world.launched ?? 0) + 1;
         return { canceled: false, assets: [{ uri: SOURCE }] };
@@ -1000,7 +1003,8 @@ for (const [label, mount] of [['編集', mountEdit], ['追加', mountAdd]]) {
       await s.take();
       equal(world.alerts.length, before + 1, '案内は1つ');
       const alert = world.alerts[before];
-      equal(alert.title, 'home.alert.cameraDenied.title');
+      deepEqual([alert.title, alert.body], ['home.alert.cameraDenied.title', 'home.alert.cameraDenied.body']);
+      equal(alert.buttons[0].style, canAskAgain ? undefined : 'cancel', '「あとで」は取り消しの形');
       deepEqual(
         alert.buttons.map((b) => b.text),
         canAskAgain ? ['common.ok'] : ['home.alert.cameraDenied.later', 'home.alert.cameraDenied.openSettings'],
@@ -1020,6 +1024,17 @@ for (const [label, mount] of [['編集', mountEdit], ['追加', mountAdd]]) {
     equal(world.copies.length, 1);
   });
 }
+
+test('編集・保存の途中は「撮る」を押しても権限を聞かない', async () => {
+  const s = await mountEdit();
+  await s.memo('m');
+  const hold = holdWrite(s, MEMO_WRITE);
+  await s.save();
+  ok(hold.state.reached, '保存の途中');
+  await s.take();
+  deepEqual([world.asked ?? 0, world.launched ?? 0], [0, 0]);
+  await s.act(() => hold.release('ok'));
+});
 
 test('配線：カメラの不許可の案内は、ホーム・記録の編集・記録の追加が同じ部品を通る', () => {
   for (const path of ['../app/(tabs)/index.tsx', '../app/(tabs)/history/item-edit.tsx', '../app/trip-record-add.tsx']) {

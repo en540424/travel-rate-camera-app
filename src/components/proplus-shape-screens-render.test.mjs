@@ -391,7 +391,11 @@ test('下タブのカード：契約の情報を取れなかった間（customer
 /** H-X86（一覧の 500 件の知らせと件数）で替わった行の塊：[後の版, 前の版]。履歴の画面だけ・行の文字の完全一致 */
 const HX86_HISTORY = [
   [
-    ['', '  // 一覧は新しい 500 件だけ（`useHistory`）。切れている時の件数は、合計の金額と同じ全件から出す', '  const truncated = totalCount > history.length;', ''],
+    ['import { FREE_HISTORY_LIMIT, HISTORY_LIST_LIMIT } from \'@/db/queries/history\';'],
+    ['import { FREE_HISTORY_LIMIT } from \'@/db/queries/history\';'],
+  ],
+  [
+    ['', '  // 一覧は新しい順に上限の件数まで（`useHistory`）。切れている時の件数は、合計の金額と同じ全件から出す。', '  // 上限まで読んでいない時は切れていない（行と件数の読みの間に保存が挟まっても、知らせを出さない）', '  const truncated = history.length >= HISTORY_LIST_LIMIT && totalCount > history.length;', ''],
     [''],
   ],
   [
@@ -403,11 +407,11 @@ const HX86_HISTORY = [
     ['  }, [history]);'],
   ],
   [
-    ['  }, [history, filterMode, isPro, categoryFilter]);', '', '  // 切れている知らせの数。購入済み・候補の絞り込みの間は、その状態の「表示中／全件」。', '  // 分類は全件の数が手元に無いので、読んだ範囲（500件／全件）を出す。絞り込みの結果が0件の時も同じ', '  const byStatus =', '    filterMode !== \'all\' && !(isPro && categoryFilter !== null) && displayHistory.length > 0;', '  const shownCount = byStatus ? displayHistory.length : history.length;', '  const shownTotal = byStatus ? counts[filterMode] : totalCount;'],
+    ['  }, [history, filterMode, isPro, categoryFilter]);', '', '  // 切れている知らせの数。購入済み・候補の絞り込みの間は、その状態の「表示中／全件」。', '  // 分類は全件の数が手元に無いので、読んだ範囲（500件／全件）を出す。絞り込みの結果が0件の時も同じ', '  const byStatus =', '    filterMode !== \'all\' && !(isPro && categoryFilter !== null) && displayHistory.length > 0;', '  const shownCount = byStatus ? displayHistory.length : history.length;', '  const shownTotal = byStatus ? counts[filterMode] : totalCount;', '  // 絞り込んだ状態の記録が全体でも 0 件なら、知らせる物が無い', '  const noneOfStatus = filterMode !== \'all\' && counts[filterMode] === 0;'],
     ['  }, [history, filterMode, isPro, categoryFilter]);'],
   ],
   [
-    ['        </View>', '      )}', '', '      {truncated && shownTotal > shownCount && (', '        <ThemedText style={styles.limitNote}>{t(\'tripRecords.limitNote\', { shown: shownCount, total: shownTotal })}</ThemedText>'],
+    ['        </View>', '      )}', '', '      {truncated && !noneOfStatus && shownTotal > shownCount && (', '        <ThemedText style={styles.limitNote}>{t(\'tripRecords.limitNote\', { shown: shownCount, total: shownTotal })}</ThemedText>'],
     ['        </View>'],
   ],
   [

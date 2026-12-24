@@ -24,7 +24,8 @@ const note = (shown, total) => `tripRecords.limitNote${JSON.stringify({ shown, t
 const tick = () => new Promise((r) => setImmediate(r));
 
 /** 古い順に `groups` の順で入れる（後の組ほど新しい） */
-async function mount(groups, { isPro = true } = {}) {
+async function mount(groups, { extraCount = 0 } = {}) {
+  const plan = { isPro: true };
   const db = openExpoSqliteCompat(':memory:');
   await migrateDatabase(db);
   const tripId = await T.insertTrip(db, { name: '旅', budget_jpy: 0, base_currency: 'USD', manual_rate: 150 });
@@ -40,12 +41,14 @@ async function mount(groups, { isPro = true } = {}) {
     }
   }
   const activeTrip = await T.getTripById(db, tripId);
+  // `extraCount`：行の読みと件数の読みの間に保存が挟まった形（件数だけが多い）
+  const queries = { ...H, getHistoryCountForTrip: async (...args) => (await H.getHistoryCountForTrip(...args)) + extraCount };
   const useHistory = load('hooks/use-history.ts', {
     'expo-sqlite': { useSQLiteContext: () => db },
     '@/config/limits': { canSaveEntry: () => true },
-    '@/db/queries/history': H,
+    '@/db/queries/history': queries,
     '@/db/queries/history-save-flow': {},
-    '@/hooks/use-purchases': { useIsPro: () => isPro },
+    '@/hooks/use-purchases': { useIsPro: () => plan.isPro },
     '@/stores/trip-store': { useTripStore: (select) => select({ activeTrip }) },
     '@/utils/budget-core': budgetCore,
   });
@@ -72,7 +75,7 @@ async function mount(groups, { isPro = true } = {}) {
     '@/config/feature-flags': { SHOW_PRO: true },
     '@/db/queries/history': H,
     '@/hooks/use-history': useHistory,
-    '@/hooks/use-purchases': { useIsPro: () => isPro },
+    '@/hooks/use-purchases': { useIsPro: () => plan.isPro },
     '@/components/proplus/proplus-shortcut': { ProPlusShortcut: () => null },
     '@/hooks/use-proplus': { useProPlusEntryVisible: () => false, useProPlusShortcutBodyKey: (k) => k },
     '@/hooks/use-active-trip-rate': { useActiveTripRate: () => null },
@@ -97,7 +100,12 @@ async function mount(groups, { isPro = true } = {}) {
   };
   /** 絞り込みの札の「名前|件数」 */
   const segment = (key, count) => view.text().includes(`${key}|${count}`);
-  return { view, log, press, segment, text: () => view.text(), unmount: () => view.unmount() };
+  const becomeFree = async () => {
+    plan.isPro = false;
+    await view.rerender(h(Screen));
+    await settle();
+  };
+  return { view, log, press, segment, becomeFree, text: () => view.text(), unmount: () => view.unmount() };
 }
 
 const ALL = 'history.filter.all';
@@ -154,5 +162,41 @@ test('分類の絞り込み：全件の数が無いので、読んだ範囲（50
   ok(s.text().includes(note(500, 530)), s.text().slice(0, 900));
   await s.press(CANDIDATE);
   ok(s.text().includes(note(500, 530)));
+  await s.unmount();
+});
+
+test('上限まで読んでいない時は、件数が読んだ行より多くても知らせない（読みの間に保存が挟まった形）', async () => {
+  for (const count of [10, 499]) {
+    const s = await mount([{ count }], { extraCount: 1 });
+    ok(!s.text().includes('limitNote'), `${count} 件`);
+    ok(s.segment(ALL, count));
+    await s.unmount();
+  }
+});
+
+test('絞り込んだ状態が全体でも 0 件の時は、知らせを出さない', async () => {
+  const s = await mount([{ count: 501 }]);
+  ok(s.text().includes(note(500, 501)));
+  await s.press(PURCHASED);
+  equal(s.log.rows, 0);
+  ok(!s.text().includes('limitNote'));
+  await s.press(CANDIDATE);
+  ok(s.text().includes(note(500, 501)));
+  await s.unmount();
+});
+
+test('無料に戻った人には分類の絞り込みが残らない：一覧は 500 件に戻り、知らせは状態の数', async () => {
+  const s = await mount([{ count: 30, purchased: true }, { count: 497 }, { count: 3, category: categories.CATEGORIES[0].id }]);
+  await s.press(categories.CATEGORIES[0].labelKey);
+  equal(s.log.rows, 3);
+  await s.becomeFree();
+  equal(s.log.rows, 500);
+  ok(s.text().includes(note(500, 530)));
+  await s.press(PURCHASED);
+  equal(s.log.rows, 0);
+  ok(s.text().includes(note(500, 530)));
+  await s.press(CANDIDATE);
+  equal(s.log.rows, 500);
+  ok(!s.text().includes('limitNote'), '候補 500 件は全部出ている');
   await s.unmount();
 });
