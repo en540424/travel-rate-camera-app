@@ -257,7 +257,7 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
       </View>
       <View style={[pp.rowButtons, { alignItems: 'center' }]}>
         <ThemedText style={{ flex: 1 }}>{t('proplus.event.allDay')}</ThemedText>
-        <Switch value={draft.allDay} onValueChange={(v) => set({ allDay: v })} disabled={!controls.fieldsEditable} />
+        <Switch accessibilityLabel={t('proplus.event.allDay')} value={draft.allDay} onValueChange={(v) => set({ allDay: v })} disabled={!controls.fieldsEditable} />
       </View>
       <FormInput label={t('proplus.event.date.label')} value={draft.date} onChangeText={(v) => set({ date: v })} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" placeholder="YYYY-MM-DD" inputAccessoryViewID={KEYBOARD_BAR_ID} />
       {controls.showTimes && (

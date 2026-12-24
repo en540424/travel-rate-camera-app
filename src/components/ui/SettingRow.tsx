@@ -21,6 +21,8 @@ export interface SettingRowProps {
   shrinkValue?: boolean;
   /** 押すと下に開く行：開いているかを読み上げへ渡す */
   expanded?: boolean;
+  /** 並びの中から 1 つ選ぶ行：選ばれているかを読み上げへ渡す */
+  selected?: boolean;
 }
 
 /** 設定・データ管理の1行（左ラベル / 右に値・バッジ・シェブロン）。SettingSection 内で使用。 */
@@ -48,7 +50,7 @@ export function SettingRow({ label, value, badge, icon, onPress, danger, busy = 
             {value}
           </ThemedText>
         )}
-        {onPress != null && !danger && <ThemedText style={styles.chevron}>›</ThemedText>}
+        {onPress != null && !danger && <ThemedText style={styles.chevron} accessibilityElementsHidden>›</ThemedText>}
       </View>
     </Pressable>
   );

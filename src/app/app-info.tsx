@@ -32,7 +32,7 @@ export default function AppInfoScreen() {
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.identity}>
           <View style={styles.appIcon}>
-            <ThemedText style={styles.appIconText}>{t('appInfo.iconMark')}</ThemedText>
+            <ThemedText style={styles.appIconText} accessible={false}>{t('appInfo.iconMark')}</ThemedText>
           </View>
           <ThemedText style={styles.appName}>{t('app.name')}</ThemedText>
           <ThemedText style={styles.tagline}>{t('appInfo.tagline')}</ThemedText>

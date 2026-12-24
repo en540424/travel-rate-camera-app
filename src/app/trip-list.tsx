@@ -103,6 +103,8 @@ export default function TripListScreen() {
           <ThemedText style={styles.title}>{tr('tripList.title')}</ThemedText>
           <Pressable
             onPress={() => router.push('/trip-create')}
+            accessibilityRole="button"
+            hitSlop={{ top: 4, bottom: 4 }}
             style={({ pressed }) => [styles.newBtn, pressed && styles.pressed]}>
             <ThemedText style={styles.newBtnText}>{tr('tripList.new')}</ThemedText>
           </Pressable>
@@ -158,11 +160,13 @@ export default function TripListScreen() {
               <View style={styles.activeActions}>
                 <Pressable
                   onPress={() => router.push({ pathname: '/trip-edit', params: { id: String(active.id) } })}
+                  accessibilityRole="button"
                   style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}>
                   <ThemedText style={styles.actionBtnText}>{tr('common.edit')}</ThemedText>
                 </Pressable>
                 <Pressable
                   onPress={() => { router.dismissAll(); router.navigate('/history'); }}
+                  accessibilityRole="button"
                   style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}>
                   <ThemedText style={styles.actionBtnText}>{tr('tripList.viewHistory')}</ThemedText>
                 </Pressable>
@@ -184,7 +188,11 @@ export default function TripListScreen() {
                 <Pressable
                   key={t.id}
                   onPress={() => openTrip(t)}
-                  style={({ pressed }) => [styles.otherCard, archived && styles.otherCardArchived, pressed && styles.pressed]}>
+                  accessibilityRole="button"
+                  style={({ pressed }) => [styles.otherCard, archived && styles.otherCardArchived, pressed && styles.pressed]}
+                  // 読み上げではカードが 1 つの要素になるので、中の「この旅行を使う」は操作として出す
+                  accessibilityActions={archived ? undefined : [{ name: 'use', label: tr('tripList.useTrip') }]}
+                  onAccessibilityAction={({ nativeEvent: { actionName } }) => { if (actionName === 'use' && !archived) void handleSwitchTrip(t.id); }}>
                   <View style={styles.otherTop}>
                     <View style={styles.nameWrap}>
                       <ThemedText style={styles.otherName} numberOfLines={1}>{t.name}</ThemedText>
@@ -211,7 +219,9 @@ export default function TripListScreen() {
                   ) : (
                     <Pressable
                       onPress={() => { void handleSwitchTrip(t.id); }}
-                      style={({ pressed }) => [styles.useBtn, pressed && styles.pressed]}>
+                      accessibilityRole="button"
+                      style={({ pressed }) => [styles.useBtn, pressed && styles.pressed]}
+                      accessibilityElementsHidden>
                       <ThemedText style={styles.useBtnText}>{tr('tripList.useTrip')}</ThemedText>
                     </Pressable>
                   )}
