@@ -22,6 +22,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
+import { AssistEntry } from '@/components/proplus/assist-entry';
 import { MapCanvas } from '@/components/proplus/map-canvas';
 import type { MapPin } from '@/components/proplus/map-canvas.types';
 import { AccessNotice, Chip, joinSubParts, Notice, pp } from '@/components/proplus/proplus-ui';
@@ -224,6 +225,8 @@ export default function ShoppingMapScreen() {
         {editable && <PrimaryButton title={t('proplus.map.add')} onPress={() => router.push({ pathname: '/proplus/place-edit', params: addParams })} style={{ flex: 1 }} />}
       </View>
       {editable && <SecondaryButton title={t('proplus.import.entry')} onPress={() => router.push({ pathname: '/proplus/import', params: importParams })} />}
+      {/* 相談は開いている旅行の分だけ。「すべての旅行」の表示中は出さない */}
+      {tripFilter !== null && places.length > 0 && <AssistEntry consultTripId={tripFilter} use="place_link" />}
       <View style={pp.chips}>
         <Chip label={opened.name !== null ? t('proplus.map.filter.thisTripNamed', { name: opened.name }) : t('proplus.map.filter.thisTrip')} selected={onlyThisTrip} onPress={() => setOnlyThisTrip(true)} />
         <Chip label={t('proplus.map.filter.allTrips')} selected={!onlyThisTrip} onPress={() => setOnlyThisTrip(false)} />

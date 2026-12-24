@@ -1,14 +1,15 @@
 /**
  * PP-09「AI に相談」（設計書 design/pp09-consult-screen-design-2026-12.md §2・§3-1〜3-8）。
  * - 状態・通信・同意・回数・冪等キーは `use-assistant`、何を出すかは `lib/proplus/assist-screen-core.ts`。ここは配線と描くだけ
- * - 経路の引数は `tripId` だけ。問い・用途を経路で受けない。旅行の決め方は「貼り付けて追加」と同じ
+ * - 経路の引数は `tripId` と、各画面の「AI で提案」の `use`（4 つの用途だけ）・`noteId`。問い・メモの文は経路で受けない。旅行の決め方は「貼り付けて追加」と同じ
+ * - `use` で開いた時は、旅行の値がそろってから 1 回だけ送る内容の確認の段を開く（照会も送信もしない）。そこの「やめる」は元の画面へ戻る
  * - 門が閉じている・権利が無い時は `/proplus` へ戻す。旅行・記録を読む部品は、その後でだけ置く（閉じた Build では何も読まない）
  * - 記録のメモは「相談する」を押した文だけを読む（打っている途中は読まない）。読み終えてから（遅ければ読み込み中のまま）`submit` へ渡す
  * - 問い・答え・送る内容を、端末に保存しない・ログに出さない・経路に入れない
  * - 案の保存・取り消しは hook（`use-assistant`）が操作を作る。ここは `useApplyFlow` の `run` を渡すだけで、自分では流さない（離れる動きも付けない）
  * - 記録の分類は `useAssistRecords`（読み書き）を hook へ渡すだけ。書いた後の「別の相談をする」は本体を作り直す（分類別の合計を読み直す）
  */
-import { Redirect, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Keyboard, ScrollView, View } from 'react-native';
 
@@ -43,9 +44,9 @@ import { matchRule, routeConsult } from '@/lib/proplus/ask-route-core';
 import { assistRecordTargets } from '@/lib/proplus/assist-context-core';
 import { assistContextRecords } from '@/lib/proplus/assist-records-core';
 import {
-  appliedLines, assistOpenedKind, assistScreenGate, assistTripOf, blocksAsk, blockText, draftViews, dropKeys, failureView, handoffRow, leaveKeys, linkLines,
+  appliedLines, assistOpenedKind, assistScreenGate, assistTripOf, assistTripSettled, parseAssistRouteEntry, routeStartOptions, blocksAsk, blockText, draftViews, dropKeys, failureView, handoffRow, leaveKeys, linkLines,
   localView, noteChoices, noticeText, offerBlock, previewView, recordResultLines, remainingText, saveLabelKey, savedDestinations, sendView, startHead, startUseRows, undoneLines,
-  writeBlockText, type AssistStartUse, type AssistViewContext,
+  writeBlockText, type AssistRouteEntry, type AssistStartUse, type AssistViewContext,
 } from '@/lib/proplus/assist-screen-core';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
 import { EDIT_WRITE_NOTICE_KEYS } from '@/lib/proplus/edit-screen-common-core';
@@ -80,7 +81,7 @@ export default function AssistScreen() {
 /** 開く旅行を決める（経路の旅行が先・開いた時の旅行に固定・終了した旅行も開ける） */
 function AssistTrip() {
   const t = useT();
-  const { tripId: tripParam } = useLocalSearchParams<{ tripId?: string | string[] }>();
+  const { tripId: tripParam, use: useParam, noteId: noteParam } = useLocalSearchParams<{ tripId?: string | string[]; use?: string | string[]; noteId?: string | string[] }>();
   const activeTrip = useTripStore((s) => s.activeTrip);
   const activeTripId = activeTrip?.id ?? null;
   const route = parseRouteTripId(tripParam);
@@ -91,17 +92,29 @@ function AssistTrip() {
   if (settled !== pin) setPin(settled);
   // 「やり直し」は本体を作り直して読み直す
   const [attempt, setAttempt] = useState(0);
+  // 経路の用途を始め終えた印。本体を作り直しても、引数が同じなら 2 回始めない
+  const [handled, setHandled] = useState<readonly string[]>([]);
   const notFound = <View style={pp.content}><Notice tone="danger">{t('proplus.openedTrip.notFound')}</Notice></View>;
   const kind = assistOpenedKind({ invalid: route.kind === 'invalid', openedGate: opened.gate, tripId: settled.tripId });
   if (kind === 'loading') return <View style={pp.content}><ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText></View>;
   if (kind === 'noTrip') return <View style={pp.content}><NoTripGuide /></View>;
   if (kind === 'notFound' || settled.tripId === null) return notFound;
+  const parsed = parseAssistRouteEntry(settled.tripId, useParam, noteParam);
+  const entry = parsed !== null && !handled.includes(parsed.key) ? parsed : null;
   return (
-    <AssistBody key={`${settled.key}:${settled.tripId}:${attempt}`} tripId={settled.tripId} banner={opened.banner} onRetry={() => setAttempt(attempt + 1)} />
+    <AssistBody key={`${settled.key}:${settled.tripId}:${attempt}`} tripId={settled.tripId} banner={opened.banner} onRetry={() => setAttempt(attempt + 1)}
+      entry={entry} onEntry={(key) => setHandled((keys) => keys.concat(key))} />
   );
 }
 
-function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: OpenedTripBanner; onRetry: () => void }) {
+type BodyProps = {
+  tripId: number; banner: OpenedTripBanner; onRetry: () => void;
+  /** まだ始めていない、経路の用途 */
+  entry: AssistRouteEntry | null;
+  onEntry: (key: string) => void;
+};
+
+function AssistBody({ tripId, banner, onRetry, entry, onEntry }: BodyProps) {
   const t = useT();
   const language = useAppLanguage();
   const access = useProPlusAccess();
@@ -182,6 +195,22 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
     setPending(asks.current);
   }
 
+  // 経路の用途は、旅行の値がそろってから 1 回だけ。先に利用者が何かを始めていたら、始めずに終える
+  // この確認の段を経路から開いた（押した時にだけ読む）
+  const fromEntry = useRef(false);
+  const settledTrip = trip !== null && assistTripSettled(hub.base);
+  // 一度でも最初の画面へ来たら（始められなかった時も）、その後の「やめる」は最初の画面へ。下の「始める」より先に流す
+  useEffect(() => { if (stage.at === 'start') fromEntry.current = false; });
+  useEffect(() => {
+    if (entry === null || !settledTrip) return;
+    onEntry(entry.key);
+    if (stage.at !== 'start' || pending !== null) return;
+    const options = routeStartOptions(entry, assistant.data, tripId);
+    if (options === null) return;
+    fromEntry.current = true;
+    assistant.start(entry.use, options);
+  });
+
   // 端末の答えが出たら、続けて聞く欄は空にする
   const localRoute = stage.at === 'local' ? stage.route : null;
   const [seenRoute, setSeenRoute] = useState(localRoute);
@@ -216,6 +245,11 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
     setTyped('');
     setDestination(null);
     setPicking(false);
+  }
+  /** 送る内容の確認の「やめる」。経路から開いた時は、元の画面へ戻る */
+  function cancelSend() {
+    if (fromEntry.current && router.canGoBack()) router.back();
+    else reset();
   }
   function confirmDrop(keys: { title: MessageKey; body: MessageKey; keep: MessageKey; leave: MessageKey }, run: () => void) {
     Alert.alert(t(keys.title), t(keys.body), [
@@ -368,6 +402,10 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
     }
     switch (stage.at) {
       case 'start': {
+        // 経路の用途を始める前に、最初の画面を見せない（読めない時は、下の失敗と「もう一度」）
+        if (entry !== null && (hub.base.kind === 'loading' || (hub.base.kind === 'trip' && !settledTrip))) {
+          return <ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText>;
+        }
         const head = startHead(hub.base, tripId, t);
         const remaining = remainingText(assistant.quota, t);
         return (
@@ -455,13 +493,13 @@ function AssistBody({ tripId, banner, onRetry }: { tripId: number; banner: Opene
           </>
         );
       case 'confirm': {
-        const send = sendView({ block: assistant.block, quota: assistant.quota, quotaFailure: assistant.quotaFailure, waitingPrevious: assistant.waitingPrevious, t });
+        const send = sendView({ block: assistant.block, quota: assistant.quota, quotaFailure: assistant.quotaFailure, waitingPrevious: assistant.waitingPrevious, unasked: assistant.unasked, t });
         return (
           <>
             <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.assist.confirm.heading')}</ThemedText>
             <ThemedText style={pp.muted}>{t('proplus.assist.confirm.only')}</ThemedText>
             <AssistPreviewList view={previewView(stage.plan, t)} />
-            <AssistSendBox view={send} onCancel={reset} onSend={() => { void assistant.send(); }} onRetryQuota={() => { void assistant.retryQuota(); }} />
+            <AssistSendBox view={send} onCancel={cancelSend} onSend={() => { void assistant.send(); }} onRetryQuota={() => { void assistant.retryQuota(); }} />
           </>
         );
       }

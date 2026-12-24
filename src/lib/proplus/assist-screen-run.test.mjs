@@ -69,9 +69,9 @@ const TRIP_ROW = {
   auto_rate_home: null, auto_rate_date: null, auto_rate_provider: null, auto_rate_fetched_at: null,
 };
 
-async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 'ok' }, activeTripId = 7, data = DATA(), params = {}, consented = false, search = null, names = NAMES, saveUnknown = false, tripFails = false, tripGate = null, engine: useEngine = false, tripRow = {}, answer = null, records = null } = {}) {
+async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 'ok' }, activeTripId = 7, data = DATA(), params = {}, consented = false, search = null, names = NAMES, saveUnknown = false, tripFails = false, tripGate = null, engine: useEngine = false, tripRow = {}, answer = null, records = null, rowFails = false, consentHold = null } = {}) {
   const log = { press: new Map(), inputs: new Map(), views: 0, pushes: [], redirects: [], reads: [], opened: 0, searches: [], sent: [], quota: 0, guard: null, alerts: [], writes: [], refused: [] };
-  const env = { consented, saveFails: false, ask: null, quota: null, expanded: new Map(), hold: null, outcome: 'ok', tripReadOnly: false, listFails: false, listHold: null };
+  const env = { consented, rowFails, saveFails: false, ask: null, quota: null, expanded: new Map(), hold: null, outcome: 'ok', tripReadOnly: false, listFails: false, listHold: null };
   const db = await recordDb(records);
   // 記録の口は本物の SQL。待たせる・読めなくするだけを足す
   const recordIo = records === null ? { list: async () => [] } : RecordQueries.assistRecordIo(db);
@@ -221,7 +221,7 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
     '@/hooks/use-now': { useNow: () => NOW },
     '@/i18n': i18n,
     '@/lib/ai/ai-assistant-consent': {
-      hasAiAssistantConsent: async () => env.consented,
+      hasAiAssistantConsent: async () => { if (consentHold) await consentHold; return env.consented; },
       saveAiAssistantConsent: async () => { if (env.saveFails) return false; env.consented = true; return true; },
     },
     '@/lib/ai/ai-gateway-client': { getAiGateway: () => gateway },
@@ -257,7 +257,10 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
   const screen = load('app/proplus/assist.tsx', {
     ...REAL,
     '@/lib/proplus/assist-screen-core': { ...core, localView: (...a) => { log.views += 1; return core.localView(...a); } },
-    'expo-router': { Redirect: ({ href }) => { log.redirects.push(href); return null; }, useLocalSearchParams: () => params },
+    'expo-router': {
+      Redirect: ({ href }) => { log.redirects.push(href); return null; }, useLocalSearchParams: () => params,
+      router: { back: () => log.pushes.push('back'), canGoBack: () => env.canGoBack !== false },
+    },
     'react-native': rn,
     '@/components/proplus/assist-parts': parts,
     '@/components/proplus/no-trip-guide': { NoTripGuide: () => h('guide', null, '(案内)') },
@@ -1915,5 +1918,179 @@ for (const [name, kind, category, after] of [
     for (const key of ['skippedAlready', 'skippedFailed', 'keptChanged', 'keptFailed', 'saved']) assert.equal(s.has(t(`proplus.assist.records.${key}`, { count: 1 })), false, `${key} ${s.text()}`);
     assert.equal(s.has(RELOAD), false);
     assert.equal(s.canTap(UNDO), false);
+  });
+}
+
+// ─── 単位 D：各画面の「AI で提案」から開く（経路の `use`・`noteId`） ─────────────
+const CONFIRM = t('proplus.assist.confirm.heading');
+const INTRO = t('proplus.assist.intro.heading');
+const CHECK = t('proplus.assist.quota.check');
+const SEND = t('proplus.assist.send');
+const STOP = t('proplus.assist.stop');
+const ITEMS = () => ({
+  ...DATA(),
+  listItems: [{ id: 'i1', tripId: 7, listKind: 'packing', title: 'パスポート', checked: false, category: null, placeId: null, memo: '', sortKey: 1, ...meta }],
+  places: [{ id: 'p1', tripId: 7, name: 'オルセー', lat: null, lng: null, memo: '', ...meta }],
+});
+const silent = (s) => { assert.equal(s.log.quota, 0, '照会しない'); assert.equal(s.log.sent.length, 0, '送らない'); };
+
+for (const [use, extra, shows] of [
+  ['packing_missing', {}, 'パスポート'], ['schedule_improve', {}, 'ルーブル見学'], ['note_tidy', { noteId: 'n1' }, 'パン屋へ行く'], ['place_link', {}, 'オルセー'],
+]) {
+  test(`経路 ${use}：同意の後でも、開いただけでは通信せず、送る内容の確認。「やめる」は元の画面へ`, async () => {
+    const s = await mount({ consented: true, data: ITEMS(), params: { tripId: '7', use, ...extra } });
+    assert.ok(s.has(CONFIRM), s.text());
+    assert.ok(s.has(shows), s.text());
+    assert.ok(s.has(t(REAL['@/lib/proplus/assist-screen-core'].ASSIST_USE_KEYS[use])), s.text());
+    assert.equal(s.has(INTRO), false);
+    assert.equal(s.has(t('proplus.assist.quota.pending')), false, '照会していないのに「確認中」と言わない');
+    assert.equal(s.canTap(SEND), false, '回数が分からない間は送れない');
+    silent(s);
+    await s.rerender();
+    silent(s);
+    await s.tap(STOP);
+    assert.deepEqual(s.log.pushes, ['back']);
+    assert.ok(s.has(CONFIRM), '戻る前に最初の画面へ変えない');
+  });
+}
+
+test('経路から：残りの回数を確かめて、送る', async () => {
+  const s = await mount({ consented: true, data: ITEMS(), params: { tripId: '7', use: 'packing_missing' } });
+  await s.tap(CHECK);
+  assert.equal(s.log.quota, 1);
+  assert.equal(s.has(CHECK), false);
+  assert.equal(s.log.sent.length, 0);
+  await s.tap(SEND);
+  assert.equal(s.log.sent.length, 1);
+  assert.ok(s.has(t('proplus.assist.answer.heading')), s.text());
+});
+
+test('経路から：同意の前は「送る」で同意へ。開いただけでは通信しない', async () => {
+  const s = await mount({ data: ITEMS(), params: { tripId: '7', use: 'packing_missing' } });
+  assert.ok(s.has(CONFIRM));
+  assert.equal(s.has(CHECK), false);
+  silent(s);
+  await s.tap(SEND);
+  assert.ok(s.has(t('proplus.assist.consent.title')));
+  silent(s);
+  await s.tap(t('proplus.assist.consent.agree'));
+  assert.ok(s.has(CONFIRM));
+  assert.equal(s.log.sent.length, 0);
+});
+
+test('経路から：戻る先が無ければ最初の画面へ。最初の画面の行から始めた確認の「やめる」は、最初の画面へ（照会は今まで通り）', async () => {
+  const s = await mount({ consented: true, data: ITEMS(), params: { tripId: '7', use: 'packing_missing' } });
+  s.env.canGoBack = false;
+  await s.tap(STOP);
+  assert.ok(s.has(INTRO));
+  assert.deepEqual(s.log.pushes, []);
+  await s.fresh();
+  assert.ok(s.has(INTRO), '描き直しで確認へ戻さない');
+  s.env.canGoBack = true;
+  await s.tap(t('proplus.assist.use.packing_missing'));
+  assert.equal(s.log.quota, 1);
+  await s.tap(STOP);
+  assert.ok(s.has(INTRO));
+  assert.deepEqual(s.log.pushes, []);
+});
+
+test('経路の引数が変わったら 1 回だけ始め直す。同じ引数へ戻っても始めない', async () => {
+  const params = { tripId: '7', use: 'packing_missing' };
+  const s = await mount({ data: ITEMS(), params });
+  s.env.canGoBack = false;
+  await s.tap(STOP);
+  params.use = 'schedule_improve';
+  await s.fresh();
+  assert.ok(s.has(CONFIRM), s.text());
+  assert.ok(s.has(t('proplus.assist.use.schedule_improve')));
+  await s.tap(STOP);
+  params.use = 'packing_missing';
+  await s.fresh();
+  assert.ok(s.has(INTRO), s.text());
+  silent(s);
+});
+
+test('経路の引数が確認の段で変わっても、今の確認を差し替えない。やめた後にも始めない', async () => {
+  const params = { tripId: '7', use: 'packing_missing' };
+  const s = await mount({ data: ITEMS(), params });
+  params.use = 'schedule_improve';
+  await s.fresh();
+  assert.ok(s.has(t('proplus.assist.use.packing_missing')));
+  assert.equal(s.has(t('proplus.assist.use.schedule_improve')), false);
+  s.env.canGoBack = false;
+  await s.tap(STOP);
+  assert.ok(s.has(INTRO), s.text());
+});
+
+test('経路：知らない語・受けない用途・別の旅行や消えた・本文の無いメモは、黙って最初の画面', async () => {
+  const data = { ...ITEMS(), notes: [...DATA().notes,
+    { ...DATA().notes[0], id: 'other', tripId: 9 }, { ...DATA().notes[0], id: 'gone', deletedAt: '2026-12-01T00:00:00.000Z' }, { ...DATA().notes[0], id: 'blank', body: ' ' }] };
+  for (const extra of [
+    { use: 'zzz' }, { use: ['packing_missing'] }, { use: 'trip_question' }, { use: 'record_category' }, { use: 'packing_destination' }, { use: 'toString' },
+    { use: 'note_tidy' }, { use: 'note_tidy', noteId: 'other' }, { use: 'note_tidy', noteId: 'gone' }, { use: 'note_tidy', noteId: 'blank' }, { use: 'note_tidy', noteId: 'nope' },
+  ]) {
+    const s = await mount({ consented: true, data, params: { tripId: '7', ...extra } });
+    assert.ok(s.has(INTRO), JSON.stringify(extra));
+    assert.equal(s.has(CONFIRM), false, JSON.stringify(extra));
+    assert.equal(s.has(t('proplus.assist.error.nothingToSend')), false, JSON.stringify(extra));
+    silent(s);
+    await s.unmount();
+  }
+});
+
+test('経路：使用中でない旅行は、その旅行の内容だけ', async () => {
+  const data = { ...ITEMS(), events: [...DATA().events, { ...DATA().events[0], id: 'r1', tripId: 9, title: 'コロッセオ' }] };
+  const s = await mount({ data, params: { tripId: '9', use: 'schedule_improve' } });
+  assert.ok(s.has('コロッセオ'), s.text());
+  assert.equal(s.has('ルーブル見学'), false);
+});
+
+test('経路：送る物が無ければ、最初の画面でその事を言う。その後の「やめる」は最初の画面へ', async () => {
+  const s = await mount({ data: { ...DATA(), events: [] }, params: { tripId: '7', use: 'schedule_improve' } });
+  assert.ok(s.has(INTRO), s.text());
+  assert.ok(s.has(t(REAL['@/lib/proplus/assist-read-core'].ASSIST_CONTEXT_KEYS.nothing_to_send)), s.text());
+  await s.tap(t('proplus.assist.use.packing_missing'));
+  await s.tap(STOP);
+  assert.ok(s.has(INTRO));
+  assert.deepEqual(s.log.pushes, []);
+});
+
+test('経路：旅行の行を読み終えるまで最初の画面を見せず、読めた後に始める', async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const s = await mount({ data: ITEMS(), params: { tripId: '7', use: 'packing_missing' }, tripGate: gate });
+  assert.equal(s.has(INTRO), false, s.text());
+  assert.ok(s.has(t('proplus.ui.loading')));
+  await s.run(() => release());
+  assert.ok(s.has(CONFIRM), s.text());
+});
+
+test('経路：旅行の行を読めない時は失敗を言い、「もう一度」で読めたら始める', async () => {
+  const s = await mount({ consented: true, data: ITEMS(), params: { tripId: '7', use: 'packing_missing' }, rowFails: true });
+  assert.ok(s.has(t('tripCsvExport.failed')), s.text());
+  assert.equal(s.has(CONFIRM), false);
+  s.env.rowFails = false;
+  await s.tap(t('tripCsvExport.retry'));
+  assert.ok(s.has(CONFIRM), s.text());
+  silent(s);
+});
+
+test('経路：同意の記録を読んでいる間も「確認中」と言わず、確かめるボタンも出さない', async () => {
+  let release;
+  const s = await mount({ consented: true, data: ITEMS(), params: { tripId: '7', use: 'packing_missing' }, consentHold: new Promise((r) => { release = r; }) });
+  assert.ok(s.has(CONFIRM), s.text());
+  assert.equal(s.has(t('proplus.assist.quota.pending')), false, s.text());
+  assert.equal(s.has(CHECK), false);
+  await s.run(() => release());
+  assert.ok(s.has(CHECK), s.text());
+  silent(s);
+});
+
+for (const [name, options] of [['門が閉じている', { gateOpen: false }], ['閲覧のみ', { access: 'read_only' }]]) {
+  test(`経路つきでも、${name}時は /proplus へ戻し、何も読まず通信しない`, async () => {
+    const s = await mount({ ...options, consented: true, params: { tripId: '7', use: 'packing_missing' } });
+    assert.ok(s.log.redirects.includes('/proplus'));
+    assert.equal(s.log.reads.length, 0);
+    silent(s);
   });
 }

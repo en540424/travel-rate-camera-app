@@ -13,6 +13,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Alert, ScrollView, Switch, View } from 'react-native';
 
+import { AssistEntry } from '@/components/proplus/assist-entry';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Chip, joinSubParts, Notice, pp } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
@@ -29,7 +30,7 @@ import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import { buildRemoveOp, buildSaveOp } from '@/lib/proplus/notes-ops-core';
 import {
   applyDraftPatch, checkDraft, EMPTY_NOTE_DRAFT, eventChoices, liveAttachmentCount, noteFormControls, openNoteDraft, otherTripNotice,
-  resolveNoteEdit, selectedEventChoice, WRITE_NOTICE_KEYS,
+  resolveNoteEdit, sameDraft, selectedEventChoice, WRITE_NOTICE_KEYS,
   type NoteActions, type NoteDraft, type NotesWriteNotice,
 } from '@/lib/proplus/notes-screen-core';
 import {
@@ -150,6 +151,11 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
   const check = checkDraft(draft);
   const choices = useMemo(() => eventChoices(data.events, tripId), [data.events, tripId]);
   const controls = noteFormControls({ mode, editable, actions, busy: flow.busy, draft, original });
+  // 「AI で提案」は保存済みのメモだけ。直しかけは、今の保存済みの値と比べる（開いた時の値ではない）。保存の途中は出さない
+  const stored = mode === 'edit' && editable && !flow.busy ? openNoteDraft(noteId, data.notes, data.events) : null;
+  const unsaved = stored !== null && !sameDraft(draft, stored);
+  // 本文が空なら整える物が無い（相談の画面の「整えるメモの候補」と同じ）
+  const consultable = stored !== null && (unsaved ? draft.body : stored.body).trim() !== '';
   const set = (patch: Partial<NoteDraft>) => setDraft((d) => applyDraftPatch(d, patch, controls.fieldsEditable));
 
   // 他の旅行のメモを開いた時（id で直接）は、その旅行の名前を出す（終了した〈アーカイブ済み〉旅行でも名前を出す。旅行が消えていて名前を引けない時は名前なしの案内）
@@ -263,6 +269,7 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
         {/* 保存・削除に失敗した時は、入力を残したまま理由を出す（この部品は削除の保存の間も畳まれない） */}
         {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
         {controls.showSave && <PrimaryButton title={t(controls.saveLabel)} onPress={save} loading={flow.busy} disabled={!controls.saveEnabled} />}
+        {consultable && noteId !== null && <AssistEntry consultTripId={tripId} use="note_tidy" noteId={noteId} unsaved={unsaved} />}
         {controls.showDelete && <GhostButton title={t('proplus.notes.delete.button')} tone="danger" disabled={!controls.deleteEnabled} onPress={remove} />}
       </ScrollView>
       <KeyboardDoneBar id={KEYBOARD_BAR_ID} />

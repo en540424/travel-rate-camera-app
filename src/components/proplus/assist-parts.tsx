@@ -94,6 +94,7 @@ export function AssistSendBox({ view, onCancel, onSend, onRetryQuota }: { view: 
   return (
     <>
       {view.quota !== null && <View accessibilityLiveRegion="polite">{view.quota.map((text, n) => <ThemedText key={n} style={pp.muted}>{text}</ThemedText>)}</View>}
+      {view.check && <SecondaryButton title={t('proplus.assist.quota.check')} onPress={onRetryQuota} />}
       {view.failure !== null && (
         <>
           <Notice tone="danger">{view.failure}</Notice>

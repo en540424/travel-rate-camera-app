@@ -423,6 +423,35 @@ export function noteChoices(data: ProPlusStateV2, tripId: number): { id: string;
     .map((n) => ({ id: n.id, title: n.title.trim() || n.body.trim().split('\n')[0] }));
 }
 
+// ─── 各画面の「AI で提案」からの経路（単位 D） ─────────────────────────────
+
+/** 経路の `use` で受ける用途（各画面のボタンの 4 つだけ）。ほかの語は、黙って最初の画面 */
+export const ASSIST_ROUTE_USES = ['packing_missing', 'schedule_improve', 'note_tidy', 'place_link'] as const satisfies readonly AssistUse[];
+export type AssistRouteUse = (typeof ASSIST_ROUTE_USES)[number];
+/** `key`＝同じ経路の引数で 2 回始めないための印 */
+export type AssistRouteEntry = { key: string; use: AssistRouteUse; noteId: string | null };
+
+export function parseAssistRouteEntry(tripId: number, rawUse: unknown, rawNoteId: unknown): AssistRouteEntry | null {
+  const use = ASSIST_ROUTE_USES.find((u) => u === rawUse);
+  if (use === undefined) return null;
+  const noteId = use === 'note_tidy' && typeof rawNoteId === 'string' ? rawNoteId : null;
+  return { key: JSON.stringify([tripId, use, noteId]), use, noteId };
+}
+
+/**
+ * 経路の用途を始める時の中身。null＝始めない（この旅行の、本文のある生きたメモでない）。
+ * 送る物が無い用途は、最初の画面の行と同じく始めて、hook の知らせを出す
+ */
+export function routeStartOptions(entry: AssistRouteEntry, data: ProPlusStateV2, tripId: number): { note?: { id: string }; quiet: true } | null {
+  if (entry.use !== 'note_tidy') return { quiet: true };
+  const note = noteChoices(data, tripId).find((n) => n.id === entry.noteId);
+  return note ? { note: { id: note.id }, quiet: true } : null;
+}
+
+/** 送る内容を組むのに、旅行の値がそろったか（国内の旅行の通貨は、記録を読み終えるまで分からない） */
+export const assistTripSettled = (base: TripHubBase): boolean =>
+  base.kind === 'trip' && !(base.rate.state !== 'ready' && base.rate.reason === 'domestic' && base.records.state === 'loading');
+
 export function remainingText(quota: { remaining: number | null }, t: TypedTranslator): string | null {
   return quota.remaining === null ? null : t('proplus.assist.remaining', { count: quota.remaining });
 }
@@ -552,17 +581,21 @@ export type AssistSendView = {
   reason: string | null;
   waiting: boolean;
   enabled: boolean;
+  /** 回数をまだ照会していない（経路から開いた時。開いただけでは通信しない）。押して確かめてもらう */
+  check?: true;
 };
 
 export function sendView(i: {
   block: AiBlock | null; quota: Pick<AssistQuota, 'units' | 'remaining'>; quotaFailure: AssistJudgement | null; waitingPrevious: boolean; t: TypedTranslator;
+  /** 照会していない（「確認中」と言わない）。`reading`＝同意の記録を読んでいる間・`ready`＝同意が在り、押せば確かめられる */
+  unasked?: 'reading' | 'ready' | null;
 }): AssistSendView {
   const { block, quota, quotaFailure, t } = i;
   const failure = quotaFailure === null ? null : t(ASSIST_NOTICE_KEYS[quotaFailure.notice]);
   const shows = block === null || block === 'quota';
   const unknown = t('proplus.assist.quota.pending');
   return {
-    quota: shows && failure === null ? [
+    quota: shows && failure === null && !i.unasked ? [
       quota.units === null ? unknown : t('proplus.assist.quota.units', { count: quota.units }),
       quota.remaining === null ? unknown : t('proplus.assist.remaining', { count: quota.remaining }),
     ] : null,
@@ -571,6 +604,7 @@ export function sendView(i: {
     reason: failure === null ? blockText(block, t) : null,
     waiting: i.waitingPrevious,
     enabled: !i.waitingPrevious && !blocksAsk(block) && (block === 'consent' || quota.units !== null),
+    ...(i.unasked === 'ready' && shows ? { check: true as const } : {}),
   };
 }
 
