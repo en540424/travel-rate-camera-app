@@ -227,3 +227,19 @@ test('文章の翻訳：送り直しの途中で中継そのものが 429 を返
   assert.equal(await slowPress(w, 100), t('aiTranslation.error.rateLimited'));
   assert.equal(sends, 2);
 });
+
+/** 答えを順に返す偽の中継の口 */
+const answering = (...answers) => ({ translateText: async () => answers.shift() });
+
+test('文章の翻訳：送り直しの後が「少し待って」でない失敗（送っていない）なら、その失敗を出す', async () => {
+  const gateway = answering({ ok: false, code: 'offline', sent: false }, { ok: false, code: 'budget_stop', sent: false });
+  assert.equal(await pressTranslate({ gateway }), t('aiTranslation.error.budgetStop'));
+});
+
+test('文章の翻訳：版の印を立てるのは中継の断りだけ（送る前の端末の失敗では立てない）', async () => {
+  for (const [sent, expected] of [[{}, 'by_send'], [{ sent: false }, false]]) {
+    const consentRefusedRef = { current: false };
+    await pressTranslate({ consentRefusedRef, gateway: answering({ ok: false, code: 'consent_required', ...sent }) });
+    assert.equal(consentRefusedRef.current, expected);
+  }
+});

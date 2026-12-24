@@ -740,3 +740,37 @@ test('同意の版が分からない時（照会の失敗・欄が無い）は�
   await s.press(TRANSLATE);
   await eventually(() => assert.equal(sent, 1));
 });
+
+test('版の印：送信を中継が版で断ったら、照会が失敗し続けても押すたびに送らない。照会が成功して「合う」と分かれば送る', async () => {
+  let sent = 0;
+  const s = await mount();
+  h.gateway.answer = () => ({ ok: false, code: 'offline' });
+  h.gateway.translateText = async () => { sent += 1; return { ok: false, code: 'consent_required' }; };
+  await act(() => s.type('おはよう'));
+  await s.press(TRANSLATE);
+  await eventually(() => assert.ok(s.has(t('apple.newerVersion'))));
+  await s.press(TRANSLATE);
+  await s.press(TRANSLATE);
+  assert.equal(sent, 1);
+  h.gateway.answer = null;
+  h.gateway.translateText = async () => { sent += 1; return { ok: true, translation: 'hello', quota: {} }; };
+  await s.press(TRANSLATE);
+  await s.press(TRANSLATE);
+  await eventually(() => assert.equal(sent, 2));
+});
+
+test('版の印：新しい照会が成功した後に、古い照会の断りが届いても立たない', async () => {
+  let sent = 0;
+  const s = await mount();
+  const waiting = [];
+  h.gateway.answer = () => new Promise((resolve) => waiting.push(resolve));
+  h.gateway.translateText = async () => { sent += 1; return { ok: false, code: 'budget_stop', sent: false }; };
+  await act(() => s.type('おはよう'));
+  await s.press(TRANSLATE);
+  await s.press(TRANSLATE);
+  assert.equal(waiting.length, 2);
+  await act(() => waiting[1](h.gateway.ok()));
+  await act(() => waiting[0]({ ...h.gateway.ok(), textConsentRefused: true }));
+  await s.press(TRANSLATE);
+  assert.equal(sent, 3);
+});

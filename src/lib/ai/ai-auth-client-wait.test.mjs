@@ -263,7 +263,7 @@ test('A-18 同時の 3 つは 1 本の交換し直しを分け合い、同じ答
   }
 });
 
-test('A-19 契約が本当に無い人が 10 分押し続けても、交換し直しは 60 秒に 1 回（10 回。中継の上限は 10 分で 20 回）', async (ctx) => {
+test('A-19 契約が本当に無い人が 10 分押し続けても、交換し直しは 60 秒に 1 回（交換し直しだけで 10 回。トークンの取り直しの交換は含まない）', async (ctx) => {
   let now = 1_000_000;
   ctx.mock.method(Date, 'now', () => now);
   let fetches = 0;
@@ -272,6 +272,11 @@ test('A-19 契約が本当に無い人が 10 分押し続けても、交換し�
   const M = await import('./ai-auth-client.ts?a19');
   for (const start = now; now < start + 600_000; now += 1_000) assert.equal(await M.reexchangeAfterDenied('https://r', 'u', 'old'), null);
   assert.equal(fetches, 10);
+});
+
+test('A-20 事業者の失敗も、5 秒未満はそのまま・それより後は「少し待って」', async () => {
+  const { reexchangeWaitCode } = await import('./ai-auth-core.ts');
+  assert.deepEqual([reexchangeWaitCode('provider_error', 4_999), reexchangeWaitCode('provider_error', 5_000)], ['provider_error', 'rate_limited']);
 });
 
 test('A-16 確定した拒否の後と、交換が通った後は、間隔の中でも失敗を持ち越さない', async (ctx) => {
