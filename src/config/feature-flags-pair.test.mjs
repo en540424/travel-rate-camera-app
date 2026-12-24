@@ -12,14 +12,18 @@
  *   U4B-4  検査の関数が、食い違いを実際に検出する（片方だけ true・宣言が無い・直書きでない）
  *
  * 加えて「前の段が済んでいる事」の守り（段は `design/t05-release-switches-2026-12.md` の §2。値は変えない・読むだけ）。
- *   PRE-1  旅程の読み取り・相談を開けるなら、中継の公開値 `AI_GATEWAY_URL` が入っている（段 4 が先）
- *   PRE-2  Pro+ を開けるなら、通知の部品（`expo-notifications` の依存と `createNotificationPort()` の実体）が入っている（段 2）
+ *   PRE-1  旅程の読み取り・相談を開けるなら、中継の公開値 `AI_GATEWAY_URL` が入っている（段 4 が先）。公開値に開発用の中継の URL を入れない
+ *   PRE-2  Pro+ を開けるなら、通知の部品が入っている（段 2）：`createNotificationPort()` を代役の部品で実際に呼んで口が返り、`expo-notifications` が依存に在る。
+ *          native の側は node で動かせないので、依存に在る事（autolinking で Build に入る）だけを見る
  *   PRE-3  検査の関数が、足りない組を実際に検出する
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { test } from 'node:test';
+
+import { load } from '../../tools/test-helpers/mini-render.mjs';
+import { QA_GATEWAY_HOST } from './ai-gateway-dev-url-core.ts';
 
 const SRC = join(import.meta.dirname, '..');
 const lf = (s) => s.replace(/\r\n/g, '\n');
@@ -112,22 +116,57 @@ function declaredValue(source, name) {
   return decls.length === 1 ? decls[0][1].trim() : null;
 }
 
+/** 公開値に入れてはいけない URL の理由（開発用の中継・手元の機械・一時のトンネル）。公開に使える URL なら null */
+function nonPublicUrlReason(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return 'URL として読めない';
+  }
+  const host = url.hostname;
+  if (url.protocol !== 'https:') return 'https でない';
+  if (url.username !== '' || url.password !== '' || url.port !== '') return '認証情報かポートが付いている';
+  if (host === QA_GATEWAY_HOST || /(^|\.)[a-z0-9-]*-dev\./.test(host)) return '開発用の中継の host';
+  if (host === 'localhost' || /\.(local|internal)$/.test(host) || /^[0-9.]+$/.test(host) || host.startsWith('[')) return '手元の機械の host';
+  if (/\.(trycloudflare\.com|ngrok(-free)?\.(app|io|dev))$/.test(host)) return '一時のトンネルの host';
+  return null;
+}
+
 /** AI の段の食い違い（空なら良い）。直書きの `false` でない旗は「開いている」と扱う */
 function gatewayProblems(flagsSource, gatewaySource) {
   const opened = ['SHOW_ITINERARY_IMPORT', 'SHOW_AI_ASSISTANT'].filter((name) => declaredValue(flagsSource, name) !== 'false');
   const url = declaredValue(gatewaySource, 'AI_GATEWAY_URL');
-  if (opened.length === 0 || /^['"`]https:\/\/[^'"`]+['"`]$/.test(url ?? '')) return [];
-  return [`${opened.join('・')} を開ける前に、中継の本番の URL を src/config/ai-gateway.ts の AI_GATEWAY_URL へ入れる（今は ${url}）。順は design/t05-release-switches-2026-12.md の段 4（AI テキスト翻訳）→ 段 5（旅程の読み取り）・段 6（AI の相談）`];
+  const literal = /^(['"`])([^'"`$]*)\1$/.exec(url ?? '')?.[2];
+  const found = [];
+  // 公開値は、旗が閉じていても確かめる（AI 翻訳は中継だけで開く）。出す文に URL は入れない
+  if (url !== 'null') {
+    const reason = literal === undefined ? '直書きの文字列でも null でもない' : nonPublicUrlReason(literal);
+    if (reason) found.push(`src/config/ai-gateway.ts の AI_GATEWAY_URL に、公開に使えない値が入っている（${reason}）。本番の中継の URL を入れる（段 4）`);
+  }
+  if (opened.length > 0 && url === 'null') found.push(`${opened.join('・')} を開ける前に、中継の本番の URL を src/config/ai-gateway.ts の AI_GATEWAY_URL へ入れる。順は design/t05-release-switches-2026-12.md の段 4（AI テキスト翻訳）→ 段 5（旅程の読み取り）・段 6（AI の相談）`);
+  return found;
+}
+
+const PORT_METHODS = ['schedule', 'cancel', 'cancelAll', 'listScheduled', 'getPermission', 'requestPermission', 'addTapListener'];
+
+/** 通知の口を、代役の部品で実際に作る（作れない・欠けていれば false） */
+function makesPort(adapterSource) {
+  const notifications = new Proxy({}, { get: (_t, k) => (k === '__esModule' ? true : () => ({ remove() {} })) });
+  try {
+    const port = load('lib/proplus/notification-adapter.ts', { 'expo-notifications': notifications, 'react-native': { Platform: { OS: 'ios' } } }, adapterSource).createNotificationPort();
+    return port !== null && typeof port === 'object' && PORT_METHODS.every((name) => typeof port[name] === 'function');
+  } catch {
+    return false;
+  }
 }
 
 /** Pro+ の段の食い違い（空なら良い） */
 function notificationProblems(flagsSource, pkg, adapterSource) {
   if (declaredValue(flagsSource, 'SHOW_PRO_PLUS') === 'false') return [];
-  const adapter = code(lf(adapterSource));
   const missing = [
     'expo-notifications' in (pkg.dependencies ?? {}) ? null : 'package.json の依存 expo-notifications',
-    /from 'expo-notifications'/.test(adapter) ? null : 'notification-adapter.ts の expo-notifications の読み込み',
-    /createNotificationPort\([^)]*\)[^{]*\{\s*return null;/.test(adapter) ? 'createNotificationPort() の実体（今は null）' : null,
+    makesPort(adapterSource) ? null : 'createNotificationPort() の実体（口が返らない）',
   ].filter(Boolean);
   if (missing.length === 0) return [];
   return [`SHOW_PRO_PLUS を開ける前に、リマインダーの通知の予約（W-16b・H-X04）を入れる。足りない物：${missing.join('・')}。design/t05-release-switches-2026-12.md の段 2（Pro+）の「開ける前に要る事」・書く形は design/world-data-architecture-2026-12.md §5-4 の追記`];
@@ -160,15 +199,31 @@ test('PRE-3 検査の関数が、足りない組を検出する', () => {
     deepEqual(gatewayProblems(flags(i, a), url("'https://relay.example'")), []);
   }
   equal(gatewayProblems(flags('true', 'false'), url("''")).length, 1);
-  const none = 'export function createNotificationPort(): NotificationPort | null {\n  return null;\n}\n';
-  const real = "import * as Notifications from 'expo-notifications';\nexport function createNotificationPort(): NotificationPort | null {\n  return { cancel: Notifications.cancelScheduledNotificationAsync };\n}\n";
+  // 公開値に開発用の URL が入る形（見本。実際の設定の値は読まない）
+  for (const bad of [`https://${QA_GATEWAY_HOST}`, 'https://tabirate-ai-gateway-dev.example.workers.dev', 'http://relay.example', 'https://localhost', 'https://192.168.0.2', 'https://abc.trycloudflare.com', 'https://relay.example:8787']) {
+    for (const source of [flags('false', 'false'), flags('true', 'true')]) equal(gatewayProblems(source, url(`'${bad}'`)).length, 1, bad);
+  }
+  equal(gatewayProblems(flags('false', 'false'), url('process.env.EXPO_PUBLIC_AI_GATEWAY_DEV_URL ?? null')).length, 1);
+  const port = (result) => `export function createNotificationPort(): NotificationPort | null {\n  ${result}\n}\n`;
+  const none = port('return null;');
+  const methods = PORT_METHODS.map((name) => `${name}: () => null`).join(', ');
+  const real = `import * as Notifications from 'expo-notifications';\n${port(`Notifications.setNotificationHandler({}); return { ${methods} };`)}`;
   const dep = { dependencies: { 'expo-notifications': '1' } };
   const opened = flags('false', 'false', 'true');
   deepEqual(notificationProblems(flags('false', 'false'), {}, none), []);
   deepEqual(notificationProblems(opened, dep, real), []);
-  for (const [pkg, adapter] of [[{}, real], [dep, none], [{ dependencies: {} }, none], [dep, `// from 'expo-notifications'\n${none}`]]) {
+  for (const [pkg, adapter] of [
+    [{}, real],
+    [dep, none],
+    [{ dependencies: {} }, none],
+    [dep, port('return undefined;')],
+    [dep, port('const port = null; return port;')],
+    [dep, port('if (Math.PI > 3) return null; return null;')],
+    [dep, port('return { schedule: () => null };')],
+    [dep, `// from 'expo-notifications'\n${none}`],
+  ]) {
     const found = notificationProblems(opened, pkg, adapter);
-    equal(found.length, 1);
+    equal(found.length, 1, adapter);
     ok(found[0].includes('段 2'), found[0]);
   }
 });

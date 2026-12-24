@@ -131,10 +131,10 @@ function AttachmentDetail({ attachment, activeTripId, actions, notice, flow }: D
       {detail.imageRelPath !== null && (imageUri !== null
         ? <Image source={{ uri: imageUri }} style={{ width: '100%', height: 320 }} contentFit="contain" accessible accessibilityLabel={attachment.title} />
         : <Notice>{t('proplus.attachments.detail.imageUnavailable')}</Notice>)}
-      {urlOpener.error !== null && <ProPlusError>{urlOpener.error}</ProPlusError>}
+      {urlOpener.error !== null && <ProPlusError token={urlOpener.failures}>{urlOpener.error}</ProPlusError>}
       {openUrl !== null && <PrimaryButton title={t('proplus.attachments.detail.open')} onPress={() => urlOpener.open(openUrl)} />}
       {/* 削除に失敗した時は、理由を出して残る（この部品は削除の保存の間も畳まれない） */}
-      <ProPlusError quiet={notice !== null}>{flow.errors}</ProPlusError>
+      <ProPlusError quiet={notice !== null} token={flow.errors}>{flow.errors}</ProPlusError>
       {detail.canDelete && <GhostButton title={t(ATTACHMENT_DELETE_KEYS.button)} tone="danger" disabled={flow.busy} onPress={remove} />}
     </ScrollView>
   );

@@ -236,7 +236,6 @@ const styleSheet = { create: (x) => x };
 test('LinkRow：footer の有無・入れ子なし・押した先・本体の flex・note', () => {
   const { LinkRow } = loadExports(SRC('components/proplus/proplus-ui.tsx'), {
     'expo-router': { router: {} },
-    react: { useCallback: (f) => f, useState: (v) => [v, () => {}] },
     '@/hooks/use-announce': { useAnnounce: () => {} },
     'react-native': { ...names('Pressable', 'View'), StyleSheet: styleSheet },
     '@/components/themed-text': names('ThemedText'),

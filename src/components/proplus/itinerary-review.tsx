@@ -73,6 +73,14 @@ export function ItineraryReview({ itinerary, view, places, tripId, deviceTz, pre
     ...(screen.hold.left ? [t('proplus.itinerary.held.left')] : []),
   ].join('\n');
 
+  // 追加を止める理由（下の枠に出す順）。読むのは、理由の種類が増えた時だけ
+  const blockers = add.blocks.flatMap<{ kind: string; order: number; text: string }>((kind) => {
+    if (kind === 'rowErrors') return [{ kind, order: 0, text: t('proplus.itinerary.block.rowErrors', { titles: view.errorTitles.reduce((a, b) => (a === '' ? b : joinSubParts([a, b], t)), '') }) }];
+    if (kind === 'linkConflict') return [{ kind, order: 1, text: t('proplus.itinerary.linkConflict') }];
+    if (kind === 'timeZoneUnconfirmed') return [{ kind, order: 2, text: t('proplus.itinerary.tz.check') }];
+    return [];
+  }).sort((a, b) => a.order - b.order);
+
   return (
     <>
       <ThemedText style={pp.h2} accessibilityRole="header" accessibilityLiveRegion="polite">{t('proplus.itinerary.result', { count: view.count })}</ThemedText>
@@ -139,11 +147,7 @@ export function ItineraryReview({ itinerary, view, places, tripId, deviceTz, pre
 
       <ThemedText style={pp.muted}>{t('proplus.itinerary.aiNote')}</ThemedText>
       {add.blocks.includes('nothingSelected') && <ThemedText style={pp.muted}>{t('proplus.itinerary.block.nothingSelected')}</ThemedText>}
-      <ProPlusError onAppear>{[
-        ...(add.blocks.includes('rowErrors') ? [t('proplus.itinerary.block.rowErrors', { titles: view.errorTitles.reduce((a, b) => (a === '' ? b : joinSubParts([a, b], t)), '') })] : []),
-        ...(add.blocks.includes('linkConflict') ? [t('proplus.itinerary.linkConflict')] : []),
-        ...(add.blocks.includes('timeZoneUnconfirmed') ? [t('proplus.itinerary.tz.check')] : []),
-      ]}</ProPlusError>
+      <ProPlusError kinds={blockers.map((b) => b.kind)}>{blockers.map((b) => b.text)}</ProPlusError>
       {/* 件数は、止める理由より後に置く（同時に出た時は、後の知らせが残る）。1 件も無くて断る時は、下の断りの文だけを読む */}
       <Announce message={view.count === 0 && screen.continuation.kind !== 'continue' ? null : t('proplus.itinerary.result', { count: view.count })} />
       {screen.hold !== null && (

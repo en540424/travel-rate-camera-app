@@ -116,7 +116,7 @@ export default function RemindersScreen() {
       {(rings.kind === 'next' || rings.kind === 'none') && view.items.length > 0 && <NotificationPermissionNotice />}
       {opened.name !== null && <ThemedText style={pp.muted}>{t('proplus.reminders.subtitle', { name: opened.name })}</ThemedText>}
       {view.showAdd && <PrimaryButton title={t('proplus.reminders.add')} onPress={openNew} />}
-      <ProPlusError quiet={screen.notice !== null}>{flow.errors}</ProPlusError>
+      <ProPlusError quiet={screen.notice !== null} token={flow.errors}>{flow.errors}</ProPlusError>
       {view.empty !== null ? (
         <EmptyState
           title={t('proplus.reminders.empty.title')}

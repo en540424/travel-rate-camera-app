@@ -5,7 +5,7 @@
 import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
-import { Chip, joinSubParts, LinkRow, Notice, pp, ProPlusError } from '@/components/proplus/proplus-ui';
+import { Chip, joinSubParts, LinkRow, Notice, pp, ProPlusAnnounce, ProPlusError } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
 import { GhostButton } from '@/components/ui/GhostButton';
@@ -112,26 +112,26 @@ export function AssistSendBox({ view, onCancel, onSend, onRetryQuota }: { view: 
   );
 }
 
-export function AssistConsentBox({ failed, onAgree, onDecline }: { failed: boolean; onAgree: () => void; onDecline: () => void }) {
+export function AssistConsentBox({ failed, attempt, onAgree, onDecline }: { failed: boolean; attempt?: number; onAgree: () => void; onDecline: () => void }) {
   const t = useT();
   return (
     <SectionCard style={styles.card}>
       <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.assist.consent.title')}</ThemedText>
       <ThemedText style={pp.muted}>{t('proplus.assist.consent.body', { app: t('app.name') })}</ThemedText>
-      {failed && <ProPlusError>{t('proplus.itinerary.consent.saveFailed')}</ProPlusError>}
+      {failed && <ProPlusError token={attempt}>{t('proplus.itinerary.consent.saveFailed')}</ProPlusError>}
       <PrimaryButton title={t('proplus.assist.consent.agree')} onPress={onAgree} />
       <GhostButton title={t('proplus.assist.consent.decline')} tone="primary" onPress={onDecline} />
     </SectionCard>
   );
 }
 
-/** 案の下の文。誤りは、結果が届いた時には読まない（件数分が重なる）。`announce`（保存の前の確認）は、直して新しく出た時に読む */
-function DraftMessages({ view, announce = false }: { view: AssistDraftView; announce?: boolean }) {
+/** 案の下の文。誤りは案ごとには読まない（件数分が重なる）。保存の前の確認では、`AssistSaveConfirm` がまとめて読む */
+function DraftMessages({ view }: { view: AssistDraftView }) {
   return (
     <>
       {view.notes.map((text, n) => <ThemedText key={`n${n}`} style={pp.muted}>{text}</ThemedText>)}
       {view.warnings.map((text, n) => <ThemedText key={`w${n}`} style={pp.warn}>{text}</ThemedText>)}
-      <ProPlusError quiet={!announce} onAppear>{view.errors}</ProPlusError>
+      <ProPlusError quiet>{view.errors}</ProPlusError>
     </>
   );
 }
@@ -199,10 +199,11 @@ export function AssistSaveConfirm({ drafts, saveLabel, canSave, busy, keyboardBa
                   onChangeText={(body) => onEdit(d.key, { body })} editable={!busy} multiline inputAccessoryViewID={keyboardBarId} />
               </>
             )}
-            <DraftMessages view={d} announce />
+            <DraftMessages view={d} />
           </SectionCard>
         );
       })}
+      <ProPlusAnnounce lines={drafts.flatMap((d) => d.errors)} kinds={drafts.flatMap((d) => d.errors.map((text) => `${d.key}:${text}`))} />
       <PrimaryButton title={saveLabel} onPress={onSave} loading={busy} disabled={!canSave} />
       <GhostButton title={t('proplus.assist.save.back')} tone="primary" onPress={onBack} disabled={busy} />
     </>

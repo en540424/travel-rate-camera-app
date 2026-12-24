@@ -315,7 +315,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
         </View>
       )}
       {/* 保存・削除・紐付けに失敗した時は、入力を残したまま理由を出す（この部品は削除の保存の間も畳まれない） */}
-      <ProPlusError quiet={notice !== null}>{flow.errors}</ProPlusError>
+      <ProPlusError quiet={notice !== null} token={flow.errors}>{flow.errors}</ProPlusError>
       {controls.showSave && <PrimaryButton title={t(controls.saveLabel)} onPress={save} loading={flow.busy} disabled={!controls.saveEnabled} />}
 
       {placeEvents.total > 0 && (

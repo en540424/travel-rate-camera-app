@@ -130,3 +130,59 @@ test('保存の結果が分からない知らせを出す画面は、続けて�
   assert.equal(withErrors.length, 11, withErrors.join());
   for (const f of withErrors) assert.ok(!readFileSync(new URL(f, SRC), 'utf8').includes('<ProPlusError>{flow.errors}'), f);
 });
+
+// 失敗の文の読み方は、置き場所ごとに決めてある（quiet・onAppear・回の印 token・種類 kinds）。足す・変える時は、二重に読まないか・黙らないかを確かめてから、この表も直す
+const SPEECH_TABLE = [
+  "app/proplus/ai-translate.tsx | ProPlusError quiet | {err.message}",
+  "app/proplus/assist.tsx | Notice tone=\"danger\" quiet | {failure.text}",
+  "app/proplus/assist.tsx | Notice tone=\"danger\" quiet | {line}",
+  "app/proplus/assist.tsx | ProPlusAnnounce lines={saveLines} token={flow.errors} | ",
+  "app/proplus/attachments-add.tsx | ProPlusError token={flow.errors} | {flow.errors}",
+  "app/proplus/attachments-add.tsx | ProPlusError token={imageAdd.errors} | {imageAdd.errors}",
+  "app/proplus/attachments-detail.tsx | ProPlusError quiet={notice !== null} token={flow.errors} | {flow.errors}",
+  "app/proplus/attachments-detail.tsx | ProPlusError token={urlOpener.failures} | {urlOpener.error}",
+  "app/proplus/event-edit.tsx | ProPlusError quiet={notice !== null} token={flow.errors} | {flow.errors}",
+  "app/proplus/import.tsx | ProPlusError onAppear | {submit.errors}",
+  "app/proplus/import.tsx | ProPlusError onAppear | {t(placeView.issue)}",
+  "app/proplus/import.tsx | ProPlusError onAppear | {textIssues.map((k) => t(k))}",
+  "app/proplus/import.tsx | ProPlusError quiet={lock?.kind === 'writeBlocked'} token={flow.errors} | {flow.errors}",
+  "app/proplus/import.tsx | ProPlusError quiet={lock?.kind === 'writeBlocked'} token={flow.errors} | {flow.errors}",
+  "app/proplus/lists-copy.tsx | ProPlusError quiet={notice !== null} token={flow.errors} | {flow.errors}",
+  "app/proplus/lists-edit.tsx | ProPlusError quiet={notice !== null} token={flow.errors} | {flow.errors}",
+  "app/proplus/lists.tsx | ProPlusError quiet={screen.notice !== null} token={flow.errors} | {flow.errors}",
+  "app/proplus/notes-edit.tsx | ProPlusError quiet={notice !== null} token={flow.errors} | {flow.errors}",
+  "app/proplus/notes.tsx | ProPlusError quiet={screen.notice !== null} token={flow.errors} | {flow.errors}",
+  "app/proplus/place-edit.tsx | ProPlusError onAppear | {t(link.issue)}",
+  "app/proplus/place-edit.tsx | ProPlusError quiet={notice !== null} token={flow.errors} | {flow.errors}",
+  "app/proplus/reminders-edit.tsx | ProPlusError onAppear | {t(allDayKey)}",
+  "app/proplus/reminders-edit.tsx | ProPlusError quiet={notice !== null} token={flow.errors} | {flow.errors}",
+  "app/proplus/reminders.tsx | ProPlusError quiet={screen.notice !== null} token={flow.errors} | {flow.errors}",
+  "components/proplus/assist-parts.tsx | ProPlusAnnounce lines={drafts.flatMap((d) => d.errors)} kinds={drafts.flatMap((d) => d.errors.map((text) => `${d.key}:${text}`))} | ",
+  "components/proplus/assist-parts.tsx | ProPlusError quiet | {view.errors}",
+  "components/proplus/assist-parts.tsx | ProPlusError quiet={reason === t('proplus.ui.loading')} | {reason}",
+  "components/proplus/assist-parts.tsx | ProPlusError token={attempt} | {t('proplus.itinerary.consent.saveFailed')}",
+  "components/proplus/itinerary-read-panel.tsx | Notice tone=\"danger\" quiet | {t(view.key, view.params)}",
+  "components/proplus/itinerary-review.tsx | ProPlusError kinds={blockers.map((b) => b.kind)} | {blockers.map((b) => b.text)}",
+  "components/proplus/itinerary-row.tsx | ProPlusError quiet | {row.errors}",
+  "components/proplus/itinerary-row.tsx | ProPlusError quiet | {t('proplus.itinerary.linkConflict')}",
+  "components/proplus/proplus-ui.tsx | ProPlusAnnounce lines={lines} {...speech} | ",
+];
+
+function speechRows(file, source) {
+  const found = [];
+  for (const match of source.matchAll(/<(ProPlusError|ProPlusAnnounce|Notice)(?=[\s>])/g)) {
+    let end = match.index + match[0].length;
+    const start = end;
+    for (let depth = 0; end < source.length && !(source[end] === '>' && depth === 0); end += 1) depth += source[end] === '{' ? 1 : source[end] === '}' ? -1 : 0;
+    const attrs = source.slice(start, end).replace(/\/$/, '').trim().replace(/key=\{`[^`]*`\}/, '').trim();
+    if (match[1] === 'Notice' && !/\bquiet\b/.test(attrs)) continue; // 案内と普段の失敗の Notice は表に入れない
+    const child = source[end - 1] === '/' ? '' : source.slice(end + 1).split('\n')[0].split('</')[0].trim();
+    found.push(`${file} | ${match[1]}${attrs ? ` ${attrs}` : ' '} | ${child}`);
+  }
+  return found;
+}
+
+test('失敗の文の置き場所ごとの読み方が、表と同じ', () => {
+  const found = files.filter((file) => file.endsWith('.tsx')).flatMap((file) => speechRows(file, readFileSync(new URL(file, SRC), 'utf8')));
+  assert.deepEqual(found.sort(), SPEECH_TABLE);
+});

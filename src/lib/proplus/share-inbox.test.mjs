@@ -525,7 +525,7 @@ test('画面（受け箱の確認）：保存の失敗は、本物の部品で 1
   const said = [];
   const announce = load('hooks/use-announce.ts', { 'react-native': { AccessibilityInfo: { announceForAccessibility: (x) => said.push(x) }, Platform: { OS: 'ios' } } });
   const ui = load('components/proplus/proplus-ui.tsx', {
-    'expo-router': { router: {}, useFocusEffect: () => {} },
+    'expo-router': { router: {}, useIsFocused: () => true },
     'react-native': { Pressable: host('pressable'), View: host('view'), StyleSheet: { create: (x) => x } },
     '@/components/themed-text': { ThemedText: host('text') },
     '@/hooks/use-announce': announce,

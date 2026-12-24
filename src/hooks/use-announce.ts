@@ -21,20 +21,41 @@ export type AnnounceOptions = {
   onceEach?: boolean;
   /** `onceEach` の覚えを捨てる（画面を離れた。戻った時はまた 1 回読む） */
   forget?: boolean;
+  /** 失敗の回ごとに替わる値（回数・誤りの配列など）。替われば、同じ文でもまた読む */
+  token?: unknown;
+  /** 文に含まれる物の種類。前に無かった種類が増えた時だけ読む（減った・文の中身が替わっただけでは読まない） */
+  kinds?: readonly string[];
 };
 
-export function useAnnounce(message: string | null | undefined, { hold = false, quiet = false, onAppear = false, once = false, onceEach = false, forget = false }: AnnounceOptions = {}): void {
+export function useAnnounce(message: string | null | undefined, { hold = false, quiet = false, onAppear = false, once = false, onceEach = false, forget = false, token, kinds }: AnnounceOptions = {}): void {
   const last = useRef('');
   const spoken = useRef(false);
   const heard = useRef(new Set<string>());
+  const lastToken = useRef(token);
+  const known = useRef<readonly string[]>([]);
   useEffect(() => {
     if (forget) heard.current.clear();
+    if (lastToken.current !== token) {
+      lastToken.current = token;
+      last.current = '';
+    }
     const text = message?.trim() ?? '';
     if (text === '') {
       last.current = '';
+      known.current = [];
       return;
     }
-    if (hold || text === last.current) return;
+    if (hold) return;
+    if (kinds !== undefined) {
+      const grew = kinds.some((k) => !known.current.includes(k));
+      known.current = kinds;
+      if (!grew) {
+        last.current = text;
+        return;
+      }
+      last.current = '';
+    }
+    if (text === last.current) return;
     const shown = last.current !== '';
     last.current = text;
     if (quiet || (onAppear && shown) || (once && spoken.current) || (onceEach && heard.current.has(text)) || Platform.OS !== 'ios') return;
@@ -45,7 +66,7 @@ export function useAnnounce(message: string | null | undefined, { hold = false, 
     } catch {
       // 読み上げに失敗しても、画面の動きは止めない
     }
-  }, [message, hold, quiet, onAppear, once, onceEach, forget]);
+  }, [message, hold, quiet, onAppear, once, onceEach, forget, token, kinds]);
 }
 
 /** 条件つきで描く所に置く形（何も描かない）。描かれた時と、文が変わった時に読む */

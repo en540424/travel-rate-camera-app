@@ -146,7 +146,7 @@ function ListCopyForm({ tripId, editable, notice, banner, route }: CopyFormProps
       {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
       <ThemedText style={pp.muted}>{t(intro.key, intro.params)}</ThemedText>
       {copySourcesHaveAttachments({ state: data, sources: view.sources }) && <ThemedText style={pp.muted}>{t('proplus.lists.copy.noAttachments')}</ThemedText>}
-      <ProPlusError quiet={notice !== null}>{flow.errors}</ProPlusError>
+      <ProPlusError quiet={notice !== null} token={flow.errors}>{flow.errors}</ProPlusError>
       {!view.loaded && !view.failed && <ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText>}
       {view.failed && <Notice tone="danger">{t('proplus.lists.copy.loadFailed')}</Notice>}
       {view.empty && <Notice>{t('proplus.lists.copy.none')}</Notice>}

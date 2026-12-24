@@ -201,7 +201,7 @@ export default function ListsScreen() {
       {screen.list === 'packing' && (
         <AssistEntry consultTripId={screen.tripId} use="packing_missing" tripDates={span.range} />
       )}
-      <ProPlusError quiet={screen.notice !== null}>{flow.errors}</ProPlusError>
+      <ProPlusError quiet={screen.notice !== null} token={flow.errors}>{flow.errors}</ProPlusError>
       {view.empty !== null ? (
         <EmptyState
           title={t('proplus.lists.empty.title')}

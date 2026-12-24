@@ -77,7 +77,7 @@ export const FROZEN_HOOK_BODIES = {
     "import { Linking } from 'react-native';",
     "import { useT } from '@/i18n';",
     "import { openHttpsUrl, openOutcomeMessage } from '@/lib/proplus/attachments-screen-core';",
-    "export function useOpenAttachmentUrl() { const t = useT(); const [error, setError] = useState<string | null>(null); const open = useCallback((url: string): void => { void openHttpsUrl({ canOpen: (u) => Linking.canOpenURL(u), open: (u) => Linking.openURL(u) }, url).then((outcome) => { setError(openOutcomeMessage(outcome, t)); }); }, [t]); return { error, open }; }",
+    "export function useOpenAttachmentUrl() { const t = useT(); const [error, setError] = useState<string | null>(null); const [failures, setFailures] = useState(0); const open = useCallback((url: string): void => { void openHttpsUrl({ canOpen: (u) => Linking.canOpenURL(u), open: (u) => Linking.openURL(u) }, url).then((outcome) => { const message = openOutcomeMessage(outcome, t); setError(message); if (message !== null) setFailures((n) => n + 1); }); }, [t]); return { error, failures, open }; }",
   ],
   "src/hooks/attachment-file-uri.ts": [
     "import { resolveAttachmentAbsPath } from '@/lib/proplus/attachment-files';",

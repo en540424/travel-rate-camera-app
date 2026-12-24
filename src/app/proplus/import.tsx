@@ -287,7 +287,7 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
         {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
         <ItineraryReview itinerary={itinerary} view={itinerary.view} places={data.places} tripId={openedTripId} deviceTz={deviceTz} previousZones={previousZones}
           editable={writable} busy={flow.busy} keyboardBarId={KEYBOARD_BAR_ID} onAdd={addItinerary} />
-        <ProPlusError quiet={lock?.kind === 'writeBlocked'}>{flow.errors}</ProPlusError>
+        <ProPlusError quiet={lock?.kind === 'writeBlocked'} token={flow.errors}>{flow.errors}</ProPlusError>
         {discardButton}
       </ScrollView>
       <KeyboardDoneBar id={KEYBOARD_BAR_ID} />
@@ -412,7 +412,7 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
         </>
       )}
       {/* 保存に失敗した理由は、押せなくなっても・確認の欄が隠れても残す */}
-      <ProPlusError quiet={lock?.kind === 'writeBlocked'}>{flow.errors}</ProPlusError>
+      <ProPlusError quiet={lock?.kind === 'writeBlocked'} token={flow.errors}>{flow.errors}</ProPlusError>
       {form !== null && <PrimaryButton title={t('proplus.ui.add')} onPress={confirmSave} loading={flow.busy} disabled={!controls.saveEnabled} />}
       {discardButton}
     </ScrollView>

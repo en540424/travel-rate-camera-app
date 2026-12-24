@@ -89,7 +89,7 @@ function common(world) {
     '@/components/proplus/attachment-entry': { AttachmentEntry: () => null },
     '@/components/proplus/no-trip-guide': { NoTripGuide: () => null },
     '@/components/proplus/proplus-ui': {
-      pp: {}, ProPlusError: ({ children }) => h('text', null, ...[children].flat()), AccessNotice: () => null, Notice: host('notice'), Chip: ({ label, onPress }) => { world.chips.set(label, onPress); return h('chip', null, label); }, Row: ({ title }) => h('row', null, title),
+      pp: {}, ProPlusError: ({ children }) => h('text', null, ...[children].flat()), ProPlusAnnounce: () => null, AccessNotice: () => null, Notice: host('notice'), Chip: ({ label, onPress }) => { world.chips.set(label, onPress); return h('chip', null, label); }, Row: ({ title }) => h('row', null, title),
       joinSubParts: (parts) => parts.filter(Boolean).join(' · '),
     },
     '@/components/themed-text': { ThemedText: host('text') },

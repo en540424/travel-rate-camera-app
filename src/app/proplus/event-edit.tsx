@@ -301,7 +301,7 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
       )}
       <FormInput label={t('proplus.place.memo.label')} value={draft.memo} onChangeText={(v) => set({ memo: v })} editable={controls.fieldsEditable} multiline inputAccessoryViewID={KEYBOARD_BAR_ID} />
       {/* 保存・削除に失敗した時は、入力を残したまま理由を出す（この部品は削除の保存の間も畳まれない） */}
-      <ProPlusError quiet={notice !== null}>{flow.errors}</ProPlusError>
+      <ProPlusError quiet={notice !== null} token={flow.errors}>{flow.errors}</ProPlusError>
       {controls.showSave && <PrimaryButton title={t(controls.saveLabel)} onPress={confirmSave} loading={flow.busy} disabled={!controls.saveEnabled} />}
       <AttachmentEntry ownerType="event" ownerId={eventId} locked={flow.busy} />
       {controls.showCalendar && (

@@ -274,7 +274,7 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
           </>
         )}
         {/* 保存・削除に失敗した時は、入力を残したまま理由を出す（この部品は削除の保存の間も畳まれない） */}
-        <ProPlusError quiet={notice !== null}>{flow.errors}</ProPlusError>
+        <ProPlusError quiet={notice !== null} token={flow.errors}>{flow.errors}</ProPlusError>
         {controls.showSave && <PrimaryButton title={t(controls.saveLabel)} onPress={save} loading={flow.busy} disabled={!controls.saveEnabled} />}
         <AttachmentEntry ownerType="note" ownerId={noteId} locked={flow.busy} />
         {stored !== null && noteId !== null && <AssistEntry consultTripId={tripId} use="note_tidy" noteId={noteId} noteBody={unsaved ? draft.body : undefined} />}

@@ -192,8 +192,8 @@ function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd }: F
         )}
         {!controls.showUrlField && <ThemedText style={pp.muted}>{t('proplus.attachments.image.hint', { maxMb: limit.imageMaxMb })}</ThemedText>}
         {/* 追加に失敗した時は、入力を残したまま理由を出す */}
-        <ProPlusError>{flow.errors}</ProPlusError>
-        <ProPlusError>{imageAdd.errors}</ProPlusError>
+        <ProPlusError token={flow.errors}>{flow.errors}</ProPlusError>
+        <ProPlusError token={imageAdd.errors}>{imageAdd.errors}</ProPlusError>
         <PrimaryButton
           title={t(controls.saveLabel)}
           onPress={controls.showUrlField ? save : pick}
