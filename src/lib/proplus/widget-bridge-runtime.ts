@@ -170,7 +170,8 @@ function createCompanion(native: AppleCompanionNative, root: Directory, variant:
     }
   }
 
-  function writeWidget(f: CompanionFacts): void {
+  /** `deleting`：削除の口から（本体は消した後）。書けない時も読み直しを頼む */
+  function writeWidget(f: CompanionFacts, deleting = false): void {
     const r = buildAppleWidgetSnapshot(input(f));
     if (!r.write) return; // 前の射影を残す（INV-23）
     const prev = readJson(new File(root, APPLE_COMPANION_NATIVE.widgetFile)) as (Envelope & { lang?: unknown; access?: unknown }) | null;
@@ -184,7 +185,7 @@ function createCompanion(native: AppleCompanionNative, root: Directory, variant:
       replaceFile(root, APPLE_COMPANION_NATIVE.widgetFile, json);
     } catch (e) {
       // locked を書けない時は、題名の残る古い本体を消す。消せなければ、次の契機でまた比べて書く所からやり直す
-      if (r.snapshot.locked) {
+      if (r.snapshot.locked || deleting) {
         removeFile(new File(root, APPLE_COMPANION_NATIVE.widgetFile));
         reload(prev, r.snapshot);
       }
@@ -230,7 +231,8 @@ function createCompanion(native: AppleCompanionNative, root: Directory, variant:
     /** 射影を作り直して書く・送る。`facts` は呼ぶ時点の材料（分からない時は null＝何もしない）。投げない */
     publish(kv: ProPlusKvPort, facts: () => Promise<CompanionFacts | null>): Promise<void> {
       const job = publishing.then(async () => {
-        const ack = await knownOps(kv).catch(() => []);
+        // 控えが読めなくても、書けていない結果は返す
+        const ack = await knownOps(kv).catch(() => [...unsaved.values()]);
         const f = await facts();
         if (!f) return;
         if (purged && f.access === 'full' && f.state === purged && hasAnyProPlusData(f.state)) return;
@@ -263,7 +265,14 @@ function createCompanion(native: AppleCompanionNative, root: Directory, variant:
         if (found.length === 0) return false;
         const log = new Map((await knownOps(deps.kv)).map((a) => [a.opId, a]));
         const fresh = new Map<string, WatchOp>();
-        for (const { op } of found) if (!log.has(op.opId)) fresh.set(op.opId, op);
+        // 書けていない結果は忘れない（忘れると、残したファイルが2回反映される）。覚える上限に届く分の新しい操作は受け取らず、ファイルを残す
+        const room = APPLE_COMPANION_NATIVE.watchOpsLogMax - unsaved.size;
+        const deferred = new Set<string>();
+        for (const { op } of found) {
+          if (log.has(op.opId)) continue;
+          if (fresh.has(op.opId) || fresh.size < room) fresh.set(op.opId, op);
+          else deferred.add(op.opId);
+        }
         const res = fresh.size > 0 ? await deps.drain([...fresh.values()]) : { drained: true as const, results: [] };
         if (!res.drained) return false;
         // 今回届いた物（反映済みの再送を含む）を末尾へ：`ack` は末尾から入る
@@ -284,7 +293,8 @@ function createCompanion(native: AppleCompanionNative, root: Directory, variant:
           for (const a of res.results) unsaved.set(a.opId, a);
           return true;
         }
-        for (const { file } of found) {
+        for (const { file, op } of found) {
+          if (deferred.has(op.opId)) continue;
           try {
             removeFile(file);
           } catch {
@@ -317,7 +327,7 @@ function createCompanion(native: AppleCompanionNative, root: Directory, variant:
       purged = before;
       clearedAccess = access;
       removeFile(new File(root, APPLE_COMPANION_NATIVE.widgetFile));
-      writeWidget(emptyFacts(access));
+      writeWidget(emptyFacts(access), true);
     },
 
     /**

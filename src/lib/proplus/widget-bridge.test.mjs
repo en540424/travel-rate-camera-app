@@ -329,6 +329,149 @@ test('module に addListener が無い時：開発の Build でだけ知らせ�
   assert.deepEqual(warned, ['[companion] native module has no addListener']);
 });
 
+// ─── 確認の検品の次でよい ────────────────────────────────────────────────────────
+
+test('削除の口：full で空の射影を書けない時も、本体を消した後に読み直しを頼み、失敗にする', async (t) => {
+  for (const failing of ['write', 'move']) {
+    const w = setup(t);
+    await w.publish();
+    const n = w.calls.reload.length;
+    w.fail[failing] = true;
+    await assert.rejects(w.bridge.replaceProjection('full', stateOf([])));
+    assert.equal(w.files.has(FILE), false, failing);
+    assert.equal(w.calls.reload.length, n + 1, failing);
+    assert.equal(w.calls.reload.at(-1), undefined);
+    t.mock.timers.reset();
+  }
+});
+
+const brokenKv = (w) => {
+  const state = { set: false, get: false };
+  const kv = {
+    ...w.env.kv,
+    get: async (k) => { if (state.get) throw new Error('kv'); return w.env.kv.get(k); },
+    set: async (k, v) => { if (state.set) throw new Error('kv'); return w.env.kv.set(k, v); },
+  };
+  return { state, kv, deps: { ...w.deps, kv } };
+};
+const ackOf = (w) => JSON.parse(w.calls.watch.at(-1)).ack;
+const current = (w) => async () => facts({ state: w.engine.getState().data });
+
+test('控えの読み取りも失敗した回：書けていない結果は ack に入れる', async (t) => {
+  const w = await withEngine(t);
+  const b = brokenKv(w);
+  b.state.set = true;
+  w.put('1-o1.json', op());
+  await w.bridge.drainOps(b.deps);
+  b.state.get = true;
+  await w.bridge.publish(b.kv, current(w));
+  assert.deepEqual(ackOf(w), [{ opId: 'o1', result: 'applied' }]);
+});
+
+test('控えを書けないまま上限に達したら、新しい操作は受け取らずファイルを残す。書けたら受け取る。どれも1回だけ', async (t) => {
+  const w = await withEngine(t);
+  const b = brokenKv(w);
+  b.state.set = true;
+  const name = (i) => `${String(i).padStart(4, '0')}.json`;
+  for (let i = 0; i < N.watchOpsLogMax + 3; i++) w.put(name(i), op({ opId: `n${i}` }));
+  await w.bridge.drainOps(b.deps);
+  await w.bridge.drainOps(b.deps);
+  assert.deepEqual(w.drained.map((d) => d.length), [N.watchOpsLogMax]);
+  assert.equal(w.opFiles().length, N.watchOpsLogMax + 3);
+  b.state.set = false;
+  await w.bridge.drainOps(b.deps);
+  assert.deepEqual(w.opFiles(), [name(N.watchOpsLogMax), name(N.watchOpsLogMax + 1), name(N.watchOpsLogMax + 2)]);
+  await w.bridge.drainOps(b.deps);
+  assert.deepEqual(w.opFiles(), []);
+  const all = w.drained.flat();
+  assert.equal(all.length, N.watchOpsLogMax + 3);
+  assert.equal(new Set(all).size, all.length);
+});
+
+test('書けていない結果は、控えを書けた後と全データの削除で忘れる', async (t) => {
+  for (const by of ['save', 'delete']) {
+    const w = await withEngine(t);
+    const b = brokenKv(w);
+    b.state.set = true;
+    w.put('1-o1.json', op());
+    await w.bridge.drainOps(b.deps);
+    if (by === 'save') {
+      b.state.set = false;
+      await w.bridge.drainOps(b.deps);
+    } else {
+      await w.bridge.clearWatchData();
+    }
+    await w.env.kv.remove('proplus_watch_ops_v1');
+    await w.bridge.publish(b.kv, current(w));
+    assert.deepEqual(ackOf(w), [], by);
+    t.mock.timers.reset();
+  }
+});
+
+test('Watch の普段の送りが reject・例外の時は忘れて、次の契機で送り直す', async (t) => {
+  for (const broken of [async () => { throw new Error('x'); }, () => { throw new Error('x'); }]) {
+    const w = setup(t);
+    const real = w.native.updateWatchContext;
+    w.native.updateWatchContext = broken;
+    await w.publish();
+    w.native.updateWatchContext = real;
+    await w.publish();
+    assert.equal(w.calls.watch.length, 1);
+    t.mock.timers.reset();
+  }
+});
+
+test('探す所の例外は握って null（起動を止めない）', (t) => {
+  for (const throws of ['module', 'containers']) {
+    const w = createCompanionWorld(load, { throws });
+    assert.equal(w.module().appleCompanion(), null, throws);
+  }
+});
+
+test('Watch：ack だけが変わっても送る。前の送りの遅れた失敗は、新しい送りを忘れさせない', async (t) => {
+  const w = setup(t);
+  const state = stateOf([item('a')]);
+  await w.publish(facts({ state }));
+  w.env.kvStore.set('proplus_watch_ops_v1', JSON.stringify([{ opId: 'o1', result: 'stale' }]));
+  await w.publish(facts({ state }));
+  assert.equal(w.calls.watch.length, 2);
+
+  let fail;
+  const real = w.native.updateWatchContext;
+  w.native.updateWatchContext = () => new Promise((_r, reject) => { fail = reject; });
+  await w.publish(facts({ state: stateOf([item('a', { title: 'x' })]) }));
+  w.native.updateWatchContext = real;
+  await w.publish(facts({ state }));
+  fail(new Error('late'));
+  await flush();
+  await w.publish(facts({ state }));
+  assert.equal(w.calls.watch.length, 3);
+});
+
+test('読み直しの依頼が例外でも、削除は失敗にしない', async (t) => {
+  const w = setup(t);
+  w.native.reloadWidgets = () => { throw new Error('x'); };
+  await w.bridge.replaceProjection('full', stateOf([]));
+  assert.ok(w.files.has(FILE));
+});
+
+test('ops：形の足りない操作（deviceId が無い・opId が空）は反映せず残す', async (t) => {
+  const w = await withEngine(t);
+  const { deviceId, ...noDevice } = op();
+  w.put('1.json', noDevice);
+  w.put('2.json', op({ opId: '' }));
+  assert.equal(await w.drain(), false);
+  assert.equal(w.drained.length, 0);
+  assert.deepEqual(w.opFiles(), ['1.json', '2.json']);
+});
+
+test('ops：取り込みは直列（同時に呼んでも反映は1回）', async (t) => {
+  const w = await withEngine(t);
+  w.put('1-o1.json', op());
+  await Promise.all([w.drain(), w.drain()]);
+  assert.equal(w.drained.length, 1);
+});
+
 // ─── ops/ の取り込み（engine は本物） ─────────────────────────────────────────────────
 
 async function withEngine(t, { access = 'full', hooks } = {}) {
