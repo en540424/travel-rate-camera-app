@@ -1443,7 +1443,7 @@ export const it: Record<MessageKey, DictValue> = {
   'proplus.event.google.failed': 'Impossibile aprire Google Calendar',
   'proplus.event.delete.title': 'Eliminare questo evento?',
   'proplus.event.delete.body': 'Se l’hai già aggiunto al calendario del dispositivo, eliminalo anche lì.',
-  'proplus.event.delete.bodyAttachments': { one: 'Verrà eliminato anche {count} allegato di questo evento. Se l’hai già aggiunto al calendario del dispositivo, eliminalo anche lì.', other: 'Verranno eliminati anche {count} allegati di questo evento. Se l’hai già aggiunto al calendario del dispositivo, eliminalo anche lì.' },
+  'proplus.event.delete.bodyAttachments': { one: 'Verrà eliminato anche {count} allegato di questo evento. Se hai già aggiunto l’evento al calendario del dispositivo, eliminalo anche lì.', other: 'Verranno eliminati anche {count} allegati di questo evento. Se hai già aggiunto l’evento al calendario del dispositivo, eliminalo anche lì.' },
   'proplus.event.delete.button': 'Elimina questo evento',
   'proplus.event.title.label': 'Titolo',
   'proplus.event.title.placeholder': 'es. Museo, prenotazione per la cena',

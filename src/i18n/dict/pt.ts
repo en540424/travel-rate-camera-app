@@ -1440,7 +1440,7 @@ export const pt: Record<MessageKey, DictValue> = {
   'proplus.event.google.failed': 'Não foi possível abrir o Google Agenda',
   'proplus.event.delete.title': 'Apagar este evento?',
   'proplus.event.delete.body': 'Se você já o adicionou ao calendário do aparelho, apague lá também.',
-  'proplus.event.delete.bodyAttachments': { one: '{count} anexo deste evento também será apagado. Se você já o adicionou ao calendário do aparelho, apague lá também.', other: '{count} anexos deste evento também serão apagados. Se você já o adicionou ao calendário do aparelho, apague lá também.' },
+  'proplus.event.delete.bodyAttachments': { one: '{count} anexo deste evento também será apagado. Se você já adicionou o evento ao calendário do aparelho, apague lá também.', other: '{count} anexos deste evento também serão apagados. Se você já adicionou o evento ao calendário do aparelho, apague lá também.' },
   'proplus.event.delete.button': 'Apagar este evento',
   'proplus.event.title.label': 'Título',
   'proplus.event.title.placeholder': 'ex.: Museu, reserva de jantar',

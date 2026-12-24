@@ -1440,7 +1440,7 @@ export const de: Record<MessageKey, DictValue> = {
   'proplus.event.google.failed': 'Google Kalender konnte nicht geöffnet werden',
   'proplus.event.delete.title': 'Diesen Termin löschen?',
   'proplus.event.delete.body': 'Wenn du ihn schon dem Kalender deines Geräts hinzugefügt hast, lösche ihn dort ebenfalls.',
-  'proplus.event.delete.bodyAttachments': { one: 'Auch {count} Anhang dieses Termins wird gelöscht. Wenn du ihn schon dem Kalender deines Geräts hinzugefügt hast, lösche ihn dort ebenfalls.', other: 'Auch {count} Anhänge dieses Termins werden gelöscht. Wenn du ihn schon dem Kalender deines Geräts hinzugefügt hast, lösche ihn dort ebenfalls.' },
+  'proplus.event.delete.bodyAttachments': { one: 'Auch {count} Anhang dieses Termins wird gelöscht. Wenn du den Termin schon dem Kalender deines Geräts hinzugefügt hast, lösche ihn dort ebenfalls.', other: 'Auch {count} Anhänge dieses Termins werden gelöscht. Wenn du den Termin schon dem Kalender deines Geräts hinzugefügt hast, lösche ihn dort ebenfalls.' },
   'proplus.event.delete.button': 'Diesen Termin löschen',
   'proplus.event.title.label': 'Titel',
   'proplus.event.title.placeholder': 'z. B. Museum, Reservierung zum Abendessen',

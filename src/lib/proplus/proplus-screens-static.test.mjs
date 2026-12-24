@@ -1142,6 +1142,7 @@ const ATT_MUTATIONS = [
   ['A26 追加：持ち主を旅行にすり替える', ATT_ADD, 'const target = resolveAttachmentTarget({ state: data, route, ownerRoute });', "const target = { kind: 'trip' };", ['attachOwner']],
   ['A27 追加：フォームへ旅行の持ち主を渡す', ATT_ADD, 'owner={state.owner}', "owner={{ type: 'trip' }}", ['attachOwner']],
   ['A28 追加：URL の保存の持ち主を旅行にする', ATT_ADD, 'buildSaveUrlOp({ tripId, owner, draft })', "buildSaveUrlOp({ tripId, owner: { type: 'trip' }, draft })", ['attachOwner']],
+  ['A31 追加：フォームの中で旅行の持ち主を作る（二重引用符）', ATT_ADD, 'function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd }: FormProps) {', 'function AttachmentAddForm({ addMode, tripId, banner, flow, imageAdd }: FormProps) { const owner = { type: "trip" } as const;', ['attachOwner']],
   ['A29 追加：画像の追加の持ち主を旅行にする', ATT_ADD, 'imageAdd.add({ tripId, owner, title: draft.title });', "imageAdd.add({ tripId, owner: { type: 'trip' }, title: draft.title });", ['attachOwner']],
 ];
 

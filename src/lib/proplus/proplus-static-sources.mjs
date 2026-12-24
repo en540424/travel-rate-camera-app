@@ -293,7 +293,7 @@ export function proplusScreenViolations(code) {
   for (const m of body.matchAll(/\btoTripId\s*:\s*([^,}\n]*)/g)) if (m[1].trim() !== 'tripId') add('tripPin', m[0]);
 
   // PP-07：持ち主つきの添付。持ち主は経路の引数から決めて状態の決めへ渡し、保存に使うのは状態の決めが返した `owner` だけ（旅行の直書きで落とさない）
-  for (const m of body.matchAll(/\btype\s*:\s*'trip'/g)) add('attachOwner', body.slice(Math.max(0, m.index - 30), m.index + 20));
+  for (const m of body.matchAll(/\btype\s*:\s*(['"`])trip\1/g)) add('attachOwner', body.slice(Math.max(0, m.index - 30), m.index + 20));
   for (const m of body.matchAll(/\bowner=\{([^}]*)\}/g)) if (m[1].trim() !== 'state.owner') add('attachOwner', m[0]);
   for (const m of body.matchAll(/\b(?:buildSaveUrlOp|imageAdd\.add)\s*\(/g)) {
     const inner = balancedInner(body, m.index + m[0].length - 1) ?? '';
