@@ -133,7 +133,7 @@ test('投げて書けていない所へ、ほかの所で同じ分類が付い�
     await db.runAsync("UPDATE conversion_history SET category = 'food', updated_at = '2026-12-28 05:59:59' WHERE id = 1");
     throw new Error('busy');
   } };
-  deepEqual(statuses(await write(other, [item(1)])), ['already']);
+  deepEqual(statuses(await write(other, [item(1)])), ['unsure']);
 });
 
 test('書き込みも読み直しも投げた：unknown。読めるようになったら決め直す（書かない）', async () => {
@@ -196,4 +196,35 @@ test('Web（localStorage）も同じ条件：空だけに付け、付けた値�
   raw = '{';
   await io.list(7).then(() => ok(false, '読めないのに読めた'), () => ok(true));
   delete globalThis.localStorage;
+});
+
+test('投げた後で時刻が変わっていて、分類だけでは言えない時は unsure。空のまま（付ける）・付けた値のまま（戻す）は failed', async () => {
+  const touch = (db, category) => db.runAsync(`UPDATE conversion_history SET memo = '直した', ${category === undefined ? '' : `category = ${category === null ? 'NULL' : `'${category}'`}, `}updated_at = '2027-01-01 00:00:00' WHERE id = 1`);
+  for (const [kind, category, expected] of [
+    ['add', undefined, 'unsure'], ['add', 'other', 'unsure'], ['add', null, 'failed'],
+    ['undo', undefined, 'unsure'], ['undo', 'other', 'unsure'], ['undo', 'food', 'failed'],
+  ]) {
+    const { db, io } = await setup();
+    if (kind === 'undo') await write(io, [item(1)]);
+    const broken = { ...throwsAfterWrite(io), read: async () => { throw new Error('read'); } };
+    const out = await write(broken, [item(1)], { kind });
+    deepEqual(statuses(out), ['unknown']);
+    await touch(db, category);
+    deepEqual(statuses(await C.settleUnknownRecords(io, kind, 7, out)), [expected], `${kind} ${category}`);
+  }
+});
+
+test('控え：決め直しで分かった物は、その保存が何か付けていれば同じ 1 回分へ。何も付けていなければ前の保存へ混ぜない。unsure は取り消しに入れない・外す', () => {
+  const o = (id, status) => ({ id, category: 'food', status, stamp: STAMP });
+  const keys = new Map([1, 2, 9].map((i) => [`${i}:food`, `k${i}`]));
+  const base = C.addRecordSave(C.EMPTY_RECORD_LOG, [o(9, 'done')], keys);
+  const settle = (first, after) => C.addRecordSettled(C.addRecordSave(base, first, keys), after, keys).batches.map((b) => b.map((x) => x.id));
+  deepEqual(settle([o(1, 'done'), o(2, 'unknown')], [o(1, 'done'), o(2, 'done')]), [[9], [1, 2]]);
+  deepEqual(settle([o(1, 'already'), o(2, 'unknown')], [o(1, 'already'), o(2, 'done')]), [[9], [2]]);
+  deepEqual(settle([o(1, 'unknown')], [o(1, 'unsure')]), [[9]]);
+  const added = C.addRecordSave(base, [o(1, 'done'), o(2, 'done')], keys);
+  const undoing = C.addRecordUndo(added, [o(1, 'unknown'), o(2, 'failed')]);
+  const after = C.addRecordSettled(undoing, [o(1, 'unsure'), o(2, 'failed')], keys);
+  deepEqual(after.batches.map((b) => b.map((x) => x.id)), [[9], [2]]);
+  equal(C.recordResultUnknown(after), false);
 });

@@ -1888,3 +1888,32 @@ test('取り消しで残した予定：戻した件数と残した予定を言�
   assert.ok(s.has('朝食') && s.has(t('proplus.assist.undo.done', { count: 1 })), s.text());
   assert.equal(s.has(t('proplus.error.saveFailed')) || s.has(t('proplus.assist.undo.failed')), false, s.text());
 });
+
+for (const [name, kind, category, after] of [
+  ['付けた後でメモが直された', 'add', undefined, 'food'],
+  ['付けた後で別の分類に直された', 'add', 'other', 'other'],
+  ['取り消した後でメモが直された', 'undo', undefined, null],
+]) {
+  test(`検品 小：不明の間に${name} → 決め直しは「確かめられません」。違う理由を言わない`, async () => {
+    const s = await recordAnswer();
+    await s.tap(recordName('クロワッサン', food));
+    await s.tap(review(1));
+    if (kind === 'undo') {
+      await s.tap(CHANGE);
+      await gate(s);
+      loseResult(s, 'clear');
+      await s.tap(UNDO);
+    } else {
+      loseResult(s, 'set');
+      await s.tap(CHANGE);
+    }
+    await s.fresh();
+    await s.db.runAsync(`UPDATE conversion_history SET memo = '直した', ${category ? `category = '${category}', ` : ''}updated_at = '2027-01-01 00:00:00' WHERE id = 1`);
+    await recover(s);
+    assert.equal((await categories(s))[0], after);
+    assert.ok(saidUnknown(s, kind, 1), s.text());
+    for (const key of ['skippedAlready', 'skippedFailed', 'keptChanged', 'keptFailed', 'saved']) assert.equal(s.has(t(`proplus.assist.records.${key}`, { count: 1 })), false, `${key} ${s.text()}`);
+    assert.equal(s.has(RELOAD), false);
+    assert.equal(s.canTap(UNDO), false);
+  });
+}

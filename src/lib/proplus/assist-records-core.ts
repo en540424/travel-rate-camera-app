@@ -21,9 +21,10 @@ export type AssistRecordItem = { id: number; category: string };
 
 /**
  * `done`＝この操作で付いた・戻った。`already`＝付ける前からもう分類が付いていた／`changed`＝戻す前に分類が変わっていた。
- * `gone`＝この旅行の記録に無い。`failed`＝書けなかった。`blocked`＝今は書いてはいけないので書いていない。`unknown`＝書けたか分からない
+ * `gone`＝この旅行の記録に無い。`failed`＝書けなかった。`blocked`＝今は書いてはいけないので書いていない。`unknown`＝書けたか分からない。
+ * `unsure`＝書く呼び出しが投げた後で記録が変わっていて、もう確かめられない（決まった結果。`unknown` と違い、次の操作を止めない）
  */
-export type AssistRecordStatus = 'done' | 'already' | 'changed' | 'gone' | 'failed' | 'blocked' | 'unknown';
+export type AssistRecordStatus = 'done' | 'already' | 'changed' | 'gone' | 'failed' | 'blocked' | 'unknown' | 'unsure';
 export type AssistRecordOutcome = AssistRecordItem & { status: AssistRecordStatus; stamp: string };
 export type AssistRecordKind = 'add' | 'undo';
 
@@ -44,14 +45,13 @@ export async function settleRecord(
     return threw ? 'unknown' : 'failed';
   }
   if (row === null || row.trip_id !== tripId) return 'gone';
-  // この操作の時刻が残っていれば、この操作で書けた
-  const ours = threw && row.updated_at === stamp;
-  if (kind === 'add') {
-    if (empty(row.category)) return 'failed';
-    return ours && row.category === item.category ? 'done' : 'already';
-  }
-  if (ours && empty(row.category)) return 'done';
-  return row.category === item.category ? 'failed' : 'changed';
+  // 書く前のまま（付ける側は空・戻す側は付けた値）なら、書けていない
+  if (kind === 'add' ? empty(row.category) : row.category === item.category) return 'failed';
+  if (!threw) return kind === 'add' ? 'already' : 'changed';
+  // この操作の時刻でなければ、書いた後に直されたのか、書けずにほかで変わったのかは分からない
+  if (row.updated_at !== stamp) return 'unsure';
+  if (kind === 'add') return row.category === item.category ? 'done' : 'already';
+  return empty(row.category) ? 'done' : 'changed';
 }
 
 export async function writeRecordCategories(
@@ -118,9 +118,9 @@ export function addRecordSave(
   return { batches: batch.length > 0 ? [...log.batches, batch] : log.batches, last: { kind: 'add', outcomes } };
 }
 
-/** 取り消しの結果を控えへ。戻った・直された・消えた物は、もう取り消しの対象にしない */
+/** 取り消しの結果を控えへ。戻った・直された・消えた・確かめられない物は、もう取り消しの対象にしない */
 export function addRecordUndo(log: AssistRecordLog, outcomes: readonly AssistRecordOutcome[]): AssistRecordLog {
-  const over = new Set(outcomes.filter((o) => o.status === 'done' || o.status === 'changed' || o.status === 'gone').map((o) => `${o.id}:${o.category}`));
+  const over = new Set(outcomes.filter((o) => o.status === 'done' || o.status === 'changed' || o.status === 'gone' || o.status === 'unsure').map((o) => `${o.id}:${o.category}`));
   const batches = log.batches.map((b) => b.filter((x) => !over.has(`${x.id}:${x.category}`))).filter((b) => b.length > 0);
   return { batches, last: { kind: 'undo', outcomes } };
 }

@@ -409,7 +409,8 @@ const RECORD_RESULT_KEYS: Record<AssistRecordKind, Partial<Record<AssistRecordSt
 /** 付けた・戻した件数と、そうしなかった件数を理由ごとに */
 export function recordResultLines(result: { kind: AssistRecordKind; outcomes: readonly AssistRecordOutcome[] }, t: TypedTranslator): string[] {
   return (Object.entries(RECORD_RESULT_KEYS[result.kind]) as [AssistRecordStatus, MessageKey][]).flatMap(([status, key]) => {
-    const count = result.outcomes.filter((o) => o.status === status).length;
+    // 確かめられないままの物（`unsure`）は、`unknown` と同じ 1 行に足す
+    const count = result.outcomes.filter((o) => o.status === status || (status === 'unknown' && o.status === 'unsure')).length;
     return count > 0 ? [t(key, { count })] : [];
   });
 }

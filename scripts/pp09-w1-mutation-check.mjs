@@ -135,9 +135,13 @@ const MUTANTS = [
   { id: "ASKC-13 前に描いた時のボタンで取り消しを受ける", file: HOOK, find: "if (unknownRef.current === answerId) return;\n      const items", replace: "const items" },
   { id: "ASKC-14 決め直しで分かった物を別の 1 回分にする", file: RECORD_CORE, find: "const own = last.outcomes.some", replace: "const own = false && last.outcomes.some" },
   { id: "ASKC-15 例外を「書けていない」にする", file: RECORD_CORE, find: "status = await settleRecord(io, kind, tripId, item, stamp, true);\n      }", replace: "status = 'failed';\n      }" },
-  { id: "ASKC-16 時刻を見ずにこの操作で付けたと言う", file: RECORD_CORE, find: "const ours = threw && row.updated_at === stamp;", replace: "const ours = threw;" },
+  { id: "ASKC-16 時刻を見ずに理由を決める", file: RECORD_CORE, find: "if (row.updated_at !== stamp) return 'unsure';", replace: "" },
   { id: "ASKC-17 読み直せないのを「書けていない」にする", file: RECORD_CORE, find: "return threw ? 'unknown' : 'failed';", replace: "return 'failed';" },
   { id: "ASKC-18 メモの全部の行を送る", file: CONTEXT, find: ".map((r) => ({ r, memo: firstLine(r.memo) }))", replace: ".map((r) => ({ r, memo: String(r.memo ?? '').trim() }))" },
+  { id: "ASKC-19 決め直しで分かった物を前の保存へ混ぜる", file: RECORD_CORE, find: "const own = last.outcomes.some", replace: "const own = true || last.outcomes.some" },
+  { id: "ASKC-20 前に入れた物も入れ直す", file: RECORD_CORE, find: "outcomes.filter((_, n) => last.outcomes[n].status === 'unknown')", replace: "outcomes.filter(() => true)" },
+  { id: "ASKC-22 書けていない物も確かめられないと言う", file: RECORD_CORE, find: "if (kind === 'add' ? empty(row.category) : row.category === item.category) return 'failed';", replace: "if (!threw && (kind === 'add' ? empty(row.category) : row.category === item.category)) return 'failed';" },
+  { id: "ASKC-23 確かめられない物を取り消しの控えに残す", file: RECORD_CORE, find: " || o.status === 'unsure')", replace: ")" },
 ];
 
 runMutations({ root: ROOT, tests: TESTS, mutants: MUTANTS });

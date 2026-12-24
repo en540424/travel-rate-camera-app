@@ -394,3 +394,11 @@ test('N18：ほかで直された予定は、件数に入れない', () => {
   const applied = { tripId: 1, created: [], changed: [change('e1', meta.updatedAt), change('e2', '2026-10-01T00:00:00.000Z')] };
   assert.deepEqual(C.appliedLines(ctx, applied), [t('proplus.assist.saved.times', { count: 1 })]);
 });
+
+test('記録の結果：確かめられない物（unsure）は、不明の件数の 1 行に足す', () => {
+  const o = (status) => ({ id: 1, category: 'food', status, stamp: 'x' });
+  for (const [kind, key] of [['add', 'unknown'], ['undo', 'undoUnknown']]) {
+    assert.deepEqual(C.recordResultLines({ kind, outcomes: [o('unknown'), o('unsure')] }, t), [t(`proplus.assist.records.${key}`, { count: 2 })]);
+    assert.deepEqual(C.recordResultLines({ kind, outcomes: [o('unsure')] }, t), [t(`proplus.assist.records.${key}`, { count: 1 })]);
+  }
+});
