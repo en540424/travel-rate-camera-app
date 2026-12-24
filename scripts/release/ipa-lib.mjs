@@ -222,8 +222,8 @@ export function parsePlist(buf) {
 const EXTENSION_DIRS = /^(?:PlugIns|Watch|Extensions|AppClips)\//i;
 const APP_GROUPS = 'com.apple.security.application-groups';
 
-/** 本体 `dir` の外の束（`.appex`・`.app`。深さと場所は問わない）を全部、許す一覧の bundle ID と比べる。返すのは束の数 */
-function checkExtensions(zip, dir, allowed, problems) {
+/** 本体 `dir` の外の束（`.appex`・`.app`。深さと場所は問わない）を全部、許す一覧の bundle ID と比べる。許した束は版と Build 番号が本体 `app` と同じ事。返すのは束の数 */
+function checkExtensions(zip, dir, app, allowed, problems) {
   const bundles = new Set();
   const loose = [];
   for (const name of zip.names) {
@@ -242,9 +242,11 @@ function checkExtensions(zip, dir, allowed, problems) {
   const found = new Map();
   const unknown = [];
   for (const path of bundles) {
+    let plist;
     let id;
     try {
-      id = parsePlist(zip.read(`${path}Info.plist`) ?? fail('ありません')).CFBundleIdentifier;
+      plist = parsePlist(zip.read(`${path}Info.plist`) ?? fail('ありません'));
+      id = plist.CFBundleIdentifier;
       if (typeof id !== 'string') fail('CFBundleIdentifier がありません');
     } catch (e) {
       problems.push(`拡張の Info.plist が読めません：${path}（${e.message}）`);
@@ -252,7 +254,13 @@ function checkExtensions(zip, dir, allowed, problems) {
     }
     if (found.has(id)) problems.push(`同じ bundle ID の拡張が 2 つあります：${found.get(id)}、${path}`);
     found.set(id, path);
-    if (!allowed.includes(id)) unknown.push(`${path}（${id}）`);
+    if (!allowed.includes(id)) {
+      unknown.push(`${path}（${id}）`);
+      continue;
+    }
+    for (const key of ['CFBundleShortVersionString', 'CFBundleVersion']) {
+      if (typeof plist[key] !== 'string' || plist[key] !== app[key]) problems.push(`拡張の版が本体と違います：${path} の ${key}（拡張：${JSON.stringify(plist[key]) ?? '無し'}・本体：${JSON.stringify(app[key]) ?? '無し'}）`);
+    }
   }
   if (unknown.length > 0) problems.push(`許していない拡張があります：${unknown.join('、')}`);
   const missing = allowed.filter((id) => !found.has(id));
@@ -305,7 +313,7 @@ export function checkIpa({ buf, root }) {
     // 内部配布（ad hoc）の profile には端末の一覧がある。preview・開発の Build は設定が本番と同じことがある
     if (zip.read(`${dir}embedded.mobileprovision`)?.includes('<key>ProvisionedDevices</key>')) problems.push('内部配布（ad hoc）の ipa です（preview・開発の Build かもしれない）。審査に出せる物ではありません');
 
-    if (checkExtensions(zip, dir, scope.allowedExtensions, problems) === 0) {
+    if (checkExtensions(zip, dir, plist, scope.allowedExtensions, problems) === 0) {
       // 拡張が無いのに App Group の権限が残っていないか（参考。profile と実行ファイルの署名の中の文字を探すだけ）
       for (const file of ['embedded.mobileprovision', plist.CFBundleExecutable]) {
         try {

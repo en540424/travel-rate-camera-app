@@ -1,5 +1,5 @@
 {
-  "note": "この版で公開する設定の値（design/t05-release-switches-2026-12.md の表の 11 個）。変えるのは Human の決定。値か版を変えたら承認は取り直し",
+  "note": "この版で公開する設定の値（design/t05-release-switches-2026-12.md の表の 11 個）。変えるのは Human の決定。値か版か allowedExtensions を変えたら承認は取り直し",
   "version": "1.0.0",
   "humanApproval": { "status": "未", "by": "", "date": "", "fingerprint": "" },
   "allowedExtensions": [],

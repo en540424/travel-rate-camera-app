@@ -16,6 +16,7 @@
 5. `ios.appleTeamId` を入れる（plugin が署名に使う。値は Human）
 6. **1 回目の Build は Human が自分の PC で対話の `eas build`**（App ID・App Group・署名の登録）。2 回目以降に手元で prebuild する時は `npx expo prebuild --clean`
 7. `src/lib/proplus/share-target-static.test.mjs` の「まだ Build の設定に入っていない」を、入れた形の確認に書き直す。手順 3・4 を入れると、設定の形を固定している `src/config/app-variant.test.mjs` の 2 件（正式のアプリの値・DEV）と `src/i18n/gx02-prep.test.mjs` の 1 件（ネイティブの設定）も落ちるので、一緒に直す
+8. `scripts/release/release-scope.json` の `allowedExtensions` に拡張の bundle ID（正式は `com.estep.travelratecamera.share`）を足し、Human の承認を取り直す（足さないと `check-ipa` が不合格にする）
 
 ### app.config.js に足すコード
 `withShareExtension` は **variant を適用した後**（`withPermissionLocales` の前）に `out = withShareExtension(out, process.env);` で呼ぶ。`assertNoShareExtensionInReleaseProfile(process.env);` は他の `assert…` と並べて呼ぶ。
@@ -68,7 +69,7 @@ function withShareExtension(config, env) {
 python -c "import zipfile,plistlib,re,sys; z=zipfile.ZipFile(sys.argv[1]); [print(n, p.get('CFBundleVersion'), p.get('CFBundleShortVersionString')) for n in z.namelist() if re.fullmatch(r'Payload/[^/]+[.]app/(PlugIns/[^/]+[.]appex/)?Info[.]plist', n) for p in [plistlib.loads(z.read(n))]]" app.ipa
 ```
 
-- T32 の `scripts/release/check-ipa.mjs` に「`PlugIns/*.appex` の `CFBundleVersion` が本体と違えば不合格」を足す
+- T32 の `scripts/release/check-ipa.mjs` は、許した拡張（`allowedExtensions`）の `CFBundleVersion` か `CFBundleShortVersionString` が本体と違えば不合格にする
 
 | variant | 本体 | 共有拡張 | App Group |
 |---|---|---|---|
