@@ -9,8 +9,9 @@ import {
   BROWSER_LOCALES, NOT_FOUND_KEYS, exitCodeOf, findRawKeys, normalizePath, parseArgs, partOf, problemsOf, reportLines, reviewOf, routeFiles,
   routeOf, screenMismatch, summarize, urlPathOf,
 } from './core.mjs';
-import { APP_LANGUAGES, DICTIONARIES, exportCommit, toolCommit, translate } from './load.mjs';
+import { APP_LANGUAGES, DICTIONARIES, exportCommit, exportShapes, toolCommit, translate } from './load.mjs';
 import { SCREENS, UNSUPPORTED } from './screens.mjs';
+import { AI_WORDS, SHAPES, shapeRows } from './shapes.mjs';
 import { USER_TEXTS, buildSeed } from './seed.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -35,11 +36,11 @@ if (Object.values(mismatch).some((v) => v.length > 0)) stop(`画面の表が src
 
 let args;
 try {
-  args = parseArgs(process.argv.slice(2), { languages: APP_LANGUAGES, screens: SCREENS });
+  args = parseArgs(process.argv.slice(2), { languages: APP_LANGUAGES, screens: SCREENS, shapeRows });
 } catch (e) {
   stop(e.message);
 }
-if (!args.dist || !args.out) stop('使い方: node scripts/web-check/run.mjs --dist <書き出した場所> --out <結果を置く場所> [--lang ja,en] [--width 320,393] [--group proplus,core,states|all] [--screens notes,lists] [--part 1/3] [--shots] [--limit-ms 55000]');
+if (!args.dist || !args.out) stop('使い方: node scripts/web-check/run.mjs --dist <書き出した場所> --out <結果を置く場所> [--lang ja,en] [--width 320,393] [--group proplus,core,states|all] [--screens notes,lists] [--part 1/3] [--shots] [--limit-ms 55000] [--shape P0|P1|P2|P3|PR]');
 const DIST = path.resolve(args.dist);
 const OUT = path.resolve(args.out);
 if (!fs.existsSync(path.join(DIST, 'index.html'))) stop(`書き出しが無い: ${path.join(DIST, 'index.html')}`);
@@ -62,15 +63,18 @@ const build = String(Math.round(fs.statSync(path.join(DIST, 'index.html')).mtime
 const today = new Date(new Date().toLocaleString('en-US', { timeZone: TIME_ZONE }));
 const dictKeys = new Set(Object.keys(DICTIONARIES.ja));
 const tool = toolCommit();
-const source = exportCommit(DIST);
-const screens = partOf(args.screens, args.part).map((name) => SCREENS.find((s) => s.name === name));
+const shape = args.shape;
+// 形は、その形の写しを書き出した場所でだけ流せる（`stamp.mjs --variant` が書いた一覧）。違う形が混ざると `source` が違うので `merge.mjs` が知らせる
+if (shape && !exportShapes(DIST).includes(shape)) stop(`この書き出しは ${shape} の形でない（${exportShapes(DIST).join(',') || '形の印が無い'}）`);
+const source = shape ? `${exportCommit(DIST)}@${shape}` : exportCommit(DIST);
+const screens = partOf(args.screens, args.part).map((name) => args.rows.find((s) => s.name === name));
 if (screens.length === 0) stop('流す画面が 0（--part の分けを確かめる）');
 const resultFile = path.join(OUT, `result-${Date.now()}-${process.pid}.json`);
 const rows = [];
 const save = () => fs.writeFileSync(resultFile, JSON.stringify({ build, unsupported: UNSUPPORTED, rows }, null, 2));
 
 /** ページの中で見る：読める文・幅を越える部品・省略の指定が無いまま切れている文 */
-function measure({ headerTitle, headerBottom, backBottom, wanted }) {
+function measure({ headerTitle, headerBottom, backBottom, wanted, withControls }) {
   // 上の見出しの帯の中の、画面の題そのもの。Web だけの見出しの部品で、実機は iOS の見出しが長い題を「…」に切る（はみ出しに数えない）。
   // 文が同じで、帯の中に収まる物だけ（本文の同じ文・本文の見出しは数える）
   const isHeaderTitle = (el) => headerTitle !== null && el.getBoundingClientRect().bottom <= headerBottom
@@ -218,7 +222,21 @@ function measure({ headerTitle, headerBottom, backBottom, wanted }) {
     if (el.scrollLeft !== left) el.scrollLeft = left;
     if (el.scrollTop !== top) el.scrollTop = top;
   }
+  // `--shape` の時だけ：押せる物と、書き込める入力欄（上の見出しの帯と下のタブは除く）
+  let controls = [];
+  let editableInputs = [];
+  if (withControls) {
+    const inBody = (el) => el.getClientRects().length > 0 && !hidden(el) && el.getBoundingClientRect().bottom > headerBottom && !inBottomBar(el) && el.closest('[role="tablist"]') === null;
+    const off = (el) => el.closest('[aria-disabled="true"], [disabled]') !== null;
+    controls = [...document.body.querySelectorAll('button, a[href], [role="button"], [role="link"], [role="switch"], [tabindex="0"]')]
+      .filter((el) => el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA' && inBody(el))
+      .map((el) => ({ name: flat(el.innerText).slice(0, 120), aria: flat(el.getAttribute('aria-label')).slice(0, 120), disabled: off(el) }));
+    editableInputs = [...document.body.querySelectorAll('input, textarea')]
+      .filter((el) => inBody(el) && !el.readOnly && !off(el))
+      .map((el) => flat(el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.value).slice(0, 60));
+  }
   return {
+    controls, editableInputs,
     covered,
     text: document.body.innerText, extra: extra.filter(Boolean).join('\n'), aria: aria.join('\n'),
     overflow: overflow.slice(0, 20), clipped: clipped.slice(0, 20), omitted: omitted.slice(0, 60), hidden: visibleTexts === 0,
@@ -228,10 +246,13 @@ function measure({ headerTitle, headerBottom, backBottom, wanted }) {
 const plain = (s) => s.replace(/\s+/g, ' ').toLowerCase();
 
 async function look(context, lang, width, screen, external) {
-  const t = (key, params) => translate(DICTIONARIES, lang, key, params);
+  // 画面の言語（形が固定の言語を持つ時は、ブラウザの言語でなくそれ）
+  const shown = (shape && SHAPES[shape].lang) || lang;
+  const t = (key, params) => translate(DICTIONARIES, shown, key, params);
+  const textOf = (e) => (typeof e === 'string' ? e : t(e.key, e.params));
   const wanted = [
     ...(screen.titleKey === null ? [] : [t(screen.titleKey)]),
-    ...screen.expect.map((e) => (typeof e === 'string' ? e : t(e.key, e.params))),
+    ...screen.expect.map(textOf),
   ];
   const pathname = urlPathOf(routeOf(screen));
   const query = new URLSearchParams(screen.query).toString();
@@ -245,7 +266,7 @@ async function look(context, lang, width, screen, external) {
   page.on('pageerror', (e) => crashed.push(String(e).slice(0, 300)));
   page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text().slice(0, 200)); });
   page.on('websocket', (ws) => { if (!ws.url().startsWith(BASE.replace('http', 'ws'))) external.push(ws.url().slice(0, 120)); });
-  let seen = { text: '', extra: '', aria: '', overflow: [], clipped: [], omitted: [], covered: [], hidden: false };
+  let seen = { text: '', extra: '', aria: '', overflow: [], clipped: [], omitted: [], covered: [], hidden: false, controls: [], editableInputs: [] };
   let timedOut = false;
   let url = '';
   try {
@@ -261,7 +282,7 @@ async function look(context, lang, width, screen, external) {
     await page.addStyleTag({ content: 'input, textarea { min-width: 0 }' });
     await page.waitForTimeout(300);
     const headerTitle = screen.titleKey === null ? null : t(screen.titleKey).replace(/\s+/g, ' ').trim();
-    seen = await page.evaluate(measure, { headerTitle, headerBottom: headerTitle === null ? 0 : HEADER_BOTTOM, backBottom: HEADER_BOTTOM, wanted });
+    seen = await page.evaluate(measure, { headerTitle, headerBottom: headerTitle === null ? 0 : HEADER_BOTTOM, backBottom: HEADER_BOTTOM, wanted, withControls: shape !== null });
     url = page.url();
     if (args.shots) await page.screenshot({ path: path.join(OUT, 'shots', `${lang}-${width}-${screen.name}.png`) });
   } catch (e) {
@@ -280,13 +301,16 @@ async function look(context, lang, width, screen, external) {
   const at = opened ? normalizePath(opened.pathname) : '';
   // 道と、渡した引数の両方が残っている事（引数が落ちると、同じ画面の別の中身になる）
   const lostQuery = opened !== null && Object.entries(screen.query).some(([k, v]) => opened.searchParams.get(k) !== v);
+  const expectedPath = screen.expectPath ?? pathname;
+  const extraFields = shape === null ? {} : shapeFields({ screen, seen, shown, textOf, t });
   return {
+    ...extraFields,
     lang, width, screen: screen.name, file: screen.file, at: Date.now(), build, tool, source, ms: Date.now() - started,
     crashed,
     notFound: NOT_FOUND_KEYS.map((k) => t(k)).filter((n) => all.includes(plain(n))),
     external: external.slice(before),
     missing,
-    wrongPath: at !== pathname ? at : lostQuery ? `${at}${opened.search}` : null,
+    wrongPath: at !== expectedPath ? at : lostQuery && screen.expectPath === undefined ? `${at}${opened.search}` : null,
     rawKeys: findRawKeys(`${seen.text}\n${seen.extra}\n${seen.aria}`, dictKeys),
     overflow: seen.overflow,
     clipped: seen.clipped,
@@ -294,6 +318,28 @@ async function look(context, lang, width, screen, external) {
     omitted: seen.omitted.map((o) => ({ ...o, name: USER_TEXTS.some((n) => o.text.includes(n)) })),
     timedOut,
     console: consoleErrors.slice(0, 10),
+  };
+}
+
+/** `--shape` の行だけの見方：出てはいけない文とボタン・行き止まり・書き込める入力欄。全文と押せる物も残す（後で読む） */
+function shapeFields({ screen, seen, shown, textOf, t }) {
+  const everything = `${seen.text}\n${seen.extra}\n${seen.aria}`;
+  const lower = plain(everything);
+  const forbidden = screen.forbid.map(textOf).filter((n) => lower.includes(plain(n)));
+  for (const word of AI_WORDS[shown] ?? []) {
+    const hit = everything.split('\n').find((line) => (/^[A-Z]+$/.test(word) ? new RegExp(`(?<![A-Za-z])${word}(?![A-Za-z])`).test(line) : line.includes(word)));
+    if (hit !== undefined) forbidden.push(`語「${word}」: ${hit.slice(0, 100)}`);
+  }
+  const banned = screen.forbidControls.map((key) => plain(t(key)));
+  for (const c of seen.controls) {
+    const names = [c.name.replace(/\s*›$/, ''), c.aria].map(plain);
+    if (!c.disabled && names.some((n) => banned.includes(n))) forbidden.push(`押せる: ${c.name || c.aria}`);
+  }
+  // 書き込みが出来ない形（閲覧のみ・案内）の Pro+ の画面だけ、入力欄を見る（検索の欄は見るだけの機能）
+  const locked = screen.forbidControls.includes('common.save') && screen.file !== 'search';
+  return {
+    shape, forbidden: [...new Set(forbidden)], deadEnd: !seen.controls.some((c) => !c.disabled),
+    editableInputs: locked ? seen.editableInputs : [], controls: seen.controls, text: seen.text,
   };
 }
 
@@ -333,10 +379,13 @@ try {
         if (rows.length > 0 && Date.now() - startedAll + slowest > args.limitMs) { stopped = true; break; }
         // 見本の種類が変わる時は context を作り直す（前の見本の localStorage を残さない）
         const variant = screen.seed ?? 'full';
-        if (variant !== seeded) {
+        const kind = screen.freshProPlus ? `${variant}+fresh` : variant;
+        if (kind !== seeded) {
           await context?.close();
-          context = await openContext(lang, width, buildSeed(today, variant), external);
-          seeded = variant;
+          const seed = buildSeed(today, variant);
+          if (screen.freshProPlus) delete seed.storage['travelrate:proplus_v2'];
+          context = await openContext(lang, width, seed, external);
+          seeded = kind;
         }
         const row = await look(context, lang, width, screen, external);
         slowest = Math.max(slowest, row.ms);

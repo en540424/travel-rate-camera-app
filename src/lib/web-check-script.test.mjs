@@ -4,11 +4,13 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import {
-  BROWSER_LOCALES, GROUPS, NOT_FOUND_KEYS, commandLines, exitCodeOf, findRawKeys, normalizePath, parseArgs, partOf, reportLines, reviewOf, routeFiles, screenMismatch,
+  BROWSER_LOCALES, GROUPS, NOT_FOUND_KEYS, commandLines, exitCodeOf, findRawKeys, normalizePath, parseArgs, partOf, problemsOf, reportLines, reviewOf, routeFiles, screenMismatch,
   summarize, tabsOf, urlPathOf,
 } from '../../scripts/web-check/core.mjs';
 import { commitOf, fingerprint, APP_LANGUAGES, DICTIONARIES, PROPLUS_LIMITS, resolveAppLanguage, translate } from '../../scripts/web-check/load.mjs';
 import { SCREENS, UNSUPPORTED } from '../../scripts/web-check/screens.mjs';
+import { SHAPES, shapeRows } from '../../scripts/web-check/shapes.mjs';
+import { VARIANTS, applyPatch } from '../../scripts/web-check/variants.mjs';
 import { USER_TEXTS, NAMES, SEED_VARIANTS, buildSeed } from '../../scripts/web-check/seed.mjs';
 
 const files = routeFiles(readdirSync(new URL('../app/', import.meta.url), { recursive: true }));
@@ -263,4 +265,57 @@ test('どの行も印が不明なら知らせる・数えていない行の失�
   deepEqual([marked.unknown, marked.ignoredFailed], [[], []]);
   const extra = summarize([...full, row('de', 'gone', { hidden: true }), row('de', 'other')], matrix);
   deepEqual([extra.ignored.length, extra.ignoredFailed], [2, ['de|393|gone']]);
+});
+
+// 公開する形（`--shape`）
+
+test('写しの書き替え：当て先が今のコードに 1 回だけ在る・AI の相談と旅程の取り込みの印は閉じたまま', () => {
+  for (const [kind, { patches, shapes }] of Object.entries(VARIANTS)) {
+    const bodies = new Map();
+    for (const patch of patches) {
+      const before = bodies.get(patch.file) ?? readFileSync(new URL(`../../${patch.file}`, import.meta.url), 'utf8');
+      bodies.set(patch.file, applyPatch(before, patch));
+    }
+    for (const s of shapes) ok(Object.hasOwn(SHAPES, s), `${kind}: ${s}`);
+    const flags = bodies.get('src/config/feature-flags.ts') ?? '';
+    if (kind === 'public') equal(patches.length, 0);
+    else for (const name of ['SHOW_AI_ASSISTANT', 'SHOW_ITINERARY_IMPORT']) ok(flags.includes(`export const ${name} = false;`), `${kind}: ${name}`);
+  }
+  deepEqual(Object.values(VARIANTS).flatMap((v) => v.shapes).sort(), Object.keys(SHAPES).sort());
+  throws(() => applyPatch('a a', { file: 'x', from: 'a', to: 'b' }));
+  throws(() => applyPatch('c', { file: 'x', from: 'a', to: 'b' }));
+});
+
+test('形の表：どの行も「見る」か「見ない・理由」・文のキーは在る・「出るはず」と「出てはいけない」が重ならない', () => {
+  for (const shape of Object.keys(SHAPES)) {
+    const { rows, skipped } = shapeRows(shape, SCREENS);
+    deepEqual([...rows, ...skipped].map((r) => r.name).sort(), SCREENS.map((s) => s.name).sort(), shape);
+    for (const s of skipped) ok(s.reason, `${shape} ${s.name}`);
+    for (const row of rows) {
+      const at = `${shape} ${row.name}`;
+      ok(row.expect.length > 0, at);
+      ok(SEED_VARIANTS.includes(row.seed ?? 'full'), at);
+      const keys = [...row.expect, ...row.forbid].map((e) => e.key).filter(Boolean).concat(row.forbidControls, row.titleKey ?? []);
+      for (const lang of SHAPES[shape].lang ? [SHAPES[shape].lang] : ['ja', 'en', 'de']) {
+        for (const key of keys) ok(Object.hasOwn(DICTIONARIES[lang], key), `${at}: ${lang} ${key}`);
+        const text = (e) => (typeof e === 'string' ? e : translate(DICTIONARIES, lang, e.key, e.params)).toLowerCase();
+        for (const e of row.expect) for (const f of row.forbid) ok(!text(e).includes(text(f)), `${at}: ${lang} ${text(e)} ⊇ ${text(f)}`);
+      }
+    }
+  }
+  const p0 = shapeRows('P0', SCREENS).rows;
+  for (const row of p0.filter((r) => !r.root)) equal(row.expectPath, '/', row.name);
+  throws(() => shapeRows('P9', SCREENS));
+});
+
+test('形の引数と合否：--shape は全部の組が既定・出てはいけない物は失敗・行き止まりと書き込める欄は要確認', () => {
+  const withShapes = { ...opts, shapeRows };
+  const args = parseArgs(['--shape', 'P3'], withShapes);
+  deepEqual([args.shape, args.screens], ['P3', shapeRows('P3', SCREENS).rows.map((r) => r.name)]);
+  throws(() => parseArgs(['--shape', 'P3', '--screens', 'history'], withShapes));
+  deepEqual([parseArgs([], withShapes).shape, parseArgs([], withShapes).screens.length], [null, 25]);
+  const row = { crashed: [], notFound: [], external: [], missing: [], wrongPath: null, rawKeys: [], overflow: [], clipped: [], hidden: false };
+  deepEqual(problemsOf({ ...row, forbidden: ['Pro+'] }), ['forbidden']);
+  deepEqual(problemsOf({ ...row, forbidden: [] }), []);
+  deepEqual(reviewOf({ ...row, deadEnd: true, editableInputs: ['名前'] }), ['(押せる物が無い)', '(書き込める入力欄: 名前)']);
 });
