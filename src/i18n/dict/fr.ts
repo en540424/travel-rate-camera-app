@@ -1408,7 +1408,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'proplus.map.noCoord': 'Aucune coordonnée (recherche par nom pour naviguer)',
   'proplus.map.navApple': 'Itinéraire avec Apple Maps',
   'proplus.map.navGoogle': 'Itinéraire avec Google Maps',
-  'proplus.map.notice': 'Les résultats de recherche de la carte ne sont pas enregistrés. Seuls le nom de boutique que vous saisissez et les coordonnées issues de votre position actuelle sont enregistrés.',
+  'proplus.map.notice': 'Les résultats de recherche de la carte ne sont pas enregistrés. Ce qui est enregistré, c’est le nom de la boutique, la position, la note et le lien de carte que vous ajoutez.',
   'proplus.map.canvas.unavailable': { one: 'La carte ne peut pas être affichée dans cet environnement ({count} repère). Vous pouvez ouvrir les lieux dans une app de cartes externe depuis la liste.', other: 'La carte ne peut pas être affichée dans cet environnement ({count} repères). Vous pouvez ouvrir les lieux dans une app de cartes externe depuis la liste.' },
   'proplus.map.card.edit': 'Modifier le lieu',
   'proplus.map.card.editA11y': '{name}. Modifie le nom, la note, la position et les enregistrements associés du lieu',

@@ -1408,7 +1408,7 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.map.noCoord': 'Tanpa koordinat (cari dengan nama toko untuk navigasi)',
   'proplus.map.navApple': 'Navigasi dengan Apple Maps',
   'proplus.map.navGoogle': 'Navigasi dengan Google Maps',
-  'proplus.map.notice': 'Hasil pencarian peta tidak disimpan. Yang disimpan hanya nama toko yang dimasukkan dan koordinat dari lokasi saat ini.',
+  'proplus.map.notice': 'Hasil pencarian peta tidak disimpan. Yang disimpan adalah nama toko, lokasi, memo, dan tautan peta yang Anda daftarkan.',
   'proplus.map.canvas.unavailable': { other: 'Peta tidak dapat ditampilkan di lingkungan ini ({count} pin). Tempat dapat dibuka di aplikasi peta eksternal dari daftar.' },
   'proplus.map.card.edit': 'Edit tempat',
   'proplus.map.card.editA11y': '{name}. Edit nama, memo, lokasi, dan tautan catatan tempat',

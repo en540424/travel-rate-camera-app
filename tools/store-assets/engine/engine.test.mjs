@@ -63,6 +63,15 @@ test('specs: 枚数の範囲（Apple 1〜10・Google 2〜8）', () => {
   assert.deepEqual(checkCount(getTarget('sns-square'), 50), []);
 });
 
+test('specs: iPhone の 1320×2868 と 1206×2622 の出力先が在り、前からの大きさも残る', () => {
+  const sizes = Object.values(TARGETS).filter((t) => t.store === 'apple').map((t) => `${t.width}x${t.height}`);
+  for (const size of ['1320x2868', '1206x2622', '1284x2778', '1179x2556']) assert.ok(sizes.includes(size), size);
+  const t = getTarget('appstore-iphone-6.3');
+  assert.deepEqual(checkImageAgainstTarget(t, { width: 1206, height: 2622, hasAlpha: false }), []);
+  assert.equal(checkImageAgainstTarget(t, { width: 1179, height: 2556, hasAlpha: false }).length, 1);
+  assert.equal(t.required, false, '必須の印は 6.1 のまま');
+});
+
 test('specs: ストア用の出力先はすべて公式の寸法表にある値', () => {
   const apple = new Set(['1320x2868', '1290x2796', '1260x2736', '1284x2778', '1242x2688', '1179x2556', '1206x2622', '2064x2752', '2048x2732']);
   for (const [id, t] of Object.entries(TARGETS)) {

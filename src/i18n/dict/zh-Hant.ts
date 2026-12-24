@@ -1408,7 +1408,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplus.map.noCoord': '無座標（以店名搜尋並導航）',
   'proplus.map.navApple': '使用 Apple 地圖導航',
   'proplus.map.navGoogle': '使用 Google 地圖導航',
-  'proplus.map.notice': '不會儲存地圖搜尋結果。只會儲存您輸入的店名，以及從目前位置取得的座標。',
+  'proplus.map.notice': '不會儲存地圖搜尋結果。儲存的是您登錄的店名、位置、備註和地圖連結。',
   'proplus.map.canvas.unavailable': { other: '此環境無法顯示地圖（{count} 個圖釘）。可從清單以外部地圖 App 開啟。' },
   'proplus.map.card.edit': '編輯地點',
   'proplus.map.card.editA11y': '{name}。編輯地點的名稱、備註、位置與連結的記錄',

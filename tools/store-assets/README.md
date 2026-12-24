@@ -320,6 +320,7 @@ npm run store-assets -- job-list     --profile <p>            # 一覧と out/<a
 ## 提出前の確認（人）
 
 - 寸法の値は2026-11-21に公式ページで確認した（`engine/specs.mjs` の冒頭）。提出前に公式ページを再確認する
+- iPhone の出力先の大きさ：`appstore-iphone-6.9`（1320×2868）・`appstore-iphone-6.5`（1284×2778）・`appstore-iphone-6.3`（1206×2622）・`appstore-iphone-6.1`（1179×2556）。どれを作るかは `profile.json` の `outputs.store` で決める
 - finalの画像を一覧で目視し、文言が現在の機能・価格と一致するかを確認する（価格は文言に入れていない。価格はストアの表示が正）
 - 共通基盤（E-NEXUS側の正式な置き場所）への移管はHuman判断。エンジンはこのフォルダだけで完結するので、そのまま移せる
 
