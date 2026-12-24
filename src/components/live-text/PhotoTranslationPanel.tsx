@@ -41,6 +41,8 @@ export type PhotoTranslationPanelProps = {
   /** 読み上げ（翻訳ページ既存のTTS）。voice非対応ならundefined */
   onSpeak?: (text: string) => void;
   isSpeaking: boolean;
+  /** 翻訳タブを離れている（知らせは戻った時に読む） */
+  away?: boolean;
   speakFailed: boolean;
   /** 換算の表示（`planConversionDisplay` が出すと決めた物。国内・旅行なしなどはnull＝換算を出さない） */
   conversion: ShownConversion | null;
@@ -82,6 +84,7 @@ export function PhotoTranslationPanel({
   onUseAsInput,
   onSpeak,
   isSpeaking,
+  away = false,
   speakFailed,
   conversion,
   onOpenPhoto,
@@ -179,12 +182,12 @@ export function PhotoTranslationPanel({
       )}
 
       {state.phase === 'no_text' && (
-        <ErrorMessage message={t('photoTranslation.noText')} hold={isSpeaking} />
+        <ErrorMessage message={t('photoTranslation.noText')} hold={away || isSpeaking} />
       )}
 
       {state.phase === 'error' && (
         <ErrorMessage
-          hold={isSpeaking}
+          hold={away || isSpeaking}
           message={
             state.reason === 'ocr_unavailable'
               ? t('photoTranslation.error.ocrUnavailable')
@@ -250,7 +253,7 @@ export function PhotoTranslationPanel({
           {state.phase === 'done' && (state.errorCode != null || canRetry) && (
             <View style={styles.errorWrap}>
               <ErrorMessage
-                hold={isSpeaking}
+                hold={away || isSpeaking}
                 message={
                   t(errorMessageKey ?? 'photoTranslation.error.someFailed')
                 }

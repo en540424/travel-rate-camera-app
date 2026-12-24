@@ -96,7 +96,7 @@ export function CurrentPlanCard() {
             // カード全体が単一のPressableのため、このボタンは非インタラクティブな見た目のみ（タップはカード全体で受ける）
             <View style={styles.actionBtn}>
               <ThemedText style={styles.actionBtnText}>{actionText}</ThemedText>
-              <ThemedText style={styles.actionBtnChevron}>›</ThemedText>
+              <ThemedText style={styles.actionBtnChevron} accessibilityElementsHidden>›</ThemedText>
             </View>
           )
         )}

@@ -16,6 +16,39 @@ function kit({ os = 'ios', fails = false } = {}) {
   return { said, show, ...api };
 }
 
+test('onceEach：文が消えてまた出ても同じ文は読まない。文が違えば読み、forget の後はまた 1 回読む', async () => {
+  const { said, Announce } = kit();
+  const at = (message, forget = false) => h(Announce, { message, onceEach: true, forget });
+  const screen = await render(at('未導入'));
+  for (const message of [null, '未導入', null, '失敗', null, '未導入']) await screen.rerender(at(message));
+  assert.deepEqual(said, ['未導入', '失敗']);
+  await screen.rerender(at(null, true));
+  await screen.rerender(at('未導入'));
+  await screen.rerender(at(null));
+  await screen.rerender(at('未導入'));
+  assert.deepEqual(said, ['未導入', '失敗', '未導入']);
+});
+
+test('onceEach：保留の間は覚えない（外れた後に読む）', async () => {
+  const { said, Announce } = kit();
+  const screen = await render(h(Announce, { message: '失敗', onceEach: true, hold: true }));
+  await screen.rerender(h(Announce, { message: '失敗', onceEach: true }));
+  assert.deepEqual(said, ['失敗']);
+});
+
+test('離れている間の保留：読んだ文は戻っても読み直さず、離れている間に出た文は戻った時に 1 回読む', async () => {
+  const { said, Announce } = kit();
+  const at = (message, hold) => h(Announce, { message, hold });
+  const screen = await render(at('結果', false));
+  await screen.rerender(at('結果', true));
+  await screen.rerender(at('結果', false));
+  await screen.rerender(at(null, true));
+  await screen.rerender(at('次の結果', true));
+  assert.deepEqual(said, ['結果']);
+  await screen.rerender(at('次の結果', false));
+  assert.deepEqual(said, ['結果', '次の結果']);
+});
+
 test('描いた時に 1 回・同じ文の描き直しでは読まない・文が変われば読む', async () => {
   const { said, show } = kit();
   const screen = await render(show('保存しました'));

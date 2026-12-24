@@ -75,7 +75,7 @@ export function ProPlusFeatureList({ features, routes }: { features: ProPlusFeat
               <ThemedText style={styles.featureSub}>{f.sub}</ThemedText>
             </View>
             <ThemedText style={[styles.badge, f.status !== 'available' && styles.badgePreparing]}>{statusLabel(f.status)}</ThemedText>
-            {route != null && <ThemedText style={styles.chevron}>›</ThemedText>}
+            {route != null && <ThemedText style={styles.chevron} accessibilityElementsHidden>›</ThemedText>}
           </View>
         );
         return (

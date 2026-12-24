@@ -22,19 +22,12 @@ const SKIP = {
 };
 /** 数えない違反（ファイル・規則・件数・理由） */
 const EXCEPTIONS = {
+  // カードの中のボタン（写真・切り替え・削除／この旅行を使う）は、外側の accessibilityActions から押せる（下の試験が対を見る）
+  'app/(tabs)/calendar/index.tsx': { nested: 3 },
+  'app/trip-list.tsx': { nested: 1 },
   'components/domain/CurrentPlanCard.tsx': { nested: 1 }, // 再試行が在る時は、外側を accessible={false} にしている（構文の上では入れ子）
 };
-const BASELINE = {
-  'app/(tabs)/calendar/index.tsx': { role: 7, name: 3, nested: 3 },
-  'app/proplus/event-edit.tsx': { input: 1 },
-  'app/proplus/reminders-edit.tsx': { input: 1 },
-  'app/rate-setup.tsx': { role: 1, input: 1 },
-  'app/trip-create.tsx': { role: 3, input: 5 },
-  'app/trip-edit.tsx': { role: 8, input: 5 },
-  'app/trip-list.tsx': { role: 5, nested: 1 },
-  'app/trip-record-add.tsx': { role: 4, name: 1, input: 3 },
-  'app/trip-records.tsx': { role: 5 },
-};
+const BASELINE = {};
 
 const SRC = new URL('../', import.meta.url);
 const files = readdirSync(SRC, { recursive: true }).map((f) => f.replaceAll('\\', '/'))
@@ -60,6 +53,39 @@ test('見ないファイル・例外は、在るファイルだけ', () => {
   for (const f of [...Object.keys(SKIP), ...Object.keys(EXCEPTIONS)]) assert.ok(existsSync(new URL(f, SRC)), f);
 });
 
+test('カードの中のボタンは、カードの読み上げの操作からも同じ動きを呼べる', () => {
+  const read = (f) => readFileSync(new URL(f, SRC), 'utf8').replace(/\r\n/g, '\n');
+  const cases = [
+    ['app/(tabs)/calendar/index.tsx', [['photo', 'setPhotoModalUri(item.image_uri!)'], ['status', 'togglePurchased(item.id, item.is_purchased ?? 0)'], ['delete', 'handleDeleteItem(item)']]],
+    ['app/trip-list.tsx', [['use', 'void handleSwitchTrip(t.id)']]],
+  ];
+  for (const [file, actions] of cases) {
+    const text = read(file);
+    const handler = text.slice(text.indexOf('onAccessibilityAction='), text.indexOf('}}>', text.indexOf('onAccessibilityAction=')));
+    for (const [name, call] of actions) {
+      assert.match(text, new RegExp(`name: '${name}', label: `), `${file} ${name}`);
+      assert.ok(handler.includes(`actionName === '${name}'`) && handler.includes(call), `${file} ${name} の動き`);
+    }
+  }
+});
+
+test('選択中・スイッチの状態は、画面の見え方と同じ値を読み上げへ渡す', () => {
+  const cases = [
+    ['app/trip-record-add.tsx', 'onPress={() => setIsPurchased(false)} accessibilityRole="button" accessibilityState={{ selected: !isPurchased }}>'],
+    ['app/trip-record-add.tsx', 'onPress={() => setIsPurchased(true)} accessibilityRole="button" accessibilityState={{ selected: isPurchased }}>'],
+    ['app/trip-create.tsx', 'const selected = currency === code;'],
+    ['app/trip-create.tsx', 'accessibilityState={{ selected }}>'],
+    ['app/trip-edit.tsx', 'const selected = currency === code;'],
+    ['app/trip-edit.tsx', 'accessibilityState={{ selected }}>'],
+    ['app/(tabs)/calendar/index.tsx', 'accessibilityState={{ selected: isSelected }}>'],
+    ['app/trip-edit.tsx', 'accessibilityRole="switch"\n            accessibilityState={{ checked: makeActive || isAlreadyActive, disabled: isAlreadyActive }}>'],
+  ];
+  for (const [file, part] of cases) {
+    const text = readFileSync(new URL(file, SRC), 'utf8').replace(/\r\n/g, '\n');
+    assert.ok(text.includes(part), `${file}: ${part}`);
+  }
+});
+
 const rules = (body) => scan('x.tsx', `export const X = () => (<View>${body}</View>);`).map((v) => v.rule);
 
 test('規則ごとに、悪い見本は数え、良い見本は数えない', () => {
@@ -73,6 +99,7 @@ test('規則ごとに、悪い見本は数え、良い見本は数えない', ()
     ['input', '<TextInput value={v} />', '<TextInput value={v} accessibilityLabel={t("a")} />'],
     ['input', '<FormInput value={v} />', '<FormInput value={v} label={t("a")} />'],
     ['input', '<Switch value={v} />', '<Switch value={v} accessibilityLabel={t("a")} />'],
+    ['textslop', '<ThemedText accessibilityRole="button" onPress={f} hitSlop={6}>戻る</ThemedText>', '<Pressable accessibilityRole="button" onPress={f} hitSlop={6}><ThemedText>戻る</ThemedText></Pressable>'],
     ['nested', '<Pressable accessibilityRole="button" accessibilityLabel="a"><Pressable accessibilityRole="button" accessibilityLabel="b" /></Pressable>', '<View><Pressable accessibilityRole="button" accessibilityLabel="a" /><Pressable accessibilityRole="button" accessibilityLabel="b" /></View>'],
     ['nested', '<TouchableOpacity accessibilityRole="button" accessibilityLabel="a"><Chip label="b" /></TouchableOpacity>', '<View><Chip label="b" /></View>'],
   ];

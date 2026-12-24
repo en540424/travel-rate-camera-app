@@ -1,6 +1,7 @@
 /**
  * UX-03：画面の `.tsx` を構文木で読み、読み上げの付け忘れを数える（試験 `src/components/a11y-static.test.mjs` が使う）。
- * 規則：role＝押せる物に役が無い／name＝絵や記号だけの押せる物に名前が無い／input＝入力欄・スイッチに名前が無い／nested＝押せる物の中に押せる物。
+ * 規則：role＝押せる物に役が無い／name＝絵や記号だけの押せる物に名前が無い／input＝入力欄・スイッチに名前が無い／nested＝押せる物の中に押せる物／
+ * textslop＝文（Text）に hitSlop（React Native の型に無く、効く保証も無い。広げる時は Pressable で囲む）。
  * 限界：`{...rest}` で渡る物と、自前の部品が中で描く文は見ない（数え過ぎる側は基準値に入る）。
  */
 import { createRequire } from 'node:module';
@@ -44,6 +45,7 @@ export function scan(name, source) {
       const tag = tagOf(node);
       const add = (rule) => found.push({ rule, tag, line: file.getLineAndCharacterOfPosition(node.getStart()).line + 1 });
       if (inside && (isPressable(node) || BUTTONS.has(tag))) add('nested');
+      if (TEXTS.has(tag) && has(node, 'hitSlop')) add('textslop');
       if (isPressable(node)) {
         if (!has(node, 'accessibilityRole', 'role')) add('role');
         if (!has(node, 'accessibilityLabel', 'aria-label') && !(ts.isJsxElement(node) && node.children.some(hasWords))) add('name');

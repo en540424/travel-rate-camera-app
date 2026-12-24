@@ -144,9 +144,9 @@ export default function CameraScreen() {
   // utils/save-photo-state.ts の純関数（テスト済み）だけで保つ。非同期の後でも古い値を使わないよう、更新は関数形式で行う。
   const [savePhoto, setSavePhoto] = useState<SavePhotoState>(EMPTY_SAVE_PHOTO_STATE);
   const { pendingPhotoUri, pendingPhotoSource, excludePhotoFromSave, ocrPhotoUri, newPhotoCandidate } = savePhoto;
-  // 再読み取りで得た新しい結果（写真込み）。「新しい読み取りを使う」を選ぶまでocrResult・保存写真へは反映しない
   // 読み上げ用：読み取りが 1 回終わるたびに番号を進める（同じ文が続いても読む。候補を使う・残すでは読まない）
   const [scanSpoken, setScanSpoken] = useState<{ id: number; prices: number; currency: CurrencyCode } | null>(null);
+  // 再読み取りで得た新しい結果（写真込み）。「新しい読み取りを使う」を選ぶまでocrResult・保存写真へは反映しない
   const [ocrResultCandidate, setOcrResultCandidate] = useState<{
     photoUri: string | null;
     ocrResult: { raw: string; prices: string[]; memoLines: string[]; currency: CurrencyCode };
@@ -2330,6 +2330,8 @@ export default function CameraScreen() {
       {scanSpoken != null && (
         <Announce
           key={scanSpoken.id}
+          // 他のタブへ移った後に終わった結果は読まず、戻った時（結果は画面に残っている）に 1 回読む
+          hold={!isCameraFocused}
           message={scanSpoken.prices > 0
             ? t('camera.done')
             : ocrFailView(scanSpoken.currency).unsupported ? t('camera.ocrUnsupported.title') : t('home.ocrFail.title')}
@@ -2340,6 +2342,7 @@ export default function CameraScreen() {
         caption={toastCaption ?? undefined}
         onHide={hideToast}
         style={{ top: insets.top + 8 }}
+        quiet={!isCameraFocused}
       />
 
       <SaveLimitSheet

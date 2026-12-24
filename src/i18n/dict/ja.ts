@@ -638,6 +638,7 @@ export const ja = {
   'translation.voiceSettings': '読み上げ設定',
   'translation.copy': 'コピー',
   'translation.done': '翻訳できました',
+  'translation.translating': '翻訳しています…',
   'translation.tts.unsupported': 'この言語の読み上げには対応していません',
   'translation.tts.failed': '読み上げできませんでした',
   'translation.camera.iphoneOnly': 'ライブ翻訳はiPhoneでのみ利用できます。写真から翻訳をお試しください。',

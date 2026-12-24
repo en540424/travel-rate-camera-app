@@ -293,7 +293,6 @@ export function buildConversationView(input: ConversationViewInput, t: TypedTran
     const ended = describeConversationEnd(state, periodEnd, t, quota.trial);
     view.error = ended?.message ?? null;
     view.endedByUser = state.end?.reason === 'stopped' || state.end?.reason === 'left';
-    // 始められない理由（許可が無い 等）は、言語ごとの行が画面の文
     if (ended) view.recovery = recoveryButton(ended.recovery, t);
     // 始められない理由（許可が無い 等）は、言語ごとの行が画面の文。終わった理由がある時はそちらだけ読む（2 つ同時に読まない）
     if (none && !view.error) view.failureSpoken = view.languages.join(' ');

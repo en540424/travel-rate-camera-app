@@ -17,12 +17,18 @@ export type AnnounceOptions = {
   onAppear?: boolean;
   /** この部品が在る間に 1 回だけ読む */
   once?: boolean;
+  /** この部品が在る間、同じ文は 1 回だけ読む（文が消えてまた出ても読まない。文が違えば読む） */
+  onceEach?: boolean;
+  /** `onceEach` の覚えを捨てる（画面を離れた。戻った時はまた 1 回読む） */
+  forget?: boolean;
 };
 
-export function useAnnounce(message: string | null | undefined, { hold = false, quiet = false, onAppear = false, once = false }: AnnounceOptions = {}): void {
+export function useAnnounce(message: string | null | undefined, { hold = false, quiet = false, onAppear = false, once = false, onceEach = false, forget = false }: AnnounceOptions = {}): void {
   const last = useRef('');
   const spoken = useRef(false);
+  const heard = useRef(new Set<string>());
   useEffect(() => {
+    if (forget) heard.current.clear();
     const text = message?.trim() ?? '';
     if (text === '') {
       last.current = '';
@@ -31,14 +37,15 @@ export function useAnnounce(message: string | null | undefined, { hold = false, 
     if (hold || text === last.current) return;
     const shown = last.current !== '';
     last.current = text;
-    if (quiet || (onAppear && shown) || (once && spoken.current) || Platform.OS !== 'ios') return;
+    if (quiet || (onAppear && shown) || (once && spoken.current) || (onceEach && heard.current.has(text)) || Platform.OS !== 'ios') return;
     spoken.current = true;
+    heard.current.add(text);
     try {
       AccessibilityInfo.announceForAccessibility(text);
     } catch {
       // 読み上げに失敗しても、画面の動きは止めない
     }
-  }, [message, hold, quiet, onAppear, once]);
+  }, [message, hold, quiet, onAppear, once, onceEach, forget]);
 }
 
 /** 条件つきで描く所に置く形（何も描かない）。描かれた時と、文が変わった時に読む */

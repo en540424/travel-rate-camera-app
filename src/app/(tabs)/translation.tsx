@@ -195,6 +195,14 @@ export default function TranslationScreen() {
     }, [reloadSupportedLanguages]),
   );
   const [isScreenFocused, setIsScreenFocused] = useState(false);
+  // 読み上げ用：このタブを離れている間は知らせを読まず、戻った時にまだ出ていれば 1 回読む（isScreenFocused は翻訳の使える端末だけで立つので流用しない）
+  const [away, setAway] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      setAway(false);
+      return () => setAway(true);
+    }, []),
+  );
 
   // UI
   const [toast, setToast] = useState<string | null>(null);
@@ -856,7 +864,7 @@ export default function TranslationScreen() {
 
           {/* OSは対応しているが対応言語一覧を取得できなかった場合。CTAが無効な理由を示す */}
           {osSupported === true && supportedLanguages != null && supportedLanguages.length === 0 && (
-            <ErrorMessage message={t('translation.lang.loadFailed')} />
+            <ErrorMessage message={t('translation.lang.loadFailed')} hold={away} />
           )}
 
           {/* 入力方法の切替（テキスト・音声／写真／ライブ翻訳）。メインカメラのモード切替と同じ見た目 */}
@@ -978,7 +986,7 @@ export default function TranslationScreen() {
             {speechError != null && (
               <View style={styles.errorWrap}>
                 <ErrorMessage
-                  hold={isListening || isSpeaking}
+                  hold={away || isListening || isSpeaking}
                   message={
                     speechError.kind === 'permission_blocked'
                       ? t('translation.speechError.permissionDenied')
@@ -1013,7 +1021,7 @@ export default function TranslationScreen() {
 
             {errorCode != null && errorCode !== 'cancelled' && (
               <View style={styles.errorWrap}>
-                <ErrorMessage message={t(ERROR_MESSAGE_KEYS[errorCode])} hold={isListening || isSpeaking} />
+                <ErrorMessage message={t(ERROR_MESSAGE_KEYS[errorCode])} hold={away || isListening || isSpeaking} />
                 {(errorCode === 'host_unavailable' || errorCode === 'translation_failed') && (
                   <GhostButton title={t('translation.retry')} tone="primary" onPress={handleTranslate} />
                 )}
@@ -1135,6 +1143,7 @@ export default function TranslationScreen() {
                   : undefined
               }
               isSpeaking={isSpeaking}
+              away={away}
               speakFailed={speakFailed}
               conversion={conversion}
               onOpenPhoto={handleOpenPhoto}
@@ -1157,19 +1166,21 @@ export default function TranslationScreen() {
         </ScrollView>
       </SafeAreaView>
 
-      <Toast message={toast} onHide={handleToastHide} style={{ top: insets.top + 8 }} quiet={isListening || isSpeaking} />
+      <Toast message={toast} onHide={handleToastHide} style={{ top: insets.top + 8 }} quiet={away || isListening || isSpeaking} />
       {/* 始まりと結果を 1 回ずつ（失敗は ErrorMessage が読む）。結果の文そのものは読まない */}
       <Announce
-        message={isTranslating ? t('aiTranslate.text.translating') : resultText && errorCode == null ? t('translation.done') : null}
+        message={isTranslating ? t('translation.translating') : resultText && errorCode == null ? t('translation.done') : null}
         quiet={isListening || isSpeaking}
+        hold={away}
       />
       <Announce
         message={photo.state.phase === 'recognizing'
           ? t('photoTranslation.recognizing')
           : photo.state.phase === 'done' && photo.state.errorCode == null && !canRetryPhotoTranslation(photo.state.errorCode, photo.state.blocks) && photo.state.blocks.some((block) => block.translated != null) ? t('translation.done') : null}
         quiet={isListening || isSpeaking}
+        hold={away}
       />
-      <Announce message={speakFailed ? t('translation.tts.failed') : null} hold={isListening || isSpeaking} />
+      <Announce message={speakFailed ? t('translation.tts.failed') : null} hold={away || isListening || isSpeaking} />
 
       <VoiceSelectSheet
         visible={voiceSheetVisible}

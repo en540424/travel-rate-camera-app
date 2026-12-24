@@ -270,6 +270,8 @@ export default function CalendarScreen() {
             <View style={styles.monthNav}>
               <Pressable
                 onPress={prevMonth}
+                accessibilityRole="button"
+                accessibilityLabel={t('analytics.prev.month')}
                 hitSlop={12}
                 style={({ pressed }) => pressed && styles.pressed}>
                 <ThemedText style={styles.navArrow}>‹</ThemedText>
@@ -279,6 +281,8 @@ export default function CalendarScreen() {
               </ThemedText>
               <Pressable
                 onPress={nextMonth}
+                accessibilityRole="button"
+                accessibilityLabel={t('analytics.next.month')}
                 hitSlop={12}
                 style={({ pressed }) => pressed && styles.pressed}>
                 <ThemedText style={styles.navArrow}>›</ThemedText>
@@ -325,7 +329,17 @@ export default function CalendarScreen() {
                         pressed && cell.inMonth && !isSelected && styles.dayCellPressed,
                       ]}
                       onPress={() => handleDayPress(cell)}
-                      disabled={!cell.inMonth}>
+                      accessibilityRole="button"
+                      disabled={!cell.inMonth}
+                      // 日付・今日・件数・点の意味（候補／購入済み）。中の文（日の数字と +N）の代わりに読む
+                      accessibilityLabel={[
+                        formatDateLabel(cell.dateKey, t),
+                        isToday ? t('date.today') : null,
+                        hasEntries ? t('count.records', { count: rows.length }) : null,
+                        hasCandidate ? t('converter.status.candidate') : null,
+                        hasPurchased ? t('converter.status.purchased') : null,
+                      ].filter(Boolean).join(', ')}
+                      accessibilityState={{ selected: isSelected }}>
                       {/* 上部：日付（今日はバブル）+ 状態ドット横並び */}
                       <View style={styles.dayCellTop}>
                         {isToday && !isSelected ? (
@@ -506,16 +520,31 @@ export default function CalendarScreen() {
                                     params: { id: String(item.id) },
                                   })
                                 }
+                                accessibilityRole="button"
                                 style={({ pressed }) => [
                                   styles.historyCard,
                                   isPurchased ? styles.historyCardPurchased : styles.historyCardCandidate,
                                   pressed && styles.pressed,
-                                ]}>
+                                ]}
+                                // 読み上げではカードが 1 つの要素になるので、中のボタン（写真・切り替え・削除）は操作として出す
+                                accessibilityActions={[
+                                  ...(item.image_uri ? [{ name: 'photo', label: t('photoTranslation.zoom.a11y') }] : []),
+                                  { name: 'status', label: isPurchased ? t('home.saveTarget.candidate') : t('home.saveTarget.purchased') },
+                                  { name: 'delete', label: t('common.delete') },
+                                ]}
+                                onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+                                  if (actionName === 'photo') setPhotoModalUri(item.image_uri!);
+                                  else if (actionName === 'status') togglePurchased(item.id, item.is_purchased ?? 0);
+                                  else if (actionName === 'delete') handleDeleteItem(item);
+                                }}>
                                 <View style={styles.calCardRow}>
                                   {item.image_uri && (
                                     <Pressable
                                       onPress={() => setPhotoModalUri(item.image_uri!)}
-                                      style={styles.calThumbCol}>
+                                      accessibilityRole="button"
+                                      style={styles.calThumbCol}
+                                      accessibilityLabel={t('photoTranslation.zoom.a11y')}
+                                      accessibilityElementsHidden>
                                       <ResilientPhoto
                                         uri={item.image_uri}
                                         style={styles.calThumb}
@@ -565,6 +594,7 @@ export default function CalendarScreen() {
                                           onPress={() =>
                                             togglePurchased(item.id, item.is_purchased ?? 0)
                                           }
+                                          accessibilityRole="button"
                                           hitSlop={8}>
                                           <ThemedText
                                             style={[
@@ -590,7 +620,7 @@ export default function CalendarScreen() {
                                       ) : (
                                         <View style={styles.memoRowSpacer} />
                                       )}
-                                      <Pressable onPress={() => handleDeleteItem(item)} hitSlop={8}>
+                                      <Pressable onPress={() => handleDeleteItem(item)} accessibilityRole="button" hitSlop={8} accessibilityElementsHidden>
                                         <ThemedText style={styles.deleteLink}>{t('common.delete')}</ThemedText>
                                       </Pressable>
                                     </View>

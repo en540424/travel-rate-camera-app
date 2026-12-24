@@ -27,7 +27,7 @@ export function SaveLimitSheet({ visible, onClose, onUpgrade, saved, limit = FRE
   const ratio = Math.min(1, count / limit);
   return (
     <ActionSheet visible={visible} onClose={onClose}>
-      <View style={styles.iconWrap}><ThemedText style={styles.icon}>🗂</ThemedText></View>
+      <View style={styles.iconWrap}><ThemedText style={styles.icon} accessible={false}>🗂</ThemedText></View>
       <ThemedText style={styles.title}>{t('saveLimit.title')}</ThemedText>
       <ThemedText style={styles.body}>{t('saveLimit.body', { limit })}</ThemedText>
 

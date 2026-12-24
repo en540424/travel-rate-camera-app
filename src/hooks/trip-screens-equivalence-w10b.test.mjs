@@ -20,7 +20,10 @@ const { DICTIONARIES: DICT_ALL } = await import('../i18n/dict/index.ts');
 const DICT = { ja: DICT_ALL.ja };
 const OLD_REV = 'ed9b431';
 const gitShow = (rel) => execFileSync('git', ['show', `${OLD_REV}:${rel}`], { encoding: 'utf8', maxBuffer: 1 << 24 });
-const OLD = { 'trip-edit': gitShow('src/app/trip-edit.tsx'), 'rate-setup': gitShow('src/app/rate-setup.tsx') };
+// UX-03：「アクティブな旅行にする」は手作りのスイッチなので、役は「スイッチ」（旧い版の側へ同じ役を足して比べる）
+const SWITCH_ROW = 'style={styles.activeToggle}>';
+const OLD = { 'trip-edit': gitShow('src/app/trip-edit.tsx').replace(SWITCH_ROW, `accessibilityRole="switch" ${SWITCH_ROW}`), 'rate-setup': gitShow('src/app/rate-setup.tsx') };
+ok(OLD['trip-edit'].includes('accessibilityRole="switch"'), '旧い版のスイッチの行が見つからない');
 const readNow = async (name) => (await import('node:fs')).readFileSync(new URL(`../app/${name}.tsx`, import.meta.url), 'utf8');
 const NEW = { 'trip-edit': await readNow('trip-edit'), 'rate-setup': await readNow('rate-setup') };
 
@@ -62,9 +65,12 @@ async function run(text, name, scn, ops) {
   const env = await makeEnv({ ...scn, screen: name, ...(name === 'trip-edit' ? { activeTripRow: tripRow({ id: 99, name: '別の旅行' }) } : {}) });
   const s = await loadScreen(text, env, `${name}.tsx`);
   const steps = [];
+  const isOld = text === OLD[name];
   const mark = async (label) => {
     await s.settle();
-    steps.push({ label, view: s.snapshot(), effects: effectsOf(env) });
+    // UX-03 で足した役だけを許す：旧い版で役が無い Pressable は「ボタン」として比べる（今の版の役はそのまま比べる）
+    const view = s.snapshot().map((x) => (isOld && x.t === 'Pressable' && x.role === null ? { ...x, role: 'button' } : x));
+    steps.push({ label, view, effects: effectsOf(env) });
   };
   try {
     s.render();

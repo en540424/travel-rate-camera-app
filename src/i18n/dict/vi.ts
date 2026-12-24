@@ -637,6 +637,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'translation.voiceSettings': 'Cài đặt đọc to',
   'translation.copy': 'Sao chép',
   'translation.done': 'Đã dịch xong',
+  'translation.translating': 'Đang dịch…',
   'translation.tts.unsupported': 'Chưa hỗ trợ đọc to cho ngôn ngữ này',
   'translation.tts.failed': 'Không thể đọc to',
   'translation.camera.iphoneOnly': 'Dịch trực tiếp chỉ dùng được trên iPhone. Hãy thử dịch từ ảnh.',

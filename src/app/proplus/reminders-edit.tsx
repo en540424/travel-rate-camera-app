@@ -310,7 +310,7 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
             )}
             <View style={[pp.rowButtons, { alignItems: 'center' }]}>
               <ThemedText style={{ flex: 1 }}>{t('proplus.reminders.field.enabled')}</ThemedText>
-              <Switch value={draft.enabled} onValueChange={(v) => set({ enabled: v })} disabled={!controls.fieldsEditable} />
+              <Switch accessibilityLabel={t('proplus.reminders.field.enabled')} value={draft.enabled} onValueChange={(v) => set({ enabled: v })} disabled={!controls.fieldsEditable} />
             </View>
             {preview.kind === 'fire' && (
               <>

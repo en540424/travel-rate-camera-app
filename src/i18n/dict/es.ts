@@ -638,6 +638,7 @@ export const es: Record<MessageKey, DictValue> = {
   'translation.voiceSettings': 'Ajustes de lectura en voz alta',
   'translation.copy': 'Copiar',
   'translation.done': 'Traducción lista',
+  'translation.translating': 'Traduciendo…',
   'translation.tts.unsupported': 'La lectura en voz alta no es compatible con este idioma',
   'translation.tts.failed': 'No se pudo leer en voz alta',
   'translation.camera.iphoneOnly': 'La traducción en vivo solo está disponible en iPhone. Prueba a traducir desde una foto.',
