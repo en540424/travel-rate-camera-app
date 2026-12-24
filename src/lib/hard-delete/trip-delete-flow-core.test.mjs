@@ -878,6 +878,41 @@ describe('ほかの守り', () => {
   });
 });
 
+describe('通知の合図（W-16b）', () => {
+  test('旅行の行を消した後に1回。Pro+ の手順で止まっても出る。聞き手が投げても削除は止まらない。行を消せなければ出さない', async () => {
+    const Signal = await import('../proplus/notification-signal.ts');
+    const dev = await device();
+    await launch(dev);
+    const { tripDeleteFor } = await import(`./trip-delete.native.ts?launch=${nextLaunch()}`);
+    globalThis.__fake.proPlusState = () => ({
+      loadStatus: { status: 'ok' }, blockedReason: null, deleteIncomplete: false, saveUnknown: false,
+      load: async () => {},
+      purgeTrip: async () => ({ status: 'stopped', reason: 'history_unreadable' }),
+    });
+    const ctl = makeController();
+    const flow = tripDeleteFor(wrapDb(dev.raw, ctl, {}));
+    const seen = [];
+    const offThrow = Signal.onNotificationSyncRequest(() => {
+      throw new Error('listener');
+    });
+    const off = Signal.onNotificationSyncRequest(() => seen.push(rows(dev, 'trips').some((t) => t.id === 2)));
+    try {
+      // 先に、行の DELETE が失敗する時（合図を出さない）
+      ctl.sticky = [{ match: COMMIT }];
+      const failed = await flow.deleteTrip(2);
+      ok(ctl.log.some((op) => COMMIT.test(op)), '行の削除の文まで行っている');
+      ok(failed.kind !== 'done' && rows(dev, 'trips').some((t) => t.id === 2), failed.kind);
+      deepEqual(seen, []);
+      ctl.sticky = [];
+      deepEqual((await flow.deleteTrip(2)).remaining, ['proplus']);
+      deepEqual(seen, [false]);
+    } finally {
+      offThrow();
+      off();
+    }
+  });
+});
+
 // ─── Pro+ の結果の扱い ─────────────────────────────────────────────────────────
 
 describe('Pro+ の結果', () => {

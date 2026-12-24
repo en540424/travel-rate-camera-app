@@ -432,9 +432,16 @@ export async function runProPlusDeleteSteps(deps: ProPlusDeleteDeps, done?: Set<
   const scheduled = parseScheduledMap(await kv.get(PROPLUS_KV_KEYS.notifications));
   // 終了した旅行の集合（H-X25）：`hidden` は旅行の状態を見ずに全部取り消す・状態は空でリマインダーが無いので、型のために空の集合を渡すだけ（振る舞いは変えない）
   const plan = planNotifications({ state: EMPTY_PROPLUS_STATE_V2, access: 'hidden', loadStatus: { status: 'empty' }, now: deps.now(), scheduled, endedTripIds: NO_ENDED_TRIPS });
-  if (plan.kind === 'cancel_all' && plan.cancel.length > 0) await hooks?.cancelNotifications?.(plan.cancel);
-  // 対応表を消す前に呼ぶ（失敗した時、次の回が対応表を使える）
   const cancelAll = hooks?.cancelAllNotifications;
+  if (plan.kind === 'cancel_all' && plan.cancel.length > 0) {
+    try {
+      await hooks?.cancelNotifications?.(plan.cancel);
+    } catch (e) {
+      // 1件ずつが失敗し続けても削除は止めない（下の全部の取り消しが消す）。全部の取り消しが無い時は、ここで未完了に残す
+      if (!cancelAll) throw e;
+    }
+  }
+  // 対応表を消す前に呼ぶ（失敗した時、次の回が対応表を使える）
   if (cancelAll) await cancelAll();
   await kv.remove(PROPLUS_KV_KEYS.notifications);
   done?.add('notifications');

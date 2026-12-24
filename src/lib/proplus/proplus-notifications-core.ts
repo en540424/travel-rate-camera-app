@@ -27,6 +27,21 @@ import type { ProPlusAccess } from './proplus-access-core';
 import { isReminderActive, reminderFireAt } from './proplus-reminders-core';
 import { isLive, type ProPlusLoadStatus, type ProPlusStateV2 } from './proplus-v2-core';
 
+/**
+ * 通知の文の指紋。OS の予約の `content.data` と対応表に置くので、題名・予定の名前そのものは入れない（FNV-1a を2本。偽装を防ぐ物ではなく、変化を見分けるだけ）
+ */
+function textSig(title: string, eventTitle: string | null): string {
+  const text = JSON.stringify([title, eventTitle]);
+  let a = 0x811c9dc5;
+  let b = 0x01000193;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = Math.imul(b ^ c, 0x85ebca6b);
+  }
+  return `${(a >>> 0).toString(16)}-${(b >>> 0).toString(16)}`;
+}
+
 /** 端末に予約済みの控え（kv `proplus_notifications_v1` の値の1件）。`sig` は通知の文の指紋（無ければ時刻だけで比べる） */
 export type ScheduledEntry = { osId: string; fireAt: string; sig?: string };
 export type ScheduledMap = Readonly<Record<string, ScheduledEntry>>;
@@ -66,7 +81,7 @@ export function desiredNotifications(state: ProPlusStateV2, now: Date, endedTrip
     if (!(ms > nowMs && ms <= endMs)) continue;
     const ev = r.target.type === 'event' ? state.events.find((e) => e.id === (r.target as { eventId: string }).eventId && isLive(e)) : undefined;
     const eventTitle = ev ? ev.title : null;
-    out.push({ reminderId: r.id, fireAt: fire.toISOString(), title: r.title, eventTitle, sig: JSON.stringify([r.title, eventTitle]), ms });
+    out.push({ reminderId: r.id, fireAt: fire.toISOString(), title: r.title, eventTitle, sig: textSig(r.title, eventTitle), ms });
   }
   out.sort((a, b) => a.ms - b.ms || a.reminderId.localeCompare(b.reminderId));
   return out.slice(0, PROPLUS_LIMITS.notificationMaxScheduled).map((d) => ({

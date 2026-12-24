@@ -13,6 +13,7 @@ import { getHistoryCountForTrip, getImageUris } from '@/db/queries/history';
 import { getActiveTrips, getTripById, type TripRow } from '@/db/queries/trips';
 import { clearImageCache, removeCsvTempFiles } from '@/lib/hard-delete/temp-files';
 import { createTripDelete, createTripDeleteQueue, TRIP_DELETE_WAIT_AFTER_MS } from '@/lib/hard-delete/trip-delete-flow-core';
+import { requestNotificationSync } from '@/lib/proplus/notification-signal';
 import { proPlusPlatform } from '@/lib/proplus/proplus-storage';
 import { scanForNewerVersionFile } from '@/lib/proplus/proplus-storage-core';
 import { tripLocalLanguageStore } from '@/lib/trip-local-language-preferences';
@@ -60,7 +61,11 @@ export function tripDeleteFor(db: SQLiteDatabase) {
       },
       db: {
         presence: (tripId, waitMs) => readTripPresence(db, tripId, { waitMs }),
-        deleteRow: (tripId, waits) => deleteTripRow(db, tripId, waits),
+        async deleteRow(tripId, waits) {
+          const result = await deleteTripRow(db, tripId, waits);
+          if (result.kind === 'deleted') requestNotificationSync(); // 消した旅行の題名で鳴らさない（W-16b。この後の手順が止まっても取り消す）
+          return result;
+        },
         sweep: (tripId, options) => sweepTripHistory(db, tripId, options),
         surviving: (tripId, waitMs) => readSurvivingHistoryRecords(db, tripId, { waitMs }),
         imageUris: () => readOutside(db, () => getImageUris(db, null)),
