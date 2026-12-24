@@ -1,0 +1,42 @@
+diff --git a/src/app/proplus/ai-translate.tsx b/src/app/proplus/ai-translate.tsx
+index 0cabbf4..dc8c743 100644
+--- a/src/app/proplus/ai-translate.tsx
++++ b/src/app/proplus/ai-translate.tsx
+@@ -324,6 +324,9 @@ export default function AiTranslateScreen() {
+ 
+   const err = error === 'region_uncounted' ? { message: t('aiTranslate.text.regionUnavailable'), recovery: 'use_device_translation' as const }
+     : error === 'update_required' ? { message: t('apple.newerVersion'), recovery: 'use_device_translation' as const }
++    // 送れたのに中継が「未設定」と答えた（公開の後に事業者の鍵を外して止めた時など）：「提供開始の準備中」は事実と違い得るので「現在使えません」と言う。
++    // 準備中の案内は、中継の送り先が無い Build の行（gateway.kind）だけ
++    : error === 'unconfigured' ? { message: t('aiTranslate.text.serviceUnavailable'), recovery: 'use_device_translation' as const }
+     : error ? describeAiError(error, t) : null;
+   const shownQuota = voiceUnknown || !hasVoice ? { ...quota, voiceRemainingMs: null } : quota;
+   const quotaLine = conversationQuotaLine(shownQuota, link, t);
+diff --git a/src/lib/ai/ai-conversation-render.test.mjs b/src/lib/ai/ai-conversation-render.test.mjs
+index 46ca35a..71453f7 100644
+--- a/src/lib/ai/ai-conversation-render.test.mjs
++++ b/src/lib/ai/ai-conversation-render.test.mjs
+@@ -348,6 +348,23 @@ test('G-5b 会話の間に始めた照会の値は使わない', async () => {
+   assert.deepEqual(voiceLines(s), []);
+ });
+ 
++test('H-X34 ⑥：中継が止まっている時の文章の翻訳の文。「提供開始の準備中」は、中継の送り先が無い Build だけ', async () => {
++  const PREPARING = t('aiTranslation.error.unconfigured');
++  for (const [code, message] of [['budget_stop', t('aiTranslation.error.budgetStop')], ['unconfigured', t('aiTranslate.text.serviceUnavailable')]]) {
++    const s = await mount();
++    h.gateway.translateText = async () => ({ ok: false, code });
++    await act(() => s.type('おはよう'));
++    await s.press(translateButton);
++    await eventually(() => assert.ok(s.has(message), code));
++    assert.ok(!s.has(PREPARING), code);
++    assert.equal(s.button(t('aiTranslate.recovery.openTranslation')).disabled, false, code);
++    await act(() => mounted.unmount());
++    mounted = null;
++  }
++  const none = await mount({ consent: false, gateway: Object.assign(relay(), { kind: 'unconfigured' }) });
++  assert.ok(none.has(PREPARING));
++});
++
+ test('PX-05 A-6：文章の翻訳の送り直しを待つ間に失効したら、送り直さない（本文は残り、権利が無い知らせを出す）', async () => {
+   const s = await mount();
+   let sent = 0;

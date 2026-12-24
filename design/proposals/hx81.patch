@@ -1,0 +1,68 @@
+diff --git a/src/app/(tabs)/converter.tsx b/src/app/(tabs)/converter.tsx
+index 8c823a2..062374e 100644
+--- a/src/app/(tabs)/converter.tsx
++++ b/src/app/(tabs)/converter.tsx
+@@ -163,12 +163,13 @@ export default function ConverterScreen() {
+       return;
+     }
+     let savedUri: string | undefined;
+-    if (selectedImageUri && Platform.OS !== 'web') {
+-      savedUri = await copySelectedImageToPhotos(selectedImageUri);
+-    }
+     // 保存失敗時に何も表示されない箇所があったため try/catch + Alert を追加（P0-08）。
+     // 保存ロジック本体（addEntry）は変更しない。
+     try {
++      // 写真の写しの失敗も「保存できませんでした」で知らせ、入力は残す（記録は作らない。H-X81）
++      if (selectedImageUri && Platform.OS !== 'web') {
++        savedUri = await copySelectedImageToPhotos(selectedImageUri);
++      }
+       // 保存の直前の読み直し（SF4）には、画面が換算に使った基準通貨（`resolved.basis.home`）を渡す
+       const saveOutcome = await addEntry(v.currency, v.foreignAmount, v.jpyAmount, v.rate, undefined, savedUri, saveAsPurchased, undefined, resolved.basis.home, v.provenance);
+       if (saveOutcome.blocked) {
+diff --git a/src/components/unsaved-photo-render.test.mjs b/src/components/unsaved-photo-render.test.mjs
+index 300d88e..23f5600 100644
+--- a/src/components/unsaved-photo-render.test.mjs
++++ b/src/components/unsaved-photo-render.test.mjs
+@@ -575,6 +575,42 @@ test('換算の画面・消さない：Web（写真を写さない）', async ()
+   deepEqual(world.deletes, []);
+ });
+ 
++/* ───────────── H-X81：換算の画面の写しの失敗 ───────────── */
++
++for (const step of ['copyAsync', 'makeDirectoryAsync']) {
++  test(`換算の画面・写しの失敗（${step}）：保存できませんでしたと知らせ、記録は作らず、入力と写真は残り、もう一度保存できる`, async () => {
++    const s = await mountConverter();
++    const real = fileSystem[step];
++    if (step === 'copyAsync') world.copyFail = true;
++    else fileSystem.makeDirectoryAsync = async () => { throw new Error('mkdir failed'); };
++    try {
++      await s.press();
++    } finally {
++      fileSystem[step] = real;
++      world.copyFail = false;
++    }
++    deepEqual(world.alerts, [{ title: 'converter.alert.saveFailed.title', body: s.failBody }]);
++    deepEqual(await rows(s), [OTHER], '記録は作らない');
++    deepEqual(files(), UNTOUCHED);
++    deepEqual(world.deletes, []);
++    ok(s.keptInput(), '入力は残る');
++    equal(s.saving(), false);
++    await s.press();
++    deepEqual(await rows(s), [OTHER, copyName(5000)]);
++    equal(world.alerts.length, 1);
++  });
++}
++
++test('換算の画面・写真なしの保存の成功：写しを作らず、写真なしの記録が 1 件', async () => {
++  const s = await mountConverter({ photo: false });
++  await s.press();
++  deepEqual(world.alerts, []);
++  deepEqual(await rows(s), [OTHER, null]);
++  deepEqual(world.copies, []);
++  deepEqual(world.deletes, []);
++  equal(s.amount(), '');
++});
++
+ test('Web の片付けは何もしない（DB もファイルも読み込まない）', async () => {
+   const hook = load('hooks/use-discard-unsaved-photo.web.ts', {});
+   equal(await hook.useDiscardUnsavedPhoto()(copyName(1)), 'none');
