@@ -409,7 +409,8 @@ export function listPinViolations(code, opts = {}) {
     .replace(/\bconst\s+activeTripId\s*=\s*activeTrip\?\.id\s*\?\?\s*null\s*;/, '')
     .replace(/\bscreenTripId\(\s*route\s*,\s*activeTripId\s*\)/, '')
     .replace(/\bopenedTripView\(\s*\{\s*route\s*,\s*activeTrip\s*,\s*loaded:\s*loadedTrip\s*\}\s*\)/, '');
-  if (nav === 'schedule') rest = rest.replace(SPAN, '');
+  // 予定と、リストの一覧の「AI で提案」の旅行の日付：経路の旅行を見る `scheduleTripSpan` へ渡す所だけ
+  if (nav === 'schedule' || opts.listsActions) rest = rest.replace(SPAN, '');
   for (const m of rest.matchAll(/\bactiveTrip(?:Id)?\b/g)) add(rest.slice(Math.max(0, m.index - 20), m.index + 30));
 
   // 案内
@@ -1070,6 +1071,7 @@ export const SEARCH_IMPORT_ALLOW = {
     react: ['useRef', 'useState'],
     // 検索の画面の許可リストの変異（scripts/proplus-mutation-check.mjs の F-4a）は、`react` と `react-native` の2行の並びを1か所だけ探す。この画面でも同じ並びにすると2か所になるので、間にこの行を置く
     'react-native': ['ScrollView', 'View'],
+    '@/components/proplus/assist-entry': ['AssistEntry'],
     '@/components/proplus/no-trip-guide': ['NoTripGuide'],
     '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'joinSubParts', 'Notice', 'pp', 'Row'],
     '@/components/themed-text': ['ThemedText'],
@@ -1088,6 +1090,7 @@ export const SEARCH_IMPORT_ALLOW = {
     ],
     '@/lib/proplus/opened-trip-core': ['openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeAddParams', 'routeTripParams', 'screenTripId'],
     '@/lib/proplus/proplus-v2-core': ['ListKind'],
+    '@/lib/proplus/schedule-nav-core': ['scheduleTripSpan'],
     '@/lib/proplus/screen-flow-core': ['createTapGate', 'internalHref'],
     '@/stores/record-name-handoff': ['putRecordName'],
     '@/stores/trip-store': ['useTripStore'],
@@ -1117,6 +1120,7 @@ export const SEARCH_IMPORT_ALLOW = {
     'expo-router': ['useLocalSearchParams'],
     react: ['useMemo', 'useState'],
     'react-native': ['Alert', 'ScrollView', 'Switch', 'View'],
+    '@/components/proplus/assist-entry': ['AssistEntry'],
     '@/components/proplus/no-trip-guide': ['NoTripGuide'],
     '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'joinSubParts', 'Notice', 'pp'],
     '@/components/themed-text': ['ThemedText'],
@@ -1131,7 +1135,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/i18n': ['useT'],
     '@/i18n/weekday-keys': ['WEEKDAY_SHORT_KEYS'],
     '@/lib/proplus/notes-ops-core': ['buildRemoveOp', 'buildSaveOp'],
-    '@/lib/proplus/notes-screen-core': [
+    '@/lib/proplus/notes-screen-core': ['applyReloadPatch', 'reloadedDraft', 'sameDraft',
       'applyDraftPatch', 'checkDraft', 'EMPTY_NOTE_DRAFT', 'eventChoices', 'liveAttachmentCount', 'noteFormControls', 'openNoteDraft', 'otherTripNotice',
       'resolveNoteEdit', 'selectedEventChoice', 'WRITE_NOTICE_KEYS', 'NoteActions', 'NoteDraft', 'NotesWriteNotice',
     ],
@@ -1238,6 +1242,7 @@ export const SEARCH_IMPORT_ALLOW = {
     'expo-router': ['router', 'useFocusEffect', 'useLocalSearchParams'],
     react: ['useCallback', 'useEffect', 'useMemo', 'useRef', 'useState'],
     'react-native': ['AppState', 'ScrollView', 'View'],
+    '@/components/proplus/assist-entry': ['AssistEntry'],
     '@/components/proplus/no-trip-guide': ['NoTripGuide'],
     '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'joinSubParts', 'LinkRow', 'Notice', 'pp', 'StepButton'],
     '@/components/themed-text': ['ThemedText'],
@@ -1271,6 +1276,7 @@ export const SEARCH_IMPORT_ALLOW = {
     'expo-router': ['router', 'useLocalSearchParams'],
     react: ['useMemo', 'useRef', 'useState'],
     'react-native': ['Alert', 'Pressable', 'ScrollView', 'StyleSheet', 'View'],
+    '@/components/proplus/assist-entry': ['AssistEntry'],
     '@/components/proplus/map-canvas': ['MapCanvas'],
     '@/components/proplus/map-canvas.types': ['MapPin'],
     '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'joinSubParts', 'Notice', 'pp'],

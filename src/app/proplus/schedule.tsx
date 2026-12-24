@@ -29,6 +29,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, ScrollView, View } from 'react-native';
 
+import { AssistEntry } from '@/components/proplus/assist-entry';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Chip, joinSubParts, LinkRow, Notice, pp, StepButton } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
@@ -291,6 +292,7 @@ export default function ScheduleScreen() {
       )}
       {editable && <PrimaryButton title={t('proplus.schedule.add')} onPress={() => router.push({ pathname: '/proplus/event-edit', params: addParams })} />}
       {editable && <SecondaryButton title={t('proplus.import.entry')} onPress={() => router.push({ pathname: '/proplus/import', params: importParams })} />}
+      <AssistEntry consultTripId={shownTripId} use="schedule_improve" />
       {overlaps.length > 0 && <Notice>{t('proplus.schedule.overlapNotice', { count: overlaps.length })}</Notice>}
       {view.emptyDay !== null ? (
         <SectionCard>

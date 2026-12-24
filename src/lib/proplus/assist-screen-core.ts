@@ -8,10 +8,10 @@ import type { AppLanguage, MessageKey, TypedTranslator } from '@/i18n';
 
 import { formatHomeAmount, type RateLabels } from '../../utils/format';
 import { formatTripPeriod } from '../../utils/trip-period-core';
-import { AI_BLOCK_KEYS, askFactKey, ASK_PROMPT_KEY, ASK_TOO_LONG_KEY, HANDOFF_KEYS, matchRule, type AiBlock, type AskFact, type LocalAnswer } from './ask-route-core';
-import type { AssistDraftCheck, AssistProblemCode } from './assist-answer-core';
+import { AI_BLOCK_KEYS, askFactKey, ASK_PROMPT_KEY, ASK_TOO_LONG_KEY, HANDOFF_KEYS, matchPlaces, matchRule, withoutMatchedEvents, type AiBlock, type AskFact, type LocalAnswer } from './ask-route-core';
+import { draftsFromPlaceMatches, type AssistDraftCheck, type AssistProblemCode } from './assist-answer-core';
 import type { AssistKeptReason, AssistUndone } from './assist-apply-core';
-import { type AssistDropped, type AssistPreview, type AssistPreviewField } from './assist-context-core';
+import { buildAssistContext, type AssistDropped, type AssistPreview, type AssistPreviewField } from './assist-context-core';
 import type { AssistApplied, AssistDraft, AssistRef, AssistRequestBody, AssistSection, AssistUse, EventTimes as DraftTimes } from './assist-contract-core';
 import { ASSIST_WRITE_BLOCK_KEYS, type AssistFlowNotice, type AssistQuota, type AssistStage, type AssistWriteBlock } from './assist-flow-core';
 import { ASSIST_CHARGE_KEYS, ASSIST_CONTEXT_KEYS, ASSIST_NOTICE_KEYS, type AssistJudgement, type AssistNotice } from './assist-read-core';
@@ -26,7 +26,7 @@ import {
 } from './search-screen-core';
 import { EVENT_KIND_KEYS, type EventKind, type EventTimes, type TripEvent } from './trip-events-core';
 import type { HubCategories } from '../../hooks/use-trip-hub-shared';
-import { nextLocalDate, type HubRate, type TripHubBase, type TripHubPlus } from './trip-hub-core';
+import { nextLocalDate, tripDate, type HubRate, type TripHubBase, type TripHubPlus } from './trip-hub-core';
 import { hubRateLines } from './trip-hub-screen-core';
 
 // ─── 画面の門 ────────────────────────────────────────────────────────────────
@@ -423,6 +423,60 @@ export function noteChoices(data: ProPlusStateV2, tripId: number): { id: string;
     .map((n) => ({ id: n.id, title: n.title.trim() || n.body.trim().split('\n')[0] }));
 }
 
+// ─── 各画面の「AI で提案」からの経路（単位 D） ─────────────────────────────
+
+/** 経路の `use` で受ける用途（各画面のボタンの 4 つだけ）。ほかの語は、黙って最初の画面 */
+export const ASSIST_ROUTE_USES = ['packing_missing', 'schedule_improve', 'note_tidy', 'place_link'] as const satisfies readonly AssistUse[];
+export type AssistRouteUse = (typeof ASSIST_ROUTE_USES)[number];
+/** `key`＝同じ経路の引数で 2 回始めないための印 */
+export type AssistRouteEntry = { key: string; use: AssistRouteUse; noteId: string | null };
+
+export function parseAssistRouteEntry(tripId: number, rawUse: unknown, rawNoteId: unknown): AssistRouteEntry | null {
+  const use = ASSIST_ROUTE_USES.find((u) => u === rawUse);
+  if (use === undefined) return null;
+  const noteId = use === 'note_tidy' && typeof rawNoteId === 'string' ? rawNoteId : null;
+  return { key: JSON.stringify([tripId, use, noteId]), use, noteId };
+}
+
+/**
+ * 経路の用途を始める時の中身。null＝始めない（この旅行の、本文のある生きたメモでない）。
+ * 送る物が無い用途は、最初の画面の行と同じく始めて、hook の知らせを出す
+ */
+export function routeStartOptions(entry: AssistRouteEntry, data: ProPlusStateV2, tripId: number): { note?: { id: string }; quiet: true } | null {
+  if (entry.use !== 'note_tidy') return { quiet: true };
+  const note = noteChoices(data, tripId).find((n) => n.id === entry.noteId);
+  return note ? { note: { id: note.id }, quiet: true } : null;
+}
+
+/**
+ * 各画面の「AI で提案」を出してよいか（開いた先が「送る内容がありません」にならないか）。材料の決まりは、送る内容の組み立て（`buildAssistContext`）そのもので見る。
+ * 言語・時刻・通貨・時刻帯は材料の有無を変えない（地域は、相談の画面も空で送る）。字が多すぎる物は出して、開いた先で理由を言う。
+ * 場所を結ぶ用途は `use-assistant` の `start` と同じ順：名前の一致の案が在れば出す。無ければ、一致した予定を外した残りで見る
+ */
+export function assistEntryHasMaterial(i: {
+  use: AssistRouteUse; data: ProPlusStateV2; tripId: number;
+  /** 旅行の日付。画面が持っていなければ null（持ち物の提案だけが見る） */
+  tripDates: { startDate: string | null; endDate: string | null } | null;
+  noteId?: string;
+  /** 直しかけの本文（在れば、保存済みの代わりにこれで見る） */
+  noteBody?: string;
+}): boolean {
+  const { use, tripId, noteId, noteBody } = i;
+  if (use === 'place_link' && draftsFromPlaceMatches(matchPlaces(i.data.events, i.data.places, tripId), i.data).length > 0) return true;
+  const edited = noteBody === undefined ? i.data : { ...i.data, notes: i.data.notes.map((n) => (n.id === noteId ? { ...n, body: noteBody } : n)) };
+  const state = use === 'place_link' ? withoutMatchedEvents(edited, tripId) : edited;
+  const built = buildAssistContext({
+    use, state, tripId, lang: 'en', question: '', now: new Date(0), records: [], note: noteId === undefined ? null : { id: noteId },
+    // 日付は、相談の画面が旅行の行を読む時と同じ検査（`tripDate`）を通す
+    trip: { startDate: tripDate(i.tripDates?.startDate), endDate: tripDate(i.tripDates?.endDate), tz: '', currency: '', regions: [] },
+  });
+  return built.ok || built.reason !== 'nothing_to_send';
+}
+
+/** 送る内容を組むのに、旅行の値がそろったか（国内の旅行の通貨は、記録を読み終えるまで分からない） */
+export const assistTripSettled = (base: TripHubBase): boolean =>
+  base.kind === 'trip' && !(base.rate.state !== 'ready' && base.rate.reason === 'domestic' && base.records.state === 'loading');
+
 export function remainingText(quota: { remaining: number | null }, t: TypedTranslator): string | null {
   return quota.remaining === null ? null : t('proplus.assist.remaining', { count: quota.remaining });
 }
@@ -552,17 +606,21 @@ export type AssistSendView = {
   reason: string | null;
   waiting: boolean;
   enabled: boolean;
+  /** 回数をまだ照会していない（経路から開いた時。開いただけでは通信しない）。押して確かめてもらう */
+  check?: true;
 };
 
 export function sendView(i: {
   block: AiBlock | null; quota: Pick<AssistQuota, 'units' | 'remaining'>; quotaFailure: AssistJudgement | null; waitingPrevious: boolean; t: TypedTranslator;
+  /** 照会していない（「確認中」と言わない）。`reading`＝同意の記録を読んでいる間・`ready`＝同意が在り、押せば確かめられる */
+  unasked?: 'reading' | 'ready' | null;
 }): AssistSendView {
   const { block, quota, quotaFailure, t } = i;
   const failure = quotaFailure === null ? null : t(ASSIST_NOTICE_KEYS[quotaFailure.notice]);
   const shows = block === null || block === 'quota';
   const unknown = t('proplus.assist.quota.pending');
   return {
-    quota: shows && failure === null ? [
+    quota: shows && failure === null && !i.unasked ? [
       quota.units === null ? unknown : t('proplus.assist.quota.units', { count: quota.units }),
       quota.remaining === null ? unknown : t('proplus.assist.remaining', { count: quota.remaining }),
     ] : null,
@@ -571,6 +629,7 @@ export function sendView(i: {
     reason: failure === null ? blockText(block, t) : null,
     waiting: i.waitingPrevious,
     enabled: !i.waitingPrevious && !blocksAsk(block) && (block === 'consent' || quota.units !== null),
+    ...(i.unasked === 'ready' && shows ? { check: true as const } : {}),
   };
 }
 

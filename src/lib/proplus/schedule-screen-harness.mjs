@@ -180,6 +180,8 @@ export function mountScreen(source, state) {
     },
     // H-X28 3-A：旅行が無い時の案内（文と2つの道）は共通の部品へ移した。ここでは型名の文字列にして、描いたかだけを見る（中身は no-trip-guide-core.test.mjs が固定）
     '@/components/proplus/no-trip-guide': { NoTripGuide: 'NoTripGuide' },
+    // PP-09 単位 D の「AI で提案」。閉じた Build では何も描かない部品（中身は assist-entry-run.test.mjs が固定）
+    '@/components/proplus/assist-entry': { AssistEntry: () => null },
     '@/components/proplus/proplus-ui': {
       ...uiParts,
       pp: { screen: 'screen', content: 'content', muted: 'muted', h2: 'h2' },

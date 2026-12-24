@@ -19,6 +19,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
+import { AssistEntry } from '@/components/proplus/assist-entry';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Chip, joinSubParts, Notice, pp, Row } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
@@ -38,6 +39,7 @@ import {
 } from '@/lib/proplus/lists-screen-core';
 import { openedTripBannerMessage, openedTripView, parseRouteTripId, routeAddParams, routeTripParams, screenTripId } from '@/lib/proplus/opened-trip-core';
 import { createTapGate, internalHref } from '@/lib/proplus/screen-flow-core';
+import { scheduleTripSpan } from '@/lib/proplus/schedule-nav-core';
 import type { ListKind } from '@/lib/proplus/proplus-v2-core';
 import { putRecordName } from '@/stores/record-name-handoff';
 import { useTripStore } from '@/stores/trip-store';
@@ -56,6 +58,8 @@ export default function ListsScreen() {
   const listTripId = screenTripId(route, activeTripId);
   const loadedTrip = useOpenedTrip(route);
   const opened = openedTripView({ route, activeTrip, loaded: loadedTrip });
+  // 「AI で提案」の材料の旅行の日付（手元の行だけ）
+  const span = scheduleTripSpan({ route, activeTrip, loaded: loadedTrip });
   const addParams = routeTripParams(route);
   const [list, setList] = useState<ListKind>(parseListKind(kindParam) ?? 'packing');
   const [scope, setScope] = useState(parseListScope(scopeParam));
@@ -194,6 +198,9 @@ export default function ListsScreen() {
       <ThemedText style={pp.muted}>{t(listsSubtitleKey(screen.list, screen.scope), { name: opened.name ?? '' })}</ThemedText>
       {view.showAdd && <PrimaryButton title={t('proplus.lists.add')} onPress={openNew} />}
       {view.showCopy && <SecondaryButton title={t('proplus.lists.copy.action')} onPress={openCopy} />}
+      {screen.list === 'packing' && (
+        <AssistEntry consultTripId={screen.tripId} use="packing_missing" tripDates={span.range} />
+      )}
       {flow.errors.map((e) => <ThemedText key={e} style={pp.error}>{e}</ThemedText>)}
       {view.empty !== null ? (
         <EmptyState
