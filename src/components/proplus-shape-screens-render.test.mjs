@@ -289,7 +289,6 @@ const HX72 = {
       "    flexWrap: 'wrap',",
       "    alignItems: 'flex-start',",
       "    justifyContent: 'space-between',",
-      "    columnGap: 8,",
       "  },",
       "  cardLineEnd: { marginLeft: 'auto' },",
       "  cardBadgeEnd: { marginLeft: 'auto', marginTop: 2 },",
