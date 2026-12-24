@@ -401,11 +401,13 @@ test('読み終えるまで（端末の状態を読む前）は「自動にす�
   s.unmount();
 });
 
-test('7日超を確かめて使う：入口が出せる時だけ useResolvedTripRate の第2引数が真になる（無料版・出所なしでは偽のまま＝今までと同じ）', async () => {
+// PX-05（設計 :608「Pro → 無料版：値が7日を超えたら確認の後に使え」）：「古いことを承知で使う」は通信しないので、無料版・出所なしでも効く。
+// 前は入口が出せる時だけ真にしていて、下がった人は確かめても使えなかった。印が無ければ偽のまま
+test('7日超を確かめて使う：確かめた印は、プランにも出所にも依らず効く', async () => {
   for (const [name, scn, expected] of [
     ['Pro+', { ...PLUS, staleConfirmed: true, trip: autoTripRow() }, true],
-    ['無料版', { ...PLUS, plan: 'free', staleConfirmed: true, trip: autoTripRow() }, false],
-    ['出所なし', { ...PLUS, sourceReady: false, staleConfirmed: true, trip: autoTripRow() }, false],
+    ['無料版', { ...PLUS, plan: 'free', staleConfirmed: true, trip: autoTripRow() }, true],
+    ['出所なし', { ...PLUS, sourceReady: false, staleConfirmed: true, trip: autoTripRow() }, true],
     ['確かめていない', { ...PLUS, staleConfirmed: false, trip: autoTripRow() }, false],
   ]) {
     const { env, s } = await open('rate-setup', scn);

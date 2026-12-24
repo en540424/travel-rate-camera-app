@@ -7,7 +7,7 @@ import { saveHistoryEntryToTrip, type HistorySaveToTripInput, type HistorySaveTr
 import { getTripById } from '@/db/queries/trips';
 import { HISTORY_SAVE_MARK } from '@/hooks/history-save-mark';
 import { useIsPro } from '@/hooks/use-purchases';
-import { useResolvedTripRate } from '@/hooks/use-resolved-trip-rate';
+import { useActiveTripRate } from '@/hooks/use-active-trip-rate';
 import { parseRouteTripId, routeTripToRead } from '@/lib/proplus/opened-trip-core';
 import { toDateKey } from '@/utils/history-date-core';
 import {
@@ -67,7 +67,7 @@ function warnLine(message: string): void {
  * 「記録の追加」の画面の hook（H-X25 5-B・B6）。経路の引数 `tripId`（`useLocalSearchParams` の生の値）で開く旅行の行を**読むだけ**で、使用中の旅行へ落とさない
  * （引数が無い・形が違う・行が無い・読めないは、門〈`resolveAddGate`〉が「見つかりません」にする）。
  * 書くのは `submitAddRecord` の記録の1行だけ。**旅行の行・store の使用中の旅行・為替・設定へは書かない**（`useTrips`・`use-fx*`・`setTripAutoRate`・`confirmTripAutoRate`・`editTrip`・`setActiveTrip`・`restoreTrip` を使わない）。
- * 使うレート `resolved` は描画ごとに1つ（`useResolvedTripRate`）で、表示・欄の検査・保存の値がその同じ値から出る（INV-12）。判断は核。ここは React と結ぶだけ。
+ * 使うレート `resolved` は描画ごとに1つ（`useActiveTripRate`）で、表示・欄の検査・保存の値がその同じ値から出る（INV-12）。判断は核。ここは React と結ぶだけ。
  */
 export function useTripRecordAdd(rawTripId: unknown) {
   const db = useSQLiteContext();
@@ -101,7 +101,7 @@ export function useTripRecordAdd(rawTripId: unknown) {
 
   const gate = resolveAddGate({ route, load: resolveAddLoad({ id, result }), isPro });
   const trip = gate.kind === 'ready' ? gate.trip : null;
-  const resolved = useResolvedTripRate(trip);
+  const resolved = useActiveTripRate(trip);
   const plan = useMemo(() => (trip !== null && resolved !== null ? planAddRate(trip, resolved) : null), [trip, resolved]);
   const range = useMemo(() => recordDateRange(trip ?? {}, todayKey), [trip, todayKey]);
   const defaultDate = trip !== null ? defaultRecordDate(trip, todayKey) : null;

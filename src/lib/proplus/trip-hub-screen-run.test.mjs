@@ -384,6 +384,7 @@ test('切り替えのシート（本物）：合計を読み終えるまで、�
     '@/components/domain/CurrencyFlagImage': { CurrencyFlagImage: () => null },
     '@/hooks/use-all-history': history,
     '@/hooks/use-resolved-trip-rate': { useRateNow: () => NOW },
+    '@/hooks/use-active-trip-rate': { useStaleOk: () => () => false },
     '@/theme/tokens': { color: {}, radius: {} },
     '@/utils/budget-core': await real('utils/budget-core'),
     '@/hooks/use-rate-labels': { useRateLabels: () => ({ noConversion: 'x', rateUnset: 'y' }) },

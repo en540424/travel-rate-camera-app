@@ -52,6 +52,11 @@ export default function AiTranslateScreen() {
   const access = useProPlusAccess();
   const gateway = getAiGateway();
   const usable = canEditProPlusData(access);
+  // 送り直しの待ちの後に使う今の権利（`translate` は押した時の描画の値を持ち続けるので、ref で引き直す）
+  const usableRef = useRef(usable);
+  useEffect(() => {
+    usableRef.current = usable;
+  }, [usable]);
   // 中継が未設定（release で AI_GATEWAY_URL=null）の間は「準備中」で、入力・同意・翻訳・音声を押せない（2026-12-02 公開準備：
   // 以前は押すと「準備中」のエラーが出るだけで、存在しない送信先への同意も求めていた）。模擬（開発の Build）と本物の中継では今までどおり
   const offered = gateway.kind !== 'unconfigured';
@@ -190,6 +195,8 @@ export default function AiTranslateScreen() {
     try {
       let attempt = 0;
       for (;;) {
+        // 送る直前に今の権利を引き直す（送り直しの待ちの間に失効したら送らない。PX-05 A-6）
+        if (!usableRef.current) { setError('not_entitled'); break; }
         const r = await gateway.translateText(req, keyRef.current.key);
         if (r.quota) {
           // 会話にかかった間の音声の残りは使わない

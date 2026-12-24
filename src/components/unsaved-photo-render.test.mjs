@@ -215,6 +215,9 @@ async function mountConverter({ photo = true } = {}) {
     '@/hooks/use-resolved-trip-rate': {
       useResolvedTripRate: (trip) => React.useMemo(() => clockCore.resolveForRender(trip, new Date(), false), [trip]),
     },
+    '@/hooks/use-active-trip-rate': {
+      useActiveTripRate: (trip) => React.useMemo(() => clockCore.resolveForRender(trip, new Date(), false), [trip]),
+    },
     '@/lib/fx/trip-rate-core': tripRateCore,
     '@/utils/save-values-core': saveValues,
     '@/i18n/device-number-format': { deviceDecimalSeparator: () => '.' },

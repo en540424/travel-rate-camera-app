@@ -365,8 +365,8 @@ async function mountAdd(options = {}) {
     '@/db/queries/trips': T,
     '@/hooks/history-save-mark': { HISTORY_SAVE_MARK: { current: false } },
     '@/hooks/use-purchases': { useIsPro: () => true },
-    '@/hooks/use-resolved-trip-rate': {
-      useResolvedTripRate: (trip) => React.useMemo(() => (trip === null ? null : clockCore.resolveForRender(trip, new Date(), false)), [trip]),
+    '@/hooks/use-active-trip-rate': {
+      useActiveTripRate: (trip) => React.useMemo(() => (trip === null ? null : clockCore.resolveForRender(trip, new Date(), false)), [trip]),
     },
     '@/lib/proplus/opened-trip-core': openedTrip,
     '@/utils/history-date-core': historyDate,

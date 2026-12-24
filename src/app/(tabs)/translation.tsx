@@ -86,7 +86,7 @@ import {
 import { translateFreeText } from '@/lib/text-translation-service';
 import type { MemoTranslationErrorCode } from '@/lib/translation-types';
 import { getVoicePreferences, setVoicePreference, type VoicePreferences } from '@/lib/tts-voice-preferences';
-import { useResolvedTripRate } from '@/hooks/use-resolved-trip-rate';
+import { useActiveTripRate } from '@/hooks/use-active-trip-rate';
 import { type MessageKey, useT } from '@/i18n';
 import { color, radius, shadow, spacing } from '@/theme/tokens';
 
@@ -319,7 +319,7 @@ export default function TranslationScreen() {
   // 出すかどうかは `planConversionDisplay` の1か所で決める。旅行なし・国内（現地通貨＝基準通貨）・基準通貨が読めない旅行は
   // null＝換算を出さない。レートが無い旅行は「レート未設定」（額は出さない）。翻訳そのものは出す
   const tripCurrency = activeTrip?.base_currency;
-  const tripRate = useResolvedTripRate(activeTrip)?.rate;
+  const tripRate = useActiveTripRate(activeTrip)?.rate;
   const tripTargetCurrency = activeTrip?.target_currency;
   const conversion = useMemo(
     () =>

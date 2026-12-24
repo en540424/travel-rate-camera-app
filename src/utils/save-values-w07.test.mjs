@@ -314,13 +314,13 @@ test('T-FX-6 ③（静的）：保存の経路は resolveTripRate を呼ばな�
     const code = strip(readNorm(f));
     ok(!/\bresolveTripRate\b/.test(code), `${f}: resolveTripRate が出る`);
   }
-  // 画面は描画で作る hook 経由（useResolvedTripRate）。hook が resolveTripRate を呼ぶ
+  // 画面は描画で作る hook 経由（useActiveTripRate → useResolvedTripRate。PX-05：確かめた印を渡す所を1つにした）。hook が resolveTripRate を呼ぶ
   const hook = strip(readNorm('../hooks/use-resolved-trip-rate.ts'));
   ok(/resolveForRender\(trip, currentTime\(\), staleConfirmed\)/.test(hook));
   for (const f of ['../app/(tabs)/index.tsx', '../app/(tabs)/converter.tsx', '../app/(tabs)/index.web.tsx']) {
     const code = strip(readNorm(f));
-    equal((code.match(/useResolvedTripRate\(/g) ?? []).length, 1, `${f}: 描画で1回だけ resolved を作る`);
-    ok(/const resolved = useResolvedTripRate\(activeTrip\);/.test(code), f);
+    equal((code.match(/useActiveTripRate\(/g) ?? []).length, 1, `${f}: 描画で1回だけ resolved を作る`);
+    ok(/const resolved = useActiveTripRate\(activeTrip\);/.test(code), f);
   }
 });
 

@@ -9,7 +9,7 @@ import { DEV_MULTILINGUAL_PREVIEW, SHOW_MULTILINGUAL_UI } from '@/config/feature
 import { CURRENCIES, type CurrencyCode, getRateInputExampleForHome, isCurrencyCode, rateSetupExampleAmounts } from '@/constants/currencies';
 import { useFxTripScreen } from '@/hooks/use-fx-trip-screen';
 import { useRates } from '@/hooks/use-rates';
-import { useResolvedTripRate } from '@/hooks/use-resolved-trip-rate';
+import { useActiveTripRate } from '@/hooks/use-active-trip-rate';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
@@ -19,7 +19,7 @@ import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { rateFormatSource } from '@/utils/rate-source-core';
 import { useT } from '@/i18n';
 import { useFxLine } from '@/i18n/use-fx-line';
-import { FX_KEYS, isAutoTrip, suggestedManualRate } from '@/lib/fx/fx-screen-core';
+import { describeEditOutcome, FX_KEYS, isAutoTrip, suggestedManualRate } from '@/lib/fx/fx-screen-core';
 import { fxText, roundRateForDisplay, type FxText } from '@/lib/fx/fx-trip-screen-core';
 import { deviceDecimalSeparator } from '@/i18n/device-number-format';
 import { formatNumberForInput, localizeForInputField, localizeNumberText, parseNumberInput } from '@/utils/decimal-input';
@@ -35,7 +35,8 @@ const RATE_CHECK_ENABLED = SHOW_MULTILINGUAL_UI || DEV_MULTILINGUAL_PREVIEW;
 export default function RateSetupScreen() {
   const { saveRate } = useRates();
   const { activeTrip, editTrip, switchTripToAuto, switchTripToManual, changeAutoTripLocalCurrency } = useTrips();
-  // 為替の入口（W-10b）。入口を出せない間（無料版・出所が無い Build・Web の本番）は何も読まず・書かず、この画面は今までと同じ
+  // 為替の入口（W-10b）。入口を出せない間（無料版・出所が無い Build・Web の本番）は何も読まず・通信せず、手動・国内の旅行の画面は今までと同じ。
+  // 自動の旅行は、どのプランでも手で入れて手動へ切り替えられる（PX-05・設計 :608）
   const fxManualRate = activeTrip?.manual_rate;
   const fxs = useFxTripScreen({
     trip: activeTrip ?? null,
@@ -55,8 +56,8 @@ export default function RateSetupScreen() {
       void reloadStored();
     }, [reloadStored]),
   );
-  // ヒーローに出す「今使うレート」。入力欄の初期値（利用者が入れた値）とは別。7日超を確かめた旅行は第2引数で渡す（入口が出せない間は false）
-  const resolvedRate = useResolvedTripRate(activeTrip, fxs.staleConfirmed);
+  // ヒーローに出す「今使うレート」。入力欄の初期値（利用者が入れた値）とは別。7日超を確かめた印は `useActiveTripRate` が渡す
+  const resolvedRate = useActiveTripRate(activeTrip);
 
   const currency = activeTrip?.base_currency ?? 'USD';
   const t = useT();
@@ -73,12 +74,14 @@ export default function RateSetupScreen() {
   const [rate, setRate] = useState(openedRateText);
   // 自動の旅行で「手動に切り替える」を押した後だけ、手入力の欄を出す（保存は `switchTripToManual`）
   const [manualMode, setManualMode] = useState(false);
+  // 入口が出せない間に自動の旅行で開いた画面は、後で出せるようになっても（購入の状態を確かめ終えた）欄を残す（打った値を黙って落とさない）
+  const [openedClosedAuto] = useState(() => !fxs.enabled && activeTrip != null && isAutoTrip(activeTrip));
   const fxLine = useFxLine();
   // R3「手動のまま使う」の同じ tick の2度押しを止める（W-10c・小-5）。state は同じ tick の2度押しを止められない
   const keepManualBusy = useRef(false);
-  const autoTrip = fxs.enabled && activeTrip != null && isAutoTrip(activeTrip);
-  // R3（自動の行に手入力の値）は手入力の欄を出す。自動の値だけの旅行は、切り替えるまで欄を出さない
-  const showManualInput = !autoTrip || resolvedRate?.mode === 'manual' || manualMode;
+  const autoTrip = activeTrip != null && isAutoTrip(activeTrip);
+  // R3（自動の行に手入力の値）は手入力の欄を出す。自動の値だけの旅行は、入口が出せる時は切り替えるまで欄を出さない（出せない時は初めから出す）
+  const showManualInput = !autoTrip || !fxs.enabled || resolvedRate?.mode === 'manual' || manualMode || openedClosedAuto;
   const backOnly = isJpy || (autoTrip && !showManualInput);
   // 開いた時の通貨（この画面は通貨を切り替えない。旅行が差し替わった時だけ変わる）。レート欄と通貨が開いた時のままの間は、
   // 保存済みのレートなので桁違いの確認（G1b）は出さない（trip-edit と同じ扱い）
@@ -127,19 +130,24 @@ export default function RateSetupScreen() {
       return;
     }
     // 保存失敗時に何も表示されない箇所があったため try/catch + Alert を追加（S-08）。
-    // 保存ロジック本体（saveRate/editTrip）・保存時レート固定仕様は変更しない（saveRate を呼ぶ条件だけ GX-06 で基準通貨が円の時に限った）。
+    // 保存時レート固定仕様は変更しない（saveRate を呼ぶ条件だけ GX-06 で基準通貨が円の時に限った）。
     try {
       // 予備のレート表（exchange_rates）は「1単位あたりの円」なので、基準通貨が円の旅行の時だけ書く（設計書 §6・S1）
-      if (homeCurrency === 'JPY') await saveRate(currency, rateNum);
       if (autoTrip) {
-        // 自動の旅行・R3：手動へ切り替えて入力した値を書く（`editTrip` の manual_rate は自動の行では拒まれる）
+        // 自動の旅行・R3：手動へ切り替えて入力した値を書く（`editTrip` の manual_rate は自動の行では拒まれる）。予備の表は旅行が書けた後だけ
         const switched = await fxs.switchToManual(rateNum);
         if (switched.notice !== null) {
           showNotice(switched.notice, switched.failure);
           return;
         }
-      } else {
-        await editTrip(activeTrip.id, { manual_rate: rateNum });
+      }
+      if (homeCurrency === 'JPY') await saveRate(currency, rateNum);
+      if (!autoTrip) {
+        const edited = describeEditOutcome(await editTrip(activeTrip.id, { manual_rate: rateNum }));
+        if (edited.noticeKey !== null) {
+          Alert.alert(t('trip.alert.saveFailed.title'), fxLine(fxText(edited.noticeKey)), [{ text: t('common.ok') }]);
+          return;
+        }
       }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       router.back();
