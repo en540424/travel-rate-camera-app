@@ -114,7 +114,7 @@ export type ConversationIssue =
   | 'disabled' | 'language_pair' | 'no_language_available' | 'mic_denied' | 'audio_unavailable' | 'recognition_network'
   /** 接続できない（通信の断か、中継が接続の前に断ったかは端末から区別できない） */
   | 'cannot_connect'
-  /** 中継が同意の版を断った（端末では同意済み＝アプリが古い）。端末の中の同意の検査には付けない */
+  /** 中継が同意の版を断った・始める前の照会の版の一覧に無い（端末では同意済み＝アプリが古い）。端末の中の同意の検査には付けない */
   | 'update_required'
   /** マイクの許可の答えを待ったまま時間切れ */
   | 'permission_timeout'
@@ -213,7 +213,7 @@ export const CONVERSATION_IDLE: ConversationState = Object.freeze({
 
 /** 始める前の中継への確認（`getQuota`）の結果 */
 export type ConversationGateCheck =
-  | { ok: true; remainingMs: number | null; periodEnd: string | null; region: AiRegionStatus | undefined; service: boolean | undefined; reason?: string }
+  | { ok: true; remainingMs: number | null; periodEnd: string | null; region: AiRegionStatus | undefined; service: boolean | undefined; reason?: string; consentRefused?: boolean }
   | { ok: false; code: AiErrorCode };
 
 type EventBody =
@@ -688,6 +688,8 @@ function apply(d: Draft, e: ConversationEvent): void {
       // 中継が「会話を提供できる」と答えた時だけ進む（分からない時も始めない）
       // 停止・予算の理由は停止の文（「準備中」は公開前と知らない理由だけ）
       if (g.service !== true) return fail(d, g.reason === 'kill_switch' || g.reason === 'budget' ? 'budget_stop' : 'unconfigured');
+      // 接続の断りはアプリに「切断」としか届かないので、版はここで見る（中継も枠より先に版を見る）
+      if (g.consentRefused) return finish(d, 'error', { code: 'consent_required', issue: 'update_required' });
       if (g.remainingMs === 0) return fail(d, 'quota_exceeded');
       s.unavailable = { self: e.self, partner: e.partner };
       if (e.self !== null && e.partner !== null) return finish(d, 'unavailable', { issue: 'no_language_available' });

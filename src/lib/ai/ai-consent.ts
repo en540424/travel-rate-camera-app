@@ -9,7 +9,8 @@ const FILE = `${FileSystem.documentDirectory ?? ''}proplus/ai-consent-v1.json`;
 // 2026-12-02：送信先を Anthropic（Claude）へ変えたので版を上げ、改めて同意を取る（v1 の同意は使わない）。
 // この版はテキストの翻訳の要求の見出し `x-ai-consent-version` で中継へ送る（ai-gateway-client.ts）。中継は登録表
 // （tabirate-ai-gateway の src/provider/registry.mjs の consent_versions）に無い版の要求を事業者の前に断る。
-// 送り先の事業者を変えて版を上げる時は、中継の登録表にも新しい版を足す（足すまで新しい版のアプリは consent_required で止まる）
+// 送り先の事業者を変えて版を上げる時は、中継の登録表にも新しい版を足す（足すまで新しい版のアプリは consent_required で止まる）。
+// 会話は接続の断りを読めないので、始める前の残量の照会の `consent_versions.text` に版が無ければ始めない。中継を先に出す決まりは同じ
 export const AI_CONSENT_VERSION = 2;
 
 export async function hasAiConsent(): Promise<boolean> {

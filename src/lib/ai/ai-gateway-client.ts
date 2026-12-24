@@ -60,6 +60,15 @@ function quotaFromJson(q: Record<string, unknown> | undefined): Partial<AiQuota>
   };
 }
 
+/**
+ * `consent_versions.text`（中継が受ける同意の版。会話もこの版）に、この端末の版が無いと分かる時だけ true。
+ * 欄が無い（古い中継）・形が違う・空の時は false（今までどおり進め、中継の断りに任せる）
+ */
+function textConsentRefused(v: unknown): boolean {
+  const list = (v as { text?: unknown } | null | undefined)?.text;
+  return Array.isArray(list) && list.length > 0 && list.every((n) => Number.isSafeInteger(n) && n > 0) && !list.includes(AI_CONSENT_VERSION);
+}
+
 /** `services: { text: { available }, voice: { available } }` → 真偽だけ（形が違えば undefined＝不明） */
 function servicesFromJson(v: unknown): AiServices {
   const s = (v && typeof v === 'object' ? v : {}) as Record<string, { available?: unknown; reason?: unknown } | undefined>;
@@ -216,7 +225,10 @@ function createHttpGateway(base: string): AiGateway {
       const r = a.response;
       if (!r) return { ok: false, code: 'offline' };
       if (r.status !== 200) return { ok: false, code: normalizeErrorCode(r.body.error) };
-      return { ok: true, quota: quotaFromJson(r.body.quota as Record<string, unknown>), services: servicesFromJson(r.body.services), region: regionFromJson(r.body.region) };
+      return {
+        ok: true, quota: quotaFromJson(r.body.quota as Record<string, unknown>), services: servicesFromJson(r.body.services), region: regionFromJson(r.body.region),
+        ...(textConsentRefused(r.body.consent_versions) ? { textConsentRefused: true as const } : {}),
+      };
     },
     async openVoice(opts, h) {
       const id = appUserId();
