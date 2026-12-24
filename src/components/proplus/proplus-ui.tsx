@@ -149,7 +149,8 @@ const styles = StyleSheet.create({
   noticeDanger: { backgroundColor: color.dangerSoft },
   noticeText: { fontSize: 13, color: color.primaryDark, lineHeight: 19 },
   noticeLink: { fontSize: 13, fontWeight: '700', color: color.primaryDark, marginTop: 6, textDecorationLine: 'underline' },
-  chip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: radius.chip, borderWidth: 1, borderColor: color.inputBorder, backgroundColor: color.card },
+  // 長い名前は親の幅で折り返す（端末は元からこう。Web は maxWidth が無いと右へはみ出す）
+  chip: { maxWidth: '100%', paddingHorizontal: 12, paddingVertical: 7, borderRadius: radius.chip, borderWidth: 1, borderColor: color.inputBorder, backgroundColor: color.card },
   chipOn: { backgroundColor: color.primary, borderColor: color.primary },
   chipText: { fontSize: 13, color: color.body },
   chipTextOn: { color: '#fff', fontWeight: '700' },
