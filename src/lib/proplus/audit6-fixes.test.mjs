@@ -222,3 +222,10 @@ test('今日の予定と重なり：その日だけを並べても、全部を�
   }
   assert.ok(calls < 1200, `formatToParts ${calls}`);
 });
+
+test('題の無い予定の添付の一覧は、題の所を空にして出す（記号のまま出さない）', async () => {
+  const Att = await import('./attachments-screen-core.ts');
+  const state = stateOf([ev('e1', '2027-03-09T10:00', { title: undefined })]);
+  const view = Att.buildAttachmentsListView({ state, tripId: state.events[0].tripId, actions: {}, owner: { type: 'event', id: 'e1' } });
+  assert.deepEqual(view.subtitle, { key: Att.ATTACHMENT_SUBTITLE_KEYS.event, params: { title: '' } });
+});
