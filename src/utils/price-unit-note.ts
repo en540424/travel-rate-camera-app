@@ -1,4 +1,6 @@
-/** 追加通貨の値札（GX-19・設計 §2-C の最後）：画面の全行から 1 回だけ決める単位の見出し */
+/** 追加通貨の値札（GX-19・設計 §2-C の最後・§13-10）：画面の全行から 1 回だけ決める単位の見出しと、単位 2 の通貨の証拠 */
+
+import { STRICT, strictScreen, type StrictScreen, brokenScaleLine } from './price-reading-strict';
 
 /**
  * 千の単位の断り書き。`screen` の行は画面のどこに在っても全部の額にかかる（IDR・VND）。
@@ -28,13 +30,41 @@ const NOTES: readonly { re: RegExp; screen?: boolean }[] = [
 ];
 
 const inThousands = (currency: string): boolean => currency === 'IDR' || currency === 'VND';
+const splitLines = (texts: readonly string[]): string[] => texts.flatMap((text) => text.normalize('NFC').split(/\r\n|\r|\n/));
 
 /** この行に断り書きがある。見出しの形は千の位を省く通貨だけ（`Rice Unit 1000 g $4.50`） */
 export const lineHasUnitNote = (line: string, currency: string): boolean =>
   NOTES.some(({ re, screen }) => (screen !== true || inThousands(currency)) && re.test(line));
 
-/** 画面（全部の行）に単位の見出しがある。1 行ずつ読む経路は、これを先に求めて読み取りへ渡す */
+/** 画面（全部の行）に単位の見出し（単位 2 は倍の語だけの行も）がある。1 行ずつ読む経路は、これを先に求めて読み取りへ渡す */
 export function screenHasUnitNote(lines: readonly string[], currency: string): boolean {
-  if (!inThousands(currency)) return false;
-  return lines.some((text) => text.normalize('NFC').split(/\r\n|\r|\n/).some((line) => NOTES.some(({ re, screen }) => screen === true && re.test(line))));
+  const strict = STRICT[currency];
+  if (!inThousands(currency) && strict === undefined) return false;
+  return splitLines(lines).some((line, index, all) => (strict
+    ? strict.note.test(line) || strict.scaleLine.test(line) || brokenScaleLine(strict, all[index - 1] ?? '', line)
+    : NOTES.some(({ re, screen }) => screen === true && re.test(line))));
+}
+
+/**
+ * 画面の証拠の 3 つ（単位の見出し・よその通貨・行が分かれた小数）。行を隠す前の全部の行を渡す。
+ * 1 行ずつ読む経路は、これを先に求めて読み取りへ渡す
+ */
+export function screenEvidence(lines: readonly string[], currency: string): { unitNote: boolean } & StrictScreen {
+  return { unitNote: screenHasUnitNote(lines, currency), ...strictScreen(currency, splitLines(lines)) };
+}
+
+/**
+ * 写真翻訳の証拠。単位 2 の通貨は、段落へつなぐ前の行（先頭の数だけに切る前の全部）でも見る：`JUTA` の行が次の行とつながると、行の形が消える。
+ * ほかの通貨は段落だけを見る
+ */
+export function photoScreenEvidence(blocks: readonly string[], lines: readonly string[], currency: string): { unitNote: boolean } & StrictScreen {
+  const joined = screenEvidence(blocks, currency);
+  if (STRICT[currency] === undefined) return joined;
+  const raw = screenEvidence(lines, currency);
+  return {
+    unitNote: joined.unitNote || raw.unitNote,
+    rival: joined.rival || raw.rival,
+    splitCents: joined.splitCents || raw.splitCents,
+    splitWhole: joined.splitWhole || raw.splitWhole,
+  };
 }
