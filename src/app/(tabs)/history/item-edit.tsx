@@ -14,6 +14,7 @@ import { normalizeCategoryId, type CategoryId } from '@/config/categories';
 import { CURRENCIES } from '@/constants/currencies';
 import type { HistoryRow } from '@/db/queries/history';
 import { getHistoryById } from '@/db/queries/history';
+import { useDiscardUnsavedPhoto } from '@/hooks/use-discard-unsaved-photo';
 import { useHistory } from '@/hooks/use-history';
 import { useDeletedTripsStore } from '@/stores/deleted-trips-store';
 import { useUnsavedChangesStore } from '@/stores/unsaved-changes-store';
@@ -21,7 +22,6 @@ import { color, radius, shadow } from '@/theme/tokens';
 import { initialAmountText, previewHomeAmount, resolveEditedAmount } from '@/utils/edit-amount-core';
 import { editHomeContextFor, isDomesticRecord, normalizeHomeCurrency } from '@/utils/home-currency-core';
 import { itemExitPathFor } from '@/utils/item-route-core';
-import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { amountInputDecimals, amountKeyboard, formatHomeAmount, formatManualRate } from '@/utils/format';
 import { useT } from '@/i18n';
@@ -93,6 +93,15 @@ export default function ItemEditScreen() {
    */
   const [draftPhotoUri, setDraftPhotoUri] = useState<string | null>(null);
   /**
+   * 下書きの写真の同期の値。保存はこちらから決める：選び直し・削除・破棄の直後、描き直す前に古い「保存」が動いても、今の下書きを保存する（H-X67）。
+   * 2つは必ず `setDraftPhoto` で一緒に替える
+   */
+  const draftPhotoRef = useRef<string | null>(null);
+  const setDraftPhoto = useCallback((uri: string | null) => {
+    draftPhotoRef.current = uri;
+    setDraftPhotoUri(uri);
+  }, []);
+  /**
    * 読み込み時点の写真（写真版の未保存判定の基準）。amount等の基準はrefだが、こちらは
    * レンダー中の比較に使うためstateで持つ（refをレンダー中に読むとReactの規約違反になる）。
    */
@@ -104,6 +113,9 @@ export default function ItemEditScreen() {
    * 保存成功時は「未保存」ではなくなるので、削除せず台帳から外すだけにする。
    */
   const createdFilesRef = useRef<string[]>([]);
+  /** この画面が閉じた印：閉じた後に終わった写し・書き込みの写真は、その場で片付ける */
+  const closedRef = useRef(false);
+  const discardUnsavedPhoto = useDiscardUnsavedPhoto();
   /** 保存・記録削除・破棄確定など、こちらが意図した離脱では未保存ガードを通さない */
   const allowLeaveRef = useRef(false);
   /**
@@ -209,7 +221,7 @@ export default function ItemEditScreen() {
       setMemo(initialMemo);
       setIsPurchased(initialIsPurchased);
       setCategory(initialCategory);
-      setDraftPhotoUri(initialPhotoUri);
+      setDraftPhoto(initialPhotoUri);
       originalAmountRef.current = initialAmount;
       setOriginalAmountText(initialAmount);
       originalMemoRef.current = initialMemo;
@@ -218,7 +230,7 @@ export default function ItemEditScreen() {
       setOriginalPhotoUri(initialPhotoUri);
       createdFilesRef.current = [];
     }
-  }, [item]);
+  }, [item, setDraftPhoto]);
 
   // 金額・メモ・カテゴリー・ステータス・写真のいずれかが読み込み時点と異なれば「未保存の変更あり」。
   // 写真も他項目と同じ「初期値との比較」で判定する（専用フラグは持たない）。そのため
@@ -244,18 +256,13 @@ export default function ItemEditScreen() {
 
   /**
    * 未保存の下書きfileだけを削除する。保存済みのoriginalは`createdFilesRef`に入らないため対象外。
-   * file削除の失敗はDB整合性に影響しない（孤児fileが残るだけ）ので握りつぶし、
-   * ユーザーを画面へ閉じ込めない。
+   * 書き込みが例外でも記録は入っていることがあるので、どの記録も使っていない物だけ消す（H-X67）。例外は出ない。
    */
   const cleanupCreatedFiles = useCallback(async () => {
     const files = createdFilesRef.current;
     createdFilesRef.current = [];
-    for (const uri of files) {
-      try {
-        await FileSystem.deleteAsync(uri, { idempotent: true });
-      } catch {}
-    }
-  }, []);
+    for (const uri of files) await discardUnsavedPhoto(uri);
+  }, [discardUnsavedPhoto]);
 
   /**
    * 編集内容を読み込み時点へ戻す。DBには何も書いていないので「戻す」対象はstateと未保存fileだけ。
@@ -269,9 +276,9 @@ export default function ItemEditScreen() {
     setIsPurchased(originalIsPurchasedRef.current);
     // カテゴリーも読み込み時点へ戻す（戻さないと破棄したはずの選択が残り、後の保存で確定してしまう）
     setCategory(originalCategory);
-    setDraftPhotoUri(originalPhotoUri);
+    setDraftPhoto(originalPhotoUri);
     void cleanupCreatedFiles();
-  }, [cleanupCreatedFiles, originalCategory, originalPhotoUri]);
+  }, [cleanupCreatedFiles, originalCategory, originalPhotoUri, setDraftPhoto]);
 
   // 下タブ側のガード（(tabs)/_layout.tsx）から「破棄して移動」時に呼んでもらう。
   // あちらはStackの外側にいて編集画面のstateを知らないため、処理側をここから預ける。
@@ -331,9 +338,11 @@ export default function ItemEditScreen() {
 
   // 画面が消える時、保存されなかった下書きfileを残さない（案A: 離脱時cleanup）。
   // 保存成功時は台帳を空にしてから離れるので、保存した写真がここで消えることはない。
-  // 保存処理中のアンマウントでも、DBへ確定した写真は`handleSave`が確定直後に台帳から外しているため消えない。
+  // 保存処理中のアンマウントでも、書き込み中の写真は`doSave`が書く前に台帳から外しているため消えない。
   useEffect(() => {
+    closedRef.current = false;
     return () => {
+      closedRef.current = true;
       void cleanupCreatedFiles();
     };
   }, [cleanupCreatedFiles]);
@@ -383,11 +392,17 @@ export default function ItemEditScreen() {
     await FileSystem.makeDirectoryAsync(photosDir, { intermediates: true });
     const destUri = `${photosDir}${Date.now()}.jpg`;
     await FileSystem.copyAsync({ from: uri, to: destUri });
-    // 同じセッションで撮り直した場合（下書きB→C）、もう参照されないBをここで捨てる。
-    // 保存済みoriginalは台帳に無いので消えない。
-    await cleanupCreatedFiles();
+    // 写しを待つ間に保存が始まった・画面が閉じた時は採らない（保存の写真は前のままで、閉じた後は台帳を片付ける人がいない）
+    if (savingRef.current || closedRef.current) {
+      await discardUnsavedPhoto(destUri);
+      return;
+    }
+    // 同じセッションで撮り直した場合（下書きB→C）、もう参照されないBをここで捨てる。保存済みoriginalは台帳に無い。
+    // 先に台帳と表示を替える：片付けは DB を読むので、待つ間の「保存」がBを使わないように
+    const previous = createdFilesRef.current;
     createdFilesRef.current = [destUri];
-    setDraftPhotoUri(destUri);
+    setDraftPhoto(destUri);
+    for (const old of previous) await discardUnsavedPhoto(old);
   }
 
   async function pickAndSet() {
@@ -409,7 +424,7 @@ export default function ItemEditScreen() {
   /** 削除も下書き上だけ。保存済みfileは「保存する」が成功するまで残す */
   async function deletePhoto() {
     if (savingRef.current) return;
-    setDraftPhotoUri(null);
+    setDraftPhoto(null);
     await cleanupCreatedFiles();
   }
 
@@ -436,7 +451,7 @@ export default function ItemEditScreen() {
    * 旧実装の`Promise.all`＋一括基準更新では、途中の失敗（やreload失敗）で
    * 「DBには書けたのに全体が保存失敗扱い」になり、特に写真は**DBが新URIへ確定済みなのに
    * 下書き台帳に残ったまま破棄・離脱で削除される**経路があった（Codex S2-4）。
-   * 写真を最初に確定し、確定した瞬間に台帳から外すことでその経路を塞ぐ。
+   * 写真を最初に確定し、書く前に台帳から外すことでその経路を塞ぐ。
    */
   async function doSave(current: HistoryRow) {
     // 金額は**何も書き込む前に**判定する。旧実装は不正な金額を途中で黙ってスキップし、
@@ -466,14 +481,23 @@ export default function ItemEditScreen() {
       return;
     }
     const previousPhotoUri = originalPhotoUri;
-    const photoChanged = draftPhotoUri !== previousPhotoUri;
+    // 描いた時の値でなく同期の値から（最初の await より前に取る）
+    const draft = draftPhotoRef.current;
+    const photoChanged = draft !== previousPhotoUri;
     try {
-      // 1) 写真（最優先で確定し、確定直後に下書き台帳から外す）
+      // 1) 写真（最優先で確定し、書く前に下書き台帳から外す）
       if (photoChanged) {
-        await updateImageUri(current.id, draftPhotoUri);
-        // DBが新URIを参照した時点で「未保存の下書き」ではなくなる。削除せず台帳から外す
+        // 書き込みを待つ間に画面が閉じると、片付けが確定前の DB を読んで消してしまうので、先に外す
+        const pending = createdFilesRef.current;
         createdFilesRef.current = [];
-        setOriginalPhotoUri(draftPhotoUri);
+        try {
+          await updateImageUri(current.id, draft);
+        } catch (err) {
+          createdFilesRef.current = pending;
+          if (closedRef.current) void cleanupCreatedFiles();
+          throw err;
+        }
+        setOriginalPhotoUri(draft);
       }
       // 2) 金額（有効性は上で判定済み。変更があった時だけ書く）
       if (amountResolution.changed) {
@@ -507,11 +531,8 @@ export default function ItemEditScreen() {
     }
     // **DB確定に成功した後だけ**、参照されなくなった旧写真を消す。
     // 失敗時にここへ来ないことが重要（DBは旧URIのままなのにfileだけ消える状態を作らない）。
-    if (photoChanged && previousPhotoUri) {
-      try {
-        await deleteStoredPhotoFile(previousPhotoUri);
-      } catch {}
-    }
+    // ほかの記録が同じ写真を指していれば残す（H-X67）
+    if (photoChanged && previousPhotoUri) await discardUnsavedPhoto(previousPhotoUri);
     allowLeaveRef.current = true;
     setHasUnsavedChanges(false);
     router.back();
@@ -538,9 +559,8 @@ export default function ItemEditScreen() {
           allowLeaveRef.current = true;
           if (Platform.OS !== 'web') {
             await cleanupCreatedFiles();
-            if (item.image_uri) {
-              try { await deleteStoredPhotoFile(item.image_uri); } catch {}
-            }
+            // ほかの記録が同じ写真を指していれば残す（H-X67）
+            if (item.image_uri) await discardUnsavedPhoto(item.image_uri);
           }
           setHasUnsavedChanges(false);
           router.back();

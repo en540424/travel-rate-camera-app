@@ -33,7 +33,7 @@
  *   ⑧（B4）`identifierWrites` の `for` の変数が宣言でない時だけ見る確かめ（`!ts.isVariableDeclarationList(n.initializer)`）を外す：宣言の `for (const h of …)` の初期化は宣言のリストで、`hits` が false を返すので結果が同じ（反転する変異は B4-61）。
  *   ⑨（B4）`identifierWrites` が見ない物（範囲外）：`const g = h; g.pathname = …`（別名）・`fn(...[h])`。試験の「未確認」。変異には入れていない。
  *   ⑩（B4）`identifierWrites` の `hits` が既定値つきの分割（`[h = 1] = …`）の中の代入を見る枝：中の `h = 1` はそれ自身が代入として `visit` に拾われるので、この枝は不要（変異で生き残ったので枝ごと外した。例 `[h = 1] = []` は B4-S4 に残してある）。
- * - **変異に入れていない物**（等価ではない。画面を動かせないので試験が見張れない。B6 の画面）：⑪`removeCreatedFiles` の `try/catch`（消せなくても握る）と `deleteAsync` の `idempotent`・⑫`adoptDraftPhoto` の「前の下書きを消してから台帳へ入れる」順と、写真の選択・コピーの途中に画面が離れた時の後始末（外からのリンクなどで離れる稀な道。`adoptDraftPhoto` は離れた印を見ないので、台帳に入った file が1枚残る。害の無い残り）・
+ * - **変異に入れていない物**（等価ではない。画面を動かせないので試験が見張れない。B6 の画面）：⑪⑫（`removeCreatedFiles`・`adoptDraftPhoto` の消し方・順・離れた後の後始末）は H-X67 で実行して確かめる試験 `components/photo-in-use-render.test.mjs` と `scripts/hx67-mutation-check.mjs` へ移った・
  *   ⑬hook の `setSaving(false)`・再読み込みの `setResult` が、離れた後の画面に呼ばれる事（React 19 では何も起きない。止める物が無い）。
  * - **入れたが、実行では違いが見えない物**：`leftRef.current = false;`（画面が出た時に戻す）を外す変異 B6-134 は、`StrictMode` の再実行が無い Build では結果が同じ。文の形を見る `B6-S10` が止める（実行では見えない）。
  * - 規則を変えたら、この一覧と試験の不変条件を見直す（CLAUDE.md の「規則を変えたら」と同じ考え方）。
@@ -791,7 +791,7 @@ const M = [
   ['B6-74 画面：経路の引数を数に変えて hook へ渡す（形の違う引数が数になる）', S6, [['useTripRecordAdd(params.tripId)', 'useTripRecordAdd(Number(params.tripId))']], { by: ['B6-S1'] }],
   ['B6-75 画面：「追加できません」の文を日本語の直書きにする', S6, [["t('tripRecordAdd.notAllowed')", "'この旅行には追加できません'"]], { by: ['B6-S1', 'B6-S6'] }],
   ['B6-76 画面：保存できた時も写真を消す', S6, [['      if (!savedRef.current) void removeCreatedFiles();\n', '      void removeCreatedFiles();\n']], { by: ['B6-S1'] }],
-  ['B6-77 画面：保存の値に核の検査の結果でなく別の値を渡す', S6, [['    const input = photoUri !== null ? { ...evaluation.input, imageUri: photoUri } : evaluation.input;\n', '    const input = { ...evaluation.input, entryDate: undefined, imageUri: photoUri ?? undefined };\n']], { by: ['B6-S1'] }],
+  ['B6-77 画面：保存の値に核の検査の結果でなく別の値を渡す', S6, [['    const input = photo !== null ? { ...evaluation.input, imageUri: photo } : evaluation.input;\n', '    const input = { ...evaluation.input, entryDate: undefined, imageUri: photo ?? undefined };\n']], { by: ['B6-S1'] }],
   ['B6-78 Web 版：本体の hook（DB を使う）を取り込む', W6, [["import { ThemedText } from '@/components/themed-text';\n", "import { ThemedText } from '@/components/themed-text';\nimport { useTripRecordAdd } from '@/hooks/use-trip-record-add';\n"]], { by: ['B6-S2', 'B6-S6'] }],
   ['B6-79 経路：Stack に登録しない', LAYOUT, [[`          <Stack.Screen name="trip-record-add" options={{ headerShown: true, title: t('nav.tripRecordAdd'), headerBackTitle: t('nav.tripRecords') }} />\n`, '']], { by: ['B6-S6'] }],
   ['B6-80 旅行の記録の画面：「記録を追加」を無料版にも出す', TREC, [['{entry.canAddRecord && (', '{(entry.canAddRecord || !isPro) && (']], { by: ['B6-S7'] }],
@@ -809,11 +809,11 @@ const M = [
   // ── B6 の独立検品の直し：保存の途中で閉じた時の写真（中-1）・入力したまま戻る時の確認（小-1） ──
   ['B6-100 画面：写真を台帳から外す処理を、保存を待った後へ動かす（待つ間に閉じると、保存される記録の写真が消える）', S6, [['    createdFilesRef.current = [];\n    const outcome = await add.save(input);\n', '    const outcome = await add.save(input);\n    createdFilesRef.current = [];\n']], { by: ['B6-S8'] }],
   ['B6-101 画面：写真を台帳から外す処理を消す（保存の途中で閉じると写真が消える）', S6, [['    createdFilesRef.current = [];\n    const outcome = await add.save(input);\n', '    const outcome = await add.save(input);\n']], { by: ['B6-S8'] }],
-  ['B6-102 画面：保存されなかった時に台帳へ戻す処理を消す（断られた後、閉じても下書きの写真が残る）', S6, [['    createdFilesRef.current = photoUri !== null ? [photoUri] : [];\n', '']], { by: ['B6-S8'] }],
-  ['B6-103 画面：保存されなかった時に台帳へ戻すのを空にする（戻したつもりで写真を戻さない）', S6, [['createdFilesRef.current = photoUri !== null ? [photoUri] : [];', 'createdFilesRef.current = [];']], { by: ['B6-S8'] }],
+  ['B6-102 画面：保存されなかった時に台帳へ戻す処理を消す（断られた後、閉じても下書きの写真が残る）', S6, [['    createdFilesRef.current = photo !== null ? [photo] : [];\n', '']], { by: ['B6-S8'] }],
+  ['B6-103 画面：保存されなかった時に台帳へ戻すのを空にする（戻したつもりで写真を戻さない）', S6, [['createdFilesRef.current = photo !== null ? [photo] : [];', 'createdFilesRef.current = [];']], { by: ['B6-S8'] }],
   ['B6-104 画面：台帳へ戻す処理を、実行中の早い return の後ろへ動かす（実行中の時は戻らない）', S6, [
-    ['    createdFilesRef.current = photoUri !== null ? [photoUri] : [];\n', ''],
-    ["    if (outcome.kind === 'busy' && savedRef.current) return;\n", "    if (outcome.kind === 'busy' && savedRef.current) return;\n    createdFilesRef.current = photoUri !== null ? [photoUri] : [];\n"],
+    ['    createdFilesRef.current = photo !== null ? [photo] : [];\n', ''],
+    ["    if (outcome.kind === 'busy' && savedRef.current) return;\n", "    if (outcome.kind === 'busy' && savedRef.current) return;\n    createdFilesRef.current = photo !== null ? [photo] : [];\n"],
   ], { by: ['B6-S8'] }],
   ['B6-110 画面：戻る時の確認を出さない（常に素通し）', S6, [['      if (allowLeaveRef.current) return;\n', '      return;\n']], { by: ['B6-S9'] }],
   ['B6-111 画面：何も入力していなくても確認を出す', S6, [['      if (!hasDraft) return;\n', '']], { by: ['B6-S9'] }],
