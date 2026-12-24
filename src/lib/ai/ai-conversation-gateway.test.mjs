@@ -602,6 +602,8 @@ test('実行器：版が無ければ、権限も接続も求めずに「アプ�
   const stale = { end: ['error', 'consent_required', 'update_required'], opened: 0, asks: 1, permission: false };
   assert.deepEqual(await run({ reply: body([2]) }), stale);
   assert.deepEqual(await run({ reply: body([2], 0) }), stale, '残りが 0 でも版が先');
+  const closed = { ...body([2]), services: { voice: { available: false, reason: 'unconfigured' } } };
+  assert.deepEqual((await run({ reply: closed })).end, ['error', 'unconfigured', null], '提供していない時は、版より先にそれを言う');
   assert.deepEqual(await run({ consent: false, reply: body([2]) }), { end: ['error', 'consent_required', null], opened: 0, asks: 0, permission: false });
   assert.deepEqual(await run({ reply: null }), { end: ['error', 'offline', null], opened: 0, asks: 1, permission: false });
   const ok = await run({ reply: body([1]) });

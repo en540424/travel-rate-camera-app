@@ -109,7 +109,7 @@ export default function AiTranslateScreen() {
   // 照会の通し番号と、最後に反映した番号（後の照会が失敗しても、先の良い答えは使う）
   const quotaSeqRef = useRef({ sent: 0, applied: 0 });
   // 会話が通信の失敗で終わった時は、終わった後の照会で「地域の断り」かを見分ける（WebSocket は状態の番号を受け取れない）。`run`＝会話の番号
-  const [lossCheck, setLossCheck] = useState<{ run: number; refused: boolean } | null>(null);
+  const [lossCheck, setLossCheck] = useState<{ run: number; refused: boolean; outdated: boolean } | null>(null);
   // 見分けを待つ上限が過ぎた会話の番号（終わった理由の読み上げを、それ以上は待たせない）
   const [lossWaited, setLossWaited] = useState<number | null>(null);
   const lossRunRef = useRef<number | null>(null);
@@ -169,7 +169,7 @@ export default function AiTranslateScreen() {
     void gateway.getQuota().then((r) => {
       // 照会も失敗したら、通信の失敗の文のまま
       // 次の回を始めた後に届いた前の回の答えは使わない
-      if (lossRun !== null && lossRun === runRef.current) setLossCheck({ run: lossRun, refused: r.ok && r.region?.text === 'unavailable' });
+      if (lossRun !== null && lossRun === runRef.current) setLossCheck({ run: lossRun, refused: r.ok && r.region?.text === 'unavailable', outdated: r.ok && r.textConsentRefused === true });
       // 最後に反映した番号より新しい答えだけを使う（古い答えで上書きしない）
       if (!r.ok || seq < quotaSeqRef.current.applied) return;
       quotaSeqRef.current.applied = seq;
@@ -331,6 +331,7 @@ export default function AiTranslateScreen() {
     state: conversation.state, availability: conversation.availability, devSample: conversation.devSample, ready: conversation.ready,
     self, partner: uiPartner, usable, offered, blocked: aiBlocked, consent, quota: shownQuota,
     regionRefused: lossCheck?.run === run && lossCheck.refused, regionBack: regionBackRun === run,
+    updateRefused: lossCheck?.run === run && lossCheck.outdated,
   }, t);
   // 通信の文と地域の文の 2 回読まないための印
   const checkingLoss = consent === true && usable && link === 'ended' && isConnectionLoss(end) && lossCheck?.run !== run && lossWaited !== run;

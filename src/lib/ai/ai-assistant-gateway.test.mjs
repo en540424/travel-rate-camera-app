@@ -148,7 +148,8 @@ test('届いたか分からない時は offline：通信の失敗・本文を読
   const gw = getAiGateway();
   const broken = async () => { throw new Error('aborted'); };
   fakeFetch({ throw: true });
-  assert.equal((await gw.askAssistant(REQ, KEY)).code, 'offline');
+  // 完全一致：`sent: false` を付けない
+  assert.deepEqual(await gw.askAssistant(REQ, KEY), { ok: false, code: 'offline' });
   assert.equal(calls.length, 1);
   for (const status of [200, 422, 502]) {
     fakeFetch({ status, json: broken });

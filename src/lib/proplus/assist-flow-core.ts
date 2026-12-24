@@ -244,7 +244,7 @@ export function receiveAnswer(
   const read = finishAssistRead(s.read, result);
   const { plan } = sent;
   if (sent.epoch !== s.epoch || s.stage.at !== 'sending') {
-    // 画面に出さない。成功は数えた後。失敗は「減っていない」と言わない
+    // 画面に出さない。成功は数えた後。失敗で「減っていない」と言うのは、送っていないと分かり、前に失った送信も無い時だけ
     const judged = result === null || result.ok ? null : judgeAssistFailure(result.code, result.counted, lost).quota;
     const unsent = result !== null && !result.ok && result.sent === false && !lost;
     const quota: AssistCharge = result?.ok ? 'charged' : judged === 'charged' ? 'charged' : unsent ? 'unchanged' : 'unsaid';
