@@ -18,6 +18,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   extractTranslationPrices,
   groupLinesIntoBlocks,
+  linesInEvidenceOrder,
   resolveSourceLanguageForText,
   type TextBlock,
 } from '@/lib/live-text-core';
@@ -55,6 +56,8 @@ export type PhotoTranslationState =
       blocks: PhotoBlockTranslation[];
       /** 段落へつなぐ前の、読んだ全部の行（値段の見出し・単位を見る） */
       lines: string[];
+      /** 同じ行の読む順（値札の画面の証拠だけに使う） */
+      orderedLines: string[];
       /** 言語ペアの翻訳データが端末に無い（Appleのダウンロード案内・ダウンロード待ちになる） */
       needsDownload: boolean;
       /** 翻訳が進まないまま一定時間たった（失敗ではない。やり直しを出す） */
@@ -65,6 +68,7 @@ export type PhotoTranslationState =
       uri: string;
       blocks: PhotoBlockTranslation[];
       lines: string[];
+      orderedLines: string[];
       /** 一部でも翻訳に失敗した時のエラー（訳せた分は表示する） */
       errorCode: MemoTranslationErrorCode | null;
     }
@@ -110,7 +114,7 @@ export function usePhotoTranslation({
   const generationRef = useRef(0);
   const currentUriRef = useRef<string | null>(null);
   /** OCR結果の再利用（言語を変えた時の再翻訳でOCRをやり直さない）。キーは「写真＋翻訳元」 */
-  const ocrCacheRef = useRef<{ key: string; blocks: TextBlock[]; lines: string[] } | null>(null);
+  const ocrCacheRef = useRef<{ key: string; blocks: TextBlock[]; lines: string[]; orderedLines: string[] } | null>(null);
   const stallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -140,6 +144,7 @@ export function usePhotoTranslation({
       const reused = ocrCacheRef.current?.key === ocrKey ? ocrCacheRef.current : null;
       let blocks = reused?.blocks ?? null;
       let lines = reused?.lines ?? [];
+      let orderedLines = reused?.orderedLines ?? [];
 
       if (blocks == null) {
         setState({ phase: 'recognizing', uri });
@@ -165,7 +170,8 @@ export function usePhotoTranslation({
                   .length > 0;
         blocks = groupLinesIntoBlocks(recognized.lines, hasPrice).slice(0, MAX_BLOCKS);
         lines = recognized.lines.map((line) => line.text);
-        ocrCacheRef.current = { key: ocrKey, blocks, lines };
+        orderedLines = linesInEvidenceOrder(recognized.lines).map((line) => line.text);
+        ocrCacheRef.current = { key: ocrKey, blocks, lines, orderedLines };
       }
 
       // 訳済み（cache）の段落は最初から訳文を出す（言語の切替で戻した時・やり直し時に待たせない）
@@ -176,7 +182,7 @@ export function usePhotoTranslation({
           ? { original: block.text, translated: cached, sourceLanguage: blockSource, status: 'translated', box: block.box }
           : { original: block.text, translated: null, sourceLanguage: blockSource, status: 'untranslated', box: block.box };
       });
-      setState({ phase: 'translating', uri, blocks: current, lines, needsDownload: false, slow: false });
+      setState({ phase: 'translating', uri, blocks: current, lines, orderedLines, needsDownload: false, slow: false });
 
       const chunks = planPhotoTranslationChunks(current);
 
@@ -230,7 +236,7 @@ export function usePhotoTranslation({
       }
       clearStallTimer();
 
-      setState({ phase: 'done', uri, blocks: finalizePhotoBlocks(current), lines, errorCode });
+      setState({ phase: 'done', uri, blocks: finalizePhotoBlocks(current), lines, orderedLines, errorCode });
     },
     [clearStallTimer, priceCurrency],
   );
@@ -278,6 +284,7 @@ export function usePhotoTranslation({
               block.status === 'failed' ? { ...block, status: 'untranslated' } : block,
             ),
             lines: prev.lines,
+            orderedLines: prev.orderedLines,
             needsDownload: false,
             slow: false,
           }

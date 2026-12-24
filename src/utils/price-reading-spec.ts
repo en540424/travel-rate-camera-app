@@ -8,7 +8,7 @@
  * 単位 2 の通貨（設計 §13）は、`price-reading-strict.ts` の表に在る条件をもう 1 枚掛ける。
  */
 
-import { STRICT, strictOk, type Strict, type StrictScreen } from './price-reading-strict';
+import { colonAsDecimal, STRICT, strictOk, type Strict, type StrictScreen } from './price-reading-strict';
 import { lineHasUnitNote, screenEvidence } from './price-unit-note';
 
 type SpecReading = { value: string; uncertain: boolean };
@@ -64,6 +64,12 @@ const integer = (
   max: 999_999_999, thousandWords, millionWords,
 });
 
+/** 通貨名の無い横線の札（`699:-`・`279,-`）。後ろの印に数えるが、`STRICT` の印ではないので候補だけ（設計 単位 3 §4-1） */
+const DASH_MARKS = [',-', '.-', ':-', ';-'].flatMap((mark) => [mark, `${mark[0]}\u2013`, `${mark[0]}\u2014`]);
+/** 単位 3 の小数の形（小数の記号がコンマ。読み方の違いは `STRICT` の `decimalMark` で分ける） */
+const comma = (prefix: readonly string[], suffix: readonly string[]): PriceReadingSpec =>
+  decimal(prefix, suffix, { spaceGroups: true, max: 9_999_999.99 });
+
 export const PRICE_READING_SPECS: Readonly<Record<string, PriceReadingSpec>> = {
   AUD: decimal(['A$', 'AU$', '$', 'AUD'], ['AUD', '$'], { codePrefix: ['AUD $', 'AU $'] }),
   CAD: decimal(['CA$', 'C$', '$', 'CAD'], ['$', 'CAD', '$ CAD'], {
@@ -80,6 +86,14 @@ export const PRICE_READING_SPECS: Readonly<Record<string, PriceReadingSpec>> = {
   CNY: decimal(['CN\u00a5', '\u00a5', String.fromCharCode(0xffe5), 'RMB', 'CNY', RENMINBI], [YUAN, ...KUAI, 'RMB', 'CNY'], { max: 9_999_999.99 }),
   INR: decimal(['\u20b9', '\u20a8', 'Rs', 'Rs.', 'INR'], ['INR', 'rupees'], { max: 9_999_999.99 }),
   ILS: decimal(SHEKEL_MARKS, SHEKEL_MARKS, { max: 9_999_999.99 }),
+  TRY: comma(['\u20ba', 'TRY'], ['\u20ba', 'TL', 'TRY', 'lira']),
+  BRL: { ...comma(['R$', 'BRL'], ['BRL', 'reais']), spaceGroups: false },
+  SEK: comma(['SEK'], ['kr.', 'kr', 'SEK', 'kronor', ...DASH_MARKS]),
+  NOK: comma(['kr.', 'kr', 'NOK'], ['kr.', 'kr', 'NOK', 'kroner', ...DASH_MARKS]),
+  DKK: comma(['kr.', 'kr', 'DKK'], ['kr.', 'kr', 'DKK', 'kroner', ...DASH_MARKS]),
+  CZK: comma(['Kč', 'CZK'], ['Kč', 'Kc', 'CZK', 'korun', ...DASH_MARKS]),
+  PLN: comma(['PLN'], ['zł', 'zl', 'PLN', 'złoty', 'złote', 'złotych', ...DASH_MARKS]),
+  HUF: { ...comma(['HUF'], ['Ft', 'HUF', 'forint', ...DASH_MARKS]), form: 'integer', min: 5, confidentMin: 5, max: 999_999_999 },
 };
 
 /** 通貨ごとの全部の印（品名から消す・値札だけの行の判定に使う） */
@@ -121,6 +135,8 @@ type Matchers = {
   prefixes: { re: RegExp; needsBoundary: boolean; hebrew: boolean }[];
   suffixes: { re: RegExp; needsBoundary: boolean; alsoPrefix: boolean; hebrew: boolean }[];
   words: { re: RegExp; multiplier: number }[];
+  /** `R$` が自分の印（その `$` を外貨の記号に数えない） */
+  ownsReal: boolean;
   /** 他の通貨のコード・語（英字の境目つき）が行にある・直前にある・直後にある */
   foreignAnywhere: readonly RegExp[];
   foreignBefore: readonly RegExp[];
@@ -149,6 +165,10 @@ type Matchers = {
   sizeNext: RegExp;
   marksBefore: RegExp;
   marksAfter: RegExp;
+  /** 単位 3：自分の後ろの印の付いた数で始まる */
+  markedNumber: RegExp;
+  /** 単位 3：区切りを挟んで、自分の後ろの印の付いた次の額が続く（`85 kr – 110 kr`） */
+  nextMarkedAmount: RegExp;
 };
 
 /** 数に `$` が付いている時だけ後ろの印になる国名 */
@@ -381,7 +401,10 @@ function linePatterns(spec: PriceReadingSpec, currency: string) {
   const dollarCa = currency === 'CAD' ? String.raw`\$${HS}*CA(?![A-Za-z])|` : '';
   const longFirst = (list: readonly string[]) => [...list].sort((a, b) => b.length - a.length).map(markPattern).join('|');
   const letters = currency === 'ILS' ? `${LAT}\\u05d0-\\u05ea` : LAT;
+  const behind = longFirst(spec.suffix.filter((t) => !DASH_MARKS.includes(t)));
   return {
+    markedNumber: new RegExp(`^\\d[\\d.,]*${HS}?(?:${behind})(?![${LAT}])`, 'i'),
+    nextMarkedAmount: new RegExp(`^[\\s,;/|\\u00b7\\u2013\\u2014-]{1,3}\\d[\\d.,]*${HS}?(?:${behind})(?![${LAT}])`, 'i'),
     wordThenEnd: words.length > 0 ? new RegExp(`^${HS}*(?:${words.join('|')})[kmbt]?(?![${LAT}])`, 'i') : null,
     misreadNext: new RegExp(`^${HS}+[IlOoSB|]+(?:${misread})`),
     priceOnly: new RegExp(`^(?:${HS}|[.,][-–]|${dollarCa}(?:${markers})|${number})+$`, 'i'),
@@ -418,7 +441,7 @@ function matchersFor(currency: string): Matchers | null {
   // 記号でも英字の印。`Rp` は IDR の自分の印
   const own = new Set(allMarks(spec));
   const otherMarks = ['RM', 'Rs'].filter((mark) => !own.has(mark));
-  const letterMarks = `${[codes, ...otherMarks].join('|')}|kr|NT${currency === 'IDR' ? '' : '|Rp|RP'}`;
+  const letterMarks = `${[codes, ...otherMarks].join('|')}${own.has('kr') ? '' : '|kr'}|NT${currency === 'IDR' ? '' : '|Rp|RP'}`;
   const strict = Object.prototype.hasOwnProperty.call(STRICT, currency) ? STRICT[currency] : undefined;
   const others = COUNTRY_LABELS.filter((c) => !c.own.includes(currency));
   const countries = others.flatMap((c) => c.wide ?? []);
@@ -440,7 +463,7 @@ function matchersFor(currency: string): Matchers | null {
       hebrew: HEBREW.test(t),
     })),
     suffixes: longFirst([...spec.suffix, ...spec.countrySuffix]).map((t) => ({
-      re: new RegExp(`^${tokenPattern(t)}`, 'i'),
+      re: new RegExp(`^${tokenPattern(t)}${DASH_MARKS.includes(t) ? '(?!\\d)' : ''}`, 'i'),
       needsBoundary: isLetter(t[t.length - 1]),
       alsoPrefix: lowerPrefixes.has(t.toLowerCase()),
       hebrew: HEBREW.test(t),
@@ -451,11 +474,12 @@ function matchersFor(currency: string): Matchers | null {
     ]
       .sort((a, b) => b.word.length - a.word.length)
       .map(({ word, multiplier }) => ({ re: new RegExp(`^${HS}?${escapeForRegExp(word)}`, 'i'), multiplier })),
+    ownsReal: own.has('R$'),
     // `Rp`・`RM`・`Rs` は記号でも英字の印
     foreignAnywhere: [
       new RegExp(`${bounded(letterMarks)}(?![A-Za-z])`),
       /(?:^|[^A-Za-z])(?:usd|eur|gbp)(?![A-Za-z])/i,
-      /R\$/,
+      ...(own.has('R$') ? [] : [/R\$/]),
       ownWords(FOREIGN_WORDS),
       US_DOLLAR,
       ...(currency === 'MXN' ? [DOLLAR_WORD] : []),
@@ -505,6 +529,8 @@ const DOLLAR_WORD_AFTER = /^(?:dollars?|d[oó]lar(?:es)?|dll?s?)(?![A-Za-z])/i;
 type Cluster = { start: number; end: number; token: string; parts: number[] };
 
 const CLUSTER = /\d+(?:[.,'’]\d+)*/g;
+/** 単位 3 の桁の間に来てよい空白（1 つだけ） */
+const COMMA_GROUP_SPACE = /^[ \u00a0\u2009\u202f\u3000]$/;
 const GROUP_SPACE = /^[  　  ]$/;
 
 function findClusters(line: string): Cluster[] {
@@ -517,15 +543,21 @@ function findClusters(line: string): Cluster[] {
 
 const QUANTITY_ATTACHED = /^(?:ml|cl|kg|g|gr|l|oz|lbs?)(?![A-Za-z])/i;
 
-/** `1 250 000`・`1 250,00` のような並び（1〜3 桁＋（空白 1 つ＋ちょうど 3 桁）のくり返し。小数は最後だけ） */
-function spacedChains(line: string, clusters: readonly Cluster[]): { from: number; to: number }[] {
+/** 単位 3：空白の桁の頭の左隣は、行の頭・空白・開き括弧・自分の前の印だけ（`M2 179 kr` はつながない） */
+const headIsOpen = (left: string, prefixes: readonly string[]): boolean => /(?:^|[\s(\uff08])$/.test(left)
+  || prefixes.some((mark) => left.toLowerCase().endsWith(mark.toLowerCase()) && !isLetter(left[left.length - mark.length - 1]));
+
+/** `1 250 000`・`1 250,00` のような並び（1〜3 桁＋（空白 1 つ＋ちょうど 3 桁）のくり返し。小数は最後だけ）。`commaPrefixes`＝単位 3 の前の印 */
+function spacedChains(line: string, clusters: readonly Cluster[], commaPrefixes?: readonly string[]): { from: number; to: number }[] {
   const out: { from: number; to: number }[] = [];
+  const space = commaPrefixes ? COMMA_GROUP_SPACE : GROUP_SPACE;
   for (let i = 0; i < clusters.length; i++) {
     if (!/^\d{1,3}$/.test(clusters[i].token)) continue;
+    if (commaPrefixes && !headIsOpen(line.slice(0, clusters[i].start), commaPrefixes)) continue;
     let j = i;
     while (j + 1 < clusters.length) {
       const next = clusters[j + 1];
-      if (!GROUP_SPACE.test(line.slice(clusters[j].end, next.start))) break;
+      if (!space.test(line.slice(clusters[j].end, next.start))) break;
       if (!/^\d{3}(?:[.,]\d{1,2})?$/.test(next.token)) break;
       // `$2 500ml` の 500 は量
       if (QUANTITY_ATTACHED.test(line.slice(next.end))) break;
@@ -637,6 +669,28 @@ function readDecimalToken(token: string): { amounts: Amount[]; plain: boolean; g
   return null;
 }
 
+/** 単位 3 の小数の形のまとまり（小数の記号はコンマ。設計 単位 3 §5-1） */
+function readCommaToken(token: string): ReturnType<typeof readDecimalToken> {
+  const make = (amounts: Amount[], plain: boolean, hasFraction: boolean) => ({ amounts, plain, grouped: !plain, hasFraction });
+  const one = (digits: string, uncertain: boolean, plain: boolean, hasFraction: boolean) => make([decimalAmount(digits, uncertain)], plain, hasFraction);
+  const plainDigits = (s: string) => s.replace(/[.,]/g, '');
+  if (/^0[.,]\d{3}$/.test(token)) return null;
+  if (/^\d+$/.test(token)) return one(token, false, true, false);
+  const dec = /^(\d+)[.,](\d{1,2})$/.exec(token);
+  if (dec) return one(`${dec[1]}.${dec[2]}`, dec[2].length === 1, true, true);
+  if (/^\d{1,3}(?:\.\d{3})+$/.test(token)) return one(plainDigits(token), false, false, false);
+  if (/^\d{1,3}(?:\.\d{3})+,\d{1,2}$/.test(token)) return one(token.replace(/\./g, '').replace(',', '.'), !/,\d{2}$/.test(token), false, true);
+  if (/^\d{1,3}(?:,\d{3})+\.\d{2}$/.test(token)) return one(token.replace(/,/g, ''), false, false, true);
+  // `12,900` は 12900 とも 12.90 とも読める
+  const either = /^(\d{1,3}),(\d{3})$/.exec(token);
+  if (either) return make([decimalAmount(either[1] + either[2], true), decimalAmount(`${either[1]}.${either[2].slice(0, 2)}`, true)], false, false);
+  if (/^\d{1,3}(?:,\d{3})+$/.test(token)) return one(plainDigits(token), true, false, false);
+  // 小数の記号が桁の区切りと同じ（`1.299.90`・`1,299,90`）
+  const garbled = /^(\d{1,3}(?:([.,])\d{3})+)\2(\d{2})$/.exec(token);
+  if (garbled) return one(`${plainDigits(garbled[1])}.${garbled[3]}`, true, false, true);
+  return null;
+}
+
 /** 整数の形のまとまり。grouped＝3 桁区切りがある */
 function readIntegerToken(token: string): { value: number; grouped: boolean; uncertain: boolean } | null {
   // 0 で始まる数（`081234`・`0.500`）は金額にしない
@@ -696,7 +750,9 @@ function suffixAt(m: Matchers, line: string, at: number): { length: number; also
 
 /** 他の通貨の印が行のどこかにある */
 function lineHasOtherCurrency(m: Matchers, line: string): boolean {
-  if (m.foreignAnywhere.some((re) => re.test(line)) || m.foreignSigns.some((s) => line.includes(s))) return true;
+  // `R$` が自分の印の通貨は、その `$` を外貨の記号に数えない
+  const signsIn = m.ownsReal ? line.replace(/R\$/g, '  ') : line;
+  if (m.foreignAnywhere.some((re) => re.test(line)) || m.foreignSigns.some((s) => signsIn.includes(s))) return true;
   if (m.countryBeforeDollar.test(line) || m.countryHint.test(line)) return true;
   // 自分の印でない形の `$`（`US$`・`R$` など）
   for (let i = line.indexOf('$'); i >= 0; i = line.indexOf('$', i + 1)) {
@@ -773,6 +829,11 @@ const DIGIT_SPACE_END = new RegExp(`\\d${HS}+$`);
 const DOLLAR_DIGIT = new RegExp(`^${HS}*(?:\\$${HS}*)?\\d`);
 const PERCENT_AFTER = new RegExp(`^${HS}*%`);
 
+/** 単位 3：数字のすぐ後ろ（空白を挟んでも）が記号で、その次が額（`4/99`・`4 ~ 99`）。`)` と `%` は除く */
+const SIGN_AFTER_DIGIT = /\d[^\S\r\n]*[^\s\d)%\uff09A-Za-z\u00c0-\u024f\u1e00-\u1eff][^\S\r\n]*$/;
+/** 単位 3：後ろの印の後ろの `.`（`99 kr. 79 kr.`） */
+const DOT_AFTER_MARK = /^[.]\s*(?:$|[^\s\d])/;
+
 /** 確かにしてよいかを決める材料。prefix・suffix は自分の印（小文字。無ければ空） */
 type Evidence = {
   m: Matchers;
@@ -798,6 +859,8 @@ type Evidence = {
   codeLabel: boolean;
 };
 
+const isComma = (m: Matchers): boolean => m.strict?.decimalMark !== undefined;
+
 /** 設計 §2-A の条件。全部満たした時だけ確か */
 function mayBeConfident(e: Evidence): boolean {
   const { spec, prefix, suffix, rest, digits, side } = e;
@@ -821,6 +884,10 @@ function mayBeConfident(e: Evidence): boolean {
   // 3. 左が閉じている（後ろの印だけの数）
   if (!prefix && side !== 'before' && LEFT_OPEN.test(e.left.replace(LABEL_BREAK, '$1 ').replace(ABBREVIATION, '$1 ').replace(HEADING_END, '$1 '))) return false;
   if (!prefix && spec.form === 'integer' && /\d\/$/.test(e.left) && /^\d{3}[.,]\d{3}/.test(digits)) return false;
+  const comma = isComma(e.m);
+  if (comma && !prefix && SIGN_AFTER_DIGIT.test(e.left.replace(LABEL_BREAK, '$1 '))) return false;
+  // 単位 3：自分の後ろの印で閉じていて、次の額か `.` が続くだけ
+  if (comma && suffix && (e.m.nextMarkedAmount.test(rest) || DOT_AFTER_MARK.test(rest))) return true;
   // 4. 右が閉じている
   // 数に接した小文字の l・g は 1・9 の読み崩れと区別できない（`$5,84l`・`$1,18g`）
   if (/^[lg](?![a-z])/.test(rest)) return false;
@@ -846,7 +913,8 @@ function mayBeConfident(e: Evidence): boolean {
   if (e.m.wordThenEnd?.test(rest)) return false;
   if (e.m.misreadNext.test(rest)) return false;
   // `$1,25 0`：カンマの後ろが 2 桁で 1 桁だけ続くのは、3 桁の区切りが空白で割れた形
-  if (!suffix && /,\d{2}$/.test(digits) && SPACE_ONE_DIGIT.test(after)) return false;
+  // 単位 3 は `.` の小数にも当てる
+  if (!suffix && (comma ? /[.,]\d{2}$/ : /,\d{2}$/).test(digits) && SPACE_ONE_DIGIT.test(after)) return false;
   if (isLetter(after[0])) return false;
   if (!twoDecimals && /^[.,]\s*$/.test(after)) return false;
   // 5. 両側が数字の `$`（`12$99`）。空白の区切りを使う小数の形は `4 $99` も
@@ -878,7 +946,8 @@ function isStreetAbbreviation(rest: string): boolean {
 
 /** 倍の語の後ろに数字が続く（次の数も同じ額の一部） */
 function amountContinues(m: Matchers, rest: string): boolean {
-  const word = SCALE_WORD.exec(rest) ?? m.strict?.scale.exec(rest) ?? m.words.map(({ re }) => re.exec(rest)).find((found) => found !== null);
+  // 単位 3 は自分の表の語を先に見る（後ろの `.` まで読む：`3 tys. 450 zł`）
+  const word = (isComma(m) ? m.strict!.scale.exec(rest) : null) ?? SCALE_WORD.exec(rest) ?? m.strict?.scale.exec(rest) ?? m.words.map(({ re }) => re.exec(rest)).find((found) => found !== null);
   return word != null && DIGIT_AFTER_GAP.test(rest.slice(word[0].length));
 }
 
@@ -895,6 +964,11 @@ const OTHER_MARKED = /(?:[$\u20ac\u00a3\u00a5\uffe5\u20a9\u20ab\u20b1\u20b9\u20a
 const COUNT_UNIT = /^[^\S\r\n]*(?:pcs?|nos?|pieces?|pax|x|g|gm|kg|ml|l)(?![A-Za-z])/i;
 
 type Scaled = { start: number; word: boolean; letter?: string };
+
+/** `Mi`・`Bi`（頭だけ大文字）＋空白＋大文字か数字は、品の名かもしれない（`R$ 199,90 Mi Band 6`） */
+const PRODUCT_NAME = /^[^\S\r\n]+[MB]i[^\S\r\n]+[A-Z\d]/;
+/** 単位 3 の数の後ろの飾りの横線 */
+const COMMA_DECORATION = /^[.,:;][-\u2013\u2014](?!\d)/;
 
 /** 行に 1 回だけ：倍の語か 1 文字が後ろに在る数 */
 function scaledAmounts(m: Matchers, line: string, clusters: readonly Cluster[]): Scaled[] {
@@ -929,6 +1003,7 @@ function laterAmountScaled(m: Matchers, line: string, scaled: readonly Scaled[],
 /** 1 行を読む */
 function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAllowed: boolean, screen: StrictScreen & { unitNote: boolean }): ItemReading[] {
   const { spec, strict } = m;
+  const comma = isComma(m);
   const out: ItemReading[] = [];
   const clusters = findClusters(line);
   if (clusters.length === 0) return out;
@@ -942,7 +1017,7 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
   // まとまりの並びを項目にする。chain は 1 つの数（つないだ値と、末尾だけの読み）
   type Item = { cluster: Cluster; tail?: Cluster };
   const items: Item[] = [];
-  const chains = spacedChains(line, clusters);
+  const chains = spacedChains(line, clusters, comma ? spec.prefix : undefined);
   for (let i = 0; i < clusters.length; i++) {
     const chain = chains.find((c) => c.from === i);
     if (!chain) {
@@ -954,11 +1029,12 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
     const joined: Cluster = {
       start: first.start,
       end: last.end,
-      token: clusters.slice(chain.from, chain.to + 1).map((c) => c.token).join(''),
+      // 単位 3 は桁の区切りの `.` でつなぎ、同じ表で読む。末尾だけの読みは出さない
+      token: clusters.slice(chain.from, chain.to + 1).map((c) => c.token).join(comma ? '.' : ''),
       parts: clusters.slice(chain.from, chain.to + 1).map((c) => c.start),
     };
     if (spec.spaceGroups) {
-      items.push({ cluster: joined, tail: last });
+      items.push(comma ? { cluster: joined } : { cluster: joined, tail: last });
       i = chain.to;
       continue;
     }
@@ -978,6 +1054,11 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
   let consumed = 0; // 前の数が使った印の終わり（1 つの印は 1 つの数にだけ）
   let blockedPrefixAt = -1; // 前の数とも次の数とも決められない印の位置
   let dropNext = false; // 倍の語に続く数（`2 triệu 500 nghìn` の 500・`2 mil 500` の 500）
+  let prefixedEnd = -1; // 自分の前の印の付いた数の終わり
+  let gluedAt = -1; // 単位 3：前の数に接した後ろの印のすぐ後ろ（`35zł45zł`）
+  // 単位 3：前の額（印ごと）を 1 つの語に置き換えた行の頭と、置き換え終わった位置。額ごとに作り直さない（長い行で遅くなる）
+  let replaced = '';
+  let replacedTo = 0;
   for (const { cluster, tail } of items) {
     const { start, end, token } = cluster;
     if (dropNext) {
@@ -998,14 +1079,21 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
     const at = prefixStart(m, left);
     // 単位 2：前の数に接して次の数と離れた印（`10RM 2 pc`）は、次の数の印にしない
     const touchesPrevious = strict !== undefined && isDigit(line[at - 1]) && left.length < start;
-    if (at >= 0 && at >= consumed && at !== blockedPrefixAt && !touchesPrevious) mark = { marked: true, ambiguous: false };
+    // 左の数に自分の前の印が在る（`₱85₱120`・`R$ 49,90R$ 39,90`）：その印は次の数の前の印
+    const afterPrefixed = strict !== undefined && at >= 0 && at === prefixedEnd;
+    if (at >= 0 && at >= consumed && at !== blockedPrefixAt && (!touchesPrevious || comma)) mark = { marked: true, ambiguous: false };
     // 単位 2：印の無い前の数のすぐ後ろの印（`10 Rs 2`）は、前の数の物かもしれない。量の語が続けば次の数の印にせず、ほかは確かにしない
     const previous = mark.marked && strict !== undefined && left.length < start ? NUMBER_BEFORE_MARK.exec(line.slice(0, at)) : null;
     const beforePrevious = previous ? line.slice(0, previous.index).replace(TRAILING_HS, '') : '';
     if (previous && prefixStart(m, beforePrevious) < 0 && !OTHER_MARKED.test(beforePrevious)) {
       mark = COUNT_UNIT.test(line.slice(end)) ? { marked: false, ambiguous: false } : { marked: true, ambiguous: true };
     }
+    // 印の両側が数字に接する（`4₱99`・`34kr50` の後ろの数。設計 単位 3 §5-2 の 4）
+    if (strict !== undefined && mark.marked && isDigit(line[at - 1]) && (left.length === start || comma) && !afterPrefixed) mark = { marked: true, ambiguous: true };
     const ownPrefix = mark.marked;
+    if (ownPrefix) prefixedEnd = end;
+    const glued = comma && gluedAt === start;
+    if (glued) mark = { marked: true, ambiguous: true };
     let prefixText = ownPrefix ? left.slice(at).toLowerCase() : '';
     // 後ろ向きの行のコードは、前の額のラベル
     if (direction === 'after' && prefixText !== '' && !m.symbolMark.test(prefixText)) prefixText = prefixText.endsWith('$') ? '$' : '';
@@ -1013,7 +1101,7 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
 
     // 飾り・倍の語
     let pos = end;
-    const decoration = DECORATION.exec(line.slice(pos)) ?? strict?.trailer?.exec(line.slice(pos));
+    const decoration = (comma ? COMMA_DECORATION : DECORATION).exec(line.slice(pos)) ?? strict?.trailer?.exec(line.slice(pos));
     if (decoration) pos += decoration[0].length;
     let multiplier = 0;
     for (const word of m.words) {
@@ -1036,7 +1124,8 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
 
     // 読めない倍の語が続く数は、一部だけを値にしない
     const size = m.sizeNext.test(line.slice(pos));
-    if ((!size && strict?.scale.test(line.slice(pos))) || SCALE_WORD.test(line.slice(pos)) || (multiplier === 0 && SCALE_LETTER_TOUCHING.test(line.slice(pos)))) {
+    const productName = comma && PRODUCT_NAME.test(line.slice(pos));
+    if ((!size && !productName && strict?.scale.test(line.slice(pos))) || SCALE_WORD.test(line.slice(pos)) || (multiplier === 0 && SCALE_LETTER_TOUCHING.test(line.slice(pos)))) {
       dropNext = amountContinues(m, line.slice(pos));
       continue;
     }
@@ -1061,6 +1150,7 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
     }
     let hasSuffix = false;
     let suffixText = '';
+    let rawSuffix = '';
     if (suffix) {
       const suffixEnd = pos + gapBefore + suffix.length;
       const gapAfter = LEADING_HS.exec(line.slice(suffixEnd))![0].length;
@@ -1069,7 +1159,8 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
       const frenchOwn = !ownPrefix && /,\d{2}$/.test(token) && line[pos + gapBefore] === '$' && !DECIMAL_NEXT.test(line.slice(suffixEnd));
       if (!beforeNumber || (gapBefore === 0 && gapAfter > 0) || frenchOwn) {
         hasSuffix = true;
-        suffixText = line.slice(pos + gapBefore, suffixEnd).toLowerCase();
+        rawSuffix = line.slice(pos + gapBefore, suffixEnd);
+        suffixText = rawSuffix.toLowerCase();
         pos = suffixEnd;
         consumed = suffixEnd;
       } else if (gapBefore > 0 && gapAfter > 0 && line.slice(pos + gapBefore, suffixEnd).toLowerCase() !== prefixText) {
@@ -1078,6 +1169,25 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
         if (!ownPrefix) mark = { marked: true, ambiguous: true };
         blockedPrefixAt = pos + gapBefore;
       }
+    }
+    if (comma) {
+      // 印の両側が数字・両側が空白の形は、前後の数を候補に残して確かにしない（設計 単位 3 §5-2 の 4）
+      const doubt = () => { mark = { marked: true, ambiguous: true }; };
+      if (suffix && !hasSuffix && !ownPrefix && gapBefore === 0 && isDigit(line[pos + suffix.length])) doubt();
+      // `35zł45zł`・`4zł99`
+      if (hasSuffix && !ownPrefix && gapBefore === 0 && isDigit(line[pos])) { doubt(); gluedAt = pos; }
+      // `kr 35kr 40`
+      if (hasSuffix && ownPrefix && gapBefore === 0 && /^[^\S\r\n]\d/.test(line.slice(pos))) gluedAt = pos + 1;
+      // `199 Kč149 Kč`：次の数にも自分の後ろの印が在る
+      if (suffix && !hasSuffix && !ownPrefix && gapBefore > 0 && isDigit(line[pos + gapBefore + suffix.length])
+        && m.markedNumber.test(line.slice(pos + gapBefore + suffix.length))) doubt();
+      if (at >= 0 && at === blockedPrefixAt && !hasSuffix) doubt();
+    }
+    // 通貨名の無い横線の札（`699:-`）は後ろの印に数える（`STRICT` の印ではないので候補だけ）
+    if (comma && !hasSuffix && !ownPrefix && decoration && spec.suffix.includes(decoration[0])) {
+      hasSuffix = true;
+      suffixText = decoration[0];
+      consumed = pos;
     }
     if (hasSuffix) mark = { marked: true, ambiguous: mark.ambiguous };
     if (ownSide) mark = { marked: true, ambiguous: false };
@@ -1090,11 +1200,12 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
     }
 
     if (spans.some(([from, to]) => start < to && end > from)) continue;
-    if (!ownPrefix && isLetter(line[start - 1])) continue;
+    if (!ownPrefix && !glued && isLetter(line[start - 1])) continue;
     if (!ownPrefix && (line[start - 1] === '_' || line[start - 1] === '#')) continue;
     if (hasSuffix && (SCALE_WORD.test(line.slice(pos)) || strict?.scale.test(line.slice(pos)))) continue;
     // 小さい単位は足し算しないので、その数も、前の数も値にしない
-    if (strict?.minor.test(line.slice(pos)) || (hasSuffix && strict?.minorTouching?.test(line.slice(pos)))) continue;
+    // 単位 3 の小さい単位は数の直後だけ（後ろの印の後ろは見ない）
+    if (!(comma && hasSuffix) && (strict?.minor.test(line.slice(pos)) || (hasSuffix && strict?.minorTouching?.test(line.slice(pos))))) continue;
     // 他の通貨の印が直前に付いた数は候補にしない。後ろに自分の明示の印がある時は確かでないまま残す
     const beforePrefix = ownPrefix ? line.slice(0, at) : line.slice(0, start);
     // 右から左の値札：額の左の倍の語も、右に在る時と同じ扱い
@@ -1132,10 +1243,29 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
     // `Rp` は記号の扱いで上の条件に当たらないので、見出しの文と次の文の数がつながった形だけ別に見る（`Harga dalam Rp 2026 menu`）
     const rpHeading = ownPrefix && /^rp\.?$/.test(prefixText) && /^\d+$/.test(token) && !hasSuffix
       && /(?:^|[^a-z])dalam\s+$/i.test(line.slice(0, at)) && /^\s+[a-z]{2,}/i.test(rest);
-    const uncertainBase = rpHeading || unproven || mark.ambiguous || cluster.parts.length > 1 || scaleLetter || disputed || address || addressMark || otherScale
+    // 空白の桁は確かでない。単位 3 の「自分の前の印＋頭 1 桁＋組 1 つ」（`kr 1 299`）だけは別
+    const spacedDoubt = cluster.parts.length > 1 && !(comma && ownPrefix && cluster.parts.length === 2 && /^\d\./.test(token));
+    const uncertainBase = glued || rpHeading || unproven || mark.ambiguous || spacedDoubt || scaleLetter || disputed || address || addressMark || otherScale
       || (strict !== undefined && laterAmountScaled(m, line, scaled, end));
+    // 単位 3：左の文は、前の額を印ごと 1 つの語に置き換えてから見る。`0,5 l` は語で終わるのと同じ
+    let leftText = line.slice(0, start);
+    let restText = rest;
+    let leftOfPrefix = beforePrefix;
+    if (comma) {
+      if (replacedTo > 0) leftText = replaced + line.slice(replacedTo, start);
+      leftText = leftText.replace(/\d[.,]\d{1,2}([^\S\r\n]*)l([^\S\r\n]*)$/i, 'www$2');
+      if (mark.marked) {
+        const from = ownPrefix ? at : start;
+        if (from >= replacedTo) replaced += `${line.slice(replacedTo, from)}www`;
+        replacedTo = Math.max(replacedTo, pos);
+      }
+      // 次の額の前の印が続く時（`R$49,90R$39,90`）は、右は閉じている
+      if (ownPrefix && !hasSuffix && prefixStart(m, rest.replace(/\d[^]*$/, '').replace(TRAILING_HS, '')) === 0) restText = '';
+      // `R$` の `$` を、数字の間の `$`（`12$99`）と見ない
+      if (afterPrefixed) leftOfPrefix = `${beforePrefix} `;
+    }
     const evidence: Omit<Evidence, 'digits'> = {
-      m, spec, prefix: prefixText, suffix: suffixText, beforePrefix, left: line.slice(0, start), rest, otherCurrency, thousandsNote, perLitre,
+      m, spec, prefix: prefixText, suffix: suffixText, beforePrefix: leftOfPrefix, left: leftText, rest: restText, otherCurrency, thousandsNote, perLitre,
       side: direction === null ? null : ownSide ? direction : 'none',
       dollarOnLine: line.includes('$'),
       codeLabel: ownSide && near[direction!]?.kind === 'code',
@@ -1154,7 +1284,7 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
     const readOne = (digits: string, index: number) => {
       if (broken) return;
       const uncertain = uncertainBase || !mayBeConfident({ ...evidence, digits }) || !strictOk(m.currency, {
-        line, prefix: prefixText, suffix: suffixText, rawPrefix: ownPrefix ? left.slice(at) : '', before: beforePrefix, rest, digits,
+        line, prefix: prefixText, suffix: suffixText, rawPrefix: ownPrefix ? left.slice(at) : '', rawSuffix, before: beforePrefix, rest: restText, digits,
       }, screen);
       if (spec.form === 'integer') {
         if (attachedLetter) return;
@@ -1167,6 +1297,9 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
         }
         const reading = readIntegerToken(digits);
         if (!reading) return;
+        // 単位 3（HUF）：印の無い額は出さない。`1,299` は候補だけ
+        if (comma && !mark.marked) return;
+        if (comma && /,\d{3}/.test(digits)) reading.uncertain = true;
         if (!mark.marked && !dLike) {
           if (!unmarkedIntegerAllowed || !reading.grouped || reading.value < spec.confidentMin || UNIT_AFTER.test(rest) || PERCENT_AFTER.test(rest)) return;
         }
@@ -1177,7 +1310,7 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
       if (strict?.noValue?.test(digits)) return;
       const reading = strict?.lakhGroups?.test(digits)
         ? { amounts: [decimalAmount(digits.replace(/,/g, ''), false)], plain: false }
-        : readDecimalToken(digits);
+        : (comma ? readCommaToken : readDecimalToken)(digits);
       if (!reading) return;
       if (mark.marked) {
         if (PERCENT_AFTER.test(rest)) return;
@@ -1196,7 +1329,10 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
       }
       // 印の無い数字は小数 2 桁の形だけ（USD と同じ）。空白でつないだ値（`5 125.00`）は 4 桁以上でも並べる
       const joinedPlain = cluster.parts.length > 1 && /^\d+\.\d{2}$/.test(digits);
-      if (!joinedPlain && !/^(?:\d{1,3}(?:,\d{3})*\.\d{2}|\d{1,3}(?:([.,])\d{3})+\1\d{2}|\d{1,4}\.\d{2}\.\d{1,4}\.\d{2})$/.test(digits)) return;
+      // 単位 3 の印の無い数は、コンマの小数も。`0,5 l` は量
+      const commaPlain = comma && /^(?:\d{1,4}[.,]\d{2}|\d{1,3}(?:\.\d{3})+,\d{2}|\d{1,3}(?:,\d{3})+\.\d{2})$/.test(digits);
+      if (comma && (!commaPlain || /^[^\S\r\n]*l(?![a-z])/i.test(rest))) return;
+      if (!commaPlain && !joinedPlain && !/^(?:\d{1,3}(?:,\d{3})*\.\d{2}|\d{1,3}(?:([.,])\d{3})+\1\d{2}|\d{1,4}\.\d{2}\.\d{1,4}\.\d{2})$/.test(digits)) return;
       if (attachedLetter || NOT_PRICE_AFTER_DECIMAL.test(rest.slice(0, 12))) return;
       for (const a of reading.amounts) push(a.value, a.text, uncertain || a.uncertain, index);
     };
@@ -1216,12 +1352,15 @@ export function readSpecPrices(text: string, currency: string, options: SpecRead
   const lines = text.normalize('NFC').split(/\r\n|\r|\n/);
   const own = screenEvidence(lines, currency);
   const screen = {
+    cents: options.cents === true || own.cents,
+    broken: new Set([...(options.broken ?? []), ...own.broken]),
     unitNote: options.unitNote === true || own.unitNote,
     rival: options.rival === true || own.rival,
     splitCents: options.splitCents === true || own.splitCents,
     splitWhole: options.splitWhole === true || own.splitWhole,
   };
-  for (const [i, line] of lines.entries()) {
+  for (const [i, raw] of lines.entries()) {
+    const line = m.strict?.colonDecimal === true ? colonAsDecimal(raw) : raw;
     const unmarkedIntegerAllowed = !SKIP_UNMARKED_INTEGER_LINE.some((re) => re.test(line));
     const items = readLine(m, line, lines[i + 1] ?? '', unmarkedIntegerAllowed, screen).sort((a, b) => a.at - b.at);
     const skip = options.firstOnly === true && items[0]?.held === true;
@@ -1238,15 +1377,19 @@ export function readSpecPrices(text: string, currency: string, options: SpecRead
 export function isSpecPriceOnlyLine(line: string, currency: string): boolean {
   const m = matchersFor(currency);
   if (m === null || !/\d/.test(line)) return false;
-  let text = withoutDecoration(m, line.normalize('NFC'));
+  const normalized = line.normalize('NFC');
+  let text = withoutDecoration(m, m.strict?.colonDecimal === true ? colonAsDecimal(normalized) : normalized);
   // 単位 2：印の在る行は、値札の語・`!`・範囲の横線が残っても値札だけの行（`$` の通貨は `$`＋数字の行を残さない）
   if (m.strict && (text.search(m.marksBefore) >= 0 || text.search(m.marksAfter) >= 0)) {
     text = withoutDecoration(m, text.replace(TAG_WORDS_AFTER, '$1').replace(TAG_RANGE, '$1 '));
   }
+  // 単位 3：後ろの印の後ろの範囲の横線（`85 kr – 110 kr`）
+  if (isComma(m)) text = text.replace(RANGE_AFTER_MARK, '$1 ');
   return m.priceOnly.test(text.trim());
 }
 
 const TAG_WORDS_AFTER = /(\d)[^\S\r\n]*(?:(?:each|ea|pp|pcs?|nett?|per[^\S\r\n]+(?:pax|pc|head|kg)|up|sahaja|shj|seorang|se(?:unit|kilo|keping|biji|bungkus)|lang|lamang|kada(?:[^\S\r\n]+isa)?)(?![A-Za-z])|!+)/gi;
+const RANGE_AFTER_MARK = /([^\s\d])[^\S\r\n]+[-\u2013\u2014~][^\S\r\n]+(?=\d)/g;
 const TAG_RANGE = /(\d)[^\S\r\n]*[-\u2013\u2014~\u301c](?=[^\S\r\n]*[^\s\d\-]{0,6}[^\S\r\n]?\d)/g;
 
 /** 単位 2 の通貨：印の付いた数の後ろの飾り（`RM68++`・`₱20 only`・`RM50/-`）を消す */

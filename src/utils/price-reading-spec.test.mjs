@@ -34,6 +34,7 @@ const INTEGER = ['IDR', 'VND'];
 const ADDED = [...DECIMAL, ...INTEGER];
 /** 単位 2 で表に入れた通貨（門は MYR・PHP だけ開いた。見本と条件の試験は price-reading-unit2.test.mjs） */
 const UNIT2 = ['MYR', 'PHP', 'CNY', 'INR', 'ILS'];
+const UNIT3 = ['TRY', 'BRL', 'SEK', 'NOK', 'DKK', 'CZK', 'PLN', 'HUF'];
 const OPEN = [...ADDED.filter((c) => !closed(c)), 'MYR', 'PHP'];
 const SEVEN = ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY'];
 const YUAN = String.fromCharCode(0x5143);
@@ -340,8 +341,8 @@ test('小数の 6 通貨：`$` の値札は USD と同じ結果（違ってよ�
 
 // ── 4. 表に無い通貨 ───────────────────────────────────────────────────
 test('仕様の表に無い通貨は空（USD 型の解析に落ちない）', () => {
-  const codes = [...C.CURRENCY_CODES.filter((c) => !SEVEN.includes(c) && !ADDED.includes(c) && !UNIT2.includes(c)), 'XXX', 'usd', 'aud', '', 'toString', '__proto__', 'constructor'];
-  equal(C.CURRENCY_CODES.length - SEVEN.length - ADDED.length - UNIT2.length, 13);
+  const codes = [...C.CURRENCY_CODES.filter((c) => !SEVEN.includes(c) && !ADDED.includes(c) && !UNIT2.includes(c) && !UNIT3.includes(c)), 'XXX', 'usd', 'aud', '', 'toString', '__proto__', 'constructor'];
+  equal(C.CURRENCY_CODES.length - SEVEN.length - ADDED.length - UNIT2.length - UNIT3.length, 5);
   for (const code of codes) {
     deepEqual(S.readSpecPrices('$12.50 Rp 25.000 12.50', code), [], code);
     deepEqual(X.extractPriceReadings('$12.50 Rp 25.000 12.50', code), [], code);
@@ -407,7 +408,7 @@ test('静的：price-reading-spec を import するのは extract-prices と liv
 });
 
 test('仕様の表の通貨と門の追加の通貨が一致し、形が通貨の表の小数の桁と合う', () => {
-  deepEqual(Object.keys(S.PRICE_READING_SPECS), [...ADDED, ...UNIT2]);
+  deepEqual(Object.keys(S.PRICE_READING_SPECS), [...ADDED, ...UNIT2, ...UNIT3]);
   deepEqual(X.OCR_PRICE_READING_CURRENCIES.slice(SEVEN.length), OPEN);
   deepEqual(S.OPEN_SPEC_CURRENCIES, OPEN);
   for (const [code, spec] of Object.entries(S.PRICE_READING_SPECS)) {
@@ -860,13 +861,13 @@ test('2-C：単位の見出しは画面の全部の行から求め、3 つの経
 test('2-C・§13-10：3 つの画面が、全部の行から求めた証拠（単位の見出しほか）を読み取りへ渡す', () => {
   const screen = (name) => fs.readFileSync(new URL(`../components/live-text/${name}.tsx`, import.meta.url), 'utf8');
   const smart = screen('SmartCameraLayer');
-  ok(smart.includes('screenEvidence(tracked.map((line) => line.text), currency)'));
+  ok(smart.includes('orderedScreenEvidence(tracked.map((line) => line.text), linesInEvidenceOrder(tracked).map((line) => line.text), currency)'));
   ok(smart.includes('extractConfidentPriceCandidates(text, currency, { ...evidence, firstOnly: true })'));
   const live = screen('LiveTranslationCamera');
-  ok(live.includes('screenEvidence(tracked.map((line) => line.text), currency)'));
+  ok(live.includes('orderedScreenEvidence(tracked.map((line) => line.text), linesInEvidenceOrder(tracked).map((line) => line.text), currency)'));
   ok(live.includes('extractConfidentPriceCandidates(value, currency, evidence)'));
   const photo = screen('PhotoTranslationPanel');
-  ok(photo.includes('photoScreenEvidence(blocks.map((block) => block.original), lines, currency)'));
+  ok(photo.includes('photoScreenEvidence(blocks.map((block) => block.original), lines, currency, orderedLines)'));
   ok(photo.includes('extractConfidentPriceCandidates(value, currency, evidence)'));
 });
 

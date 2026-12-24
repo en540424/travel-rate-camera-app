@@ -36,6 +36,12 @@ for (const mark of ['RM', 'MYR', 'Rm', 'Rs', '₹', '₱', 'P', '₪', '¥', 'PH
 for (const word of ['块', 'lakh', 'juta', 'libo', 'milyon', 'sen', 'sahaja', 'Room', 'Model', 'Malaysia', 'Philippines', 'India', 'China']) {
   for (const line of [`$12 ${word}`, `12 ${word}`, `${word} $12.50`, `AUD 45 ${word}`, `${word} MXN 300`, `25.000 ${word}`]) add(line);
 }
+// 単位 3 の印の行（設計 単位 3 §9-3 の 3）。kr と R$ を外貨の印から外す所を間違えると、この行だけが落ちる
+for (const mark of ['\u20ba', 'TL', 'R$', 'kr', 'kr.', 'K\u010d', 'z\u0142', 'Ft']) {
+  for (const line of [`${mark} 12`, `${mark}12,50`, `12 ${mark}`, `12,50 ${mark}`, `1 299 ${mark}`, `${mark} 12,-`,
+    `$25 ${mark} 12`, `${mark} 12 $25`, `$12.50 ${mark}`, `A$5 ${mark}5`, `HK$38 ${mark}35`, `Rp 25.000 ${mark} 3`, `RM12 ${mark}`, `\u20b145 ${mark} 9`]) add(line);
+}
+for (const line of ['699:-', '895,-', '299.-', '1 190,\u2013', '12,90', '1.299,90', '$4 699,-']) add(line);
 if (process.env.GX19_UNIT2 === '1') {
   const lines = [...json('../../src/utils/price-reading-added-golden.json').corpus];
   for (const mark of ['RM', 'MYR', 'Rm', '₱', 'P', 'PHP', 'pesos', 'piso', 'ringgit']) {
@@ -47,7 +53,7 @@ if (process.env.GX19_UNIT2 === '1') {
   }
   const all = [...new Set(lines)];
   fs.writeFileSync(new URL('../../src/utils/price-reading-unit2-golden.json', HERE), JSON.stringify({
-    note: 'MYR・PHP の 5 つの出力（2 回目の検品の直しと MYR・PHP の門を開けた後に作り直した。直しの規則による差は 0・差は門を開けた分のメモの行・品名・スマートカメラの名前だけ）。要約値は SHA-256 の先頭 16 桁・200 件ごと。台本は scripts/gx19-review/added-golden.mjs',
+    note: 'MYR・PHP の 5 つの出力（GX-19 単位 3 の印の行を足して、単位 3 の前の src＝f42df13 で作り直した）。要約値は SHA-256 の先頭 16 桁・200 件ごと。台本は scripts/gx19-review/added-golden.mjs',
     block: BLOCK, expected: addedOutputs({ E, S, L, U }, all, ['MYR', 'PHP']), corpus: all,
   }) + '\n');
   console.log('unit2 corpus', all.length, ROOT);
@@ -62,7 +68,7 @@ for (const code of ['AUD', 'CAD', 'NZD', 'SGD', 'HKD', 'MXN']) {
 const unique = [...new Set(corpus)];
 const file = new URL('../../src/utils/price-reading-added-golden.json', HERE);
 fs.writeFileSync(file, JSON.stringify({
-  note: '追加の 7 通貨と HKD の 5 つの出力（コードを変える前の 5a0266b の src で作った）。要約値は SHA-256 の先頭 16 桁・200 件ごと。台本は scripts/gx19-review/added-golden.mjs',
+  note: '追加の 7 通貨と HKD の 5 つの出力（GX-19 単位 3 の印の行を足して、単位 3 の前の src＝f42df13 で作り直した）。要約値は SHA-256 の先頭 16 桁・200 件ごと。台本は scripts/gx19-review/added-golden.mjs',
   block: BLOCK, expected: addedOutputs({ E, S, L, U }, unique), corpus: unique,
 }) + '\n');
 console.log('corpus', unique.length, ROOT);

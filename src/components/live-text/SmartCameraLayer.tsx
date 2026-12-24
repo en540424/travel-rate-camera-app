@@ -24,6 +24,7 @@ import {
   visibleRegionInImage,
   type Size,
   type SmartCameraEntry,
+  linesInEvidenceOrder,
 } from '@/lib/live-text-core';
 import { useT } from '@/i18n';
 import type { LocalLanguageChoice } from '@/lib/trip-local-language-core';
@@ -32,7 +33,7 @@ import { type TranslationPlan, lineSourceForNative } from '@/lib/translation-pla
 import { color } from '@/theme/tokens';
 import { type ConversionText, type ShownConversion, conversionText, smartCameraToggleLabels } from '@/utils/conversion-display-core';
 import { extractConfidentPriceCandidates } from '@/utils/extract-prices';
-import { screenEvidence } from '@/utils/price-unit-note';
+import { orderedScreenEvidence } from '@/utils/price-unit-note';
 import { formatForeign } from '@/utils/format';
 
 /** 認識の間隔(ms)。毎フレームではなく約1秒ごと（端末負荷と見やすさの両立） */
@@ -109,7 +110,7 @@ export function SmartCameraLayer({
     if (!active || frameSize == null || viewSize == null) return [];
     // 旅行の現地通貨ではありえない通貨の印（€・US$・CHF など）のある行は、組み立てる前に外す：価格の行にも、
     // 隣の価格の品名（label）の候補にも、翻訳の対象にもならない
-    const evidence = screenEvidence(tracked.map((line) => line.text), currency);
+    const evidence = orderedScreenEvidence(tracked.map((line) => line.text), linesInEvidenceOrder(tracked).map((line) => line.text), currency);
     return buildSmartCameraEntries(excludeForeignCurrencyLines(tracked, currency), (text) => extractConfidentPriceCandidates(text, currency, { ...evidence, firstOnly: true }), {
       ...DEFAULT_SMART_CAMERA_OPTIONS,
       currency,

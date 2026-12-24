@@ -51,8 +51,17 @@ test('§13-9：MYR・PHP：固定の 5 つの出力の要約値と同じ（MYR�
   for (const currency of UNIT2) deepEqual(got[currency], golden.expected[currency], currency);
 });
 
-test('§13-9：単位 2 の表は 5 通貨だけ・import するのは 2 つ・後読みを使わない・門は MYR・PHP だけ開いている', () => {
-  deepEqual(Object.keys(T.STRICT), ['CNY', 'MYR', 'PHP', 'INR', 'ILS']);
+test('単位 3 §9-3 の 3：CNY・INR・ILS：固定の 5 つの出力の要約値と同じ（§13 の 6 つの形の行は除いてある）', () => {
+  const golden = json('./price-reading-closed-golden.json');
+  ok(golden.corpus.length >= 9000, String(golden.corpus.length));
+  deepEqual(golden.block, BLOCK);
+  const currencies = ['CNY', 'INR', 'ILS'];
+  const got = addedOutputs({ E, S, L, U }, golden.corpus, currencies);
+  for (const currency of currencies) deepEqual(got[currency], golden.expected[currency], currency);
+});
+
+test('§13-9：条件の表は単位 2 の 5 通貨と単位 3 の 8 通貨・import するのは 2 つ・後読みを使わない・門は MYR・PHP だけ開いている', () => {
+  deepEqual(Object.keys(T.STRICT), ['CNY', 'MYR', 'PHP', 'INR', 'ILS', 'TRY', 'BRL', 'SEK', 'NOK', 'DKK', 'CZK', 'PLN', 'HUF']);
   const src = new URL('../', import.meta.url);
   const importers = fs.readdirSync(src, { recursive: true }).map((p) => String(p).replace(/\\/g, '/'))
     .filter((p) => /\.tsx?$/.test(p) && /price-reading-strict['"]/.test(fs.readFileSync(new URL(p, src), 'utf8')));

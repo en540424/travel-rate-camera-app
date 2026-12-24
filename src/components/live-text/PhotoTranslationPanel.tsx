@@ -92,17 +92,18 @@ export function PhotoTranslationPanel({
   const t = useT();
   const blocks = state.phase === 'translating' || state.phase === 'done' ? state.blocks : EMPTY_BLOCKS;
   const lines = state.phase === 'translating' || state.phase === 'done' ? state.lines : EMPTY_LINES;
+  const orderedLines = state.phase === 'translating' || state.phase === 'done' ? state.orderedLines : EMPTY_LINES;
 
   // 段落ごとの価格（原文から読む。翻訳の進み具合とは関係なく、読み取った時点から出す）
   const blockPrices = useMemo(() => {
     if (conversion == null) return null;
     const currency = conversion.local;
-    const evidence = photoScreenEvidence(blocks.map((block) => block.original), lines, currency);
+    const evidence = photoScreenEvidence(blocks.map((block) => block.original), lines, currency, orderedLines);
     return annotatePhotoBlockPrices(blocks, (text) =>
       extractTranslationPrices(text, currency, (value) => extractConfidentPriceCandidates(value, currency, evidence)),
       currency,
     );
-  }, [blocks, lines, conversion]);
+  }, [blocks, lines, orderedLines, conversion]);
 
   if (state.phase === 'idle') {
     return (
