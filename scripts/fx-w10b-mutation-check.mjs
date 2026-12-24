@@ -38,6 +38,10 @@ const TESTS = [
   'src/i18n/i18n-dict.test.mjs',
   'src/db/queries/trips-w05.test.mjs',
   'src/db/queries/trip-write-flow-w10a3.test.mjs',
+  // PX-05：無料・出所なしの手入力と確かめた古い値・送る直前の権利（下の X 系と、当て直した H23・P01・P04 を止める側）
+  'src/hooks/use-fx-lapse-px05.test.mjs',
+  'src/lib/ai/ai-conversation-render.test.mjs',
+  'src/lib/proplus/itinerary-screen.test.mjs',
 ];
 const TIMEOUT_MS = 240_000;
 
@@ -51,6 +55,9 @@ const MOCK = 'src/lib/fx/fx-source-mock.ts';
 const RS = 'src/app/rate-setup.tsx';
 const TE = 'src/app/trip-edit.tsx';
 const FXTEXT = 'src/i18n/fx-text.ts';
+const ACTIVE = 'src/hooks/use-active-trip-rate.ts';
+const AITR = 'src/app/proplus/ai-translate.tsx';
+const ITIN = 'src/hooks/use-itinerary-import.ts';
 
 /**
  * [番号の見出し, ファイル, [[from, to], …]]
@@ -85,7 +92,7 @@ const M = [
   ['H20 確認を手動の旅行にも出す（自動の旅行の条件を外す）', HOOK, [['    enabled && loaded && pending !== null && trip !== null && isAutoTrip(trip)', '    enabled && loaded && pending !== null']]],
   ['H21 確認の決めの結果で stored を呼ばない（changed・write_error）', HOOK, [['    const view = describeConfirmOutcome(outcome);\n    if (view.refreshStored) void refreshStored();', '    const view = describeConfirmOutcome(outcome);']]],
   ['H22 確認の決めのたびに stored を呼ぶ（書けた時も）', HOOK, [['    const view = describeConfirmOutcome(outcome);\n    if (view.refreshStored) void refreshStored();', '    const view = describeConfirmOutcome(outcome);\n    void refreshStored();']]],
-  ['H23 7日超の確かめを入口が出せない間も渡す', HOOK, [['  const staleConfirmed = enabled && confirmedStale;', '  const staleConfirmed = confirmedStale;']]],
+  ["H23 7日超の確かめを、読む所がレートの解決へ渡さない（PX-05：プラン・出所に依らず渡すのが今の守り）",ACTIVE,[["useResolvedTripRate(trip, useStaleConfirmed(trip))","useResolvedTripRate(trip)"]]],
   ['H24 読み終える前から「自動にする」を出す', HOOK, [['  const loaded = enabled && stored.loaded;', '  const loaded = enabled;']]],
   ['H25 R3 の「自動に戻す」を出さない', HOOK, [['    allowAutoRow: mixedRow,', '    allowAutoRow: false,']]],
   ['H26 「古いことを承知で使う」が別の旅行の確かめを記録する', HOOK, [['      useFxStore.getState().confirmStale(trip.id, fetchedAt);', '      useFxStore.getState().confirmStale(0, fetchedAt);']]],
@@ -107,7 +114,7 @@ const M = [
   ['T12 手動の取得の失敗を value として扱う', TCORE, [["  if (status === 'failed' || status === 'error') return 'failed';\n", '']]],
   ['T13 値が1つも無くても value として扱う', TCORE, [["  return hasSnapshot ? 'value' : 'failed';", "  return 'value';"]]],
   ['T14 自動でない旅行にも出所の行を出す', TCORE, [["  if (view.kind !== 'auto') return { view, lines: [], showStaleUse: false, showSwitchToManual: false };\n", '']]],
-  ['T15 出所の行の古さの日数を渡さない', TCORE, [['    lines.push(count !== null ? fxText(view.noticeKey, { count }) : fxText(view.noticeKey));', '    lines.push(fxText(view.noticeKey));']]],
+  ["T15 出所の行の古さの日数を渡さない", TCORE, [["    lines.push(count !== null ? fxText(key, { count }) : fxText(key));","    lines.push(fxText(key));"]]],
   ['T16 入口が出せない間も自動の旅行として扱う（編集）', TCORE, [['  const auto = input.enabled && isAutoTrip(input.trip);', '  const auto = isAutoTrip(input.trip);']]],
   ['T17 「レートの設定へ」を使用中でない旅行にも出す', TCORE, [['    toRateSetup: input.isActive ? fxText(FX_KEYS.editToRateSetup) : null,', '    toRateSetup: fxText(FX_KEYS.editToRateSetup),']]],
   ['T18 自動の値の1行の通貨を取り違える', TCORE, [['describeEditSummary({ local: input.trip.base_currency, home, mixed })', 'describeEditSummary({ local: home, home, mixed })']]],
@@ -138,10 +145,10 @@ const M = [
   ['R02 模擬の出所を未設定にする', MOCK, [['    configured: () => true,', '    configured: () => false,']]],
 
   // ── 画面：rate-setup ──
-  ['P01 入口が出せない間も自動の旅行として扱う', RS, [['  const autoTrip = fxs.enabled && activeTrip != null && isAutoTrip(activeTrip);', '  const autoTrip = activeTrip != null && isAutoTrip(activeTrip);']]],
-  ['P02 R3 でも手入力の欄を隠す', RS, [["  const showManualInput = !autoTrip || resolvedRate?.mode === 'manual' || manualMode;", '  const showManualInput = !autoTrip || manualMode;']]],
+  ["P01 入口が出せない間は自動の旅行として扱わない（PX-05：自動かは旅行の行だけで決めるのが今の守り）", RS, [["  const autoTrip = activeTrip != null && isAutoTrip(activeTrip);","  const autoTrip = fxs.enabled && activeTrip != null && isAutoTrip(activeTrip);"]]],
+  ["P02 R3 でも手入力の欄を隠す", RS, [["resolvedRate?.mode === 'manual' || manualMode || openedClosedAuto;","manualMode || openedClosedAuto;"]]],
   ['P03 自動の旅行で手入力の欄を出さない時も保存に進む（backOnly を偽にする）', RS, [['  const backOnly = isJpy || (autoTrip && !showManualInput);', '  const backOnly = isJpy;']]],
-  ['P04 7日超の確かめを常に渡す', RS, [['useResolvedTripRate(activeTrip, fxs.staleConfirmed)', 'useResolvedTripRate(activeTrip, true)']]],
+  ["P04 7日超の確かめを常に渡す", ACTIVE, [["useResolvedTripRate(trip, useStaleConfirmed(trip))","useResolvedTripRate(trip, true)"]]],
   ['P06 自動の旅行の手入力を editTrip の manual_rate で書く', RS, [['      if (autoTrip) {\n        // 自動の旅行・R3', '      if (false) {\n        // 自動の旅行・R3']]],
   ['P07 「自動にする」の確認を押しても書かない', RS, [['          void fxs.confirmSwitchToAuto(prepared.value).then((r) => showNotice(r.notice, r.failure));', '          void 0;']]],
   ['P08 確認の「手動で入力」で欄を出さない', RS, [["    if (decision === 'manual') {\n      setManualMode(true);\n      setRate('');", "    if (decision === 'manual') {\n      setRate('');"]]],
@@ -153,13 +160,13 @@ const M = [
   ['P14 確認の「使う」を hook でなく画面が直に書く（decideConfirm を呼ばない）', RS, [["    const r = await fxs.decideConfirm(decision);", "    const r = { notice: null, failure: false };"]]],
 
   // ── 画面：trip-edit ──
-  ['E01 自動の旅行として扱わない（編集の入口が出ない）', TE, [['  const autoTrip = fxs.editPlan.auto;', '  const autoTrip = false;']]],
+  ["E01 自動の旅行として扱わない（編集の入口が出ない）", TE, [["  const autoTrip = isAutoTrip(trip);","  const autoTrip = false;"],["  const autoSummary = fxs.editPlan.auto && !openedClosed;","  const autoSummary = false;"]]],
   ['E02 旅行を切り替えた後に stored を呼ばない', TE, [['        void fxs.refreshStored();\n', '']]],
   ['E03 L を変えても自動の値を消さない（changeLocal を呼ばない）', TE, [['        if (cur !== origCurrencyRef.current) {\n          const local = await fxs.changeLocal(', '        if (false) {\n          const local = await fxs.changeLocal(']]],
-  ['E04 自動の旅行にもレートの入力欄を出す', TE, [['        {!isJpy && !autoTrip && (', '        {!isJpy && (']]],
+  ["E04 入口が出せる自動の旅行にもレートの入力欄を出す", TE, [["        {!isJpy && !autoSummary && (","        {!isJpy && ("]]],
   ['E05 「レートの設定へ」の行き先を取り違える', TE, [["router.push('/rate-setup')", "router.push('/')"]]],
-  ['E06 自動の旅行の保存の結果の文を出さない', TE, [['        if (edited.noticeKey !== null) {', '        if (false) {']]],
-  ['E07 自動の旅行の L の変更の確認が手動の文のまま', TE, [["autoTrip && fxs.editPlan.summary !== null ? fxLine({ key: FX_KEYS.editLocalChangeConfirm }) : t('tripEdit.alert.currencyChange.body')", "t('tripEdit.alert.currencyChange.body')"]]],
+  ["E06 旅行の保存の結果の文を出さない（自動・手動とも）", TE, [["      if (edited.noticeKey !== null) {","      if (false) {"]]],
+  ["E07 自動の旅行の L の変更の確認が手動の文のまま", TE, [["autoSummary && fxs.editPlan.summary !== null ? fxLine({ key: FX_KEYS.editLocalChangeConfirm }) : t('tripEdit.alert.currencyChange.body')","t('tripEdit.alert.currencyChange.body')"]]],
   ['E08 自動の旅行も保存の列を手動と同じにする', TE, [['buildTripEditFields({ auto: autoTrip, name: nm,', 'buildTripEditFields({ auto: false, name: nm,']]],
   ['E09 自動の旅行でも保存のレートの条件を求める', TE, [['    if (!autoTrip && cur !== homeCurrency && r <= 0) return;', '    if (cur !== homeCurrency && r <= 0) return;']]],
 
@@ -184,7 +191,7 @@ const M = [
   ['W10 L の変更が書けなかった時も成功として進む（N09）', HOOK, [['      if (!changed) {\n        // 名前・予算・日付は先に保存済み', '      if (false) {\n        // 名前・予算・日付は先に保存済み']]],
   ['W11 L が国内になる判定を円固定にする（N10）', HOOK, [["    const home = trip === null ? 'JPY' : normalizeHomeCurrency(trip.target_currency);\n    const view = describeLocalChange", "    const home = 'JPY';\n    const view = describeLocalChange"]]],
   ['W12 手動への切り替えが書けなかった時に文を出さない（N11）', HOOK, [['      const changed = await ops.switchTripToManual(trip.id, manualRateValue);\n      if (changed) return NONE;', '      const changed = await ops.switchTripToManual(trip.id, manualRateValue);\n      return NONE;']]],
-  ['W13 出所の行へ「確かめて使う」を渡さない（N13）', HOOK, [['describeProvenanceLines(resolved, { now: new Date(), staleConfirmed })', 'describeProvenanceLines(resolved, { now: new Date(), staleConfirmed: false })']]],
+  ["W13 出所の行へ「確かめて使う」を渡さない（N13）", HOOK, [["describeProvenanceLines(resolved, { now: new Date(), staleConfirmed, canFetch: enabled })","describeProvenanceLines(resolved, { now: new Date(), staleConfirmed: false, canFetch: enabled })"]]],
   ['W14 actions を最新にしない（決めの後に古い入口の可否を見る：N14）', HOOK, [['    refreshRef.current = fx.refresh;\n    actionsRef.current = actions;\n', '    refreshRef.current = fx.refresh;\n']]],
   ['W15 refresh を最新にしない（N15）', HOOK, [['    refreshRef.current = fx.refresh;\n    actionsRef.current = actions;\n', '    actionsRef.current = actions;\n']]],
   ['W16 確認の決めが入口の可否を見ない（N17）', HOOK, [['    if (!enabled) return NONE;\n    const outcome = await actions.decideConfirm(decision);', '    const outcome = await actions.decideConfirm(decision);']]],
@@ -250,7 +257,7 @@ const M = [
   // ── 画面：trip-edit（検品の N49〜N51・小-5・小-6・小-12） ──
   ['E10 名前だけの保存でも L の変更を呼ぶ（自動の値が消える：N49）', TE, [['        if (cur !== origCurrencyRef.current) {\n          const local = await fxs.changeLocal(', '        if (true) {\n          const local = await fxs.changeLocal(']]],
   ['E11 L の変更が書けなくても閉じる・切り替える（N50）', TE, [["            else Alert.alert(fxLine(local.notice), undefined, [{ text: t('common.ok') }]);\n            return;\n", "            else Alert.alert(fxLine(local.notice), undefined, [{ text: t('common.ok') }]);\n"]]],
-  ['E12 L を変えた後の注（入れ直し・国内）を出さない（N51）', TE, [["          if (local.notice !== null) Alert.alert(t('tripEdit.alert.currencyChange.title'), fxLine(local.notice), [{ text: t('common.ok') }]);\n", '']]],
+  ["E12 L を変えた後の注（入れ直し・国内）を出さない（N51）", TE, [["          if (local.notice !== null && !manualEntry) Alert.alert(t('tripEdit.alert.currencyChange.title'), fxLine(local.notice), [{ text: t('common.ok') }]);\n",""]]],
   ['E13 この保存で使用中にする旅行の L の変更の注を、使用中でない扱いにする（小-6）', TE, [['fxs.changeLocal(cur, makeActive && activeTrip?.id !== id)', 'fxs.changeLocal(cur)']]],
   ['E14 自動の旅行の1行を、選び直した通貨でなく保存済みの L で出す（小-5）', TE, [['fxs.editSummaryFor(initedTripId === trip.id ? currency : trip.base_currency) ?? fxs.editPlan.summary', 'fxs.editPlan.summary']]],
   ['E15 自動の旅行の1行のラベルが「（手入力）」になる（小-5）', TE, [["{t('tripCreated.summary.rate')}", "{t('trip.form.rate.label')}"]]],
@@ -271,6 +278,16 @@ const M = [
   ['G01 カメラの部品が use-fx-trip-screen を取り込む（U1：中-4）', 'src/components/camera/CameraPreview.tsx', [["import { StyleSheet, View } from 'react-native';\n", "import { StyleSheet, View } from 'react-native';\nimport { useFxTripScreen as fxsProbe } from '@/hooks/use-fx-trip-screen';\n"]]],
   ['G02 ライブ文字の部品が use-fx-trip-screen を取り込む（U1：中-4）', 'src/components/live-text/LocalLanguageRow.tsx', [["import { Alert, Pressable, StyleSheet } from 'react-native';\n", "import { Alert, Pressable, StyleSheet } from 'react-native';\nimport { useFxTripScreen as fxsProbe } from '@/hooks/use-fx-trip-screen';\n"]]],
   ['G03 ほかの hook が use-fx-trip-screen を経由して再 export する（U1：中-4）', 'src/hooks/use-fx-auto-refresh.ts', [["import { useEffect } from 'react';\n", "import { useEffect } from 'react';\nexport { useFxTripScreen } from '@/hooks/use-fx-trip-screen';\n"]]],
+  // ── PX-05（解約の後の手入力・送る直前の権利） ──
+  ["X01 旅行の編集：通貨を変えて前と同じ文字を入れた時に、手で入れた値と見ない", TE, [["currencyChanged || rate !== openedRateText","rate !== openedRateText"]]],
+  ["X02 レートの設定：開いている間に入口が出せなくなっても欄を出さない", RS, [["!autoTrip || !fxs.enabled ||","!autoTrip ||"]]],
+  ["X03 AI 翻訳の送り直しで権利を引き直さない", AITR, [["if (!usableRef.current) {","if (false) {"]]],
+  ["X04 AI 翻訳の権利の印が一度切れたら戻らない", AITR, [["usableRef.current = usable;","if (!usable) usableRef.current = false;"]]],
+  ["X05 旅程の読み取りで送る直前に権利を引き直さない", ITIN, [["if (!openRef.current) {","if (false) {"]]],
+  ["X06 旅程の権利の印が一度切れたら戻らない", ITIN, [["openRef.current = open;","if (!open) openRef.current = false;"]]],
+  ["X07 入口が出せない時も「再取得するか」と言う（canFetch を見ない）", TCORE, [["ctx.canFetch === false ?","false ?"]]],
+  ["X08 切り替えだけ落ちた時に「保存できませんでした」と言う", TE, [["Alert.alert(fxLine({ key: FX_KEYS.editRateNotApplied }), undefined,","Alert.alert(t('trip.alert.saveFailed.title'), fxLine(switched.notice),"]]],
+  ["X09 入口が閉じている時は、確かめた印を出所の行へ渡さない（押してもボタンが残る）", HOOK, [["const staleConfirmed = useStaleConfirmed(trip);","const staleConfirmed = useStaleConfirmed(trip) && enabled;"]]],
 ];
 
 function applyEdits(text, edits, label) {

@@ -19,7 +19,7 @@ export default {
   // 例外：{ 用語（terms の ja の文字列そのもの）: { キー: 理由 } }。その用語だけ、そのキーは見ない
   except: {
     '保存': {
-      'dataManagement.note.local.body': '「端末内にのみ保存」＝se almacena solo en el dispositivo（置き場所の話は almacenar）',
+      'dataManagement.note.local.body': '「この端末の中に保存」＝se almacena en el dispositivo（置き場所の話は almacenar）',
     },
   },
 };

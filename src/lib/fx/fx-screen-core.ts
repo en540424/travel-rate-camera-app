@@ -47,6 +47,7 @@ export const FX_KEYS = {
   noticeStale: 'fx.staleNotice.stale',
   noticeNeedsConfirmation: 'fx.staleNotice.needsConfirmation',
   noticeUnavailable: 'fx.staleNotice.unavailable',
+  noticeUnavailableManual: 'fx.staleNotice.unavailableManual',
   /** 取得日時が端末の今より先（時計のずれ）。「0日前」と見せない（W-10a2・小-8。辞書の文は W-10b で13言語へ入れた） */
   noticeFutureFetched: 'fx.staleNotice.futureFetched',
   staleUse: 'fx.staleNotice.use',
@@ -138,6 +139,7 @@ export const FX_KEYS = {
   editNotFound: 'fx.edit.notFound',
   editRateLocked: 'fx.edit.rateLocked',
   editNotApplied: 'fx.edit.notApplied',
+  editRateNotApplied: 'fx.edit.rateNotApplied',
   editInvalidAutoRate: 'fx.edit.invalidAutoRate',
   editBrokenValue: 'fx.edit.brokenValue',
   // 旅行の作成

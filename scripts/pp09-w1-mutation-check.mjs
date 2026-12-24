@@ -77,7 +77,7 @@ const MUTANTS = [
   { id: "ASKF-11 「もう一度」を出さない失敗も送る", file: FLOW, find: "s.stage.at === 'failed' && s.stage.judgement.retry ? s.stage.plan : null", replace: "s.stage.at === 'failed' ? s.stage.plan : null" },
   { id: "ASKF-12 同じキーの送り直しも数える", file: FLOW, find: "count: resend ? null : {", replace: "count: {" },
   { id: "ASKF-13 送っている最中に別の操作を受ける", file: FLOW, find: "const usable = (s: AssistFlow): boolean => s.context.open && !busy(s);", replace: "const usable = (s: AssistFlow): boolean => s.context.open;" },
-  { id: "ASKF-14 名前が一致した予定も AI へ送る", file: HOOK, find: "events: data.events.filter((e) => !matched.has(e.id)) };", replace: "events: data.events };" },
+  { id: "ASKF-14 名前が一致した予定も AI へ送る", file: HOOK, find: "const state = use === 'place_link' ? withoutMatchedEvents(data, tripId) : data;", replace: "const state = data;" },
   { id: "ASKF-15 記録の分類の答えを Pro+ の保存へ流す", file: HOOK, find: "if (unknownRef.current === answerId) return;\n      // 記録の分類の答えは", replace: "return;\n      // 記録の分類の答えは" },
   { id: "ASKF-16 押した後の変化を見ない", file: HOOK, find: "if (still.epoch !== epoch || still.stage !== stage || ", replace: "if (" },
   { id: "ASKF-17 二度押しの門が無い", file: HOOK, find: "if (!saveGate.current.tap()) return;\n    setHeld(args.data);", replace: "setHeld(args.data);" },

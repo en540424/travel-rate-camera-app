@@ -93,7 +93,11 @@ test('flow の run を hook へ渡すだけの画面（相談）：自分で流�
     assert.equal([...code.matchAll(/\buseApplyFlow\(\)/g)].length, 1, `${p}: 戻り先などの引数を渡さない`);
     assert.equal([...code.matchAll(/\bflow\.run\b/g)].length, 1, p);
     assert.match(code, /saving: flow\.busy, save: flow\.run,/, p);
-    assert.equal(/leaveOnSuccess|useNavigation|router\.|proplus-store|(?<!use-)\bapply\b|build\w+Op/.test(code), false, p);
+    // 画面を動かすのは、経路から開いた確認の「やめる」で元の画面へ戻る 1 か所だけ（PP-09 単位 D。保存の流れとは別。成功・失敗では離れない）
+    const cancelBack = /function cancelSend\(\) \{\s*if \(fromEntry\.current && router\.canGoBack\(\)\) router\.back\(\);\s*else reset\(\);\s*\}/g;
+    assert.equal([...code.matchAll(cancelBack)].length, 1, p);
+    assert.equal([...code.matchAll(/\bcancelSend\b/g)].length, 2, `${p}: 使うのは確認の「やめる」だけ`);
+    assert.equal(/leaveOnSuccess|useNavigation|router\.|proplus-store|(?<!use-)\bapply\b|build\w+Op/.test(code.replace(cancelBack, '')), false, p);
     // 残るのは：権利と保存の結果を hook と核へ値で渡す（access・stateArg）・案の元のデータを核へ渡す（data）・相談の送信の待ち（result）・文字数の数え方（spread）。
     // 件数も固定する（同じ種類の書き方が増えたら、ここで落ちる）
     const counts = {};
@@ -1203,6 +1207,18 @@ test('B1-S2 listPin：誤った書き方を実際のメモの一覧へ入れる�
   assert.ok(cases.length >= 29);
   // 項目を開く params は `{ id }` だけ許す（形を変えると止まる）
   assert.ok(listPinViolations(mutate(NT, "params: { id } })", "params: { id: String(id) } })")).length > 0, '項目を開く params の形');
+});
+
+test('listPin：`scheduleTripSpan` へ使用中の旅行を渡してよいのは、予定とリストの一覧だけ', () => {
+  const p = 'src/app/proplus/notes.tsx';
+  const at = 'const opened = openedTripView({ route, activeTrip, loaded: loadedTrip });';
+  const code = codeOf(p);
+  assert.ok(code.includes(at));
+  const span = code.replace(at, `${at}\n  const span = scheduleTripSpan({ route, activeTrip, loaded: loadedTrip });`);
+  // 止まる理由は使用中の旅行を渡した所だけ（緩めた規則が全部の一覧へ広がれば、違反が無くなって落ちる）
+  const found = listPinViolations(span, listPinOptionsOf(p));
+  assert.equal(found.length, 1, JSON.stringify(found));
+  assert.ok(found[0].text.includes('activeTrip'), found[0].text);
 });
 
 test('B1-S3 listPin：規則の個別の例（良い例の土台に1か所ずつ違反を入れる）', () => {

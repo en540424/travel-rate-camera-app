@@ -29,6 +29,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, ScrollView, View } from 'react-native';
 
+import { AssistEntry } from '@/components/proplus/assist-entry';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Chip, joinSubParts, LinkRow, Notice, pp, StepButton } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
@@ -291,6 +292,7 @@ export default function ScheduleScreen() {
       )}
       {editable && <PrimaryButton title={t('proplus.schedule.add')} onPress={() => router.push({ pathname: '/proplus/event-edit', params: addParams })} />}
       {editable && <SecondaryButton title={t('proplus.import.entry')} onPress={() => router.push({ pathname: '/proplus/import', params: importParams })} />}
+      <AssistEntry consultTripId={shownTripId} use="schedule_improve" />
       {overlaps.length > 0 && <Notice>{t('proplus.schedule.overlapNotice', { count: overlaps.length })}</Notice>}
       {view.emptyDay !== null ? (
         <SectionCard>
@@ -299,7 +301,12 @@ export default function ScheduleScreen() {
           {flowBody}
         </SectionCard>
       ) : days.length === 0 ? (
-        shownTripId !== null && <EmptyState title={t('proplus.schedule.empty.title')} body={t('proplus.schedule.empty.body')} />
+        // 読み込みの途中は「ありません」と言わない。読めなかった時は上の知らせだけ。書けない時は促さない（メモ・リストと同じ形）
+        shownTripId !== null && !blockedReason && (status !== 'ready' ? (
+          <ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText>
+        ) : (
+          <EmptyState title={t('proplus.schedule.empty.title')} body={t(editable ? 'proplus.schedule.empty.body' : 'proplus.schedule.empty.readOnly')} />
+        ))
       ) : (
         view.visibleDays.map((d) => (
           <SectionCard key={d.date}>

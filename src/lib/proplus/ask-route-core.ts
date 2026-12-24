@@ -1193,6 +1193,12 @@ export function matchPlaces(
   });
 }
 
+/** 場所を結ぶ用途で AI へ送る分の状態：名前が一致した予定は端末で足りるので外す */
+export function withoutMatchedEvents<S extends { events: readonly TripEvent[]; places: Parameters<typeof matchPlaces>[1] }>(state: S, tripId: number) {
+  const matched = new Set(matchPlaces(state.events, state.places, tripId).map((m) => m.eventId));
+  return { ...state, events: state.events.filter((e) => !matched.has(e.id)) };
+}
+
 // ─── 件数の記録（§3-8。中身を持たない） ──────────────────────────────────────────
 
 export const ASK_ENTRIES = ['search', 'consult', 'button'] as const;

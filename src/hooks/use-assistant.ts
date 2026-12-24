@@ -22,7 +22,7 @@ import type { AssistAskResult } from '@/lib/ai/ai-gateway-types';
 import type { AiQuota } from '@/lib/ai/ai-translation-core';
 import type { AskCount } from '@/lib/proplus/ask-count-events-core';
 import { recordAskCount } from '@/lib/proplus/ask-count-storage';
-import { matchPlaces, routeConsult, settleRoute, type AskHub } from '@/lib/proplus/ask-route-core';
+import { matchPlaces, routeConsult, settleRoute, withoutMatchedEvents, type AskHub } from '@/lib/proplus/ask-route-core';
 import { assistDraftProblems, draftsFromPlaceMatches } from '@/lib/proplus/assist-answer-core';
 import { buildAssistApplyOp, buildAssistUndoOp, savedAssistKeys, type AssistSaveLedger, type AssistUndone } from '@/lib/proplus/assist-apply-core';
 import { assistMemoLine, buildAssistContext, type AssistContextInput } from '@/lib/proplus/assist-context-core';
@@ -127,6 +127,8 @@ export function useAssistant(args: AssistantArgs, recordStore?: AssistRecords) {
   const [consented, setConsented] = useState<boolean | null>(null);
   const askingRef = useRef<Promise<void> | null>(null);
   const [checking, setChecking] = useState(false);
+  /** 今の確認の段は、照会せずに開いた（経路から） */
+  const [quiet, setQuiet] = useState(false);
   const busyRef = useRef(false);
   const aliveRef = useRef(true);
   useEffect(() => {
@@ -197,17 +199,13 @@ export function useAssistant(args: AssistantArgs, recordStore?: AssistRecords) {
 
   function contextOf(use: AssistUse, tripId: number, trip: NonNullable<AssistantArgs['trip']>, o: { question?: string; note?: AssistContextInput['note'] }) {
     // 名前が一致した予定は端末で足りるので、残りだけを送る
-    let state = data;
-    if (use === 'place_link') {
-      const matched = new Set(matchPlaces(data.events, data.places, tripId).map((m) => m.eventId));
-      state = { ...data, events: data.events.filter((e) => !matched.has(e.id)) };
-    }
+    const state = use === 'place_link' ? withoutMatchedEvents(data, tripId) : data;
     return buildAssistContext({
       use, lang, question: o.question ?? '', state, tripId, now: new Date(), trip, note: o.note ?? null, records: args.records,
     });
   }
 
-  function toConfirm(use: AssistUse, o: { question?: string; note?: AssistContextInput['note']; entry: 'consult' | 'button'; layer: 3 | 4; pressed: boolean }) {
+  function toConfirm(use: AssistUse, o: { question?: string; note?: AssistContextInput['note']; entry: 'consult' | 'button'; layer: 3 | 4; pressed: boolean; quiet?: boolean }) {
     if (tripId === null || args.trip === null) return;
     const built = contextOf(use, tripId, args.trip, o);
     if (!built.ok) {
@@ -219,7 +217,9 @@ export function useAssistant(args: AssistantArgs, recordStore?: AssistRecords) {
     const next = showConfirm(flowRef.current, plan, o.pressed);
     update(() => next.state);
     count(next.count);
-    void prepare();
+    setQuiet(o.quiet === true);
+    // 開いただけでは照会しない。同意の記録（端末の中）は `started` の effect が読む
+    if (o.quiet !== true) void prepare();
   }
 
   /** 自由な文を送った。端末で振り分けるだけで、通信しない */
@@ -237,7 +237,7 @@ export function useAssistant(args: AssistantArgs, recordStore?: AssistRecords) {
   }
 
   /** 用途のボタン */
-  function start(use: AssistUse, o: { question?: string; note?: AssistContextInput['note'] } = {}) {
+  function start(use: AssistUse, o: { question?: string; note?: AssistContextInput['note']; quiet?: boolean } = {}) {
     if (!ready() || tripId === null) return;
     // 記録を読めていない間は、送る物が「無い」と言わない
     if (use === 'record_category' && recordStore?.status !== 'ready') return;
@@ -567,6 +567,9 @@ export function useAssistant(args: AssistantArgs, recordStore?: AssistRecords) {
     notice: current.notice,
     consentOpen: current.consentOpen,
     checking,
+    /** 経路から開いて、回数をまだ照会していない（`reading`＝同意の記録を読んでいる間） */
+    unasked: !quiet || consented === false || quota.loaded || checking || quota.failure !== null ? null
+      : consented === null ? 'reading' as const : 'ready' as const,
     quota: { units: quota.units, remaining: quota.remaining, periodEnd: quota.periodEnd },
     quotaFailure: quota.loaded ? null : quota.failure,
     /** AI の提案・「送る」が使えない理由（`consent` は押すと同意へ進む） */

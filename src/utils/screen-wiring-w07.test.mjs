@@ -77,7 +77,7 @@ test('保存の値の変数（values／v）は、描画で作った resolved を
   deepEqual(constInit(NATIVE, 'values'), ['nativeHomeSaveValuesResolved({ resolved, foreignAmount, jpyAmount })']);
   deepEqual(constInit(CONVERTER, 'v'), ['converterSaveValuesResolved({ resolved, tripCurrency, amount, result, effectiveRate })']);
   deepEqual(constInit(WEB, 'v'), ['webHomeSaveValuesResolved({ resolved, selectedCurrency: localCurrency, foreignAmount, jpyAmount, rate })']);
-  for (const f of [NATIVE, CONVERTER, WEB]) deepEqual(constInit(f, 'resolved'), ['useResolvedTripRate(activeTrip)'], f);
+  for (const f of [NATIVE, CONVERTER, WEB]) deepEqual(constInit(f, 'resolved'), ['useActiveTripRate(activeTrip)'], f);
   deepEqual(constInit(NATIVE, 'tripRate'), ['resolved?.rate ?? 0']);
   deepEqual(constInit(CONVERTER, 'tripRate'), ['resolved?.rate ?? 0']);
   deepEqual(constInit(WEB, 'tripRate'), ['resolved?.rate ?? 0']);
@@ -89,19 +89,19 @@ test('レートの行の書式：設定・レート設定・旅行作成は、re
   deepEqual(constInit(S, 'rateSource'), ['rateFormatSource(resolvedRate)']);
   deepEqual(callArgs(S, 'formatManualRate'), [['resolvedRate.rate', 'activeTrip.base_currency', 'homeCurrency', 'rateLabels', 'rateSource']]);
   deepEqual(callArgs(S, 'formatShortRate'), [['resolvedRate.rate', 'activeTrip.base_currency', 'homeCurrency', 'rateLabels', 'rateSource']]);
-  deepEqual(constInit(S, 'resolvedRate'), ['useResolvedTripRate(activeTrip)']);
+  deepEqual(constInit(S, 'resolvedRate'), ['useActiveTripRate(activeTrip)']);
 
   deepEqual(callArgs('../app/rate-setup.tsx', 'formatManualRate'), [['resolvedRate.rate', 'currency', 'homeCurrency', 'rateLabels', 'rateFormatSource(resolvedRate)']]);
   deepEqual(callArgs('../app/trip-created.tsx', 'formatManualRate'), [['tripRate', 'activeTrip.base_currency', 'homeCurrency', 'rateLabels', 'rateFormatSource(resolvedRate)']]);
   deepEqual(constInit('../app/trip-created.tsx', 'tripRate'), ['resolvedRate?.rate ?? 0']);
-  deepEqual(constInit('../app/trip-created.tsx', 'resolvedRate'), ['useResolvedTripRate(activeTrip)']);
-  // W-10b：7日超を確かめた旅行を第2引数で渡す（`fxs.staleConfirmed`。為替の入口を出せない間は false＝今までと同じ）
-  deepEqual(constInit('../app/rate-setup.tsx', 'resolvedRate'), ['useResolvedTripRate(activeTrip, fxs.staleConfirmed)']);
+  deepEqual(constInit('../app/trip-created.tsx', 'resolvedRate'), ['useActiveTripRate(activeTrip)']);
+  // PX-05：7日超を確かめた印は `useActiveTripRate` が渡す（画面ごとに第2引数を書き写さない）
+  deepEqual(constInit('../app/rate-setup.tsx', 'resolvedRate'), ['useActiveTripRate(activeTrip)']);
 });
 
 test('旅行の一覧・切り替えシート：tripShortRateText に旅行の行をそのまま渡す（{ ...t, rate_mode: null } のように方式を消した行を渡さない）', () => {
-  deepEqual(callArgs('../app/trip-list.tsx', 'tripShortRateText'), [['active', 'rateNow', 'rateLabels'], ['t', 'rateNow', 'rateLabels']]);
-  deepEqual(callArgs('../components/domain/ActiveTripSwitchSheet.tsx', 'tripShortRateText'), [['t', 'rateNow', 'rateLabels']]);
+  deepEqual(callArgs('../app/trip-list.tsx', 'tripShortRateText'), [['active', 'rateNow', 'rateLabels', 'isStaleOk(active)'], ['t', 'rateNow', 'rateLabels', 'isStaleOk(t)']]);
+  deepEqual(callArgs('../components/domain/ActiveTripSwitchSheet.tsx', 'tripShortRateText'), [['t', 'rateNow', 'rateLabels', 'isStaleOk(t)']]);
 });
 
 test('記録の詳細：出所の行は recordRateSourceRowText の結果が null でない時だけ描く（!= null）。引数は記録の行と辞書の文', () => {

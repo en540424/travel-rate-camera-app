@@ -78,6 +78,7 @@ export const STORAGE_REGISTRY: readonly StorageEntry[] = [
   // OS
   entry('os', 'scheduled notifications', 'px06', 'reminders'),
   entry('os', 'app group and watch copies', 'px06', 'widget and watch data'),
+  entry('os', 'widget-snapshot-v1.json', 'px06', 'widget copy in the app group'),
 
   // kv（expo-sqlite/kv-store）
   fx('snapshot', 'shared rates'),
@@ -152,6 +153,7 @@ export const STORAGE_CODE_FILES = {
     'src/lib/hard-delete/temp-files.native.ts',
     'src/lib/hard-delete/trip-delete.native.ts',
     'src/lib/proplus/proplus-storage.ts',
+    'src/lib/proplus/widget-bridge-runtime.ts',
     'src/utils/resolve-image-uri.ts',
   ],
   /** `expo-sqlite` で DB を開く（新しい DB ファイルは `db` の行も足す） */

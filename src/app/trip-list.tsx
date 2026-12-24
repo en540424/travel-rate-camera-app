@@ -14,6 +14,7 @@ import { computeBudgetStatsFromTotals, EMPTY_BUDGET_TOTALS } from '@/utils/budge
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatHomeAmount } from '@/utils/format';
 import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
+import { useStaleOk } from '@/hooks/use-active-trip-rate';
 import { tripShortRateText } from '@/utils/trip-rate-text';
 import { type TypedTranslator, useT } from '@/i18n';
 
@@ -93,6 +94,7 @@ export default function TripListScreen() {
   // 旅行ごとの使うレートは `resolveTripRate` で決める（`manual_rate` を直接読まない。自動の旅行を「未設定」に見せない：設計書 §4-2-3）。
   // `now` は自動の旅行がある間だけ1分ごとに進む
   const rateNow = useRateNow(trips.some((trip) => trip.rate_mode === 'auto'));
+  const isStaleOk = useStaleOk();
 
   return (
     <View style={styles.screen}>
@@ -121,7 +123,7 @@ export default function TripListScreen() {
                 <View style={styles.rateFlagRow}>
                   <CurrencyFlagImage currency={cur} size={14} outlined />
                   <ThemedText style={styles.activeRate}>
-                    {isDomesticTrip(active) ? tr('rateSetup.hero.domestic') : tripShortRateText(active, rateNow, rateLabels)}
+                    {isDomesticTrip(active) ? tr('rateSetup.hero.domestic') : tripShortRateText(active, rateNow, rateLabels, isStaleOk(active))}
                   </ThemedText>
                 </View>
               </View>
@@ -191,7 +193,7 @@ export default function TripListScreen() {
                     <View style={styles.rateFlagRow}>
                       <CurrencyFlagImage currency={cur} size={13} outlined />
                       {!isDomesticTrip(t) && (
-                        <ThemedText style={styles.otherRate}>{tripShortRateText(t, rateNow, rateLabels)}</ThemedText>
+                        <ThemedText style={styles.otherRate}>{tripShortRateText(t, rateNow, rateLabels, isStaleOk(t))}</ThemedText>
                       )}
                     </View>
                   </View>

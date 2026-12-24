@@ -53,6 +53,8 @@ export type PhotoTranslationState =
       phase: 'translating';
       uri: string;
       blocks: PhotoBlockTranslation[];
+      /** 段落へつなぐ前の、読んだ全部の行（値段の見出し・単位を見る） */
+      lines: string[];
       /** 言語ペアの翻訳データが端末に無い（Appleのダウンロード案内・ダウンロード待ちになる） */
       needsDownload: boolean;
       /** 翻訳が進まないまま一定時間たった（失敗ではない。やり直しを出す） */
@@ -62,6 +64,7 @@ export type PhotoTranslationState =
       phase: 'done';
       uri: string;
       blocks: PhotoBlockTranslation[];
+      lines: string[];
       /** 一部でも翻訳に失敗した時のエラー（訳せた分は表示する） */
       errorCode: MemoTranslationErrorCode | null;
     }
@@ -107,7 +110,7 @@ export function usePhotoTranslation({
   const generationRef = useRef(0);
   const currentUriRef = useRef<string | null>(null);
   /** OCR結果の再利用（言語を変えた時の再翻訳でOCRをやり直さない）。キーは「写真＋翻訳元」 */
-  const ocrCacheRef = useRef<{ key: string; blocks: TextBlock[] } | null>(null);
+  const ocrCacheRef = useRef<{ key: string; blocks: TextBlock[]; lines: string[] } | null>(null);
   const stallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -134,7 +137,9 @@ export function usePhotoTranslation({
       clearStallTimer();
 
       const ocrKey = `${uri}|${source}|${priceCurrency ?? ''}`;
-      let blocks = ocrCacheRef.current?.key === ocrKey ? ocrCacheRef.current.blocks : null;
+      const reused = ocrCacheRef.current?.key === ocrKey ? ocrCacheRef.current : null;
+      let blocks = reused?.blocks ?? null;
+      let lines = reused?.lines ?? [];
 
       if (blocks == null) {
         setState({ phase: 'recognizing', uri });
@@ -159,7 +164,8 @@ export function usePhotoTranslation({
                 extractTranslationPrices(text, priceCurrency, (value) => extractPriceCandidates(value, priceCurrency))
                   .length > 0;
         blocks = groupLinesIntoBlocks(recognized.lines, hasPrice).slice(0, MAX_BLOCKS);
-        ocrCacheRef.current = { key: ocrKey, blocks };
+        lines = recognized.lines.map((line) => line.text);
+        ocrCacheRef.current = { key: ocrKey, blocks, lines };
       }
 
       // 訳済み（cache）の段落は最初から訳文を出す（言語の切替で戻した時・やり直し時に待たせない）
@@ -170,7 +176,7 @@ export function usePhotoTranslation({
           ? { original: block.text, translated: cached, sourceLanguage: blockSource, status: 'translated', box: block.box }
           : { original: block.text, translated: null, sourceLanguage: blockSource, status: 'untranslated', box: block.box };
       });
-      setState({ phase: 'translating', uri, blocks: current, needsDownload: false, slow: false });
+      setState({ phase: 'translating', uri, blocks: current, lines, needsDownload: false, slow: false });
 
       const chunks = planPhotoTranslationChunks(current);
 
@@ -224,7 +230,7 @@ export function usePhotoTranslation({
       }
       clearStallTimer();
 
-      setState({ phase: 'done', uri, blocks: finalizePhotoBlocks(current), errorCode });
+      setState({ phase: 'done', uri, blocks: finalizePhotoBlocks(current), lines, errorCode });
     },
     [clearStallTimer, priceCurrency],
   );
@@ -271,6 +277,7 @@ export function usePhotoTranslation({
             blocks: prev.blocks.map((block) =>
               block.status === 'failed' ? { ...block, status: 'untranslated' } : block,
             ),
+            lines: prev.lines,
             needsDownload: false,
             slow: false,
           }

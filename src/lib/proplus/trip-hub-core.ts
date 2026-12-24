@@ -356,7 +356,7 @@ export function nextLocalDate(date: string): string | null {
   return isRealDate(date) ? shiftDateKey(date, 1) : null;
 }
 
-function tripDate(v: unknown): string | null {
+export function tripDate(v: unknown): string | null {
   if (typeof v !== 'string') return null;
   const d = dayOf(v);
   return isRealDate(d) ? d : null;

@@ -138,6 +138,9 @@ export function useItineraryImport(args: {
   useEffect(() => { ctxRef.current = ctx; }, [ctx]);
 
   const open = GATE_OPEN && writable;
+  // 送る直前に引き直す今の権利（`read` は押した時の描画の値を持ち続ける）
+  const openRef = useRef(open);
+  useEffect(() => { openRef.current = open; }, [open]);
   const entrance = entranceOf(quota);
   const active = open && entrance !== 'hidden';
   const source = open ? itinerarySourceText(screen, draft) : null;
@@ -207,6 +210,11 @@ export function useItineraryImport(args: {
       });
       if (pre.action !== 'send') {
         update((s) => stopItineraryRead(s, pre));
+        return;
+      }
+      // 同意・残量の照会を待つ間に失効していたら送らない（PX-05 A-6）。貼った文は残す
+      if (!openRef.current) {
+        update((s) => ({ ...s, consentOpen: false, message: { notice: 'pro_plus', retry: false, quota: 'unchanged' } }));
         return;
       }
       const begun = beginItineraryRead(readRef.current, request, newLocalId);

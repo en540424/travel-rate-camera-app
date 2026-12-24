@@ -62,7 +62,7 @@ import { resolveMemoInsertText } from '@/utils/memo-candidate-insert';
 import { appendMemoText, MEMO_MAX_LENGTH, removeMemoText, replaceMemoText } from '@/utils/memo-text';
 import { applyHandoffToMemo } from '@/utils/record-name-handoff-core';
 import { currencyChipAction } from '@/utils/currency-chip-core';
-import { useResolvedTripRate } from '@/hooks/use-resolved-trip-rate';
+import { useActiveTripRate } from '@/hooks/use-active-trip-rate';
 import { deviceOffsetMinutesAt, isSameDateKey, recordDateKey, toDateKey } from '@/utils/history-date-core';
 import { deriveEntryAmounts, entryLocalCurrency, nativeHomeSaveValuesResolved } from '@/utils/save-values-core';
 import {
@@ -307,7 +307,7 @@ export default function CameraScreen() {
   const { screen: translationScreen, supported: supportedLanguages, localLanguage, chooseLocalLanguage } = useScreenTranslation(currencyForDisplay, activeTrip?.id ?? null);
   // 使うレートは描画ごとに1回だけ決める（`resolveTripRate`・W-07・設計書 §4-2-3）。換算の表示・保存できるかの判定・保存の4つの値と出所が、
   // この同じ `resolved` から出る（保存の時に呼び直さない・時刻を取り直さない：INV-12）。手動・国内の旅行では今の `manual_rate ?? 0` と同じ値
-  const resolved = useResolvedTripRate(activeTrip);
+  const resolved = useActiveTripRate(activeTrip);
   const tripRate = resolved?.rate ?? 0;
   // 旅行が無い時だけ予備のレート（canSave が旅行を必須にするので保存には届かない）
   const globalRate = rates[currencyForDisplay] ?? 0;

@@ -6,7 +6,7 @@ import { GhostButton, PrimaryButton, SecondaryButton } from '@/components/ui';
 import { useTrips } from '@/hooks/use-trips';
 import { color, radius, shadow } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
-import { useResolvedTripRate } from '@/hooks/use-resolved-trip-rate';
+import { useActiveTripRate } from '@/hooks/use-active-trip-rate';
 import { formatHomeAmount, formatManualRate } from '@/utils/format';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { rateFormatSource } from '@/utils/rate-source-core';
@@ -25,7 +25,7 @@ export default function TripCreatedScreen() {
   // 表示の基準通貨（円の旅行は今と同じ文字列・GX-06 S2）
   const homeCurrency = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
   // 使うレート（自動の旅行は自動の値。手動・国内の旅行は今の `manual_rate` と同じ値。設計書 §4-2-3）
-  const resolvedRate = useResolvedTripRate(activeTrip);
+  const resolvedRate = useActiveTripRate(activeTrip);
   const tripRate = resolvedRate?.rate ?? 0;
 
   // レート必須の通貨で未設定（0）のまま作成された場合だけ強く誘導する（通常は作成時にレート入力が必須のため基本発生しない想定）。

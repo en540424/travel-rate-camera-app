@@ -8,7 +8,7 @@ for (const [c, list] of Object.entries(SAMPLES)) for (const [cat, text, ok, want
   const lines = text.split('\n');
   const m = main(text, c).map((r) => [Number(r.value), r.uncertain]);
   const s = smart(lines.map((t, i) => track(t, i)), c).filter((e) => e.kind === 'price').map((e) => e.amount);
-  const t = lines.flatMap((l) => tab(l, c));
+  const t = lines.flatMap((l) => tab(l, c, lines));
   const bad = (v) => !ok.some((o) => eq(o, v));
   rows.push({ c, cat, text, ok, want,
     main: m.map(([v, u]) => v + (u ? '?' : '')), smart: s, tab: t,

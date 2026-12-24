@@ -62,3 +62,26 @@ export const APPLE_EXTERNAL_LINK = {
   dateYearMin: 1970,
   dateYearMax: 2100,
 } as const;
+
+/**
+ * JS とネイティブ（`modules/apple-companion`・AW-05。**まだ無い**）・共有の場所（App Group・AW-06）の取り決め（pp12-16 §3-4・§3-5・§3-8・§8 H-AW03）。
+ * 値は案。変える時はここだけを直す（AW-05・AW-06 がこの値に合わせる）。
+ */
+export const APPLE_COMPANION_NATIVE = {
+  /** `requireOptionalNativeModule` の名前。今の Build には無い（無い時、橋渡しは何もしない） */
+  moduleName: 'TabirateAppleCompanion',
+  /** H-AW03 の案。Build の entitlement に在る方を使う（在る方で links の variant も決まる） */
+  appGroups: { prod: 'group.com.estep.travelratecamera', 'dev-isolated': 'group.com.estep.travelratecamera.dev' },
+  /** `ops/` に届いた事の知らせ（module の `addListener` のイベント名・§3-8） */
+  opsEvent: 'onOps',
+  /** 削除の時に Watch への送りを待つ上限（engine の手順の上限 10 秒より短くする） */
+  watchSendTimeoutMs: 5000,
+  widgetFile: 'widget-snapshot-v1.json',
+  opsDir: 'ops',
+  /** 中身だけが変わった時に読み直すウィジェット（§3-8：A は言語・プランが変わった時だけ） */
+  contentWidgetKinds: ['TabirateMyList', 'TabirateToday'],
+  /** データの保存の後、書くまで待つ時間（§3-4） */
+  saveDebounceMs: 1000,
+  /** kv `proplus_watch_ops_v1` に残す件数（world-data §5-5） */
+  watchOpsLogMax: 500,
+} as const;

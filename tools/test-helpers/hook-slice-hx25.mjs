@@ -81,9 +81,9 @@ export async function loadTripRecordAddSlice({ db, isPro = true, now = new Date(
     react,
     'expo-sqlite': { useSQLiteContext: () => ctx.db },
     '@/hooks/use-purchases': { useIsPro: () => ctx.isPro },
-    // 本物の `useResolvedTripRate` は React Native の AppState を使う。ここでは、旅行の行から `resolveTripRate` を1回呼ぶだけ（時計は進めない）
-    '@/hooks/use-resolved-trip-rate': {
-      useResolvedTripRate: (trip) => (trip == null ? null : slotResolve(trip, ctx)),
+    // 本物の `useActiveTripRate` は React Native の AppState を使う。ここでは、旅行の行から `resolveTripRate` を1回呼ぶだけ（時計は進めない・印は無し）
+    '@/hooks/use-active-trip-rate': {
+      useActiveTripRate: (trip) => (trip == null ? null : slotResolve(trip, ctx)),
     },
     ...stubOverrides,
   };
