@@ -101,6 +101,21 @@ App Storeは、**同一`version`内で`buildNumber`（CFBundleVersion）が一�
 
 ---
 
+### 3-1. 検証用の Build を審査に出さないための検査（T32・読むだけ）
+
+`testflight-proplus-qa` の Build は、正式版と同じ bundle ID・同じ Build 番号の列に並ぶ。
+
+| いつ | 流す物 |
+|---|---|
+| Build の前（commit・push の後） | `npm run check:release`（公開の設定が `scripts/release/release-scope.json` と合うか・未 commit なし・push 済み・Human の承認） |
+| 提出の前 | `npx eas-cli build:list -p ios --json > <一覧.json>`（Human。Git Bash か cmd で。50 件まで・続きは `--offset`）→ `node scripts/release/check-build-number.mjs <一覧.json> --build <番号> --version <版>` |
+| ipa が手元にある時 | `node scripts/release/check-ipa.mjs <ipa>`（出た `CFBundleVersion` が `check-build-number` に渡した番号と同じ事も見る） |
+
+- 不合格（終了コード 1）なら、その Build は作らない・出さない。理由の行を直して流し直す。「読めない」「不明」も不合格
+- `check-ipa` は検証用の Build を見分けられない（bundle ID・名前・設定が同じ。束の中の接続先は参考だけ）。見分けるのは `check-build-number`
+- 承認は Human が `humanApproval` に書く（指紋は `check:release` が出す）。版か値を変えると取り直し
+- **全部合格でも、審査に出すのは Human**（TestFlight の実機の確認も省かない）
+
 ## 4. RevenueCat（コード側の定義・実設定はHuman確認）
 
 `src/config/revenuecat.ts`:
