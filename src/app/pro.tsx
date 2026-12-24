@@ -85,8 +85,8 @@ export default function ProScreen() {
 
     return (
       <View style={styles.screen}>
-        {/* 上の題（`_layout.tsx` の `nav.pro`）は、Pro+ の時だけここで上書きする */}
-        {isProPlus && <Stack.Screen options={{ title: t('nav.proPlus') }} />}
+        {/* 上の題は契約に合わせていつも渡す（開いたまま失効・切り替わった時に Pro+ の題が残らないように） */}
+        <Stack.Screen options={{ title: t(isProPlus ? 'nav.proPlus' : 'nav.pro') }} />
         <ScrollView contentContainerStyle={styles.scroll}>
           <DevPlanNotice />
           <View style={styles.hero}>
@@ -135,6 +135,7 @@ export default function ProScreen() {
 
   return (
     <View style={styles.screen}>
+      <Stack.Screen options={{ title: t(isProPlus ? 'nav.proPlus' : 'nav.pro') }} />
       <ScrollView contentContainerStyle={styles.scroll}>
         <DevPlanNotice />
         {/* 黒ヒーロー */}

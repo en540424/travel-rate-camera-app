@@ -94,7 +94,7 @@ function world(a, lang, old) {
     '@/components/proplus/plan-compare': { ProPlusPlanCallout: () => h('text', null, 'CALLOUT'), compareRowLabel: (_, label) => label },
     '@/config/external-links': { EXTERNAL_LINKS: {} },
     // closed＝公開の設定で Pro+ の画面が閉じている版
-    '@/config/feature-flags': { SHOW_PRO: true, SHOW_PRO_PLUS: !a.closed, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false },
+    '@/config/feature-flags': { SHOW_PRO: true, SHOW_PRO_PLUS: !a.closed, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false, ...(a.flag ? { [a.flag]: true } : {}) },
     '@/lib/proplus/proplus-purchase-core': purchaseCore,
     '@/config/limits': { FREE_LIMITS: { saves: 10, trips: 1 } },
     '@/hooks/use-purchases': hooks,
@@ -163,7 +163,10 @@ test('無料と Pro：現在のプラン・Pro の画面・復元の知らせは
         const a = { ...base, ...state };
         const where = `${lang} ${JSON.stringify(a)}`;
         deepEqual(await card(a, lang), await card(a, lang, true), where);
-        deepEqual(await proScreen(a, lang), await proScreen(a, lang, true), where);
+        const { titles, ...now } = await proScreen(a, lang);
+        const { titles: oldTitles, ...old } = await proScreen(a, lang, true);
+        deepEqual(now, old, where);
+        deepEqual([oldTitles, titles], [[], [world(a, lang).t('nav.pro')]], where);
       }
       deepEqual(await restoreAlert(base, lang), await restoreAlert(base, lang, true), `${lang} ${base.tier}`);
     }
@@ -229,7 +232,7 @@ test('Pro の画面：Pro+ は題・札・中身の文・期間が Pro+ で、Pr
       const pro = await proScreen({ ...a, tier: 'pro' }, lang);
       ok(segments(pro.text).includes('CALLOUT'), where);
       deepEqual(out.presses, pro.presses, where);
-      deepEqual(pro.titles, [], where);
+      deepEqual(pro.titles, [t('nav.pro')], where);
       deepEqual(out.styles, pro.styles, where);
     }
   }
@@ -342,6 +345,7 @@ function realWorld(customerInfo, { restoreTo = null, lang = 'ja' } = {}) {
   const presses = [];
   const pushed = [];
   const alerts = [];
+  const titles = [];
   const pkgCore = load('lib/revenuecat-package-core.ts');
   const storeModule = load('stores/purchases-store.ts', {
     '@/config/revenuecat': revenuecat, '@/lib/plan-tier': planTierModule, '@/lib/plan-tier-core': tierCore, '@/lib/revenuecat-package-core': pkgCore,
@@ -382,7 +386,7 @@ function realWorld(customerInfo, { restoreTo = null, lang = 'ja' } = {}) {
   const router = { push: (to) => pushed.push(to), back: () => {}, replace: (to) => pushed.push(to) };
   const ui = { GhostButton: button, PrimaryButton: button, ErrorMessage: () => null };
   const stubs = {
-    'expo-router': { router, Redirect: () => null, Stack: { Screen: () => null } },
+    'expo-router': { router, Redirect: () => null, Stack: { Screen: ({ options }) => (titles.push(options.title), null) } },
     'react-native': rn,
     '@/components/themed-text': { ThemedText: host('text') },
     '@/components/ui': ui,
@@ -404,7 +408,7 @@ function realWorld(customerInfo, { restoreTo = null, lang = 'ja' } = {}) {
     const r = await render(h(pick(load(path, stubs))));
     return { r, text: r.text() };
   };
-  return { t, store, presses, pushed, alerts, draw };
+  return { t, store, presses, pushed, alerts, titles, draw };
 }
 
 /** カード・`/pro`・Pro+ のプランの画面に出ている期間 */
@@ -453,5 +457,25 @@ test('本物の store・hook：比較の画面を開いたまま契約が付い�
     press();
     deepEqual(w.pushed, ['/purchase-confirm', '/pro']);
     await r.unmount();
+  }
+});
+
+test('本物の store・hook：/pro を開いたまま Pro+ が失効・切り替わると、上の題が戻る', async () => {
+  for (const next of [info({}), info({ pro: entitlement(P.proMonthly) })]) {
+    const w = realWorld(JUST_UPGRADED);
+    const { r } = await w.draw('app/pro.tsx');
+    equal(w.titles.at(-1), w.t('nav.proPlus'));
+    await r.act(() => w.store.getState().setCustomerInfo(next));
+    equal(w.titles.at(-1), w.t('nav.pro'));
+    await r.unmount();
+  }
+});
+
+test('Pro+ の入口の旗は、どれか 1 つが真なら開いている版：中身の文は Pro+ の文', async () => {
+  for (const flag of ['SHOW_PRO_PLUS', 'DEV_PRO_PLUS_PREVIEW', 'PRO_PLUS_QA']) {
+    const a = account('pro_plus', 'monthly', { closed: true, flag });
+    const { t } = world(a, 'ja');
+    equal(segments((await card(a)).text)[4], t('currentPlan.proPlus.bodyMonthly'), flag);
+    equal(segments((await proScreen(a)).text)[2], t('proplus.result.success.body'), flag);
   }
 });
