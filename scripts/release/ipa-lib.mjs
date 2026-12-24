@@ -3,7 +3,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32, inflateRawSync } from 'node:zlib';
 
-import { BUNDLE_ID, readJson } from './release-lib.mjs';
+import { BUNDLE_ID, isExtensionList, readJson } from './release-lib.mjs';
 
 export const LIMITS = { file: 500 * 1024 * 1024, entry: 100 * 1024 * 1024, entries: 60000 };
 
@@ -218,6 +218,48 @@ export function parsePlist(buf) {
 
 // ---- 検査 ----
 
+/** 本体の中の拡張の置き場。大文字小文字は区別しない */
+const EXTENSION_DIRS = /^(?:PlugIns|Watch|Extensions|AppClips)\//i;
+const APP_GROUPS = 'com.apple.security.application-groups';
+
+/** 本体 `dir` の外の束（`.appex`・`.app`。深さと場所は問わない）を全部、許す一覧の bundle ID と比べる。返すのは束の数 */
+function checkExtensions(zip, dir, allowed, problems) {
+  const bundles = new Set();
+  const loose = [];
+  for (const name of zip.names) {
+    const parts = name.split('/');
+    let inBundle = false;
+    for (let i = 1; i < parts.length; i += 1) {
+      if (!/\.(?:appex|app)$/i.test(parts[i - 1])) continue;
+      const path = `${parts.slice(0, i).join('/')}/`;
+      if (path === dir) continue;
+      bundles.add(path);
+      inBundle = true;
+    }
+    if (!inBundle && !name.endsWith('/') && name.startsWith(dir) && EXTENSION_DIRS.test(name.slice(dir.length))) loose.push(name);
+  }
+  if (loose.length > 0) problems.push(`拡張の置き場に、拡張の形でないファイルがあります：${loose.join('、')}`);
+  const found = new Map();
+  const unknown = [];
+  for (const path of bundles) {
+    let id;
+    try {
+      id = parsePlist(zip.read(`${path}Info.plist`) ?? fail('ありません')).CFBundleIdentifier;
+      if (typeof id !== 'string') fail('CFBundleIdentifier がありません');
+    } catch (e) {
+      problems.push(`拡張の Info.plist が読めません：${path}（${e.message}）`);
+      continue;
+    }
+    if (found.has(id)) problems.push(`同じ bundle ID の拡張が 2 つあります：${found.get(id)}、${path}`);
+    found.set(id, path);
+    if (!allowed.includes(id)) unknown.push(`${path}（${id}）`);
+  }
+  if (unknown.length > 0) problems.push(`許していない拡張があります：${unknown.join('、')}`);
+  const missing = allowed.filter((id) => !found.has(id));
+  if (missing.length > 0) problems.push(`allowedExtensions に在る拡張が ipa にありません：${missing.join('、')}`);
+  return bundles.size;
+}
+
 export function checkIpa({ buf, root }) {
   const problems = [];
   const notes = [];
@@ -225,8 +267,10 @@ export function checkIpa({ buf, root }) {
   try {
     if (buf.length > LIMITS.file) fail('ファイルが大きすぎます');
     const app = readJson(root, 'app.json').expo;
-    const multilingual = readJson(root, 'scripts/release/release-scope.json').settings.SHOW_MULTILINGUAL_UI;
+    const scope = readJson(root, 'scripts/release/release-scope.json');
+    const multilingual = scope.settings.SHOW_MULTILINGUAL_UI;
     if (typeof multilingual !== 'boolean') fail('release-scope.json の SHOW_MULTILINGUAL_UI が読めません');
+    if (!isExtensionList(scope.allowedExtensions)) fail('release-scope.json の allowedExtensions が読めません');
     const languages = readdirSync(join(root, 'locales/ios')).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort();
 
     const zip = openZip(buf);
@@ -260,6 +304,17 @@ export function checkIpa({ buf, root }) {
     }
     // 内部配布（ad hoc）の profile には端末の一覧がある。preview・開発の Build は設定が本番と同じことがある
     if (zip.read(`${dir}embedded.mobileprovision`)?.includes('<key>ProvisionedDevices</key>')) problems.push('内部配布（ad hoc）の ipa です（preview・開発の Build かもしれない）。審査に出せる物ではありません');
+
+    if (checkExtensions(zip, dir, scope.allowedExtensions, problems) === 0) {
+      // 拡張が無いのに App Group の権限が残っていないか（参考。profile と実行ファイルの署名の中の文字を探すだけ）
+      for (const file of ['embedded.mobileprovision', plist.CFBundleExecutable]) {
+        try {
+          if (typeof file === 'string' && zip.read(`${dir}${file}`)?.includes(APP_GROUPS)) notes.push(`参考：拡張が無いのに、${file} に App Group の権限（${APP_GROUPS}）があります`);
+        } catch {
+          notes.push(`参考：${file} が読めないので、App Group の権限は見ていません`);
+        }
+      }
+    }
 
     const config = zip.read(`${dir}EXConstants.bundle/app.config`);
     if (config === null) notes.push('参考：埋め込みの設定 app.config はありません（appVariant は見ていません）');

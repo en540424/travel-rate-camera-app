@@ -162,7 +162,8 @@ const SPEECH_TABLE = [
   "components/proplus/assist-parts.tsx | ProPlusError quiet={reason === t('proplus.ui.loading')} | {reason}",
   "components/proplus/assist-parts.tsx | ProPlusError token={attempt} | {t('proplus.itinerary.consent.saveFailed')}",
   "components/proplus/itinerary-read-panel.tsx | Notice tone=\"danger\" quiet | {t(view.key, view.params)}",
-  "components/proplus/itinerary-review.tsx | ProPlusError kinds={blockers.map((b) => b.kind)} | {blockers.map((b) => b.text)}",
+  "components/proplus/itinerary-review.tsx | ProPlusError quiet | {blockers.map((b) => b.text)}",
+  "components/proplus/itinerary-review.tsx | ProPlusResultAnnounce result={rejected ? '' : t('proplus.itinerary.result', { count: view.count })} lines={rejected ? [] : blockers.map((b) => b.text)} kinds={blockers.map((b) => b.kind)} | ",
   "components/proplus/itinerary-row.tsx | ProPlusError quiet | {row.errors}",
   "components/proplus/itinerary-row.tsx | ProPlusError quiet | {t('proplus.itinerary.linkConflict')}",
   "components/proplus/proplus-ui.tsx | ProPlusAnnounce lines={lines} {...speech} | ",
@@ -170,7 +171,7 @@ const SPEECH_TABLE = [
 
 function speechRows(file, source) {
   const found = [];
-  for (const match of source.matchAll(/<(ProPlusError|ProPlusAnnounce|Notice)(?=[\s>])/g)) {
+  for (const match of source.matchAll(/<(ProPlusError|ProPlusAnnounce|ProPlusResultAnnounce|Notice)(?=[\s>])/g)) {
     let end = match.index + match[0].length;
     const start = end;
     for (let depth = 0; end < source.length && !(source[end] === '>' && depth === 0); end += 1) depth += source[end] === '{' ? 1 : source[end] === '}' ? -1 : 0;

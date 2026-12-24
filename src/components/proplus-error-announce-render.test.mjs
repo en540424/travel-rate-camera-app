@@ -258,8 +258,8 @@ test('相談の保存の確認：案の誤りは 1 つの知らせにまとめ�
   await screen.unmount();
 });
 
-test('旅程の確認（本物）：件数は止める理由より後。理由は 1 回・増えた時だけ。0 件で断る時は断りだけ', async () => {
-  const { said, ui, announce } = kit();
+test('旅程の確認（本物）：件数と止める理由は 1 つの知らせ。後は増えた理由・変わった件数だけ。0 件で断る時は断りだけ', async () => {
+  const { said, ui, announce, focus } = kit();
   const none = () => null;
   const Review = load('components/proplus/itinerary-review.tsx', {
     'react-native': { View: host('view') },
@@ -285,19 +285,40 @@ test('旅程の確認（本物）：件数は止める理由より後。理由�
   const all = ['rowErrors', 'linkConflict', 'timeZoneUnconfirmed'];
   const texts = ['proplus.itinerary.block.rowErrors:A', 'proplus.itinerary.linkConflict', 'proplus.itinerary.tz.check'];
   const drawn = await render(at(2, all));
-  deepEqual(said, [texts.join('\n'), 'proplus.itinerary.result:2']);
+  deepEqual(said, [['proplus.itinerary.result:2', ...texts].join('\n')]);
   for (const text of texts) ok(drawn.text().includes(text), text);
-  // 減った・題が替わっただけでは読まない
+  // 描き直し・減った・題が替わっただけでは読まない
+  await drawn.rerender(at(2, all));
   await drawn.rerender(at(2, ['rowErrors', 'linkConflict']));
   await drawn.rerender(at(2, ['rowErrors'], ['B']));
-  equal(said.length, 2);
+  equal(said.length, 1);
+  // 理由だけ増えた
   await drawn.rerender(at(2, ['rowErrors', 'timeZoneUnconfirmed'], ['B']));
-  deepEqual(said.slice(2), ['proplus.itinerary.block.rowErrors:B\nproplus.itinerary.tz.check']);
+  deepEqual(said.slice(1), ['proplus.itinerary.block.rowErrors:B\nproplus.itinerary.tz.check']);
+  // 件数だけ変わった
+  await drawn.rerender(at(3, ['rowErrors', 'timeZoneUnconfirmed'], ['B']));
+  deepEqual(said.slice(2), ['proplus.itinerary.result:3']);
+  // 後から同じ回に両方変わっても 1 つ
+  await drawn.rerender(at(4, all, ['B']));
+  deepEqual(said.slice(3), [['proplus.itinerary.result:4', 'proplus.itinerary.block.rowErrors:B', ...texts.slice(1)].join('\n')]);
+  // 理由が消えて戻ったら読む
+  await drawn.rerender(at(4, []));
+  await drawn.rerender(at(4, ['linkConflict']));
+  deepEqual(said.slice(4), ['proplus.itinerary.linkConflict']);
+  // 裏に居る間：件数は今と同じくその場で、理由は戻った時に 1 回
+  await drawn.act(() => focus.set(false));
+  await drawn.rerender(at(5, ['linkConflict', 'timeZoneUnconfirmed']));
+  deepEqual(said.slice(5), ['proplus.itinerary.result:5']);
+  await drawn.act(() => focus.set(true));
+  await drawn.rerender(at(5, ['linkConflict', 'timeZoneUnconfirmed']));
+  deepEqual(said.slice(6), ['proplus.itinerary.linkConflict\nproplus.itinerary.tz.check']);
   await drawn.unmount();
-  said.length = 0;
-  const empty = await render(at(0, []));
-  deepEqual(said, ['proplus.itinerary.error.rejected']);
-  await empty.unmount();
+  for (const blocks of [[], all]) {
+    said.length = 0;
+    const empty = await render(at(0, blocks));
+    deepEqual(said, ['proplus.itinerary.error.rejected']);
+    await empty.unmount();
+  }
 });
 
 /** 本物の `assist-parts.tsx`（画面の部品は何も描かない代役） */

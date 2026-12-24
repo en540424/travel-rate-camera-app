@@ -168,7 +168,7 @@ test('accessibilityLiveRegion（iOS では何もしない）を足したファ�
   const files = sources.filter(({ text }) => text.includes('accessibilityLiveRegion='));
   assert.ok(files.length >= 6);
   for (const { file, text } of files) {
-    assert.ok(count(text, /<Announce message=/g) >= count(text, /accessibilityLiveRegion=/g), file);
+    assert.ok(count(text, /<(?:Announce message|ProPlusResultAnnounce result)=/g) >= count(text, /accessibilityLiveRegion=/g), file);
   }
 });
 

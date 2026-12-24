@@ -374,7 +374,7 @@ const part = (file, extra) => loadExports(readSource(new URL(`../../components/p
   react: { ...pureReact, memo: (c) => c },
   'react-native': { ...names('View', 'Pressable', 'Switch'), StyleSheet: { create: (x) => x }, Keyboard: { dismiss() {} }, Alert: { alert() {} } },
   'expo-router': { router: { push() {} } },
-  '@/components/proplus/proplus-ui': { ProPlusError: ProPlusErrorStub, ...names('Chip', 'Notice'), pp: { h2: 'h2', muted: 'muted', warn: 'warn', error: 'error' }, joinSubParts: (p) => p.filter(Boolean).join('・') },
+  '@/components/proplus/proplus-ui': { ProPlusError: ProPlusErrorStub, ...names('Chip', 'Notice', 'ProPlusResultAnnounce'), pp: { h2: 'h2', muted: 'muted', warn: 'warn', error: 'error' }, joinSubParts: (p) => p.filter(Boolean).join('・') },
   '@/components/themed-text': names('ThemedText'),
   '@/components/ui/FormInput': names('FormInput'),
   '@/components/ui/GhostButton': names('GhostButton'),

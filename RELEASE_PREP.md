@@ -137,7 +137,7 @@ App Storeは、**同一`version`内で`buildNumber`（CFBundleVersion）が一�
 
 - `check:release`：公開の設定 11 個が決めの表と一致・開発と検証用でだけ開く物が固定の式のまま・`src/config/` に知らない公開フラグや `export {…}`・`.native` などの横のファイルが無い・`app.config.ts` などの別の設定ファイルが無い・`eas.json` の production が決まった形・版と bundle ID・未 commit や隠れた変更（skip-worktree・assume-unchanged・`.git/info/exclude`）が無い・push 済み・承認
 - `check-build-number`：一覧の行（production・store・完了）に加えて、**その Build の commit の中身に `check:release` と同じ中身の検査**（承認を含む）を通す。この道具が入る前の commit の Build は不合格になる
-- `check-ipa`：bundle ID・版・表示の名前・言語・背景の動作・開発の版の印・JS の束の中の検証用の接続先（在れば不合格）・内部配布でない事
+- `check-ipa`：bundle ID・版・表示の名前・言語・背景の動作・開発の版の印・JS の束の中の検証用の接続先（在れば不合格）・内部配布でない事・拡張（`.appex`・Watch・App Clip）が決めの表の `allowedExtensions`（今は空）と過不足なく同じ事（拡張を有効にする時は、bundle ID をこの一覧に足す。承認は取り直し）
 
 結果の読み方：
 

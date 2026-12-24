@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View, type PressableProps } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { useAnnounce } from '@/hooks/use-announce';
+import { useAnnounce, useAnnounceTogether } from '@/hooks/use-announce';
 import { useT, type TypedTranslator } from '@/i18n';
 import type { ProPlusAccess } from '@/lib/proplus/proplus-access-core';
 import { color, radius, spacing } from '@/theme/tokens';
@@ -58,6 +58,16 @@ type ProPlusSpeech = { quiet?: boolean; onAppear?: boolean; token?: unknown; kin
 export function ProPlusAnnounce({ lines, quiet = false, onAppear = false, token, kinds }: ProPlusSpeech & { lines: readonly string[] }) {
   const away = !useIsFocused();
   useAnnounce(lines.join('\n'), { quiet, onAppear, hold: away, token, kinds });
+  return null;
+}
+
+/**
+ * 結果の件数と失敗の文を、同じ回に出た時は 1 つの知らせで読む（何も描かない）。件数は文が変わった時。失敗の文は種類が増えた時で、
+ * 画面が前面に無い間の分は戻った時（`ProPlusAnnounce` と同じ）。失敗の文を描く側は `quiet` にする
+ */
+export function ProPlusResultAnnounce({ result, lines, kinds }: { result: string; lines: readonly string[]; kinds: readonly string[] }) {
+  const away = !useIsFocused();
+  useAnnounceTogether([{ text: result, kinds: [result] }, { text: lines.join('\n'), kinds, hold: away }]);
   return null;
 }
 

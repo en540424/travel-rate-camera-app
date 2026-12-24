@@ -71,7 +71,7 @@ function fixture() {
   const root = temp();
   put(root, 'app.json', '{ "expo": { "name": "旅レートカメラ", "version": "1.0.0", "ios": { "bundleIdentifier": "com.estep.travelratecamera" } } }');
   put(root, 'eas.json', easText());
-  put(root, 'scripts/release/release-scope.json', JSON.stringify({ version: '1.0.0', humanApproval: { status: '未', by: '', date: '', fingerprint: '' }, settings: Object.fromEntries(SETTINGS.map(([name, , shape]) => [name, valueOf(name, shape)])) }, null, 1));
+  put(root, 'scripts/release/release-scope.json', JSON.stringify({ version: '1.0.0', humanApproval: { status: '未', by: '', date: '', fingerprint: '' }, allowedExtensions: [], settings: Object.fromEntries(SETTINGS.map(([name, , shape]) => [name, valueOf(name, shape)])) }, null, 1));
   put(root, 'src/config/multilingual-ui-flag.json', '{ "SHOW_MULTILINGUAL_UI": false }');
   for (const file of new Set([...SETTINGS.map(([, f]) => f), ...Object.keys(FIXED_LINES)])) {
     const lines = SETTINGS.filter(([, f]) => f === file).map(([name, , shape]) => `export const ${name} = ${literal(valueOf(name, shape))};`);
@@ -158,6 +158,20 @@ test('直書きの読み方：型の注釈・文字の中の //・コメント�
   equal(readSetting('export let F = false;\n', 'F'), undefined);
   equal(readSetting("export const L: readonly string[] = ['A', B];\n", 'L'), undefined);
   deepEqual(readSetting("export const L: readonly string[] = [\n  'A',\n  'B',\n];\n", 'L'), ['A', 'B']);
+});
+
+test('許す拡張の一覧：欄が無い・形が違うと落ちる。承認の後で足すと、古い承認は使えない', () => {
+  for (const bad of [undefined, null, 'a', [''], [1], ['a', 'a']]) {
+    const root = fixture();
+    putScope(root, { ...scopeOf(root), allowedExtensions: bad });
+    match(compareScope(root).problems.join('\n'), /allowedExtensions/, JSON.stringify(bad));
+  }
+  const root = committed();
+  putScope(root, { ...scopeOf(root), allowedExtensions: [SHARE] });
+  const problems = checkReleaseConfig({ root, git: fakeGit({}, root) }).problems;
+  equal(problems.length, 1, problems.join('\n'));
+  match(problems[0], /承認が無い/);
+  deepEqual(compareScope(root).problems, []);
 });
 
 // ---- 版を作る前の検査 ----
@@ -528,6 +542,7 @@ function binaryPlist(value) {
 }
 
 const APP = 'Payload/app.app/';
+const SHARE = 'com.estep.travelratecamera.share';
 const BASE = fixture();
 const info = (over = {}) => ({
   CFBundleIdentifier: 'com.estep.travelratecamera',
@@ -648,6 +663,59 @@ test('壊れた plist は読まない', () => {
   throws(() => parsePlist(Buffer.from('<plist><string>a</string></plist>')), /dict/);
 });
 
+const ext = (path, id) => [`${path}Info.plist`, binaryPlist({ CFBundleIdentifier: id })];
+const allowing = (...ids) => {
+  const root = fixture();
+  putScope(root, { ...scopeOf(root), allowedExtensions: ids });
+  return root;
+};
+
+test('拡張：許す一覧が空の時は、どこに在っても不合格（名前を並べる）', () => {
+  const paths = ['PlugIns/Share.appex/', 'Watch/W.app/', 'Extensions/E.appex/', 'AppClips/C.app/', 'plugins/share.APPEX/', 'PlugIns/A.appex/PlugIns/B.appex/', 'Other/D.appex/', 'Watch/W.app/PlugIns/Widget.appex/'];
+  for (const path of paths) {
+    match(inspect(ipa({ extra: [ext(`${APP}${path}`, SHARE)] })).problems.join(), /許していない拡張/, path);
+    match(inspect(ipa({ extra: [[`${APP}${path}binary`, 'x']] })).problems.join(), /Info\.plist/, path);
+  }
+  const two = inspect(ipa({ extra: [ext(`${APP}PlugIns/One.appex/`, 'a.one'), ext(`${APP}PlugIns/Two.appex/`, 'a.two')] })).problems.join();
+  match(two, /One\.appex.*a\.one[\s\S]*Two\.appex.*a\.two/);
+  for (const loose of ['PlugIns/x.bundle/a', 'Watch/a', 'extensions/a', 'AppClips/x.appex']) match(inspect(ipa({ extra: [[`${APP}${loose}`, 'x']] })).problems.join(), /拡張の置き場/, loose);
+  deepEqual(inspect(ipa({ extra: [[`${APP}PlugIns/`, ''], [`${APP}Frameworks/x.framework/x`, 'x']] })).problems, []);
+});
+
+test('拡張：一覧の物だけを許す。一覧に在るのに無い・大文字小文字の違い・読めない Info.plist・同じ ID が 2 つは不合格', () => {
+  const root = allowing(SHARE);
+  const share = ext(`${APP}PlugIns/Share.appex/`, SHARE);
+  deepEqual(inspect(ipa({ extra: [share] }), root).problems, []);
+  match(inspect(ipa(), root).problems.join(), /ipa にありません.*travelratecamera\.share/);
+  match(inspect(ipa({ extra: [ext(`${APP}PlugIns/Share.appex/`, SHARE.toUpperCase())] }), root).problems.join(), /許していない拡張/);
+  match(inspect(ipa({ extra: [share, ext(`${APP}PlugIns/Share.appex/PlugIns/In.appex/`, 'a.in')] }), root).problems.join(), /In\.appex.*a\.in/);
+  match(inspect(ipa({ extra: [share, ext(`${APP}Extensions/Copy.appex/`, SHARE)] }), root).problems.join(), /2 つ/);
+  for (const plist of ['broken', binaryPlist({}), binaryPlist({ CFBundleIdentifier: ['x'] })]) {
+    const problems = inspect(ipa({ extra: [share, [`${APP}PlugIns/Bad.appex/Info.plist`, plist]] }), root).problems.join();
+    match(problems, /Bad\.appex/);
+  }
+  const broken = fixture();
+  putScope(broken, { ...scopeOf(broken), allowedExtensions: undefined });
+  match(inspect(ipa(), broken).problems.join(), /allowedExtensions/);
+});
+
+test('App Group の権限：拡張が無い時だけ参考に書く（不合格にしない）', () => {
+  const KEY = '<key>com.apple.security.application-groups</key>';
+  const plist = info({ CFBundleExecutable: 'app' });
+  for (const file of ['embedded.mobileprovision', 'app']) {
+    const r = inspect(ipa({ plist, extra: [[`${APP}${file}`, `junk${KEY}junk`]] }));
+    deepEqual(r.problems, []);
+    match(r.notes.join(), /application-groups/, file);
+  }
+  ok(!inspect(ipa({ plist })).notes.join().includes('application-groups'));
+  const shared = inspect(ipa({ extra: [ext(`${APP}PlugIns/Share.appex/`, SHARE), [`${APP}embedded.mobileprovision`, KEY]] }), allowing(SHARE));
+  ok(!shared.notes.join().includes('application-groups'));
+  // 読めなくても止めない
+  const bad = ipa({ plist, extra: [[`${APP}app`, 'abc']] });
+  bad[bad.indexOf('abc')] ^= 1;
+  deepEqual(inspect(bad).problems, []);
+});
+
 // ---- 命令の終了コード ----
 
 test('命令は、引数なし・読めないファイル・余分な引数で終了コード 1', () => {
@@ -672,9 +740,11 @@ test('命令は、引数なし・読めないファイル・余分な引数で�
   }
   // 命令は repo の実物を読むので、合格の見本は今の版・名前・言語の公開に合わせて作る
   const app = JSON.parse(get(ROOT, 'app.json')).expo;
-  const open = JSON.parse(get(ROOT, 'scripts/release/release-scope.json')).settings.SHOW_MULTILINGUAL_UI;
+  const real = JSON.parse(get(ROOT, 'scripts/release/release-scope.json'));
+  const open = real.settings.SHOW_MULTILINGUAL_UI;
   const plist = info({ CFBundleShortVersionString: app.version, CFBundleDisplayName: app.name, ...(open ? { CFBundleLocalizations: LANGUAGES } : {}) });
   const extra = open ? LANGUAGES.map((l) => [`${APP}${l}.lproj/InfoPlist.strings`, 'x']) : [];
+  extra.push(...real.allowedExtensions.map((id, n) => ext(`${APP}PlugIns/${n}.appex/`, id)));
   writeFileSync(join(dir, 'good.ipa'), ipa({ plist, extra }));
   equal(cli('check-ipa.mjs', join(dir, 'good.ipa')).status, 0);
 });

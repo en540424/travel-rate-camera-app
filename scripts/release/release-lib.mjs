@@ -198,6 +198,9 @@ const SHAPE = {
   list: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string') && new Set(v).size === v.length,
 };
 
+/** 公開版に入れてよい拡張（appex・Watch・App Clip）の bundle ID の一覧の形 */
+export const isExtensionList = (v) => SHAPE.list(v) && v.every((id) => id !== '');
+
 const canon = (v) => JSON.stringify(Array.isArray(v) ? [...v].sort() : v);
 
 /** TypeScript を実行せずに `export const NAME = <式>;` の式を読む。1 回でない時は undefined */
@@ -332,6 +335,7 @@ function compareSource(source) {
   const problems = [];
   const names = SETTINGS.map(([name]) => name);
   for (const key of Object.keys(table)) if (!names.includes(key)) problems.push(`release-scope.json に知らない設定 ${key} があります`);
+  if (!isExtensionList(scope.allowedExtensions)) problems.push('release-scope.json の allowedExtensions が、重複の無い bundle ID の一覧ではありません');
   const actual = {};
   for (const [name, file, shape] of SETTINGS) {
     let value;
@@ -392,7 +396,7 @@ function isDate(text) {
 export function scopeFingerprint(scope) {
   const values = SETTINGS.map(([name]) => `${name}=${canon(scope.settings[name])}`);
   const rules = JSON.stringify([BUNDLE_ID, SETTINGS, FIXED, FIXED_STATEMENTS, NOT_A_GATE, GATE_NAME.source, PRODUCTION_RULE, OTHER_APP_CONFIGS]);
-  return createHash('sha256').update([scope.version, ...values, rules].join('\n')).digest('hex').slice(0, 16);
+  return createHash('sha256').update([scope.version, ...values, `allowedExtensions=${canon(scope.allowedExtensions)}`, rules].join('\n')).digest('hex').slice(0, 16);
 }
 
 /** 公開の中身の検査（作業フォルダーにも、Build の commit にも同じ物を通す） */
