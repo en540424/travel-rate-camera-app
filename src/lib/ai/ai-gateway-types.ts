@@ -10,6 +10,7 @@
  * - AI への相談（PP-09）：POST {base}/v1/assistant/ask  ヘッダ `Idempotency-Key`・`x-ai-assistant-consent-version`
  *   本文 `AssistRequestBody` → 200 { answer, refs, proposals, discarded, quota } ／ 4xx・5xx { error: code, counted? }
  * - 残量：GET {base}/v1/quota → { quota, services, region }（`region` は要求元の国・地域による機能ごとの可否。古い中継は返さない）
+ *   任意の `consent_versions: { text?, itinerary?, assistant? }`（受ける同意の版。会話は text）。アプリは会話を始める前に text だけを見る
  * - 要求元の国・地域（2026-12-03）：テキストの要求・音声の接続は、事業者の対応地域の外なら 451 `{ error: 'region_unavailable' }`（利用枠は減らない・再送しても直らない）
  * - 会話（PX-04 案B）：WebSocket {base}/v1/conversation  **文字だけ**（端末内の認識の結果を送り、訳を受ける。ai-conversation-protocol.ts）
  * - 音声：WebSocket {base}/v1/voice?direction=&lang=（旧形式・今の Build）／?target=（新形式・GX-09 U9・中継 GX-10 G2）  上りはPCM（バイナリ）、下りは訳の音声（バイナリ）と制御JSON（`VoiceServerMessage`）
@@ -117,7 +118,8 @@ export interface AiGateway {
   /** AI への相談 1 回。自動の再送はしない */
   askAssistant(req: AssistRequestBody, idempotencyKey: string): Promise<AssistAskResult>;
   /** `region`：今つないでいる回線の場所から見た機能ごとの可否。無い（古い中継・模擬）時は「分からない」として今までどおり動かす */
-  getQuota(): Promise<{ ok: true; quota: Partial<AiQuota>; services?: AiServices; region?: AiRegion } | { ok: false; code: AiErrorCode }>;
+  /** `textConsentRefused`：中継が受ける版の一覧に、この端末の同意の版（`AI_CONSENT_VERSION`）が無い。分からない時は欄が無い */
+  getQuota(): Promise<{ ok: true; quota: Partial<AiQuota>; services?: AiServices; region?: AiRegion; textConsentRefused?: true } | { ok: false; code: AiErrorCode }>;
   openVoice(opts: VoiceOpenOptions, handlers: VoiceHandlers): Promise<VoiceConnection | { error: AiErrorCode }>;
   /** AI 音声翻訳（PX-04 案B）の会話の口。自動のつなぎ直しはしない（呼ぶ側が決める） */
   openConversation(opts: { resume: ConversationResume | null }, handlers: ConversationHandlers): Promise<ConversationConnection | { error: AiErrorCode }>;

@@ -552,6 +552,90 @@ test('会話が使えない理由は、中継の services.voice.reason を読ん
   }
 });
 
+// ── 始める前の同意の版（中継の `GET /v1/quota` の `consent_versions`） ──
+
+/** 本物の HTTP の口に、中継の答えを偽の fetch で返して読ませる。`reply` が null なら通信の失敗 */
+async function quotaVia(reply) {
+  const before = globalThis.fetch;
+  globalThis.__token = { ok: true, token: 'x' };
+  globalThis.fetch = async () => {
+    if (reply === null) throw new TypeError('network');
+    return new Response(JSON.stringify(reply), { status: 200 });
+  };
+  try {
+    return await getAiGateway().getQuota();
+  } finally {
+    globalThis.fetch = before;
+    delete globalThis.__token;
+  }
+}
+
+test('同意の版：text の一覧に自分の版（試験では 1）が無い時だけ印が付く。欄が無い・形が違う時は付けない', async () => {
+  const refused = async (field) => (await quotaVia({ quota: {}, ...field })).textConsentRefused;
+  assert.equal(await refused({ consent_versions: { text: [2] } }), true);
+  assert.equal(await refused({ consent_versions: { text: [2, 3], itinerary: [1], assistant: [1] } }), true, '見るのは text');
+  for (const field of [
+    {}, { consent_versions: { text: [1] } }, { consent_versions: { text: [2, 1], itinerary: [7] } },
+    { consent_versions: null }, { consent_versions: 'x' }, { consent_versions: {} }, { consent_versions: { itinerary: [2] } },
+    { consent_versions: { text: null } }, { consent_versions: { text: '2' } }, { consent_versions: { text: 2 } }, { consent_versions: { text: [] } },
+    { consent_versions: { text: ['2'] } }, { consent_versions: { text: [2, null] } }, { consent_versions: { text: [0] } }, { consent_versions: { text: [1.5] } },
+  ]) assert.equal(await refused(field), undefined, JSON.stringify(field));
+});
+
+test('実行器：版が無ければ、権限も接続も求めずに「アプリを更新してください」。端末の未同意が先・照会の失敗では変えない', async () => {
+  const run = async ({ consent = true, reply }) => {
+    let opened = 0;
+    let asks = 0;
+    const gateway = {
+      kind: 'http',
+      getQuota: () => { asks += 1; return quotaVia(reply); },
+      openConversation: async () => { opened += 1; return { error: 'unknown' }; },
+    };
+    const w = world({ gateway });
+    w.consent = consent;
+    w.runner.start('ja', 'en');
+    for (let i = 0; i < 10 && w.state().link !== 'ended'; i += 1) await settle();
+    const e = w.state().end;
+    return { end: [e.reason, e.code, e.issue], opened, asks, permission: w.calls.includes('permission') };
+  };
+  const body = (text, left = 1_000) => ({ quota: { voice_remaining_ms: left }, services: { voice: { available: true } }, consent_versions: { text } });
+  const stale = { end: ['error', 'consent_required', 'update_required'], opened: 0, asks: 1, permission: false };
+  assert.deepEqual(await run({ reply: body([2]) }), stale);
+  assert.deepEqual(await run({ reply: body([2], 0) }), stale, '残りが 0 でも版が先');
+  assert.deepEqual(await run({ consent: false, reply: body([2]) }), { end: ['error', 'consent_required', null], opened: 0, asks: 0, permission: false });
+  assert.deepEqual(await run({ reply: null }), { end: ['error', 'offline', null], opened: 0, asks: 1, permission: false });
+  const ok = await run({ reply: body([1]) });
+  assert.deepEqual([ok.opened, ok.permission, ok.end[2]], [1, true, null]);
+});
+
+test('中継の実物：残量の答えの consent_versions をアプリの口が読む', { skip: hasRelay ? false : '中継の repo が無い' }, async () => {
+  const H = await import(relayUrl('test/helpers/gateway.mjs'));
+  const before = globalThis.fetch;
+  try {
+    for (const [opts, field, refused] of [
+      [{ textConsentVersions: [1] }, { text: [1] }, undefined],
+      [{ textConsentVersions: [2] }, { text: [2] }, true],
+      [{ textConsentVersions: [] }, undefined, undefined],
+    ]) {
+      const g = await H.setupGateway({ users: { 'user-test': {} }, ...opts });
+      globalThis.__token = { ok: true, token: new Headers(H.authHeaders('user-test')).get('authorization').replace(/^Bearer /, '') };
+      let body;
+      globalThis.fetch = async (url, init) => {
+        const res = await g.gateway.fetch(H.withCf(new Request(url.replace('https://relay.test', H.BASE), init)));
+        body = await res.clone().json();
+        return res;
+      };
+      const q = await getAiGateway().getQuota();
+      assert.equal(q.ok, true, JSON.stringify(body));
+      assert.deepEqual(body.consent_versions, field);
+      assert.equal(q.textConsentRefused, refused, JSON.stringify(field));
+    }
+  } finally {
+    globalThis.fetch = before;
+    delete globalThis.__token;
+  }
+});
+
 // ── ソースの検査（§2-4：クラウドの認識・音声の口へ行かない／中身を保存しない・ログに出さない） ──
 
 const SRC = new URL('../../', import.meta.url);
