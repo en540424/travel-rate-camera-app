@@ -902,3 +902,83 @@ test('構文：記録の編集の下書きの写真は、描画の値と同期�
   equal(source.split('setDraftPhoto(').length - 1, 4, '読み込み・破棄・採用・削除');
   equal(source.split('draftPhotoRef.current =').length - 1, 1);
 });
+
+/* ═════════════ 独立検品の残り（2026-12-24） ═════════════ */
+
+for (const [label, mount] of [['編集', mountEdit], ['追加', mountAdd]]) {
+  test(`${label}・残す：DB の接続の物が替わって描き直しても下書きが残る。閉じる時は新しい接続で確かめて消す`, async () => {
+    const s = await picked(mount);
+    s.w.db = { ...s.real };
+    await s.memo('m');
+    ok(has(copyName(5000)), '下書き');
+    deepEqual(world.deletes, []);
+    // 古い接続は読めなくする：古い接続で確かめると「残す」になり、下の確かめが落ちる
+    failRead(s);
+    await s.close();
+    ok(!has(copyName(5000)), '閉じた後の下書き');
+    untouched();
+  });
+}
+
+test('追加・残す：保存を押した後、描き直す前の「削除」は効かない（保存に失敗しても表示と下書きが一致する）', async () => {
+  const s = await picked(mountAdd);
+  const oldRemove = s.ui.remove;
+  const hold = holdWrite(s, INSERT);
+  await s.save();
+  ok(hold.state.reached);
+  await s.act(() => void oldRemove());
+  await s.act(() => hold.release('fail'));
+  s.ui.shown = undefined;
+  await s.memo('m');
+  equal(s.ui.shown, copyName(5000), '削除していない写真が出ている');
+  s.db.runAsync = s.real.runAsync;
+  await s.save();
+  deepEqual(await rows(s), [OTHER, copyName(5000)]);
+  ok(has(copyName(5000)));
+  untouched();
+});
+for (const [name, key] of [['写真を選ぶ', 'pick'], ['写真を撮る', 'take']]) {
+  test(`追加・残す：保存を押した後、描き直す前の「${name}」は写しを作らない`, async () => {
+    const s = await picked(mountAdd);
+    const old = s.ui[key];
+    const hold = holdWrite(s, INSERT);
+    await s.save();
+    ok(hold.state.reached);
+    await s.act(() => void old());
+    equal(world.copies.length, 1);
+    await s.act(() => hold.release('ok'));
+    deepEqual(await rows(s), [OTHER, copyName(5000)]);
+    ok(has(copyName(5000)));
+    untouched();
+  });
+}
+
+test('編集・残す：写真の UPDATE が例外で終わった時は（確定していても）、元の写真に触らない', async () => {
+  const s = await picked(mountEdit);
+  failWrite(s, PHOTO_WRITE, { commit: true });
+  await s.save();
+  await s.leave();
+  await s.close();
+  ok(has(ORIG), '元の写真');
+  ok(has(copyName(5000)), '記録の写真');
+  untouched();
+});
+
+test('編集・残す：保存の途中の下タブの破棄は何もしない（書き込みに失敗した後、下書きとメモが残り、もう一度保存できる）', async () => {
+  const s = await picked(mountEdit);
+  await s.memo('m');
+  const hold = holdWrite(s, PHOTO_WRITE);
+  await s.save();
+  ok(hold.state.reached);
+  await s.tabDiscard();
+  await s.act(() => hold.release('fail'));
+  s.ui.shown = undefined;
+  await s.amount('2');
+  equal(s.ui.shown, copyName(5000), '下書き');
+  equal(s.ui.memoValue, 'm');
+  s.db.runAsync = s.real.runAsync;
+  await s.save();
+  equal(await imageOf(s, s.id), copyName(5000));
+  ok(has(copyName(5000)));
+  untouched();
+});

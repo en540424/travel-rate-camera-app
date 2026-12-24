@@ -287,6 +287,7 @@ const M = [
   ["X06 旅程の権利の印が一度切れたら戻らない", ITIN, [["openRef.current = open;","if (!open) openRef.current = false;"]]],
   ["X07 入口が出せない時も「再取得するか」と言う（canFetch を見ない）", TCORE, [["ctx.canFetch === false ?","false ?"]]],
   ["X08 切り替えだけ落ちた時に「保存できませんでした」と言う", TE, [["Alert.alert(fxLine({ key: FX_KEYS.editRateNotApplied }), undefined,","Alert.alert(t('trip.alert.saveFailed.title'), fxLine(switched.notice),"]]],
+  ["X09 入口が閉じている時は、確かめた印を出所の行へ渡さない（押してもボタンが残る）", HOOK, [["const staleConfirmed = useStaleConfirmed(trip);","const staleConfirmed = useStaleConfirmed(trip) && enabled;"]]],
 ];
 
 function applyEdits(text, edits, label) {

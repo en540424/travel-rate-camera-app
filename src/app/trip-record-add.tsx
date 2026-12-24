@@ -119,12 +119,18 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
   const nextDate = date === '' ? date : stepRecordDate(date, 1, add.range);
   const period = formatTripPeriod(trip.started_at, trip.ended_at, t);
 
+  // 片付けの関数は ref に持つ：DB の接続の物が替わると関数も替わるので、閉じる時の効果の依存に入れると、画面に出している下書きが消える（H-X67）
+  const discardRef = useRef(discardUnsavedPhoto);
+  useEffect(() => {
+    discardRef.current = discardUnsavedPhoto;
+  }, [discardUnsavedPhoto]);
+
   /** 下書きの写真fileを消す。保存が例外でも記録は入っていることがあるので、どの記録も使っていない物だけ（H-X67）。消せなくても例外は出ない */
   const removeCreatedFiles = useCallback(async () => {
     const files = createdFilesRef.current;
     createdFilesRef.current = [];
-    for (const uri of files) await discardUnsavedPhoto(uri);
-  }, [discardUnsavedPhoto]);
+    for (const uri of files) await discardRef.current(uri);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -199,15 +205,16 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
     for (const old of previous) await discardUnsavedPhoto(old);
   }
 
+  // 写真の3つの入口は同期の印も見る：描き直す前は、前の描画の関数（`add.saving` が古い値）が動く
   async function pickPhoto() {
-    if (add.saving) return;
+    if (add.saving || saveRunningRef.current) return;
     const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
     if (picked.canceled || !picked.assets[0]) return;
     await adoptDraftPhoto(picked.assets[0].uri);
   }
 
   async function takePhoto() {
-    if (add.saving) return;
+    if (add.saving || saveRunningRef.current) return;
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) return;
     const picked = await ImagePicker.launchCameraAsync({ quality: 0.8 });
@@ -216,7 +223,7 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
   }
 
   async function deletePhoto() {
-    if (add.saving) return;
+    if (add.saving || saveRunningRef.current) return;
     setPhotoUri(null);
     await removeCreatedFiles();
   }

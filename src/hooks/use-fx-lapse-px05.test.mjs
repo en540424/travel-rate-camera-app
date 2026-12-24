@@ -424,3 +424,19 @@ test('rate-setup：入口が出せる状態で開き、開いている間に失�
   await manualRow(x, 152.5);
   x.s.unmount();
 });
+
+// 試験の印の読み手はシナリオの値を返す（store は押しを記録するだけ）：押した後の store の状態を `env.scn.staleConfirmed` で表す
+for (const [label, scn] of [...CLOSED, ...OPEN]) {
+  test(`A-4 ${label} × rate-setup：「古いことを承知で使う」を押して印が付くと、出所の行からそのボタンが消える`, async () => {
+    const x = await open('rate-setup', scn, { value: autoValue(daysAgo(10)) });
+    const shown = () => x.s.ui().pressables.some((p) => p.label.includes(L(x.env, 'fx.staleNotice.use')));
+    ok(shown());
+    await x.s.press(L(x.env, 'fx.staleNotice.use'));
+    equal(x.env.log.confirmStale.length, 1);
+    x.env.scn.staleConfirmed = true;
+    x.s.render();
+    await x.s.settle();
+    ok(!shown());
+    x.s.unmount();
+  });
+}

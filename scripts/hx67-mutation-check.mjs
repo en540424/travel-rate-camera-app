@@ -12,14 +12,17 @@ import { guardCli } from './lib/mutation-cli-guard.mjs';
 guardCli(import.meta.url);
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const HOOK = 'src/hooks/use-discard-unsaved-photo.ts';
 const ADD = 'src/app/trip-record-add.tsx';
 const EDIT = 'src/app/(tabs)/history/item-edit.tsx';
 
 const TESTS = ['src/components/photo-in-use-render.test.mjs'];
 
 const remove = (uri) => `await FileSystem.deleteAsync(${uri}, { idempotent: true });`;
-const LOOP = 'for (const uri of files) await discardUnsavedPhoto(uri);';
+const LOOP = 'for (const uri of files) await discardRef.current(uri);';
+const STABLE = `${LOOP}\n  }, []);`;
+const UNSTABLE = 'for (const uri of files) await discardUnsavedPhoto(uri);\n  }, [discardUnsavedPhoto]);';
+const REF_UPDATE = 'discardRef.current = discardUnsavedPhoto;\n';
+const ENTRY = 'if (add.saving || saveRunningRef.current) return;';
 const OLD = 'for (const old of previous) await discardUnsavedPhoto(old);';
 const LATE = 'await discardUnsavedPhoto(destUri);';
 const AFTER_SAVE = 'if (photoChanged && previousPhotoUri) await discardUnsavedPhoto(previousPhotoUri);';
@@ -28,7 +31,7 @@ const ADD_GUARD = 'if (saveRunningRef.current || savedRef.current || leftRef.cur
 const EDIT_GUARD = 'if (savingRef.current || closedRef.current) {';
 
 const MUTANTS = [
-  { id: 'hook：描画のたびに新しい関数を返す', file: HOOK, find: 'let discard = byDb.get(db);', replace: 'let discard: Discard | undefined;' },
+  { id: '追加：閉じる時の片付けが関数の替わりで走る', file: ADD, find: STABLE, replace: UNSTABLE },
 
   { id: '追加：台帳の片付けが使用中を確かめない', file: ADD, find: LOOP, replace: `for (const uri of files) ${remove('uri')}` },
   { id: '追加：台帳の片付けを外す', file: ADD, find: LOOP, replace: '' },
@@ -74,6 +77,13 @@ const MUTANTS = [
   { id: '編集：保存の後の古い写真を消さない', file: EDIT, find: AFTER_SAVE, replace: '' },
   { id: '編集：記録の削除の写真が使用中を確かめない', file: EDIT, find: RECORD, replace: `if (item.image_uri) ${remove('item.image_uri')}` },
   { id: '編集：記録の削除の写真を消さない', file: EDIT, find: RECORD, replace: '' },
+  { id: '編集：閉じる時の片付けが関数の替わりで走る', file: EDIT, find: STABLE, replace: UNSTABLE },
+  { id: '追加：片付けの関数の ref を替えない', file: ADD, find: REF_UPDATE, replace: '' },
+  { id: '編集：片付けの関数の ref を替えない', file: EDIT, find: REF_UPDATE, replace: '' },
+  { id: '追加：写真を選ぶ入口が同期の印を見ない', file: ADD, find: `async function pickPhoto() {\n    ${ENTRY}`, replace: 'async function pickPhoto() {\n    if (add.saving) return;' },
+  { id: '追加：写真を撮る入口が同期の印を見ない', file: ADD, find: `async function takePhoto() {\n    ${ENTRY}`, replace: 'async function takePhoto() {\n    if (add.saving) return;' },
+  { id: '追加：写真を削除する入口が同期の印を見ない', file: ADD, find: `async function deletePhoto() {\n    ${ENTRY}`, replace: 'async function deletePhoto() {\n    if (add.saving) return;' },
+  { id: '編集：保存中の破棄を通す', file: EDIT, find: 'if (savingRef.current) return;\n    setAmount(originalAmountRef.current);', replace: 'setAmount(originalAmountRef.current);' },
 ];
 
 runMutations({ root: ROOT, tests: TESTS, mutants: MUTANTS });
