@@ -823,7 +823,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplusPlans.section.features': 'Tính năng của Pro+',
   'proplusPlans.badge.preparing': 'Đang chuẩn bị',
   'proplusPlans.features.note': 'Các tính năng “Đang chuẩn bị” chưa dùng được cho đến khi bắt đầu cung cấp. Hạn mức dịch bằng AI hằng tháng sẽ hiển thị trên màn hình dịch bằng AI khi bắt đầu cung cấp.',
-  'proplusPlans.features.quotaNote': 'Hạn mức dịch bằng AI hằng tháng sẽ hiển thị trên màn hình dịch bằng AI.',
+  'proplusPlans.features.quotaNote': 'Hạn mức dịch bằng AI hằng tháng được hiển thị trên màn hình dịch bằng AI.',
   'proplusPlans.features.regionNote': 'Dịch bằng AI chỉ dùng được ở các quốc gia và khu vực mà nhà cung cấp AI hỗ trợ (ở một số điểm đến của chuyến đi thì không dùng được).',
   'proplusPlans.badge.devMock': 'Mô phỏng để phát triển',
   'proplusCallout.title': 'Khác biệt giữa Free, Pro và Pro+',

@@ -821,7 +821,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'proplusPlans.section.features': 'Pro+ 可用的功能',
   'proplusPlans.badge.preparing': '准备中',
   'proplusPlans.features.note': '标有“准备中”的功能，在开始提供之前无法使用。AI 翻译的每月使用额度，将在开始提供时显示在 AI 翻译页面。',
-  'proplusPlans.features.quotaNote': 'AI 翻译的每月使用额度，将显示在 AI 翻译页面。',
+  'proplusPlans.features.quotaNote': 'AI 翻译的每月使用额度显示在 AI 翻译页面。',
   'proplusPlans.features.regionNote': 'AI 翻译仅限在 AI 提供方支持的国家或地区使用（在部分旅行目的地无法使用）。',
   'proplusPlans.badge.devMock': '开发用模拟',
   'proplusCallout.title': '免费版、Pro、Pro+ 的区别',

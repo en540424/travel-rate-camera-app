@@ -821,7 +821,7 @@ export const id: Record<MessageKey, DictValue> = {
   'proplusPlans.section.features': 'Fitur di Pro+',
   'proplusPlans.badge.preparing': 'Segera hadir',
   'proplusPlans.features.note': 'Fitur “Segera hadir” belum dapat dipakai sampai mulai tersedia. Kuota bulanan terjemahan AI akan ditampilkan di layar terjemahan AI saat sudah tersedia.',
-  'proplusPlans.features.quotaNote': 'Kuota bulanan terjemahan AI akan ditampilkan di layar terjemahan AI.',
+  'proplusPlans.features.quotaNote': 'Kuota bulanan terjemahan AI ditampilkan di layar terjemahan AI.',
   'proplusPlans.features.regionNote': 'Terjemahan AI hanya dapat dipakai di negara dan wilayah yang didukung penyedia AI (di beberapa tujuan perjalanan tidak dapat dipakai).',
   'proplusPlans.badge.devMock': 'Simulasi dev',
   'proplusCallout.title': 'Perbedaan Free, Pro, dan Pro+',

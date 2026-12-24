@@ -824,7 +824,7 @@ export const it: Record<MessageKey, DictValue> = {
   'proplusPlans.section.features': 'Funzioni incluse in Pro+',
   'proplusPlans.badge.preparing': 'In arrivo',
   'proplusPlans.features.note': 'Le funzioni “In arrivo” non si possono usare finché non saranno disponibili. Il limite mensile della traduzione IA verrà mostrato nella schermata della traduzione IA quando sarà disponibile.',
-  'proplusPlans.features.quotaNote': 'Il limite mensile della traduzione IA verrà mostrato nella schermata della traduzione IA.',
+  'proplusPlans.features.quotaNote': 'Il limite mensile della traduzione IA è mostrato nella schermata della traduzione IA.',
   'proplusPlans.features.regionNote': 'La traduzione IA si può usare solo nei paesi e nelle regioni supportati dal fornitore dell’IA (in alcune destinazioni di viaggio non si può usare).',
   'proplusPlans.badge.devMock': 'Simulato (DEV)',
   'proplusCallout.title': 'Differenze tra Free, Pro e Pro+',

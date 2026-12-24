@@ -821,7 +821,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'proplusPlans.section.features': 'Fonctions de Pro+',
   'proplusPlans.badge.preparing': 'Bientôt',
   'proplusPlans.features.note': 'Les fonctions marquées « Bientôt » ne sont pas utilisables avant leur lancement. Le quota mensuel de traduction par IA sera affiché sur l’écran de traduction par IA dès sa mise à disposition.',
-  'proplusPlans.features.quotaNote': 'Le quota mensuel de traduction par IA sera affiché sur l’écran de traduction par IA.',
+  'proplusPlans.features.quotaNote': 'Le quota mensuel de traduction par IA est affiché sur l’écran de traduction par IA.',
   'proplusPlans.features.regionNote': 'La traduction par IA ne peut être utilisée que dans les pays et régions pris en charge par le fournisseur de l’IA (elle ne peut pas être utilisée dans certaines destinations de voyage).',
   'proplusPlans.badge.devMock': 'Simulation (dév.)',
   'proplusCallout.title': 'Gratuit, Pro ou Pro+',

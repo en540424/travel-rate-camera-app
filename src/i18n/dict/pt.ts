@@ -821,7 +821,7 @@ export const pt: Record<MessageKey, DictValue> = {
   'proplusPlans.section.features': 'Recursos do Pro+',
   'proplusPlans.badge.preparing': 'Em breve',
   'proplusPlans.features.note': 'Os recursos marcados como “Em breve” não podem ser usados até o lançamento. A cota mensal de tradução por IA será exibida na tela de tradução por IA quando ela estiver disponível.',
-  'proplusPlans.features.quotaNote': 'A cota mensal de tradução por IA será exibida na tela de tradução por IA.',
+  'proplusPlans.features.quotaNote': 'A cota mensal de tradução por IA é exibida na tela de tradução por IA.',
   'proplusPlans.features.regionNote': 'A tradução por IA só pode ser usada em países e regiões compatíveis com o provedor da IA (em alguns destinos de viagem não pode ser usada).',
   'proplusPlans.badge.devMock': 'Simulação de dev',
   'proplusCallout.title': 'Gratuito x Pro x Pro+',
