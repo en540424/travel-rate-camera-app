@@ -1002,3 +1002,10 @@ test('§2-D：英字のコードだけが頼りの整数は、前に数が無く
 test('§9：HKD のメモの値札の行は残る（門が閉じている）', () => {
   for (const line of ['HKD 120', '港幣 120']) deepEqual(E.extractMemoLines(`${line}\nDim Sum`, 'HKD'), E.extractMemoLines(`${line}\nDim Sum`), line);
 });
+
+test('2-D：単位の見出しは、画面のどの行に在っても当たる（1 行目だけを見ない）', () => {
+  for (const [lines, currency] of [[['Phở bò 45', 'Bún chả 50', '(x 1.000đ)'], 'VND'], [['Kopi 15', 'Harga dalam ribuan rupiah'], 'IDR']]) {
+    equal(U.screenHasUnitNote(lines, currency), true, currency);
+    equal(U.screenHasUnitNote(lines.slice(0, -1), currency), false, currency);
+  }
+});
