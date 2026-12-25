@@ -31,7 +31,7 @@ function clock(start = 1_000) {
   const state = { t: start };
   return { now: () => state.t, advance: (ms) => (state.t += ms), state };
 }
-const jaShould = (snapshot) => shouldReloadSupportedLanguages(snapshot, 'ja', false);
+const jaShould = (snapshot) => shouldReloadSupportedLanguages(snapshot);
 const tick = async () => {
   for (let i = 0; i < 6; i += 1) await new Promise((resolve) => setImmediate(resolve));
 };
@@ -223,7 +223,7 @@ test('表示 ja の翻訳タブ・メインカメラの今の動き：普通に�
   equal(notified, 1);
 });
 
-test('返らない読み直しの最中でも、読み直しが要らない画面（表示 ja 以外の正式の版）は、新しい読みを始めず今の状態を返す', async () => {
+test('返らない読み直しの最中でも、読み直しが要らない呼び手は、新しい読みを始めず今の状態を返す', async () => {
   const clk = clock();
   const hang = [];
   let n = 0;
@@ -238,12 +238,12 @@ test('返らない読み直しの最中でも、読み直しが要らない画�
   clk.advance(SUPPORTED_LANGUAGES_READ_STALL_MS * 2);
   // 返らない読みを待たない（待つと、変異で試験ごと止まる）：決まった形で返るかを、少し待って確かめる
   const enOpen = await Promise.race([
-    store.reloadIfNeeded((snapshot) => shouldReloadSupportedLanguages(snapshot, 'en', false)),
+    store.reloadIfNeeded(() => false),
     tick().then(() => 'まだ返らない'),
   ]);
   equal(n, 2, '読み直しが要らない画面は、返らない読みの後でも新しい読みを始めない');
   equal(enOpen, store.getSnapshot());
-  // 読み直しが要る画面（ja）は始める
+  // 読み直しが要る画面は始める
   void store.reloadIfNeeded(jaShould);
   equal(n, 3);
 });

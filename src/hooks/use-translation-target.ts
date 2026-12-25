@@ -7,7 +7,6 @@
  */
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 
-import { DEV_MULTILINGUAL_PREVIEW } from '@/config/feature-flags';
 import { useAppLanguage } from '@/i18n';
 import { createSupportedLanguagesStore } from '@/lib/supported-languages-store';
 import { getTranslationEnvironment } from '@/lib/text-translation-service';
@@ -30,8 +29,7 @@ export function useTranslationTarget(): TranslationTargetState {
  * 読み直しの間も `ready` は変わらない（表示 ja のスマートカメラ・メモの翻訳を止めない）
  */
 export function useReloadSupportedLanguages(): () => void {
-  const display = useAppLanguage();
   return useCallback(() => {
-    void supportedLanguagesStore.reloadIfNeeded((snapshot) => shouldReloadSupportedLanguages(snapshot, display, DEV_MULTILINGUAL_PREVIEW));
-  }, [display]);
+    void supportedLanguagesStore.reloadIfNeeded(shouldReloadSupportedLanguages);
+  }, []);
 }

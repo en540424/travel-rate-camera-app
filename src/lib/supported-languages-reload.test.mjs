@@ -34,7 +34,7 @@ function fakeRead(results) {
   return { read, calls, gates };
 }
 
-const jaShould = (snapshot) => shouldReloadSupportedLanguages(snapshot, 'ja', false);
+const jaShould = (snapshot) => shouldReloadSupportedLanguages(snapshot);
 
 test('読み取りの失敗 → 翻訳タブを開く → 読み直して成功 → 一覧が出る（通知も1回）', async () => {
   const fake = fakeRead([new Error('boom'), OK_ENV]);
@@ -148,27 +148,18 @@ test('まだ読んでいない時は、読み直しの呼び出しが最初の�
   equal(fake.calls.n, 1);
 });
 
-test('shouldReloadSupportedLanguages：読み込み前・一覧がある・OS 非対応は偽。失敗（環境が null）・一覧が空は真。ja 以外は開発の版だけ', () => {
+test('shouldReloadSupportedLanguages：読み込み前・一覧がある・OS 非対応は偽。失敗（環境が null）・一覧が空は真。表示言語もビルドの種類も見ない', () => {
   const loading = { ready: false, supported: null, environment: null };
   const failed = { ready: true, supported: null, environment: null };
   const empty = { ready: true, supported: null, environment: EMPTY_ENV };
   const okSnap = { ready: true, supported: ['ja', 'en'], environment: OK_ENV };
   const oldOs = { ready: true, supported: null, environment: OLD_OS_ENV };
-  for (const dev of [false, true]) {
-    equal(shouldReloadSupportedLanguages(loading, 'ja', dev), false);
-    equal(shouldReloadSupportedLanguages(okSnap, 'ja', dev), false);
-    equal(shouldReloadSupportedLanguages(oldOs, 'ja', dev), false);
-    equal(shouldReloadSupportedLanguages(failed, 'ja', dev), true);
-    equal(shouldReloadSupportedLanguages(empty, 'ja', dev), true);
-  }
-  // ja 以外：正式の版（devPreview 偽）では読み直さない（訳先が途中で変わる経路を作らない）。開発の版だけ読み直す
-  for (const display of ['en', 'ko', 'zh-Hans', 'zh-Hant', 'fr']) {
-    equal(shouldReloadSupportedLanguages(failed, display, false), false, display);
-    equal(shouldReloadSupportedLanguages(empty, display, false), false, display);
-    equal(shouldReloadSupportedLanguages(failed, display, true), true, display);
-    equal(shouldReloadSupportedLanguages(empty, display, true), true, display);
-    equal(shouldReloadSupportedLanguages(okSnap, display, true), false, display);
-  }
+  equal(shouldReloadSupportedLanguages.length, 1);
+  equal(shouldReloadSupportedLanguages(loading), false);
+  equal(shouldReloadSupportedLanguages(okSnap), false);
+  equal(shouldReloadSupportedLanguages(oldOs), false);
+  equal(shouldReloadSupportedLanguages(failed), true);
+  equal(shouldReloadSupportedLanguages(empty), true);
 });
 
 test('tabEnvironmentView：読み込み前・読み取りの失敗は（null, null）＝まだ分からない。空の一覧は空のまま・OS 非対応は偽のまま', () => {
