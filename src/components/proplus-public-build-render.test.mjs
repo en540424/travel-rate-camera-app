@@ -107,6 +107,7 @@ function world(build, gateway, old = false, lang = 'ja', extraFlags = {}, rights
     '@/i18n': i18n,
     '@/lib/proplus/attachments-screen-core': { countLiveAttachments: zero },
     '@/lib/proplus/lists-screen-core': { countLiveListItems: zero },
+    '@/lib/proplus/home-counts-core': { homeTripData: (d) => ({ ...d, places: d.places ?? [], events: d.events ?? [] }) },
     '@/lib/proplus/no-trip-guide-core': { showHomeNoTripGuide: () => false },
     '@/lib/proplus/notes-screen-core': { countLiveNotes: zero },
     '@/lib/proplus/reminders-screen-core': { countLiveReminders: zero },
@@ -406,6 +407,12 @@ test(`開発用と検証用の Build：直す前（${BEFORE}）と同じ。違�
       }
       // T48：開発用・検証用の Build は旅程の読み取りと相談も出すので、プラン画面の地域の注記だけは AI の機能全体の言い方に変わる
       for (const screen of Object.values(expected)) screen.text = screen.text.replace(t('proplusPlans.features.regionNote'), t('proplusPlans.features.regionNoteAll'));
+      // H-X87：使用中の旅行が無い時、ホームの件数の行は地図の場所のほかは件数を出さない。替わる並びだけを完全一致で当ててから比べる
+      const rows = ['proplus.feature.schedule.title', 'proplus.notes.title', 'proplus.lists.packing.title', 'proplus.lists.shopping.title', 'proplus.reminders.title', 'proplus.attachments.title'];
+      const counts = ['proplus.home.eventCount', 'proplus.notes.home.count', 'proplus.lists.home.count', 'proplus.lists.home.count', 'proplus.reminders.home.count', 'proplus.attachments.home.count'];
+      const counted = `|${rows.map((label, i) => `${t(label)}|${t(counts[i], { count: 0 })}`).join('|')}|`;
+      equal(expected.home.text.split(counted).length, 2, '直す前の版の件数の並び');
+      expected.home.text = expected.home.text.replace(counted, `|${rows.map((label) => t(label)).join('|')}|`);
       deepEqual(await screens(newWorld), expected, `${build}/${gateway}`);
       deepEqual(await settings(newWorld), await settings(oldWorld, true), `${build}/${gateway} 設定`);
     }

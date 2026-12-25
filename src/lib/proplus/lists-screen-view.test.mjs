@@ -809,8 +809,8 @@ test('静的：入口（_layout・index）と型：3画面の Stack.Screen・ま
   const layout = stripComments(read('src/app/proplus/_layout.tsx'));
   for (const name of ['lists', 'lists-edit', 'lists-copy']) assert.match(layout, new RegExp(`name="${name}"`));
   const index = stripComments(read('src/app/proplus/index.tsx'));
-  assert.match(index, /countLiveListItems\(data, 'packing'\)/);
-  assert.match(index, /countLiveListItems\(data, 'shopping'\)/);
+  assert.match(index, /countLiveListItems\(shown, 'packing'\)/);
+  assert.match(index, /countLiveListItems\(shown, 'shopping'\)/);
   assert.match(index, /router\.push\(\{ pathname: '\/proplus\/lists', params: \{ kind: 'packing' \} \}\)/);
   assert.match(index, /router\.push\(\{ pathname: '\/proplus\/lists', params: \{ kind: 'shopping' \} \}\)/);
   // 既存の画面（場所・予定・地図・予定表）は Chip に新しい props を渡していない

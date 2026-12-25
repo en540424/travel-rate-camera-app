@@ -1010,7 +1010,7 @@ test('案内の置き場：ホームに 1 つ。予定は書ける時だけで�
     '@/hooks/use-proplus': { useProPlusAccess: () => 'full', useProPlusData: () => ({ data: { places: [], events: [] }, loadStatus: { status: 'ok' } }), useProPlusFeatures: () => ({ features: [] }), useProPlusSimulated: () => false, useRightsSettled: () => true, useRightsState: () => 'settled' },
     '@/hooks/use-purchases': { usePlanTier: () => 'proplus' }, '@/i18n': { useT: () => t },
     '@/lib/proplus/attachments-screen-core': { countLiveAttachments: fn }, '@/lib/proplus/lists-screen-core': { countLiveListItems: fn },
-    '@/lib/proplus/no-trip-guide-core': { showHomeNoTripGuide: () => false }, '@/lib/proplus/notes-screen-core': { countLiveNotes: fn },
+    '@/lib/proplus/no-trip-guide-core': { showHomeNoTripGuide: () => false }, '@/lib/proplus/notes-screen-core': { countLiveNotes: fn }, '@/lib/proplus/home-counts-core': { homeTripData: (d) => d },
     '@/lib/proplus/reminders-screen-core': { countLiveReminders: fn }, '@/lib/proplus/proplus-purchase-core': { tierLabel: () => '' },
     '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: null }) },
   }).default;

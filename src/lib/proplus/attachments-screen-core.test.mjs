@@ -578,5 +578,5 @@ test('Pro+ のホーム・layout：添付の入口と3つの画面（一覧・�
     assert.ok(layout.includes(`name="${name}"`) && layout.includes(`'${key}'`), name);
   }
   const home = fs.readFileSync('src/app/proplus/index.tsx', 'utf8');
-  assert.ok(home.includes("'proplus.attachments.home.count'") && home.includes('countLiveAttachments(data)') && home.includes("'/proplus/attachments'"));
+  assert.ok(home.includes("'proplus.attachments.home.count'") && home.includes('countLiveAttachments(shown)') && home.includes("'/proplus/attachments'"));
 });

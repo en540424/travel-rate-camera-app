@@ -1112,9 +1112,9 @@ test('静的：入口（_layout・index）と型：2画面の Stack.Screen・ま
   assert.match(layout, /title: t\('proplus\.reminders\.title'\)/);
   assert.match(layout, /title: t\('proplus\.reminders\.edit\.title'\)/);
   const index = code('src/app/proplus/index.tsx');
-  assert.match(index, /countLiveReminders\(data\)/);
+  assert.match(index, /countLiveReminders\(shown\)/);
   assert.match(index, /router\.push\('\/proplus\/reminders'\)/);
-  assert.match(index, /t\('proplus\.reminders\.home\.count', \{ count: countLiveReminders\(data\) \}\)/);
+  assert.match(index, /t\('proplus\.reminders\.home\.count', \{ count: countLiveReminders\(shown\) \}\)/);
   // 期待の変更の理由（PP-02 の日ごとの流れ）：予定の画面（schedule.tsx）は、選んだ日のリマインダーを出して押すと一覧へ移る（読むだけ）。登録・編集は足していない
   for (const f of ['places.tsx', 'place-edit.tsx', 'events.tsx', 'event-edit.tsx']) {
     const p = `src/app/proplus/${f}`;
