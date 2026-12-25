@@ -116,6 +116,7 @@ export const SCREENS = [...inGroup('proplus', PROPLUS), ...inGroup('core', CORE)
 
 /** Web では開かない画面（合格に数えない。結果には別に出す）。`root` の無い行は `proplus/` の下 */
 export const UNSUPPORTED = [
+  { file: 'ai-consents', root: true, reason: '同意の記録は端末のファイル。Web では読めないので、取り消しの確かめにならない（実機で見る）' },
   { file: 'item-detail', reason: '履歴タブの画面の再 export。端末の DB を直に読むので Web では開けない' },
   { file: 'item-edit', reason: '履歴タブの画面の再 export。端末の DB を直に読むので Web では開けない' },
   { file: '(tabs)/history/item-detail', root: true, reason: '端末の DB（useSQLiteContext）を直に読むので Web では開けない' },

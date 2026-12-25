@@ -255,6 +255,8 @@ function AiTranslateScreen() {
       // この押しの最初の失敗の種類
       let firstCode: AiErrorCode | null = null;
       for (;;) {
+        // 送る直前に同意の記録を読み直す（設定の「AIの同意」で取り消した後は送らない。送り直しの待ちの間の取り消しも。H-X87）
+        if (!(await hasAiConsent())) { setConsent(false); break; }
         // 送る直前に今の権利を引き直す（送り直しの待ちの間に失効したら送らない。PX-05 A-6）
         if (!usableRef.current) { setError('not_entitled'); break; }
         // 版が合わないと分かっていれば文を送らない（会話と同じ文）。取り直して、中継が直れば次の押しで送る
@@ -283,6 +285,8 @@ function AiTranslateScreen() {
           if (uncounted) setError('region_uncounted');
           // 端末はいつも今のアプリの同意の版を送る。断られるのは版が古い時か、中継の登録表が新しい版をまだ知らない時（中継を先に出す：ai-consent.ts の冒頭）。同意し直しでは通らない
           if (r.code === 'consent_required') setError('update_required');
+          // 端末が送る直前に止めた（同意が取り消された）時は、同意の画面へ戻す
+          if (r.code === 'consent_required' && r.sent === false) { setConsent(false); setError(null); }
           // 中継の断り（送る前の端末の失敗 `sent: false` は除く。端末の未同意は、上の送る前の検査で別の印）
           if (r.code === 'consent_required' && r.sent !== false) consentRefusedRef.current = 'by_send';
           // 送り直しが端末の交換の間隔に当たった「少し待って」（送っていない）は、最初の失敗のまま出す。中継の 429 はそのまま

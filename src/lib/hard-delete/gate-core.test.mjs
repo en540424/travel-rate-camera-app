@@ -676,7 +676,7 @@ describe('静的な守り', () => {
 
   test('_layout：Stack の画面の一覧と順は今までと同じ', () => {
     deepEqual([...layout.matchAll(/<Stack\.Screen\s+name="([^"]+)"/g)].map((m) => m[1]), [
-      '(tabs)', 'rate-setup', 'data-management', 'trip-csv-export', 'help', 'app-info', 'pro', 'purchase-confirm', 'trip-create', 'pro-features', 'trip-list', 'trip-edit',
+      '(tabs)', 'rate-setup', 'data-management', 'ai-consents', 'trip-csv-export', 'help', 'app-info', 'pro', 'purchase-confirm', 'trip-create', 'pro-features', 'trip-list', 'trip-edit',
       'trip-records', 'trip-record-edit', 'trip-record-add', 'currency-select', 'translation-language-select', 'fx-settings', 'fx-consent',
       'trip-created', 'purchase-complete', 'purchase-restore',
     ]);

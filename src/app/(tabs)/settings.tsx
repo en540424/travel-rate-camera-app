@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ThemedText } from '@/components/themed-text';
 import { SettingRow, SettingSection } from '@/components/ui';
 import { ActiveTripSwitchSheet } from '@/components/domain/ActiveTripSwitchSheet';
+import { AiConsentsRow, useAiConsentsRowVisible } from '@/components/domain/AiConsentsRow';
 import { CurrencyFlagImage } from '@/components/domain/CurrencyFlagImage';
 import { CurrentPlanCard } from '@/components/domain/CurrentPlanCard';
 import { DevPlanSection } from '@/components/domain/DevPlanSection';
@@ -63,6 +64,7 @@ export default function SettingsScreen() {
   const { selectedCurrency } = useSettingsStore();
   const { activeTrip, loadTrips, switchTrip, endCurrentAndSwitchTrip, isReadOnlyTrip, hasAnyTripData } = useTrips();
   const t = useT();
+  const showAiConsents = useAiConsentsRowVisible();
   const rateLabels = useRateLabels();
   const { totalCount, budgetTotals } = useHistory();
   // 使うレート（自動の旅行は自動の値。手動・国内の旅行は今の `manual_rate` と同じ値。設計書 §4-2-3）。自動の値は丸めて出す（`source: 'auto'`）
@@ -321,6 +323,8 @@ export default function SettingsScreen() {
               value={t('settings.row.savedCount', { count: totalCount })}
               onPress={() => router.push('/data-management')}
             />
+            {/* AI の同意の取り消し（H-X87）。同意が残っている人か AI の機能が開いている人にだけ出る */}
+            {showAiConsents && <AiConsentsRow />}
           </SettingSection>
 
           {/* Pro+（買い物マップ・旅行の予定・AI翻訳）。公開フラグが無効の間は出さない（本番の初期値）。 */}

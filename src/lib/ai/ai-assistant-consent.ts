@@ -6,6 +6,8 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
 const FILE = `${FileSystem.documentDirectory ?? ''}proplus/ai-assistant-consent-v1.json`;
+/** 状態を読む側（`ai-consents.ts`）へ */
+export const AI_ASSISTANT_CONSENT_FILE = FILE;
 
 export const AI_ASSISTANT_CONSENT_VERSION = 1;
 

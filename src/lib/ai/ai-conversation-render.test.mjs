@@ -810,3 +810,16 @@ test('版の印：新しい照会が成功した後に、古い照会の断り�
   await s.press(TRANSLATE);
   assert.equal(sent, 3);
 });
+
+test('H-X87：画面を開いた後で同意を取り消したら、次の翻訳は送らず、同意の画面に戻る', async () => {
+  let sent = 0;
+  const s = await mount();
+  h.gateway.translateText = async () => { sent += 1; return { ok: true, translation: 'x', quota: {} }; };
+  await act(() => s.type('こんにちは'));
+  await s.press(t('aiTranslate.text.translate'));
+  await eventually(() => assert.equal(sent, 1));
+  h.consent = false;
+  await s.press(t('aiTranslate.text.translate'));
+  await eventually(() => assert.ok(s.has(t('aiTranslate.consent.title'))));
+  assert.equal(sent, 1);
+});

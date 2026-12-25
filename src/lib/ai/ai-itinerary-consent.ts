@@ -6,6 +6,8 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
 const FILE = `${FileSystem.documentDirectory ?? ''}proplus/ai-itinerary-consent-v1.json`;
+/** 状態を読む側（`ai-consents.ts`）へ */
+export const AI_ITINERARY_CONSENT_FILE = FILE;
 
 export const AI_ITINERARY_CONSENT_VERSION = 1;
 
@@ -31,7 +33,7 @@ export async function saveAiItineraryConsent(): Promise<boolean> {
   }
 }
 
-/** 同意の記録を消す（全データの削除 PX-08 で使う。まだどこからも呼ばない）。無ければ何もせず true。消せなければ false */
+/** 同意の記録を消す（設定の「AIの同意」の取り消し。全データの削除 PX-08 でも使う）。無ければ何もせず true。消せなければ false */
 export async function deleteAiItineraryConsent(): Promise<boolean> {
   try {
     await FileSystem.deleteAsync(FILE, { idempotent: true });
