@@ -348,6 +348,9 @@ function AiTranslateScreen() {
 
   const err = error === 'region_uncounted' ? { message: t('aiTranslate.text.regionUnavailable'), recovery: 'use_device_translation' as const }
     : error === 'update_required' ? { message: t('apple.newerVersion'), recovery: 'use_device_translation' as const }
+    // 送ろうとして「未設定」になった（公開の後に中継の鍵を外して止めた時・この端末で StoreKit が使えない時）：「提供開始の準備中」は事実と違い得るので
+    // 「現在使えません」と言う。準備中の案内は、中継の送り先が無い Build の行（gateway.kind）だけ
+    : error === 'unconfigured' ? { message: t('aiTranslate.text.serviceUnavailable'), recovery: 'use_device_translation' as const }
     : error ? describeAiError(error, t) : null;
   const shownQuota = voiceUnknown || !hasVoice ? { ...quota, voiceRemainingMs: null } : quota;
   const quotaLine = conversationQuotaLine(shownQuota, link, t);
@@ -427,7 +430,8 @@ function AiTranslateScreen() {
         inputStyle={{ minHeight: 96, maxHeight: 200, textAlignVertical: 'top' }}
       />
       {textGate.notice === 'region' && <Notice>{t('aiTranslate.text.regionUnavailable')}</Notice>}
-      {textGate.notice === 'service' && <Notice>{t('aiTranslate.text.serviceUnavailable')}</Notice>}
+      {/* 同じ文は 1 つだけ：送って「未設定」になった後は、通常の翻訳を開くボタンのある下の枠に出す */}
+      {error !== 'unconfigured' && textGate.notice === 'service' && <Notice>{t('aiTranslate.text.serviceUnavailable')}</Notice>}
       <PrimaryButton title={t('aiTranslate.text.translate')} onPress={() => { Keyboard.dismiss(); void translate(); }} loading={busy} disabled={!usable || !textOffered || busy || n === 0 || aiBlocked} />
       {busy && <ThemedText style={pp.muted} accessibilityLiveRegion="polite">{t('aiTranslate.text.translating')}</ThemedText>}
       {busy && <Announce message={t('aiTranslate.text.translating')} quiet={conversationView.voiceBusy} />}
