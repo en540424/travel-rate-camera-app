@@ -200,6 +200,8 @@ function createHttpGateway(base: string): AiGateway {
       if (r.status === 200 && typeof r.body.translation === 'string') {
         return { ok: true, translation: r.body.translation, quota: quotaFromJson(r.body.quota as Record<string, unknown>) };
       }
+      // 成功の応答なのに訳文を読めない（受信の途中の切断など）：中継は回数に数えた後
+      if (r.status === 200) return { ok: false, code: 'unknown', resultLost: true, quota: quotaFromJson(r.body.quota as Record<string, unknown>) };
       return { ok: false, code: toTranslationErrorCode(r.body.error), quota: quotaFromJson(r.body.quota as Record<string, unknown>) };
     },
     async extractItinerary(req, key): Promise<ItineraryExtractResult> {

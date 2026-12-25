@@ -95,7 +95,7 @@ function AiTranslateScreen() {
   const [result, setResult] = useState<{ text: string; source: string; direction: AiDirection; partner: string; pair?: AiPair } | null>(null);
   // 'region_uncounted'＝届いたか分からない送信の後に地域で断られた（前の送信が数えられたかもしれないので、回数に触れない文を出す）
   // 'update_required'＝中継が同意の版を断った（端末では同意済み）。端末の未同意の 'consent_required' と分ける
-  const [error, setError] = useState<AiErrorCode | 'region_uncounted' | 'update_required' | null>(null);
+  const [error, setError] = useState<AiErrorCode | 'region_uncounted' | 'update_required' | 'result_lost' | null>(null);
   const [busy, setBusy] = useState(false);
   // 送信中の印（押した瞬間に判定する。state の busy は再描画を待つので、すばやい2回押しで2回送らないように ref で止める）
   const inFlightRef = useRef(false);
@@ -291,6 +291,9 @@ function AiTranslateScreen() {
           if (r.code === 'consent_required' && r.sent !== false) consentRefusedRef.current = 'by_send';
           // 送り直しが端末の交換の間隔に当たった「少し待って」（送っていない）は、最初の失敗のまま出す。中継の 429 はそのまま
           if (r.sent === false && r.code === 'rate_limited') setError(firstCode);
+          // 中継へ届いた後に答えを受け取れなかった（H-X87）：届いたか分からない送信の後の「分からない」答え（同じキーの再送に中継は結果を返さない）か、訳文の無い成功の応答。
+          // 次の押しは新しいキー＝あらためて回数を使う。送っていないと分かる失敗では出さない
+          if (r.code === 'unknown' && !unsent && (sent.lost === true || r.resultLost === true)) setError('result_lost');
           // 停止・予算・未設定の後は、テキストを提供できるかを取り直す（停止の切り替えの後もボタンが前のまま残らない。N-5）
           if (shouldRecheckService(r.code)) refreshQuota();
           break;
@@ -352,6 +355,7 @@ function AiTranslateScreen() {
 
   const err = error === 'region_uncounted' ? { message: t('aiTranslate.text.regionUnavailable'), recovery: 'use_device_translation' as const }
     : error === 'update_required' ? { message: t('apple.newerVersion'), recovery: 'use_device_translation' as const }
+    : error === 'result_lost' ? { message: t('proplus.assist.error.resultLost'), recovery: 'retry' as const }
     // 送ろうとして「未設定」になった（公開の後に中継の鍵を外して止めた時・この端末で StoreKit が使えない時）：「提供開始の準備中」は事実と違い得るので
     // 「現在使えません」と言う。準備中の案内は、中継の送り先が無い Build の行（gateway.kind）だけ
     : error === 'unconfigured' ? { message: t('aiTranslate.text.serviceUnavailable'), recovery: 'use_device_translation' as const }

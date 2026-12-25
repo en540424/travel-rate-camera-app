@@ -69,7 +69,9 @@ function world(ctx, mode) {
 // 画面の translate() をそのまま実行する（送り直しの方針は本物。待ちは 0）
 const SCREEN = ts.createSourceFile('s.tsx', readFileSync(new URL('../../app/proplus/ai-translate.tsx', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 let TRANSLATE = null;
-const find = (node) => { if (ts.isFunctionDeclaration(node) && node.name?.text === 'translate') TRANSLATE = node.getText(); ts.forEachChild(node, find); };
+// 画面が知らせの文を決める式（`const err = …`）
+let ERR = null;
+const find = (node) => { if (ts.isFunctionDeclaration(node) && node.name?.text === 'translate') TRANSLATE = node.getText(); if (ts.isVariableDeclaration(node) && node.name.getText() === 'err') ERR = node.initializer.getText(); ts.forEachChild(node, find); };
 find(SCREEN);
 async function pressTranslate(patch = {}) {
   let error = null;
@@ -84,7 +86,9 @@ async function pressTranslate(patch = {}) {
   };
   const js = ts.transpileModule(`const run = ${TRANSLATE};`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   await new Function(...Object.keys(scope), `${js}\nreturn run;`)(...Object.values(scope))();
-  return error === null ? result : C.describeAiError(error, t).message;
+  if (error === null) return result;
+  const show = ts.transpileModule(`const err = ${ERR};`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  return new Function('error', 't', 'describeAiError', `${show}\nreturn err.message;`)(error, t, C.describeAiError);
 }
 
 async function conversationText() {
@@ -302,5 +306,48 @@ test('文章の翻訳：版の印を立てるのは中継の断りだけ（送�
     const consentRefusedRef = { current: false };
     await pressTranslate({ consentRefusedRef, gateway: answering({ ok: false, code: 'consent_required', ...sent }) });
     assert.equal(consentRefusedRef.current, expected);
+  }
+});
+
+// H-X87：中継へ届いた後に答えを受け取れなかった時の文（相談と同じ文）
+const LOST = () => t('proplus.assist.error.resultLost');
+
+test('文章の翻訳：届いたか分からない送信の後に中継が結果を返さない（同じキーの再送）と、受け取れなかったと出し、次は新しいキー', async () => {
+  const keys = [];
+  const answers = [{ ok: false, code: 'offline' }, { ok: false, code: 'unknown' }];
+  const gateway = { translateText: async (_req, key) => { keys.push(key); return answers.shift(); } };
+  const keyRef = { current: null };
+  let n = 0;
+  assert.equal(await pressTranslate({ gateway, keyRef, newLocalId: () => `k${n += 1}` }), LOST());
+  assert.deepEqual(keys, ['k1', 'k1']);
+  assert.equal(keyRef.current.key, 'k2');
+});
+
+test('文章の翻訳：押し直しの「分からない」答えでも、前の押しで届いたか分からなければ受け取れなかったと出す', async () => {
+  const keyRef = { current: null };
+  await pressTranslate({ keyRef, gateway: answering({ ok: false, code: 'busy' }) });
+  assert.equal(await pressTranslate({ keyRef, gateway: answering({ ok: false, code: 'unknown' }) }), LOST());
+});
+
+test('文章の翻訳：届いたと分からない失敗の無い「分からない」・送っていない失敗・圏外のままでは出さない', async () => {
+  const unknown = t('aiTranslation.error.unknown');
+  assert.equal(await pressTranslate({ gateway: answering({ ok: false, code: 'unknown' }) }), unknown);
+  assert.equal(await pressTranslate({ gateway: answering({ ok: false, code: 'offline' }, { ok: false, code: 'unknown', sent: false }) }), unknown);
+  assert.equal(await pressTranslate({ gateway: answering({ ok: false, code: 'offline', sent: false }, { ok: false, code: 'unknown' }) }), unknown);
+  const offline = { ok: false, code: 'offline' };
+  assert.equal(await pressTranslate({ gateway: answering(offline, offline, offline) }), t('aiTranslation.error.offline'));
+});
+
+test('文章の翻訳：成功の応答なのに訳文が無い時は、本物の口から「受け取れなかった」が画面に出る', async (ctx) => {
+  world(ctx, 'ok');
+  const relay = globalThis.fetch;
+  for (const body of [null, {}, { quota: { text_remaining: 1, text_limit: 2 } }]) {
+    globalThis.fetch = (url, init) => (String(url).endsWith('/v1/text/translate')
+      ? Promise.resolve({ status: 200, json: async () => { if (body === null) throw new Error('cut'); return body; } })
+      : relay(url, init));
+    const seen = [];
+    assert.equal(await pressTranslate({ setQuota: (f) => seen.push(f({})), mergeQuota: (_q, got) => got }), LOST());
+    // 数えた後の残りが付いていれば、画面の残りを更新する
+    if (body?.quota) assert.deepEqual(seen.map((q) => [q.textRemaining, q.textLimit]), [[1, 2]]);
   }
 });

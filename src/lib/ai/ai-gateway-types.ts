@@ -25,7 +25,8 @@ import type { AiErrorCode, AiQuota, AiRegion, TextTranslateRequest, VoiceServerM
 export type TextTranslateResult =
   | { ok: true; translation: string; quota: Partial<AiQuota> }
   /** `sent: false`：中継が受け付けていない（送る前の失敗か、本人の確認で断られた）＝回数に数えていないと分かる */
-  | { ok: false; code: AiErrorCode; quota?: Partial<AiQuota>; sent?: false };
+  /** `resultLost`：成功の応答だが訳文を読めない（中継は回数に数えた後） */
+  | { ok: false; code: AiErrorCode; quota?: Partial<AiQuota>; sent?: false; resultLost?: true };
 
 /** 送る物はこの 3 つだけ（旅行の名前・予算・記録・場所の一覧は送らない。設計書 pp09 §5-2） */
 export type ItineraryExtractRequest = {
