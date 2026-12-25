@@ -120,7 +120,7 @@ export function deleteReminder(s: ProPlusStateV2, id: string, clock: Clock): V2R
 }
 
 /** 対象（予定・持ち物/買い物の項目）が生きているか。対象なし（`none`）は常に真 */
-function targetAlive(s: Pick<ProPlusStateV2, 'events' | 'listItems'>, t: ReminderTarget): boolean {
+export function targetAlive(s: Pick<ProPlusStateV2, 'events' | 'listItems'>, t: ReminderTarget): boolean {
   if (t.type === 'event') return s.events.some((e) => e.id === t.eventId && isLive(e));
   if (t.type === 'listItem') return (s.listItems ?? []).some((i) => i.id === t.listItemId && isLive(i));
   return true;

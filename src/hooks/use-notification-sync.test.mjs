@@ -12,6 +12,9 @@ import { h, host, load, render, require } from '../../tools/test-helpers/mini-re
 register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
 const Signal = await import('../lib/proplus/notification-signal.ts');
 const Plan = await import('../lib/proplus/proplus-notifications-core.ts');
+const Fx = await import('../lib/proplus/proplus-v2-fixtures.mjs');
+const Assist = await import('../lib/proplus/assist-apply-core.ts');
+const Import = await import('../lib/proplus/import-core.ts');
 const DeepLink = await import('../lib/deep-link-core.ts');
 const { create } = require('zustand');
 
@@ -105,6 +108,7 @@ async function world(t, { bridge: present = true, access = 'full', storeAccess =
     '@/lib/proplus/notification-bridge': { notificationBridge: () => (present ? bridge : null) },
     '@/lib/proplus/notification-signal': Signal,
     '@/lib/proplus/proplus-notifications-core': Plan,
+    '@/lib/proplus/proplus-reminders-core': Fx.Reminders,
     '@/lib/proplus/proplus-storage': { proPlusPlatform: { kv: {} } },
     '@/stores/proplus-store': { useProPlusStore: proplus },
     '@/stores/purchases-store': { usePurchasesStore: purchases },
@@ -491,4 +495,97 @@ test('旅行の終了・再開は、書いた直後に合図を出す（動か�
   await view.act(() => trips.removeTrip(1));
   assert.deepEqual(await trips.restoreTrip(1), { blocked: false });
   assert.deepEqual(log, ['archive', 'signal', 'restore', 'signal']);
+});
+
+test('出ている通知を消してよいのは、消した物だけ。終了した旅行・完了の物は残す。読めていない時は消さない', async (t) => {
+  const w = await world(t);
+  const row = (id, tripId, over = {}) => ({ id, tripId, deletedAt: null, target: { type: 'none' }, ...over });
+  const data = { reminders: [row('live', 1), row('ended', 2), row('done', 1, { doneAt: 'x' }), row('off', 1, { enabled: false }), row('deleted', 1, { deletedAt: 'x' }), row('orphan', 9)] };
+  await w.view.act(() => w.proplus.setState({ data }));
+  await w.tick();
+  const ids = [...data.reminders.map((r) => r.id), 'purged'];
+  const goneNow = async () => {
+    const f = await w.facts();
+    return f === null ? [] : ids.filter((id) => f.gone(id));
+  };
+  assert.deepEqual(await goneNow(), ['deleted', 'orphan', 'purged']);
+  const f = await w.facts();
+  for (const state of [{ saveUnknown: true }, { deleteIncomplete: true }, { loadStatus: { status: 'blocked', reason: 'read_error' } }, { loadStatus: { status: 'loading' } }]) {
+    await w.view.act(() => w.proplus.setState(state));
+    assert.deepEqual(ids.filter((id) => f.gone(id)), [], JSON.stringify(state));
+    await w.view.act(() => w.proplus.setState({ saveUnknown: false, deleteIncomplete: false, loadStatus: { status: 'ok' } }));
+  }
+  // データが読み直された後は、古い旅行の一覧で「旅行が無い」と言わない
+  await w.view.act(() => w.proplus.setState({ data: { ...data } }));
+  assert.deepEqual(ids.filter((id) => f.gone(id)), ['deleted', 'purged']);
+  // full でない時は旅行を読まない：行で分かる物だけ
+  await w.view.act(() => {
+    w.rights.setState({ access: 'read_only' });
+    w.proplus.setState({ access: 'read_only' });
+  });
+  assert.deepEqual(await goneNow(), ['deleted', 'purged']);
+  // full でない時は計画が blocked でも「全部取り消す」側へ来る。空のデータで「消した」と言わない
+  for (const state of [{ saveUnknown: true }, { deleteIncomplete: true }, { loadStatus: { status: 'blocked', reason: 'read_error' } }]) {
+    await w.view.act(() => w.proplus.setState(state));
+    assert.deepEqual(await goneNow(), [], JSON.stringify(state));
+    await w.view.act(() => w.proplus.setState({ saveUnknown: false, deleteIncomplete: false, loadStatus: { status: 'ok' } }));
+  }
+  // full で、ファイルが無いと確かめた時：残っている物は1つも無い
+  await w.view.act(() => {
+    w.rights.setState({ access: 'full' });
+    w.proplus.setState({ access: 'full', loadStatus: { status: 'empty' }, data: { reminders: [] } });
+  });
+  assert.deepEqual(await goneNow(), ids);
+});
+
+test('予定・項目を消すと、それに付いたリマインダー（行は残る）の出ている通知だけを消す。取り消し・取り込みで番号が変わらない物は残す', async (t) => {
+  const w = await world(t);
+  const c = { ...Fx.clock('2026-12-10T00:00:00.000Z'), t: (k) => k };
+  const must = (r) => (assert.equal(r.ok, true, JSON.stringify(r.issues ?? r.errors)), r);
+  const meta = { createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', deletedAt: null };
+  const event = (id) => ({ id, tripId: 1, kind: 'meal', title: id, startsLocal: '2026-12-29T10:00', endsLocal: null, tz: 'Europe/Paris', allDay: false, placeId: null, memo: '', ...meta });
+  let s = { ...Fx.V2.EMPTY_PROPLUS_STATE_V2, events: [event('e1'), event('e2')] };
+  const item = (title) => {
+    const r = must(Fx.Lists.addListItem(s, { listKind: 'packing', tripId: 1, title, category: 'other' }, c));
+    s = r.state;
+    return r.value.id;
+  };
+  const [i1, i2] = [item('a'), item('b')];
+  const ids = {};
+  for (const [name, target] of [['e1', { type: 'event', eventId: 'e1' }], ['e1done', { type: 'event', eventId: 'e1' }], ['e2', { type: 'event', eventId: 'e2' }], ['i1', { type: 'listItem', listItemId: i1 }], ['i2', { type: 'listItem', listItemId: i2 }], ['none', { type: 'none' }]]) {
+    const r = must(Fx.Reminders.addReminder(s, { tripId: 1, target, title: name, trigger: { kind: 'absolute', atLocal: '2026-12-28T09:00', tz: 'Asia/Tokyo' } }, c));
+    s = r.state;
+    ids[name] = r.value.id;
+  }
+  s = { ...s, reminders: s.reminders.map((r) => (r.id === ids.e1done ? { ...r, doneAt: '2026-12-10T00:00:00.000Z' } : r)) };
+  const gone = async (data) => {
+    await w.view.act(() => w.proplus.setState({ data }));
+    await w.tick();
+    const f = await w.facts();
+    return Object.keys(ids).filter((name) => f.gone(ids[name]));
+  };
+  assert.deepEqual(await gone(s), []);
+
+  // 相談の案：予定を動かして取り消す（番号は変わらない）。足した項目の取り消しは、ほかの通知に関わらない
+  const draft = (change) => ({ key: JSON.stringify(change), selected: true, reason: 'r', change });
+  const drafts = [draft({ kind: 'move_event', eventId: 'e1', before: { startsLocal: 'x', endsLocal: null }, after: { startsLocal: '2026-12-29T14:00', endsLocal: null }, baseUpdatedAt: meta.updatedAt }), draft({ kind: 'add_item', title: 'c', category: 'other' })];
+  const applied = must(Assist.buildAssistApplyOp({ tripId: 1, drafts, tripRange: undefined, saved: new Map() })(s, c));
+  assert.deepEqual(await gone(applied.state), []);
+  const undone = must(Assist.buildAssistUndoOp(applied.value, new Map())(applied.state, c));
+  assert.equal(undone.value.undone, 2);
+  assert.deepEqual(await gone(undone.state), []);
+
+  // 取り込み：足すだけで、今ある予定の番号は変わらない
+  const imported = must(Import.buildImportOp({ tripId: 1, tripRange: undefined, drafts: [{ key: 'k', selected: true, place: { mode: 'none' }, event: { title: 'new', kind: 'other', allDay: true, date: '2026-12-29', endDate: '', time: '', endTime: '', tz: 'Europe/Paris', endsTz: '', placeId: null, memo: '' }, flags: [], lines: null }] })(s, c));
+  assert.equal(imported.value.events, 1);
+  assert.deepEqual(await gone(imported.state), []);
+
+  // 予定を消す：その予定に付いた物だけ（完了した物も。行は残る）
+  const noEvent = must(Fx.V2.deleteEventV2(s, 'e1', c)).state;
+  assert.equal(noEvent.reminders.filter((r) => r.deletedAt === null).length, 6);
+  assert.deepEqual(await gone(noEvent), ['e1', 'e1done']);
+  // 同じ中身の予定を作り直しても番号は別（置き換え）：古い予定の通知は消えたまま、ほかは残る
+  assert.deepEqual(await gone({ ...noEvent, events: [...noEvent.events, event('e1-again')] }), ['e1', 'e1done']);
+  // 持ち物の項目を消す
+  assert.deepEqual(await gone(must(Fx.Lists.deleteListItem(s, i1, c)).state), ['i1']);
 });

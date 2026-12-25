@@ -42,6 +42,8 @@ function fakePort() {
   const held = [];
   const permission = { value: 'granted', after: 'granted' };
   let tap = null;
+  /** もう出ている通知の番号 */
+  const shown = new Set();
   const run = (op, id, effect) => {
     calls.push(id === undefined ? op : `${op} ${id}`);
     const bad = fail[op] === true || fail[op]?.has?.(id);
@@ -58,6 +60,8 @@ function fakePort() {
     cancel: (id) => run('cancel', id, () => void os.delete(id)),
     cancelAll: () => run('cancelAll', undefined, () => os.clear()),
     listScheduled: () => run('listScheduled', undefined, () => [...os].map(([id, v]) => ({ id, ...v.data }))),
+    listPresented: () => run('listPresented', undefined, () => [...shown].map((id) => ({ id }))),
+    dismiss: (id) => run('dismiss', id, () => void shown.delete(id)),
     getPermission: () => run('getPermission', undefined, () => permission.value),
     requestPermission: () => run('requestPermission', undefined, () => (permission.value = permission.after)),
     addTapListener: (cb) => {
@@ -66,7 +70,7 @@ function fakePort() {
     },
   };
   const count = (op) => calls.filter((c) => c === op || c.startsWith(`${op} `)).length;
-  return { port, os, calls, fail, hang, held, permission, count, tap: (id) => tap?.(id) };
+  return { port, os, shown, calls, fail, hang, held, permission, count, tap: (id) => tap?.(id) };
 }
 
 const at = (days) => {
@@ -680,4 +684,73 @@ test('予約の待ちの間に削除の口が来たら、対応表は書かな�
   w.held.shift().land();
   await removal;
   assert.deepEqual([await running, await waiting, reads, w.env.kvStore.has(KEY)], [false, false, 1, false]);
+});
+
+test('出ている通知：消した物の分だけを消す。ほかの通知・他の番号は残す。gone が無い材料では一覧も読まない', async (t) => {
+  const w = await world(t);
+  const a = await w.add(1);
+  const b = await w.add(2);
+  for (const id of [osId(a), osId(b), 'other-app-thing', 'x']) w.shown.add(id);
+  await w.sync();
+  assert.equal(w.count('listPresented'), 0);
+  const asked = [];
+  const facts = async () => ({ ...(await w.facts()), gone: (id) => (asked.push(id), id === a) });
+  await w.sync(facts);
+  assert.deepEqual([...w.shown], [osId(b), 'other-app-thing', 'x']);
+  assert.deepEqual(asked, [a, b]); // 自分の番号でない物は聞きもしない
+  assert.equal(w.os.has(osId(b)), true); // 予約には触らない
+});
+
+test('出ている通知：一覧が読めない・消せない時は「済んでいない」。予約の同期は進む', async (t) => {
+  const w = await world(t);
+  const a = await w.add(1);
+  w.shown.add(osId('old'));
+  const facts = async () => ({ ...(await w.facts()), gone: (id) => id === 'old' });
+  for (const op of ['listPresented', 'dismiss']) {
+    w.fail[op] = true;
+    w.os.clear();
+    assert.equal(await w.scheduler.sync(w.env.kv, facts), false, op);
+    assert.equal(w.os.has(osId(a)), true, op);
+    delete w.fail[op];
+  }
+  assert.equal(await w.scheduler.sync(w.env.kv, facts), true);
+  assert.equal(w.shown.size, 0);
+});
+
+test('出ている通知：計画が keep の時は触らない', async (t) => {
+  const w = await world(t);
+  w.shown.add(osId('old'));
+  await w.sync(async () => ({ data: w.engine.getState().data, plan: () => ({ kind: 'keep' }), gone: () => true }));
+  assert.equal(w.count('listPresented') + w.count('dismiss'), 0);
+});
+
+test('出ている通知：一覧・消す呼び出しが返らなくても、時間切れで「済んでいない」にして予約まで進む', async (t) => {
+  const w = await world(t);
+  const a = await w.add(1);
+  w.shown.add(osId('old'));
+  const facts = async () => ({ ...(await w.facts()), gone: (id) => id === 'old' });
+  for (const op of ['listPresented', 'dismiss']) {
+    w.hang[op] = true;
+    w.os.clear();
+    const job = w.scheduler.sync(w.env.kv, facts);
+    assert.equal(await w.drive(job), undefined, op);
+    assert.deepEqual([await job, w.os.has(osId(a))], [false, true], op);
+    delete w.hang[op];
+  }
+});
+
+test('出ている通知：消している途中で全部の削除が来たら、残りは消さずに譲る', async (t) => {
+  const w = await world(t);
+  await w.add(1);
+  for (const id of ['old1', 'old2']) w.shown.add(osId(id));
+  const facts = async () => ({ ...(await w.facts()), gone: () => true });
+  w.hang.dismiss = new Set([osId('old1')]);
+  const running = w.scheduler.sync(w.env.kv, facts);
+  await flush();
+  assert.equal(w.held.length, 1, '消す呼び出しで止まっている');
+  const removal = w.scheduler.cancelAll(w.engine.getState().data);
+  delete w.hang.dismiss;
+  w.held.shift().land();
+  await removal;
+  assert.deepEqual([await running, w.count('dismiss'), w.count('schedule'), [...w.shown]], [false, 1, 0, [osId('old2')]]);
 });

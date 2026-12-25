@@ -14,6 +14,7 @@ import { notificationBridge } from '@/lib/proplus/notification-bridge';
 import type { NotificationFacts, NotificationScheduler } from '@/lib/proplus/notification-scheduler';
 import { onNotificationSyncRequest } from '@/lib/proplus/notification-signal';
 import { notificationPlanKind } from '@/lib/proplus/proplus-notifications-core';
+import { targetAlive } from '@/lib/proplus/proplus-reminders-core';
 import { proPlusPlatform } from '@/lib/proplus/proplus-storage';
 import { rightsSettled } from '@/lib/rights-settled-core';
 import { useProPlusStore } from '@/stores/proplus-store';
@@ -74,6 +75,20 @@ function Running({ bridge }: { bridge: NotificationScheduler }): null {
     for (const r of now.reminders) if (!known.has(r.tripId)) ended.add(r.tripId); // DB に無い旅行
     return {
       data: now,
+      gone: (reminderId) => {
+        const kind = kindNow();
+        if (kind === null) return false;
+        if (kind === 'wipe') return true;
+        const s = useProPlusStore.getState();
+        // 読めていないデータは「消した」の根拠にしない（空や古い状態で、残っている物の通知を消さない）
+        if (s.loadStatus.status !== 'ok' || s.deleteIncomplete || s.saveUnknown) return false;
+        const r = s.data.reminders.find((x) => x.id === reminderId);
+        if (!r || r.deletedAt != null) return true;
+        // 対象の予定・持ち物/買い物の項目を消した。行は「対象が無い」で残るが、通知の本文は予定の名前なので、出ている分は消す
+        if (!targetAlive(s.data, r.target)) return true;
+        // 旅行の行が無い（完全削除の途中）。終了（アーカイブ）は行が在るので、ここに入らない
+        return rows !== null && s.data === now && !known.has(r.tripId);
+      },
       plan: (scheduled) => {
         const s = useProPlusStore.getState();
         const kind = kindNow();

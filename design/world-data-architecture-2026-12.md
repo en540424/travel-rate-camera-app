@@ -1537,6 +1537,7 @@ export type ProPlusStateV2 = {
 - 番号は `proplus-reminder:<reminderId>`。同期は1本の列。**OS の中身が正**：予約の `content.data` に `fireAt` と `sig`（題名・予定の名前の短いハッシュ。文そのものは入れない）を入れ、一覧で読み返して計画する。`data` が無い・形が違う予約は予約し直す。対応表は、一覧が読めない時の控えと PX-07 の相手
 - 済まなかった同期（`sync` が false）は、5 秒おきに 3 回まで（`NOTIFICATION_RETRY_MS`・`NOTIFICATION_RETRY_MAX`）と、背景へ移る時にやり直す。回数は、保存などの契機と前面への復帰で数え直す
 - 旅行の完全削除は、旅行の行を消した直後に合図を出す（後の手順が止まっても、消した旅行の予約を取り消す）
+- **消した物の、もう出ている通知も消す**（題名が残るため）：同期のたびに、出ている通知のうち自分の番号で、リマインダーの行が無い・論理削除済み・対象の予定や項目が消えた（行は「対象が無い」で残る）・旅行の行が無い物だけを消す。読み込みが `ok` でない・削除の途中・保存の結果が分からない間は消さない。完了・無効・過ぎた物・終了（アーカイブ）した旅行の物は残す
 - 削除：1件ずつの取り消しの失敗は、全部の取り消しの口が在れば握って続ける。全部の取り消しが失敗・時間切れなら削除は未完了。全部の取り消しの後は、消す前のデータから予約し直さない
 - 未確認：閉じた状態から押して開く時の遷移（expo-router の `router.push` は待ち行列に入り、navigator の用意の前に流れると黙って捨てられる作り。実機で確かめる）
 - 限界：全部の取り消しが返らないままなら、アプリを開き直すまで新しい予約をしない
@@ -1572,6 +1573,8 @@ export function createNotificationPort(): NotificationPort | null {
       await Notifications.dismissAllNotificationsAsync();
     },
     listScheduled: async () => (await Notifications.getAllScheduledNotificationsAsync()).map((n) => ({ id: n.identifier, fireAt: n.content.data?.fireAt, sig: n.content.data?.sig })),
+    listPresented: async () => (await Notifications.getPresentedNotificationsAsync()).map((n) => ({ id: n.request.identifier })),
+    dismiss: (id) => Notifications.dismissNotificationAsync(id),
     getPermission: async () => permission(await Notifications.getPermissionsAsync()),
     requestPermission: async () => {
       await channel(); // Android 13 以降は、チャンネルが無いと確認の窓が出ない
