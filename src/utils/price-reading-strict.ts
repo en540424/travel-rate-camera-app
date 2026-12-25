@@ -108,7 +108,7 @@ export type Strict = {
 type Rewrite = readonly [RegExp, string | ((found: string, ...groups: string[]) => string)];
 
 /** `pairCents`＝前の印の整数で終わる行。次の行が 2 桁で始まれば、その額だけを確かにしない */
-type NextLine = { lineStart: RegExp; ownEnd: RegExp; headEnd: RegExp; nextOwn: RegExp; nextHead: RegExp; pairCents?: RegExp };
+type NextLine = { lineStart: RegExp; ownEnd: RegExp; headEnd: RegExp; nextOwn: RegExp; nextHead: RegExp; pairCents?: RegExp; colonHead?: RegExp; colonCents?: RegExp };
 
 const HS = String.raw`[^\S\r\n]`;
 /**
@@ -251,6 +251,11 @@ function brokenDigits(n: NextLine, lines: readonly string[]): Set<string> {
       if (own) broken.add(own[1]);
     }
   }
+  // `4:`⏎`50 MYR`（4.50 のコロン読み）：上の行が数と印とコロンだけで、すぐ下の行が 2 桁と印・単位だけなら、その 2 桁を確かにしない（間の行は飛ばさない）
+  for (let i = 1; i < lines.length; i++) {
+    const tail = n.colonCents?.exec(lines[i]);
+    if (tail && n.colonHead?.test(lines[i - 1])) broken.add(tail[1]);
+  }
   return broken;
 }
 
@@ -261,7 +266,13 @@ function brokenDigits(n: NextLine, lines: readonly string[]): Set<string> {
  */
 const splitFields = (before: string, behind: string, minor: string, names = '', spellings = ''): Pick<Strict, 'cents' | 'nextLine'> => ({
   cents: new RegExp(`^\\s*\\d{2}\\s*(?:${minor})(?![${LETTER}])`, 'i'),
-  nextLine: nextLine(before, behind, String.raw`\.`, ',', UNIT2_WORDS, names, spellings),
+  nextLine: {
+    ...nextLine(before, behind, String.raw`\.`, ',', UNIT2_WORDS, names, spellings),
+    // 上の行の全部が 1〜4 桁の数とコロン（前に自分の印は可）
+    colonHead: new RegExp(`^\\s*(?:(?:${before})\\s*)?\\d{1,4}\\s*[:\\uff1a]\\s*$`, 'i'),
+    // 下の行の全部が、2 桁の数と自分の印・量の単位だけ
+    colonCents: new RegExp(`^\\s*(\\d{2})(?:\\s|(?:${spellings && `${spellings}|`}${before}|${behind})(?![${LETTER}])|\\/\\s*\\d{0,4}\\s*(?:kg|g|kilo|pax|head|pcs?|pack|unit|\\u65a4)(?![${LETTER}]))*$`, 'i'),
+  },
 });
 
 // ── 単位 3（小数の記号がコンマの 8 通貨。設計 単位 3 §4-2） ──
