@@ -6,6 +6,7 @@ import { assertEntryDate, entryDateParams, withEntryDateColumn } from '@/db/quer
 import { HISTORY_LOCAL_TIME_COLUMNS, captureSaveTime } from '@/db/queries/history-local-time-core';
 import { HISTORY_V8_COLUMNS, provenanceColumns } from '@/db/queries/history-provenance-core';
 import { readDeviceTimeZoneName } from '@/lib/device-time-zone';
+import { notifyRecordsDeleted } from '@/lib/proplus/record-delete-signal';
 import type { RateProvenance } from '@/lib/fx/trip-rate-core';
 import {
   budgetTotalsByTripFromGroupRows,
@@ -278,6 +279,7 @@ export async function clearHistoryForTrip(
     'DELETE FROM conversion_history WHERE trip_id = ?',
     tripId,
   );
+  recordsDeleted(db);
 }
 
 const HISTORY_V8_READY = new WeakSet<object>();
@@ -467,14 +469,29 @@ export async function updateCategory(
   );
 }
 
+/** 削除の後の合図（Pro+ の場所との結び付きの片付け）。読むのは聞き手が必要とした時だけ */
+function recordsDeleted(db: SQLiteDatabase): void {
+  notifyRecordsDeleted(async (ids) => {
+    const found: number[] = [];
+    for (let i = 0; i < ids.length; i += 500) {
+      const part = ids.slice(i, i + 500);
+      const rows = await db.getAllAsync<{ id: number }>(`SELECT id FROM conversion_history WHERE id IN (${part.map(() => '?').join(',')})`, ...part);
+      found.push(...rows.map((r) => r.id));
+    }
+    return found;
+  });
+}
+
 /** 履歴を1件削除 */
 export async function deleteHistory(db: SQLiteDatabase, id: number): Promise<void> {
   await db.runAsync('DELETE FROM conversion_history WHERE id = ?', id);
+  recordsDeleted(db);
 }
 
 /** 全履歴を削除 */
 export async function clearHistory(db: SQLiteDatabase): Promise<void> {
   await db.runAsync('DELETE FROM conversion_history');
+  recordsDeleted(db);
 }
 
 /** 画像URIを更新（null で画像削除） */

@@ -595,13 +595,15 @@ export function deleteEventV2(s: ProPlusStateV2, id: string, clock: Clock): V2Re
 
 /**
  * 記録が消えた後の整理（版 1 の `reconcileWithRecords` の版 2 版）。消えた記録の紐付けを外し、**どこからも使われなくなった場所**を論理削除する。
+ * `keepPlaces` の時は、消えた記録の紐付けを外すだけで、場所もほかの行も変えない（H-X82 ③。記録の削除の合図からはこちら）。
  * 「使われている場所」は、版 1 の関数が見る**生きている予定の `placeId`** に、**生きている持ち物/買い物の `placeId`** を足した集合
  * （買い物リストが「買う場所」にしている場所を、記録を消しただけで消さない）。版 1 の関数は呼ばず、同じ手順を `pruneAfterRecordsDeleted` で行う（版 1 は変えない）。
  * 変わらない時は同じ状態の参照を返す。
  */
-export function reconcileWithRecordsV2(s: ProPlusStateV2, existingHistoryIds: ReadonlySet<number>, clock: Clock): ProPlusStateV2 {
+export function reconcileWithRecordsV2(s: ProPlusStateV2, existingHistoryIds: ReadonlySet<number>, clock: Clock, { keepPlaces = false } = {}): ProPlusStateV2 {
   const deleted = new Set(s.links.filter((l) => !existingHistoryIds.has(l.historyId)).map((l) => l.historyId));
   if (deleted.size === 0) return s;
+  if (keepPlaces) return { ...s, links: s.links.filter((l) => existingHistoryIds.has(l.historyId)) };
   const used = new Set<string>();
   for (const e of s.events) if (isLive(e) && e.placeId) used.add(e.placeId);
   for (const i of s.listItems) if (isLive(i) && i.placeId) used.add(i.placeId);

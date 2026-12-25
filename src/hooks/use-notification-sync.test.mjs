@@ -323,6 +323,7 @@ test('store：部品が在れば取り消しの口を付ける（全部の取り
       '@/lib/proplus/proplus-engine-core': { createProPlusEngine: (d) => ((deps = d), { subscribe: () => () => {}, getState: () => ({ data: 'DATA' }) }), proPlusOps: {} },
       '@/lib/proplus/proplus-store-actions-core': { makeProPlusActions: () => ({}) },
       '@/lib/proplus/proplus-storage': { proPlusPlatform: {} },
+      '@/lib/proplus/record-delete-signal': { onRecordsDeleted: () => () => {} },
       '@/lib/proplus/proplus-store-core': { newLocalId: () => 'id' },
       '@/lib/proplus/notification-bridge': { notificationBridge: () => notifications },
       '@/lib/proplus/widget-bridge': { appleCompanion: () => companion },

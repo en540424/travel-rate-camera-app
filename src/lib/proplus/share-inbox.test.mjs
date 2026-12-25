@@ -1062,6 +1062,7 @@ function storeHooks(w, companion) {
     '@/lib/proplus/proplus-engine-core': { createProPlusEngine: (d) => { deps = d; return { subscribe: () => () => {}, getState: () => ({ data: 'DATA' }) }; }, proPlusOps: {} },
     '@/lib/proplus/proplus-store-actions-core': { makeProPlusActions: () => ({}) },
     '@/lib/proplus/proplus-storage': { proPlusPlatform: {} },
+    '@/lib/proplus/record-delete-signal': { onRecordsDeleted: () => () => {} },
     '@/lib/proplus/proplus-store-core': { newLocalId: () => 'id' },
     '@/lib/proplus/notification-bridge': { notificationBridge: () => null },
     '@/lib/proplus/share-inbox': w.portModule,
