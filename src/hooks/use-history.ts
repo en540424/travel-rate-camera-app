@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { canSaveEntry } from '@/config/limits';
 import type { CurrencyCode } from '@/constants/currencies';
 import {
-  clearHistory,
   clearHistoryForTrip,
   deleteHistory,
   getBudgetTotalsForTrip,
@@ -131,18 +130,14 @@ export function useHistory() {
   }
 
   /**
-   * 現在の旅行（なければ全件）の履歴を削除する。
+   * 現在の旅行の履歴を削除する。使用中の旅行が無ければ何もしない（全件は消さない）。
    * 戻り値は削除した記録が参照していた写真URI。**DB削除が成功した後**に呼び出し側がfileを片付ける
    * （fileを先に消してDB削除が失敗すると「記録は残るのに写真だけ無い」状態になるため、順序を逆にしない）。
    */
   async function clearAll(): Promise<{ imageUris: string[] }> {
-    const tripId = activeTrip?.id ?? null;
-    const imageUris = await getImageUris(db, tripId);
-    if (tripId != null) {
-      await clearHistoryForTrip(db, tripId);
-    } else {
-      await clearHistory(db);
-    }
+    if (!activeTrip) return { imageUris: [] };
+    const imageUris = await getImageUris(db, activeTrip.id);
+    await clearHistoryForTrip(db, activeTrip.id);
     await reloadAfterWrite();
     return { imageUris };
   }

@@ -125,7 +125,6 @@ test('データ管理：画面の ja は従来の文と1文字も違わない（
   equal(ja('dataManagement.alert.exportFailed.title'), '書き出せませんでした');
   equal(ja('dataManagement.alert.exportFailed.body'), 'CSVの作成中にエラーが発生しました。もう一度お試しください。');
   equal(ja('dataManagement.alert.clear.title.trip'), 'この旅行の履歴を削除しますか？');
-  equal(ja('dataManagement.alert.clear.title.all'), 'すべての履歴を削除しますか？');
   equal(ja('dataManagement.alert.clear.body'), 'この操作は取り消せません。削除した記録は元に戻せません。');
   equal(ja('dataManagement.alert.clearFailed.title'), '削除できませんでした');
   equal(ja('dataManagement.alert.clearFailed.body'), '履歴の削除中にエラーが発生しました。もう一度お試しください。');
@@ -135,7 +134,6 @@ test('データ管理：画面の ja は従来の文と1文字も違わない（
   equal(ja('dataManagement.export.running'), '書き出し中…');
   equal(ja('dataManagement.section.danger'), '危険な操作');
   equal(ja('dataManagement.clear.row.trip'), 'この旅行の履歴をすべて削除');
-  equal(ja('dataManagement.clear.row.all'), 'すべての履歴を削除');
   // 件数の見出しは既存のキー
   equal(ja('analytics.summary.totalCount'), '保存件数');
   equal(ja('tripList.title'), '旅行');
@@ -378,7 +376,7 @@ test('GX-07 G1 の新しいキー：en に日本語・直線の引用符が無�
 
 test('データ管理の配線：全削除の確認の題・削除ボタン・件数の食い違い・書き出し中・注記の題を固定（Fable 5.2 の監査 should-fix 1）', () => {
   const dm = src('../app/data-management.tsx').replace(/\r\n/g, '\n');
-  ok(dm.includes("scoped ? t('dataManagement.alert.clear.title.trip') : t('dataManagement.alert.clear.title.all'),"));
+  ok(dm.includes("t('dataManagement.alert.clear.title.trip'),"));
   ok(dm.includes("t('dataManagement.alert.clear.body'),"));
   ok(/text: t\('common\.delete'\),\s*style: 'destructive',/.test(dm));
   ok(dm.includes("t('dataManagement.alert.partial.body', { total: totalCount, shown: history.length })"));

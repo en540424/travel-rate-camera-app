@@ -143,9 +143,8 @@ export default function DataManagementScreen() {
   }
 
   function handleClearAll() {
-    const scoped = activeTrip != null;
     Alert.alert(
-      scoped ? t('dataManagement.alert.clear.title.trip') : t('dataManagement.alert.clear.title.all'),
+      t('dataManagement.alert.clear.title.trip'),
       t('dataManagement.alert.clear.body'),
       [
         { text: t('common.cancel'), style: 'cancel' },
@@ -229,14 +228,12 @@ export default function DataManagementScreen() {
           </View>
         )}
 
-        {/* 危険な操作 */}
-        <SettingSection title={t('dataManagement.section.danger')}>
-          <SettingRow
-            label={activeTrip != null ? t('dataManagement.clear.row.trip') : t('dataManagement.clear.row.all')}
-            danger
-            onPress={handleClearAll}
-          />
-        </SettingSection>
+        {/* 危険な操作。使用中の旅行が無い時は出さない（全部を消すのは下の「すべてのデータを削除」だけ） */}
+        {activeTrip != null && (
+          <SettingSection title={t('dataManagement.section.danger')}>
+            <SettingRow label={t('dataManagement.clear.row.trip')} danger onPress={handleClearAll} />
+          </SettingSection>
+        )}
 
         {/* すべてのデータを削除（PX-08。どのプランでも）。今の旅行の履歴の削除とは別の節 */}
         <AllDataDelete
