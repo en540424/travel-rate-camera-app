@@ -49,6 +49,7 @@ async function mount({ isPro = true, share, clearAll } = {}) {
     '@/lib/trip-csv-export': { shareHistoryCsv: share },
     '@/theme/tokens': { color: {}, radius: {}, shadow: {} },
     '@/utils/resolve-image-uri': { deleteStoredPhotoFile: async () => {} },
+    '@/hooks/use-discard-unsaved-photo': { useDiscardUnsavedPhotos: () => async () => 0 },
   }).default;
   const ui = await render(h(Screen));
   return { log, ui, act: (run) => React.act(async () => run()) };

@@ -8,6 +8,7 @@ import { SettingRow, SettingSection } from '@/components/ui';
 import { SHOW_PRO } from '@/config/feature-flags';
 import { DATA_WORK_MARK } from '@/hooks/data-work-mark';
 import { HISTORY_SAVE_MARK } from '@/hooks/history-save-mark';
+import { useDiscardUnsavedPhotos } from '@/hooks/use-discard-unsaved-photo';
 import { useHistory } from '@/hooks/use-history';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useTrips } from '@/hooks/use-trips';
@@ -17,7 +18,6 @@ import type { CsvFormat } from '@/lib/csv-export-core';
 import { createCsvFormatChoice } from '@/lib/csv-format-preference';
 import { shareHistoryCsv } from '@/lib/trip-csv-export';
 import { color, radius, shadow } from '@/theme/tokens';
-import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 
 function StatCard({ label, value, tone }: { label: string; value: string; tone?: 'candidate' | 'purchased' }) {
   const valueColor = tone === 'candidate' ? color.candidateText : tone === 'purchased' ? color.purchasedText : color.text;
@@ -34,6 +34,7 @@ export default function DataManagementScreen() {
   const { activeTrip, loadTrips } = useTrips();
   const t = useT();
   const isPro = useIsPro();
+  const discardUnsavedPhotos = useDiscardUnsavedPhotos(); // 写真は、どの記録も使っていない時だけ消す（H-X69）。DB を読むのは 1 回
   const [tripCount, setTripCount] = useState(0);
   const [isExporting, setIsExporting] = useState(false);
   // CSV の形式（G7）。公開フラグが偽の間は選びを出さず・kv を読まず・待たず、いつも comma（今のバイト）
@@ -59,13 +60,7 @@ export default function DataManagementScreen() {
    */
   async function deleteHistoryPhotos(uris: string[]) {
     if (Platform.OS === 'web') return;
-    await Promise.all(
-      uris.map(async (uri) => {
-        try {
-          await deleteStoredPhotoFile(uri);
-        } catch {}
-      }),
-    );
+    await discardUnsavedPhotos(uris);
   }
 
   /**

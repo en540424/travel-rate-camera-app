@@ -12,6 +12,7 @@ import { getRecordCurrencyText } from '@/constants/currencies';
 import type { HistoryRow } from '@/db/queries/history';
 import { getHistoryById } from '@/db/queries/history';
 import { RecordPlaceRow } from '@/components/proplus/proplus-shortcut';
+import { useDiscardUnsavedPhoto } from '@/hooks/use-discard-unsaved-photo';
 import { useHistory } from '@/hooks/use-history';
 import { useProPlusEntryVisible } from '@/hooks/use-proplus';
 import { useTrips } from '@/hooks/use-trips';
@@ -26,7 +27,6 @@ import { formatClockTime } from '@/utils/locale-date-core';
 import { isDomesticRecord, normalizeHomeCurrency } from '@/utils/home-currency-core';
 import { itemEditPathnameFor, itemExitPathFor } from '@/utils/item-route-core';
 import { recordRateSourceRowText } from '@/utils/rate-source-core';
-import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 
 // `t` は画面の useT() から渡す（React Compiler のメモ化が言語の変化を見られるように。Fable 5.2 の監査 SF）
 function formatSavedAt(row: HistoryRow, t: TypedTranslator, language: AppLanguage): string {
@@ -54,6 +54,7 @@ export default function ItemDetailScreen() {
   const { history, reload, removeEntry } = useHistory();
   const { activeTrip, isReadOnlyTrip } = useTrips();
   const db = useSQLiteContext();
+  const discardUnsavedPhoto = useDiscardUnsavedPhoto(); // 写真は、どの記録も使っていない時だけ消す（H-X69）
   const [photoOpen, setPhotoOpen] = useState(false);
   const proPlusEntryVisible = useProPlusEntryVisible();
   /**
@@ -159,7 +160,7 @@ export default function ItemDetailScreen() {
             return;
           }
           if (item.image_uri && Platform.OS !== 'web') {
-            try { await deleteStoredPhotoFile(item.image_uri); } catch {}
+            try { await discardUnsavedPhoto(item.image_uri); } catch {}
           }
           if (router.canGoBack()) router.back();
           else router.replace(itemExitPathFor(pathname));

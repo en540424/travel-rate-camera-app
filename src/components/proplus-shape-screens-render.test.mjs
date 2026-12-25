@@ -429,8 +429,13 @@ test('履歴とカレンダーは、カードの説明だけをその hook の�
     ok(text.includes(`const proPlusBodyKey = useProPlusShortcutBodyKey('${key}');`), path);
     ok(text.includes('body={t(proPlusBodyKey)}'), path);
     // ほかの行は直す前と同じ
+    // H-X69（記録を消した後の写真の片付け）で替わった行も除く
     const changed = /from '@\/hooks\/use-proplus'|ProPlusShortcutBodyKey|proPlusBodyKey|body=\{t\(/;
-    deepEqual(text.split('\n').filter((l) => !changed.test(l)), source(path, true).split('\n').filter((l) => !changed.test(l)), path);
+    const calendar = path === 'app/(tabs)/calendar/index.tsx';
+    const HX69_NEW = ["import { useDiscardUnsavedPhoto } from '@/hooks/use-discard-unsaved-photo';", '  const discardUnsavedPhoto = useDiscardUnsavedPhoto(); // 写真は、どの記録も使っていない時だけ消す（H-X69）', '              try { await discardUnsavedPhoto(item.image_uri); } catch {}'];
+    const HX69_OLD = ["import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';", '              try { await deleteStoredPhotoFile(item.image_uri); } catch {}'];
+    const rest = (src, hx69) => src.split('\n').filter((l) => !changed.test(l) && !(calendar && hx69.includes(l)));
+    deepEqual(rest(text, HX69_NEW), rest(source(path, true), HX69_OLD), path);
   }
 });
 

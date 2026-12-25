@@ -16,16 +16,39 @@ export interface DiscardUnsavedPhotoDeps {
 /** `none`＝写しが無い／`removed`＝消した／`kept`＝残した */
 export type DiscardUnsavedPhotoResult = 'none' | 'removed' | 'kept';
 
-/** 例外を外へ出さない（元の失敗の知らせと、呼び手の後始末を止めないため） */
+/**
+ * 何枚でも、**DB を読むのは 1 回だけ**。`photos/` の直下の名前で、どの記録も同じ名前を使っていない時だけ消す。
+ * 読めなければ 1 枚も消さない。例外は外へ出さない。返すのは消した枚数
+ */
+export async function discardUnsavedPhotos(deps: DiscardUnsavedPhotoDeps, uris: readonly string[]): Promise<number> {
+  let removed = 0;
+  try {
+    const candidates = uris.flatMap((uri) => {
+      const name = photoFileNameInPhotos(uri, deps.docsDir ?? '');
+      return name === null ? [] : [{ uri, key: photoNameKey(name) }];
+    });
+    if (candidates.length === 0) return 0;
+    const used = photoNamesInUse(await deps.readImageUris());
+    await Promise.all(
+      candidates
+        .filter(({ key }) => !used.has(key))
+        .map(async ({ uri }) => {
+          try {
+            await deps.deletePhoto(uri);
+            removed += 1;
+          } catch {
+            // 消せなかった物は残す
+          }
+        }),
+    );
+  } catch {
+    // 迷う時は残す
+  }
+  return removed;
+}
+
+/** 1 枚の片付け。判定は `discardUnsavedPhotos` と同じ。例外を外へ出さない（元の失敗の知らせと、呼び手の後始末を止めないため） */
 export async function discardUnsavedPhoto(deps: DiscardUnsavedPhotoDeps, uri: string | undefined): Promise<DiscardUnsavedPhotoResult> {
   if (!uri) return 'none';
-  try {
-    const name = photoFileNameInPhotos(uri, deps.docsDir ?? '');
-    if (name === null) return 'kept';
-    if (photoNamesInUse(await deps.readImageUris()).has(photoNameKey(name))) return 'kept';
-    await deps.deletePhoto(uri);
-    return 'removed';
-  } catch {
-    return 'kept';
-  }
+  return (await discardUnsavedPhotos(deps, [uri])) === 1 ? 'removed' : 'kept';
 }

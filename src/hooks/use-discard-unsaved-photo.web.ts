@@ -6,3 +6,9 @@ const discardNothing = async (): Promise<DiscardUnsavedPhotoResult> => 'none';
 export function useDiscardUnsavedPhoto(): (uri: string | undefined) => Promise<DiscardUnsavedPhotoResult> {
   return discardNothing;
 }
+
+const discardNoPhotos = async (): Promise<number> => 0;
+
+export function useDiscardUnsavedPhotos(): (uris: readonly string[]) => Promise<number> {
+  return discardNoPhotos;
+}

@@ -14,6 +14,7 @@ import { FLAG_IMAGES } from '@/constants/flags';
 import type { HistoryRow } from '@/db/queries/history';
 import { useAllHistory } from '@/hooks/use-all-history';
 import { ProPlusShortcut } from '@/components/proplus/proplus-shortcut';
+import { useDiscardUnsavedPhoto } from '@/hooks/use-discard-unsaved-photo';
 import { useProPlusAccess, useProPlusEntryVisible, useProPlusShortcutBodyKey } from '@/hooks/use-proplus';
 import { useTrips } from '@/hooks/use-trips';
 import { type TypedTranslator, useT } from '@/i18n';
@@ -31,7 +32,6 @@ import {
   tripGroupHomeTotals,
   tripHomeCurrency,
 } from '@/utils/home-currency-core';
-import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 import { registerTabScrollReset } from '@/utils/tab-scroll-reset';
 
 // ─── 日付ユーティリティ ──────────────────────────────────────────
@@ -110,6 +110,7 @@ export default function CalendarScreen() {
   );
   const { history, tripMap, togglePurchased, removeEntry, reload } = useAllHistory({ dateRange });
   const { activeTrip } = useTrips();
+  const discardUnsavedPhoto = useDiscardUnsavedPhoto(); // 写真は、どの記録も使っていない時だけ消す（H-X69）
   const [photoModalUri, setPhotoModalUri] = useState<string | null>(null);
 
   useFocusEffect(
@@ -216,7 +217,7 @@ export default function CalendarScreen() {
               return;
             }
             if (item.image_uri && Platform.OS !== 'web') {
-              try { await deleteStoredPhotoFile(item.image_uri); } catch {}
+              try { await discardUnsavedPhoto(item.image_uri); } catch {}
             }
           },
         },
