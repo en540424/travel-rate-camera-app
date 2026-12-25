@@ -24,7 +24,7 @@ import { eventRange, hasUsableEnd, isValidTimeZone, parseLocal, type TripEvent }
 import { normalizeForSearch, searchNeedle } from './search-normalize-core';
 import { fieldHasTerm, isNameTerm, MATCH_TIERS, matchSearchFields, parseSearchTerms, type ParsedSearch } from './search-terms-core';
 
-export { normalizeForSearch, searchNeedle } from './search-normalize-core';
+export { foldForSearch, foldTries, normalizeForSearch, searchNeedle } from './search-normalize-core';
 
 /** `kindOnly`：予定だけ。狭い分野の語で、当たりが予定の種類だけ（画面は、このまとまりをほかの種類の後ろに置く） */
 export type SearchGroup<T> = { items: T[]; total: number; kindOnly?: true };
@@ -55,7 +55,8 @@ export function parseSearchQuery(query: string, language: AppLanguage | undefine
 const KIND_RANK = MATCH_TIERS.indexOf('kind');
 
 // `whole`：分野でない語が全部ある（出すかの判定）。`named`：名指し（地名・便名）が全部ある行は 0、ほかは 1（並びの判定だけ）
-type Hit<T> = { row: T; rank: number; whole: boolean; named: number };
+// `folded`：畳んで（アクセント・`ß`。H-X82 ④）はじめて出る行は 1。畳まない時の結果の後ろに足す
+type Hit<T> = { row: T; rank: number; whole: boolean; named: number; folded: number };
 // メソッドの形にする（`pick` の行の型から予定の型へ、そのまま渡せる）
 type When<T> = { upcoming(row: T): boolean; group(row: T): number; start(row: T): number };
 
@@ -69,26 +70,38 @@ function pick<T extends { id: string; updatedAt: string; deletedAt: string | nul
   let hits: Hit<T>[] = [];
   const others = parsed.terms.filter((x) => !x.domain);
   const names = others.filter(isNameTerm);
-  const hasAll = (row: T, terms: typeof others) => {
+  const hasAll = (row: T, terms: typeof others, fold: boolean) => {
     if (terms.length === 0) return false;
     const texts = fields(row).filter((f): f is string => typeof f === 'string').map(normalizeForSearch);
-    return terms.every((m) => texts.some((f) => fieldHasTerm(f, m)));
+    return terms.every((m) => texts.some((f) => fieldHasTerm(f, m, fold)));
   };
   for (const row of rows) {
     if (row.deletedAt !== null || (tripId !== undefined && tripOf(row) !== tripId)) continue;
-    const tier = matchSearchFields(fields(row), parsed, event?.kindOf(row));
-    if (tier !== null) hits.push({ row, rank: MATCH_TIERS.indexOf(tier), whole: hasAll(row, others), named: hasAll(row, names) ? 0 : 1 });
+    // 畳まない比べ方で当たる行の段・並びは、畳む比べ方を足す前と同じにする
+    // 畳んでも当たらない行は、畳まなくても当たらない
+    const any = matchSearchFields(fields(row), parsed, event?.kindOf(row));
+    if (any === null) continue;
+    const plain = matchSearchFields(fields(row), parsed, event?.kindOf(row), false);
+    const tier = plain ?? any;
+    const fold = plain === null;
+    hits.push({ row, rank: MATCH_TIERS.indexOf(tier), whole: hasAll(row, others, fold), named: hasAll(row, names, fold) ? 0 : 1, folded: fold ? 1 : 0 });
   }
   // 上の段がある時、種類だけの一致は、分野でない語が全部ある予定と、広い分野の語の、まだ終わっていない予定だけ
-  if (event && hits.some((h) => h.rank < KIND_RANK)) {
-    hits = hits.filter((h) => h.rank < KIND_RANK || h.whole || (parsed.wideKinds.includes(event.kindOf(h.row)) && event.when.upcoming(h.row)));
+  if (event && hits.some((h) => h.folded === 0 && h.rank < KIND_RANK)) {
+    hits = hits.flatMap((h) => {
+      if (h.rank < KIND_RANK || h.whole || (parsed.wideKinds.includes(event.kindOf(h.row)) && event.when.upcoming(h.row))) return [h];
+      // ここで落ちる種類だけの一致でも、畳めば中身が当たる行は、畳んで当たる行として後ろへ足す
+      const rank = MATCH_TIERS.indexOf(matchSearchFields(fields(h.row), parsed, event.kindOf(h.row)) ?? 'kind');
+      return rank < KIND_RANK ? [{ ...h, rank, folded: 1 }] : [];
+    });
   }
   // まだ終わっていない予定に名指しの行があれば、終わった名指しの行は上げない（出す・出さないは変えない）
-  if (event && hits.some((h) => h.named === 0 && event.when.upcoming(h.row))) {
+  if (event && hits.some((h) => h.folded === 0 && h.named === 0 && event.when.upcoming(h.row))) {
     for (const h of hits) if (!event.when.upcoming(h.row)) h.named = 1;
   }
-  // 語のままの一致が先頭。次に分野でない語が全部ある行（終わった予定でも上）。予定の残りは、終わっていない物が先（段の順 → 近い順）
-  hits.sort((a, b) => Number(a.rank > 0) - Number(b.rank > 0)
+  // 畳んで当たるだけの行はいつも後ろ。その中と前の行は、それぞれ次の順：語のままの一致が先頭。次に分野でない語が全部ある行（終わった予定でも上）。予定の残りは、終わっていない物が先（段の順 → 近い順）
+  hits.sort((a, b) => a.folded - b.folded
+    || Number(a.rank > 0) - Number(b.rank > 0)
     || (a.rank > 0 ? a.named - b.named : 0)
     || (a.rank > 0 && event ? event.when.group(a.row) - event.when.group(b.row) : 0)
     || a.rank - b.rank
@@ -98,7 +111,7 @@ function pick<T extends { id: string; updatedAt: string; deletedAt: string | nul
   const group: SearchGroup<T> = { items: toKnown ? items.map(toKnown) : items, total: hits.length };
   // 時・日を聞いている時と、分野でない語が全部ある予定がある時は、予定が答えなので後ろへ回さない
   const asksWhen = parsed.questions.some((x) => x.kind === 'time' || x.kind === 'date');
-  if (event && !asksWhen && parsed.wideKinds.length === 0 && hits.length > 0 && hits.every((h) => h.rank === KIND_RANK && !h.whole)) group.kindOnly = true;
+  if (event && !asksWhen && parsed.wideKinds.length === 0 && hits.length > 0 && hits[0].folded === 0 && hits.every((h) => h.folded === 1 || (h.rank === KIND_RANK && !h.whole))) group.kindOnly = true;
   return group;
 }
 

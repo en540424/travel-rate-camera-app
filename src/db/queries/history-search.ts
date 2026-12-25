@@ -28,7 +28,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import type { AppLanguage } from '@/i18n';
-import { normalizeForSearch, searchNeedle } from '@/lib/proplus/proplus-search-core';
+import { foldForSearch, foldTries, normalizeForSearch, searchNeedle } from '@/lib/proplus/proplus-search-core';
 import { matchSearchFields, parseSearchTerms, SEARCH_TERMS_MAX, stripAccents, type ParsedSearch, type TermMatcher } from '@/lib/proplus/search-terms-core';
 
 /** 画面に出す記録のメモの件数の既定（種類ごとに各 50 件。`PROPLUS_LIMITS.searchPerKindMax` と同じ値） */
@@ -107,7 +107,10 @@ export function historyTermParams(parsed: ParsedSearch): string[] | null {
   if (groups.length === 0) return null;
   const params: string[] = [];
   for (const group of groups) {
-    const texts = [...new Set(group.map((m) => (m.loose ? stripAccents(m.text) : m.text)).filter((x) => /^[ -~]+$/.test(x)))];
+    const texts = [...new Set(group.flatMap((m) => {
+      const plain = m.loose ? stripAccents(m.text) : m.text;
+      return [plain, m.text.length >= 3 ? foldForSearch(plain) : plain];
+    }).filter((x) => /^[ -~]+$/.test(x)))];
     // ほかの値を含む長い値は要らない（`airplane` は `plane` の LIKE が拾う）
     const needed = texts.filter((x) => !texts.some((y) => y !== x && x.includes(y)));
     if (needed.length === 0) return null;
@@ -136,12 +139,31 @@ function newestMatches(rows: readonly HistoryMemoHit[], match: (memo: string) =>
   return hits.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : b.id - a.id));
 }
 
-const includesPhrase = (memo: string, needle: string) => normalizeForSearch(memo).includes(needle);
+const includesExact = (memo: string, needle: string) => normalizeForSearch(memo).includes(needle);
+/** 語のままの一致（`cafe` と `Café`・`ß` と `ss` を畳んだ一致も含む） */
+const includesPhrase = (memo: string, needle: string) => {
+  if (includesExact(memo, needle)) return true;
+  const n = normalizeForSearch(memo);
+  return foldTries(needle).some(([fold, word]) => fold(n).includes(word));
+};
 
-/** 語のままではないが、分けた語で当たる行（新しい順）。`exact`（語のままの結果）の記録は入れない（読む間に書き換わると、両方に当たり得る） */
-function termMatches(rows: readonly HistoryMemoHit[], parsed: ParsedSearch, exact: readonly HistoryMemoHit[]): HistoryMemoHit[] {
-  const taken = new Set(exact.map((r) => r.id));
-  return newestMatches(rows, (memo) => !includesPhrase(memo, parsed.phrase) && matchSearchFields([memo], parsed) !== null).filter((r) => !taken.has(r.id));
+/** 畳む比べ方まで当てて、当たり得る行だけにする（大半の当たらない行を、組ごとに比べ直さない。畳まずに当たる行は、畳んでも当たる） */
+function candidates(rows: readonly HistoryMemoHit[], needle: string, parsed: ParsedSearch | null): HistoryMemoHit[] {
+  return rows.filter((r) => typeof r.memo === 'string' && (includesPhrase(r.memo, needle) || (parsed !== null && matchSearchFields([r.memo], parsed) !== null)));
+}
+
+/** 語のままではないが、分けた語で当たる行（新しい順）。`taken` の記録は入れない（読む間に書き換わると、両方に当たり得る） */
+function termMatches(rows: readonly HistoryMemoHit[], parsed: ParsedSearch, taken: readonly HistoryMemoHit[]): HistoryMemoHit[] {
+  const ids = new Set(taken.map((r) => r.id));
+  return newestMatches(rows, (memo) => !includesExact(memo, parsed.phrase) && matchSearchFields([memo], parsed, undefined, false) !== null).filter((r) => !ids.has(r.id));
+}
+
+/** 畳んではじめて当たる行（新しい順。H-X82 ④）。いつも語のまま・分けた語の行の後ろに足す */
+function foldedMatches(rows: readonly HistoryMemoHit[], needle: string, parsed: ParsedSearch | null, taken: readonly HistoryMemoHit[]): HistoryMemoHit[] {
+  const ids = new Set(taken.map((r) => r.id));
+  // `rows` は `candidates` を通した物（畳めば当たる）
+  return newestMatches(rows, (memo) => !includesExact(memo, needle) && (parsed === null || matchSearchFields([memo], parsed, undefined, false) === null))
+    .filter((r) => !ids.has(r.id));
 }
 
 /**
@@ -153,8 +175,11 @@ export function selectHistoryMemoHits(
 ): HistoryMemoSearchResult {
   if (needle === '') return { rows: [], hasMore: false, scanCapped: false };
   const parsed = language === undefined ? null : parseSearchTerms(needle, language);
-  const hits = newestMatches(rows, (memo) => includesPhrase(memo, needle));
-  if (parsed !== null && addsMatches(parsed)) hits.push(...termMatches(rows, parsed, hits));
+  const terms = parsed !== null && addsMatches(parsed) ? parsed : null;
+  const found = candidates(rows, needle, terms);
+  const hits = newestMatches(found, (memo) => includesExact(memo, needle));
+  if (terms !== null) hits.push(...termMatches(found, terms, hits));
+  hits.push(...foldedMatches(found, needle, terms, hits));
   return { rows: hits.slice(0, limit), hasMore: hits.length > limit, scanCapped };
 }
 
@@ -166,7 +191,7 @@ export function clampHistoryMemoLimit(limit: unknown): number {
 
 /**
  * 記録のメモを検索する（読み取りだけ）。語は `searchNeedle`（NFKC → 小文字 → 前後の空白を除く）で作り、空なら何も読まない。
- * 結果は語のままの一致（新しい順）→ 分けた語の一致（新しい順。`language` を渡した時だけ）の順で `limit` 件まで（`limit + 1` 件目があれば `hasMore`）
+ * 結果は語のままの一致（新しい順）→ 分けた語の一致（新しい順。`language` を渡した時だけ）→ 畳んで当たるだけの行（新しい順）の順で `limit` 件まで（`limit + 1` 件目があれば `hasMore`）
  */
 export async function searchHistoryMemo(
   db: Pick<SQLiteDatabase, 'getAllAsync'>, query: string, limit: number = HISTORY_MEMO_LIMIT_DEFAULT, language?: AppLanguage,
@@ -174,13 +199,14 @@ export async function searchHistoryMemo(
   const needle = searchNeedle(query);
   if (needle === '') return { rows: [], hasMore: false, scanCapped: false };
   const max = clampHistoryMemoLimit(limit);
-  const asciiRows = await db.getAllAsync<HistoryMemoHit>(HISTORY_MEMO_LIKE_SQL, `%${escapeLike(needle)}%`, max + 1);
+  // ASCII だけのメモは、畳んだ語で読む（`café`・`straße` はそのままでは `cafe`・`strasse` に当たらない）。畳んで変わる語は ASCII のメモにそのままは無い
+  const asciiRows = await db.getAllAsync<HistoryMemoHit>(HISTORY_MEMO_LIKE_SQL, `%${escapeLike(foldForSearch(needle))}%`, max + 1);
   const otherRows = await db.getAllAsync<HistoryMemoHit>(HISTORY_MEMO_SCAN_SQL, HISTORY_MEMO_SCAN_MAX + 1);
   const merged = capHistoryMemoRows(asciiRows, otherRows, HISTORY_MEMO_SCAN_MAX);
-  const exact = selectHistoryMemoHits(merged.rows, needle, max, merged.scanCapped);
-  if (language === undefined || exact.hasMore) return exact;
-  const parsed = parseSearchTerms(needle, language);
-  if (!addsMatches(parsed)) return exact;
+  const exact = newestMatches(merged.rows, (memo) => includesExact(memo, needle));
+  const parsed = language === undefined ? null : parseSearchTerms(needle, language);
+  // 打ったとおりの行だけで上限を超えるなら、分けた語は読まない。畳んで当たる行は後ろなので、ここでは数えない
+  if (parsed === null || !addsMatches(parsed) || exact.length > max) return selectHistoryMemoHits(merged.rows, needle, max, merged.scanCapped, language);
 
   const params = historyTermParams(parsed);
   const read = params === null
@@ -191,6 +217,9 @@ export async function searchHistoryMemo(
   const ascii = truncated ? read.slice(0, HISTORY_MEMO_SCAN_MAX) : read;
   const pool = capHistoryMemoRows(ascii, otherRows, HISTORY_MEMO_SCAN_MAX);
   const rows = truncated ? pool.rows.filter((r) => !isOlderHistoryRow(r, ascii[ascii.length - 1])) : pool.rows;
-  const all = [...exact.rows, ...termMatches(rows, parsed, exact.rows)];
-  return { rows: all.slice(0, max), hasMore: all.length > max, scanCapped: exact.scanCapped || truncated };
+  const found = candidates(rows, needle, parsed);
+  const all = [...exact, ...termMatches(found, parsed, exact)];
+  const seenFrom = truncated ? merged.rows.filter((r) => !isOlderHistoryRow(r, ascii[ascii.length - 1])) : merged.rows;
+  all.push(...foldedMatches([...candidates(seenFrom, needle, parsed), ...found], needle, parsed, all));
+  return { rows: all.slice(0, max), hasMore: all.length > max, scanCapped: merged.scanCapped || truncated };
 }

@@ -116,9 +116,10 @@ test('NFKC と大文字小文字：全角英数・合成済みと分解の濁点
   assert.deepEqual(sorted(await memos(db, 'がた')), [DAKU]);
   assert.deepEqual(sorted(await memos(db, 'ガイド')), ['ｶﾞｲﾄﾞ'], '半角カナのメモ');
   assert.deepEqual(sorted(await memos(db, 'ｶﾞｲﾄﾞ')), ['ｶﾞｲﾄﾞ']);
-  assert.deepEqual(sorted(await memos(db, 'café')), sorted(['Café au lait', 'CAFE\u0301 noir']), '合成済み・分解したアクセントの両方');
-  assert.deepEqual(sorted(await memos(db, 'cafe\u0301')), sorted(['Café au lait', 'CAFE\u0301 noir']), '分解した語');
-  assert.deepEqual(sorted(await memos(db, 'cafe ')), ['cafe plain'], 'アクセントは外さない：`cafe` は `café` に当たらない');
+  const cafes = sorted(['Café au lait', 'CAFE\u0301 noir', 'cafe plain']);
+  assert.deepEqual(sorted(await memos(db, 'café')), cafes, '合成済み・分解したアクセントと、記号なし');
+  assert.deepEqual(sorted(await memos(db, 'cafe\u0301')), cafes, '分解した語');
+  assert.deepEqual(sorted(await memos(db, 'cafe ')), cafes, '`cafe` は `café` にも当たる（H-X82 ④）');
   assert.deepEqual(sorted(await memos(db, 'ひらがな')), ['ひらがな'], 'ひらがなはカタカナに当たらない');
   assert.deepEqual(sorted(await memos(db, 'ヒラガナ')), ['ヒラガナ']);
   assert.deepEqual(sorted(await memos(db, 'full width space')), ['ＦＵＬＬ　ＷＩＤＴＨ　ｓｐａｃｅ'], '全角の空白');
@@ -293,7 +294,7 @@ test('F-G：同じ秒の記録は id の大きい方が先（ASCII 同士・ASCI
   assert.equal(S.isOlderHistoryRow({ id: 1, created_at: same }, { id: 1, created_at: same }), false);
 });
 
-test('F-P4：正規化の癖：語末のシグマ（ΟΣ が ΟΣΑ に当たる）・İ（İSTANBUL が istanbul に当たる）。設計に決めが無い点（ß と SS・アクセントの同一視）は今のまま', async () => {
+test('F-P4：正規化の癖：語末のシグマ（ΟΣ が ΟΣΑ に当たる）・İ（İSTANBUL が istanbul に当たる）。ß と SS・アクセントは同じ物（H-X82 ④）', async () => {
   const db = await newDb();
   for (const m of ['ΟΣΑ', 'ΟΣ', 'ος', 'İSTANBUL', 'istanbul trip', 'STRASSE', 'straße', 'Café', 'cafe']) addRecord(db, m);
   assert.deepEqual(sorted(await memos(db, 'ΟΣ')), sorted(['ΟΣΑ', 'ΟΣ', 'ος']), 'ΟΣ（語末のシグマで ος になる）が ΟΣΑ（語中の σ）に当たる');
@@ -301,11 +302,11 @@ test('F-P4：正規化の癖：語末のシグマ（ΟΣ が ΟΣΑ に当たる
   assert.deepEqual(sorted(await memos(db, 'οσα')), ['ΟΣΑ']);
   assert.deepEqual(sorted(await memos(db, 'istanbul')), sorted(['İSTANBUL', 'istanbul trip']), 'İ は i（結合ドットを外す）に当たる');
   assert.deepEqual(sorted(await memos(db, 'İSTANBUL')), sorted(['İSTANBUL', 'istanbul trip']), '語が İ でも同じ');
-  // 設計に決めが無いので変えない点
-  assert.deepEqual(sorted(await memos(db, 'strasse')), ['STRASSE'], 'ß と SS は同一視しない（straße は strasse に当たらない）');
-  assert.deepEqual(sorted(await memos(db, 'straße')), ['straße']);
-  assert.deepEqual(sorted(await memos(db, 'cafe')), ['cafe'], 'アクセントは同一視しない');
-  assert.deepEqual(sorted(await memos(db, 'café')), ['Café']);
+  // ß と SS・記号の有無は同じ物（H-X82 ④）
+  assert.deepEqual(sorted(await memos(db, 'strasse')), sorted(['STRASSE', 'straße']));
+  assert.deepEqual(sorted(await memos(db, 'straße')), sorted(['STRASSE', 'straße']));
+  assert.deepEqual(sorted(await memos(db, 'cafe')), sorted(['cafe', 'Café']));
+  assert.deepEqual(sorted(await memos(db, 'café')), sorted(['cafe', 'Café']));
   // 正規化の関数そのもの
   assert.equal(normalizeForSearch('ΟΣ'), normalizeForSearch('ΟΣΑ').slice(0, 2));
   assert.equal(normalizeForSearch('İ'), 'i');
@@ -344,6 +345,19 @@ test('F-5：①②の分け方が狭くならない：上限ちょうどの近�
   assert.match(S.HISTORY_MEMO_SCAN_SQL, /WHERE memo GLOB '\*\[\^ -~\]\*' /);
 });
 
+/** 総当たりの側の比べ方（本体とは別の書き方）：ß は ss。記号は片方に無い時だけ同じ */
+const sz = (s) => s.replace(/ß/g, 'ss');
+const bare = (s) => sz(s).normalize('NFD').replace(/(?<=[a-z])[\u0300-\u036f]+/g, '').normalize('NFC');
+const foldedHit = (memo, n) => {
+  const m = normalizeForSearch(memo);
+  return sz(m).includes(sz(n)) || sz(m).includes(bare(n)) || (bare(n) === sz(n) && bare(m).includes(sz(n)));
+};
+/** 打ったとおりの行（新しい順）→ 畳んで当たる行（新しい順） */
+const expectedRows = (rows, n, newest) => {
+  const exact = rows.filter((r) => normalizeForSearch(r.memo).includes(n)).sort(newest);
+  return [...exact, ...rows.filter((r) => !exact.includes(r) && foldedHit(r.memo, n)).sort(newest)];
+};
+
 test('F-総当たり：上限の近く（②が上限を超える量）でも、結果は「読んだ範囲の、正規化した部分一致」の総当たりと同じ。読んだ範囲＝②の新しい 5000 件＋それより新しい ASCII', async () => {
   let seed = 7;
   const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
@@ -368,8 +382,7 @@ test('F-総当たり：上限の近く（②が上限を超える量）でも、
   let compared = 0;
   for (const w of ['abc', 'ＡＢＣ', 'cafe', 'café', 'ΟΣ', 'οσα', 'istanbul', 'İ', 'メモ', 'note', 'ガ', '%', '_', 'old', 'x', 'abcnote', '🍷', 'zzz', 'old note', 'ab']) {
     const n = searchNeedle(w);
-    const expected = visible.filter((r) => normalizeForSearch(r.memo).includes(n))
-      .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : b.id - a.id));
+    const expected = expectedRows(visible, n, (a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : b.id - a.id));
     const got = await S.searchHistoryMemo(db, w, 50);
     assert.deepEqual(got.rows.map((r) => r.id), expected.slice(0, 50).map((r) => r.id), `語 ${JSON.stringify(w)}`);
     assert.equal(got.hasMore, expected.length > 50, `hasMore ${JSON.stringify(w)}`);
@@ -411,7 +424,7 @@ test('正しさの性質：ランダムなメモと語で、結果は「正規�
   let compared = 0;
   for (const w of needles) {
     const n = searchNeedle(w);
-    const expected = rows.filter((r) => n !== '' && normalizeForSearch(r.memo).includes(n)).map((r) => r.id).sort((a, b) => a - b);
+    const expected = rows.filter((r) => n !== '' && foldedHit(r.memo, n)).map((r) => r.id).sort((a, b) => a - b);
     const got = (await S.searchHistoryMemo(db, w, 200)).rows.map((r) => r.id).sort((a, b) => a - b);
     assert.deepEqual(got, expected, `語 ${JSON.stringify(w)}`);
     if (expected.length > 0) compared++;
@@ -447,4 +460,14 @@ test('capHistoryMemoRows：上限以下なら全部・超えたら ② を上限
   assert.deepEqual(tie.rows.map((r) => r.id).sort((a, b) => a - b), [5, 6, 8, 9]);
   // ② が空なら、① はそのまま
   assert.deepEqual(S.capHistoryMemoRows(ascii, [], 3), { rows: ascii, scanCapped: false });
+});
+
+test('分けた語の SQL の下読みも畳んだ語で読む：アクセントを付けた 2 語で、英数字だけのメモが出る（辞書の語・辞書に無い語）', async () => {
+  const db = await newDb();
+  addRecord(db, 'cafe de paris');
+  addRecord(db, 'zurich muller');
+  addRecord(db, 'paris metro');
+  const memos = async (q) => (await S.searchHistoryMemo(db, q, 50, 'fr')).rows.map((x) => x.memo);
+  assert.deepEqual(await memos('café paris'), ['cafe de paris']);
+  assert.deepEqual(await memos('müller zürich'), ['zurich muller']);
 });

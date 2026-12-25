@@ -24,7 +24,7 @@ const ids = (g) => g.items.map((x) => x.id);
 
 test('NFKC と大文字小文字：全角・半角・大小の違いで同じものが引ける', () => {
   const { s } = fixture();
-  assert.equal(Q.searchProPlus(s, 'cafe').places.total, 0, 'é と e は別（アクセントは外さない）');
+  assert.equal(Q.searchProPlus(s, 'cafe').places.total, 1, '記号の有無は同じ（H-X82 ④）');
   assert.equal(Q.searchProPlus(s, 'cafÉ').places.total, 1, '大文字小文字を区別しない');
   assert.equal(Q.searchProPlus(s, 'CAFE'.replace('E', 'É')).places.total, 1);
   assert.equal(Q.searchProPlus(s, 'ｍüｌｌｅｒ').places.total, 1, '半角にした全角の語と、全角の入力');

@@ -22,7 +22,7 @@
  */
 import { isAppLanguage, type AppLanguage } from '../../i18n/i18n-core';
 
-import { normalizeForSearch, searchNeedle } from './search-normalize-core';
+import { foldChangesNothing, foldTries, normalizeForSearch, searchNeedle, type SearchFold } from './search-normalize-core';
 import type { EventKind } from './trip-events-core';
 
 export const SEARCH_TERMS_MAX = 4;
@@ -922,7 +922,7 @@ const contains = (subject: string, text: string, match: TermMatcher['match']) =>
  * `field`（`normalizeForSearch` を通した後の文字）の中で、分けた語が最初に当たる位置（抜粋用）。分けた語がどれも無い時だけ、同じ物の語で探す。
  * 比べ方は `matchSearchFields` と同じ（語の境目・アクセント）。無ければ null
  */
-export function findTermSpan(field: string, parsed: ParsedSearch): { at: number; length: number } | null {
+export function findTermSpan(field: string, parsed: ParsedSearch): { at: number; length: number; fold?: SearchFold } | null {
   let plain: string | undefined;
   for (const matchers of [parsed.terms, parsed.terms.flatMap((t) => t.synonyms)]) {
     let best: { at: number; length: number } | null = null;
@@ -933,12 +933,30 @@ export function findTermSpan(field: string, parsed: ParsedSearch): { at: number;
     }
     if (best !== null) return best;
   }
+  // 元の比べ方で当たらない時だけ、畳んで探す（位置は `fold(field)` の中の位置）
+  for (const matchers of [parsed.terms, parsed.terms.flatMap((t) => t.synonyms)]) {
+    let best: { at: number; length: number; fold: SearchFold } | null = null;
+    for (const m of matchers) {
+      if (m.text.length < LOOSE_MIN) continue;
+      for (const [fold, text] of foldTries(m.text)) {
+        const at = indexIn(fold(field), text, m.match);
+        if (at !== -1 && (best === null || at < best.at)) best = { at, length: text.length, fold };
+      }
+    }
+    if (best !== null) return best;
+  }
   return null;
 }
 
 /** `field` は `normalizeForSearch` を通した後の文字 */
-export function fieldHasTerm(field: string, term: TermMatcher): boolean {
-  return term.loose ? contains(stripAccents(field), stripAccents(term.text), term.match) : contains(field, term.text, term.match);
+export function fieldHasTerm(field: string, term: TermMatcher, fold = true): boolean {
+  if (term.loose ? contains(stripAccents(field), stripAccents(term.text), term.match) : contains(field, term.text, term.match)) return true;
+  return fold && hasFolded(field, term);
+}
+
+/** 畳めば欄に語があるか。短い語は畳まない（`LOOSE_MIN` と同じ理由：別の語になる） */
+function hasFolded(field: string, term: TermMatcher): boolean {
+  return term.text.length >= LOOSE_MIN && !foldChangesNothing(term.text, field) && foldTries(term.text).some(([fold, text]) => contains(fold(field), text, term.match));
 }
 
 /**
@@ -947,13 +965,17 @@ export function fieldHasTerm(field: string, term: TermMatcher): boolean {
  */
 export function matchSearchFields(
   fields: readonly (string | null | undefined)[], parsed: ParsedSearch, eventKind?: EventKind,
+  /** false：アクセント・`ß` を畳む比べ方（H-X82 ④）を使わない。呼び手は「畳んで当たるだけの行」を後ろへ回すのに使う */
+  fold = true,
 ): MatchTier | null {
   if (parsed.phrase === '') return null;
   const texts = fields.filter((f): f is string => typeof f === 'string').map(normalizeForSearch);
   if (texts.some((t) => t.includes(parsed.phrase))) return 'phrase';
+  if (fold && foldTries(parsed.phrase).some(([f, phrase]) => texts.some((t) => !foldChangesNothing(parsed.phrase, t) && f(t).includes(phrase)))) return 'phrase';
   // アクセントを外した欄は、要る時に 1 回だけ作る（記録のメモは件数が多い）
   let plain: string[] | undefined;
   const has = (m: TermMatcher) => {
+    if (fold && texts.some((t) => hasFolded(t, m))) return true;
     if (!m.loose) return texts.some((t) => contains(t, m.text, m.match));
     plain ??= texts.map(stripAccents);
     const text = stripAccents(m.text);

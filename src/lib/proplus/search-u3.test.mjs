@@ -546,8 +546,10 @@ function bruteHistory(rows, q, lang, limit) {
   const parsed = T.parseSearchTerms(q, lang);
   const sorted = [...rows].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : b.id - a.id));
   const exact = sorted.filter((r) => Q.normalizeForSearch(r.memo).includes(needle));
-  const rest = sorted.filter((r) => !exact.includes(r) && T.matchSearchFields([r.memo], parsed) !== null);
-  const all = [...exact, ...rest];
+  // 分けた語の行は、畳まない比べ方で当たる物。畳んではじめて当たる行は、いちばん後ろ
+  const rest = sorted.filter((r) => !exact.includes(r) && T.matchSearchFields([r.memo], parsed, undefined, false) !== null);
+  const folded = sorted.filter((r) => !exact.includes(r) && !rest.includes(r) && T.matchSearchFields([r.memo], parsed) !== null);
+  const all = [...exact, ...rest, ...folded];
   return { ids: all.slice(0, limit).map((r) => r.id), hasMore: all.length > limit };
 }
 

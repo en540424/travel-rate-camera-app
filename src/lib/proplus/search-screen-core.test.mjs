@@ -60,7 +60,7 @@ test('NFKC：全角英数・合成済みと分解の濁点・互換文字（㌔�
   assert.deepEqual(hit('ガイド'), ['n4'], '半角カナ');
   assert.deepEqual(hit('ｶﾞｲﾄﾞ'), ['n4']);
   assert.deepEqual(hit('CAFÉ'), ['n5', 'n6'], '合成済み・分解したアクセント・大文字');
-  assert.deepEqual(hit('cafe'), [], 'アクセントは外さない');
+  assert.deepEqual(hit('cafe'), ['n5', 'n6'], '記号の有無は同じ（H-X82 ④）');
   assert.deepEqual(hit('ひらがな'), ['n7'], 'ひらがなはカタカナと同じにしない');
   assert.deepEqual(hit('ヒラガナ'), ['n8']);
   assert.deepEqual(hit('PLAIN'), ['n9']);
