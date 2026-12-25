@@ -347,7 +347,7 @@ for (const failRead of [false, true]) {
   });
 }
 
-test('使用中の旅行が無い「すべて削除」：全部の記録が消え、共有の写真も消える', async () => {
+test('使用中の旅行が無い：まとめて消す行が出ず、記録も写真も残る（H-X86）', async () => {
   const w = await openWorld([[A], [A, { trip: 2 }], [B, { trip: 2 }]]);
   w.activeTrip = null;
   const { stubs, realHistory } = commonStubs(w);
@@ -364,11 +364,10 @@ test('使用中の旅行が無い「すべて削除」：全部の記録が消�
     '@/lib/csv-format-preference': { createCsvFormatChoice: () => ({ current: () => 'comma' }) },
     '@/lib/trip-csv-export': {},
   });
-  const act = await show(load('app/data-management.tsx', stubs).default);
-  await act(() => rows['dataManagement.clear.row.all']());
-  await confirm(w, act);
-  deepEqual(await w.memos(), []);
-  deepEqual(w.deleted(), [A, B]);
+  await show(load('app/data-management.tsx', stubs).default);
+  deepEqual(Object.keys(rows).filter((key) => key.startsWith('dataManagement.clear')), []);
+  deepEqual(await w.memos(), ['r0', 'r1', 'r2']);
+  deepEqual([w.deletes, w.alerts.length], [[], 0]);
 });
 
 test('いろいろな共有の形（決まった種・60通り×4画面）：消えるのは消した記録の写真だけで、残る記録が指す写真は消えない', async () => {
