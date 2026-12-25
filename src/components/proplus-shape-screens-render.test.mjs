@@ -229,7 +229,14 @@ for (const [file, count] of [['event-edit', 9], ['notes-edit', 2], ['place-edit'
   test(`${file}：契約中と公開していない形の画面は、直す前と同じ`, async () => {
     for (const access of ['full', 'hidden']) {
       for (const coordSource of ['manual', 'device_gps']) {
-        deepEqual(snapshot(await drawEdit(file, { access, coordSource })), snapshot(await drawEdit(file, { access, coordSource }, true)), `${access} ${coordSource}`);
+        const now = await drawEdit(file, { access, coordSource });
+        // H-X87：予定の時刻帯の欄の下に 1 行足した。その 1 行だけを完全一致で外してから比べる
+        if (file === 'event-edit' && access === 'full') {
+          const hint = `|${t('proplus.event.tz.hint')}`;
+          equal(now.text.split(hint).length, 2, '足した 1 行は 1 か所');
+          now.text = now.text.replace(hint, '');
+        }
+        deepEqual(snapshot(now), snapshot(await drawEdit(file, { access, coordSource }, true)), `${access} ${coordSource}`);
       }
     }
   });

@@ -40,6 +40,17 @@ const LOCAL_WORD = /現地|local|locaux|locali|locais|locales|lokal|ortszeit|set
 const GENERIC = /lunch|dinner|breakfast|brunch|hotel|flight|museum|palace|morning|afternoon|evening|night|noon|time|zone|昼食|夕食|朝食|ランチ|ディナー|ホテル|午前|午後|朝|昼|夜|時間|時刻|点심|점심|저녁|아침|호텔|오전|오후|시간|午餐|晚餐|早餐|酒店|饭店|上午|下午|时间|時間|โรงแรม|เช้า|บ่าย|เย็น|เวลา|(?:^|[^a-z])(?:am|pm)(?![a-z])/g;
 const SYMBOLS = /[\s\d!-/:-@[-`{-~\u2010-\u2027\u3000-\u303f・]+/g;
 
+/**
+ * 予定の時刻帯の欄に打った地名の候補（上の表を使う。H-X87）。欄の今の値と同じ時刻帯は出さない。
+ * **打った字の全部が表の語と一致した時だけ**出る（打ちかけの「Par」、語を含むだけの「タイペイ」「中国地方」は出ない。取り込みの照合は今までどおり含むかで見る）。候補は札で出すだけで、押すまで欄は変えない
+ */
+export function zoneCandidates(input: string): string[] {
+  const value = input.trim();
+  if (value === '' || value.length > ZONE_TEXT_MAX) return [];
+  const s = fold(value);
+  return [...new Set(PLACES.filter(([re]) => new RegExp(`^(?:${re.source})$`, re.flags).test(s)).map(([, z]) => z))].filter((z) => z !== value);
+}
+
 /** その日の正午の、UTC との差（分） */
 function offsetOf(zone: string, date: string): number | null {
   const d = localToDate(`${date}T12:00`, zone);
