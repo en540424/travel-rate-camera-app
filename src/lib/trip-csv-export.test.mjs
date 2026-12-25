@@ -153,8 +153,8 @@ test('読み取り・組み立て・共有の失敗は投げずに error。共�
   deepEqual(await X.exportTripCsv(db, trip, t), { status: 'unavailable' });
 });
 
-test('静的：データ管理は読み込み済みの行を渡す（全件の読み直しに替えない）', () => {
+test('静的：データ管理は自分では CSV を組み立てない（旅行ごとの一覧を開く）', () => {
   const screen = readFileSync(new URL('../app/data-management.tsx', import.meta.url), 'utf8');
-  ok(screen.includes('const result = await shareHistoryCsv(history, activeTrip.name, t, format);'));
-  ok(!screen.includes('exportTripCsv') && !screen.includes('buildHistoryCsv'));
+  ok(screen.includes("router.push(isPro ? '/trip-csv-export' : '/pro');"));
+  ok(!screen.includes('@/lib/trip-csv-export') && !screen.includes('buildHistoryCsv'));
 });

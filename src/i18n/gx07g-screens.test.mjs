@@ -108,18 +108,11 @@ test('Pro+ の Stack：題のキーと、ja が従来の題と同じ。フラグ
 // ─── データ管理：画面の文と、CSV の中身の分離 ──────────────────────────────
 
 test('データ管理：画面の ja は従来の文と1文字も違わない（補間・改行・複数形を含む）', () => {
-  for (const [total, shown] of [[501, 500], [3, 2], [1234, 500]]) {
-    equal(ja('dataManagement.alert.partial.body', { total, shown }), `この旅行には${total}件の記録がありますが、書き出せるのは新しい方から${shown}件です。`);
-    equal(ja('dataManagement.alert.partial.confirm', { count: shown }), `${shown}件を書き出す`);
-  }
   for (const n of [0, 1, 7, 500]) equal(ja('dataManagement.export.count', { count: n }), `${n}件`);
   equal(en('dataManagement.export.count', { count: 1 }), '1 record');
   equal(en('dataManagement.export.count', { count: 2 }), '2 records');
   equal(ja('dataManagement.note.backup.body'), 'データはこの端末の中に保存しています。\nアプリを削除すると、保存した旅行・履歴・写真は失われる場合があります。\nこのアプリには、データをバックアップする機能や、機種変更の時にデータを移す機能はまだありません。');
   equal(ja('dataManagement.note.local.body'), '記録と写真は、この端末の中に保存します。開発元のサーバーへは送りません。端末のバックアップ（iCloudなど）を使っている場合は、その中に入ることがあります。');
-  equal(ja('dataManagement.alert.noRecords.title'), '書き出せる記録がありません');
-  equal(ja('dataManagement.alert.noRecords.body'), 'この旅行にはまだ保存された記録がありません。記録を保存してからお試しください。');
-  equal(ja('dataManagement.alert.partial.title'), 'すべての記録は書き出せません');
   equal(ja('dataManagement.alert.unavailable.title'), 'この端末では書き出せません');
   equal(ja('dataManagement.alert.unavailable.body'), 'ファイルの共有に対応していません。');
   equal(ja('dataManagement.alert.exportFailed.title'), '書き出せませんでした');
@@ -374,13 +367,12 @@ test('GX-07 G1 の新しいキー：en に日本語・直線の引用符が無�
   }
 });
 
-test('データ管理の配線：全削除の確認の題・削除ボタン・件数の食い違い・書き出し中・注記の題を固定（Fable 5.2 の監査 should-fix 1）', () => {
+test('データ管理の配線：全削除の確認の題・削除ボタン・書き出しの行・注記の題を固定（Fable 5.2 の監査 should-fix 1）', () => {
   const dm = src('../app/data-management.tsx').replace(/\r\n/g, '\n');
   ok(dm.includes("t('dataManagement.alert.clear.title.trip'),"));
   ok(dm.includes("t('dataManagement.alert.clear.body'),"));
   ok(/text: t\('common\.delete'\),\s*style: 'destructive',/.test(dm));
-  ok(dm.includes("t('dataManagement.alert.partial.body', { total: totalCount, shown: history.length })"));
-  ok(dm.includes("label={isExporting ? t('dataManagement.export.running') : t('dataManagement.export.button')}"));
+  ok(dm.includes("label={t('dataManagement.export.button')}"));
   ok(dm.includes("{t('dataManagement.note.local.title')}"));
   ok(dm.includes("{t('dataManagement.note.backup.title')}"));
   equal(ja('dataManagement.note.local.title'), "この端末に保存しています");

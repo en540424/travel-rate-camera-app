@@ -173,7 +173,8 @@ test('書き出しの間は DATA_WORK_MARK・回る印・ほかの行を押せ�
   equal(left.marks.DATA_WORK_MARK.current, 1);
   left.env.release();
   await flush();
-  deepEqual([left.marks.DATA_WORK_MARK.current, left.log.alerts], [0, []]);
+  // 画面を離れた後の失敗も知らせる
+  deepEqual([left.marks.DATA_WORK_MARK.current, left.log.alerts], [0, [['dataManagement.alert.exportFailed.title', 'dataManagement.alert.exportFailed.body']]]);
 });
 
 test('読めない時は「読めませんでした」とやり直し（0 件と見せない）', async () => {

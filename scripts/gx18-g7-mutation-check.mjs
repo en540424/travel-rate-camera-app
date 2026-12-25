@@ -76,7 +76,7 @@ const MUTANTS = [
   { id: 'G7-41（検品 S08）セミコロン区切りの行の ✓ を comma の時に付ける', file: SCREEN, find: "value={csvFormat === 'semicolon' ? '✓' : undefined}", replace: "value={csvFormat === 'comma' ? '✓' : undefined}" },
   { id: 'G7-42 セミコロン区切りの行を押すと comma を選ぶ', file: SCREEN, find: "onPress={() => chooseCsvFormat('semicolon')}", replace: "onPress={() => chooseCsvFormat('comma')}" },
   { id: 'G7-43（小5）書き出しの時に読み込みの終わりを待たない', file: PREF, find: 'if (enabled === true && pending) await pending;', replace: '' },
-  { id: 'G7-44（小5）画面が書き出しの形式を、待たずに今の値で決める', file: SCREEN, find: 'REGIONAL_FORMATS ? await csvChoice.formatForExport() : csvChoice.current()', replace: 'csvChoice.current()' },
+  { id: 'G7-44（小5）書き出しの形式を、待たずに今の値で決める', file: TRIP_CSV, find: 'await choice.formatForExport()', replace: 'choice.current()' },
   { id: 'G7-45（小5）読み込みを記録しない（待つ物が無い）', file: PREF, find: '      pending = loadCsvFormat(true).then((value) => {\n        if (!chosen) saved = value;\n      });\n      return pending;', replace: '      return loadCsvFormat(true).then((value) => {\n        if (!chosen) saved = value;\n      });' },
   { id: 'G7-46（小5）遅れて届いた保存済みの値が、利用者の選びを上書きする', file: PREF, find: 'if (!chosen) saved = value;', replace: 'saved = value;' },
   { id: 'G7-47 フラグが偽でも選びの読み込みで kv を読む', file: PREF, find: '      if (enabled !== true) return Promise.resolve();\n', replace: '' },

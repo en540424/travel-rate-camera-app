@@ -16,7 +16,6 @@ import { useT } from '@/i18n';
 import { REGION_FORMAT, REGIONAL_FORMATS } from '@/i18n/region-format';
 import type { CsvFormat } from '@/lib/csv-export-core';
 import { createCsvFormatChoice } from '@/lib/csv-format-preference';
-import { shareHistoryCsv } from '@/lib/trip-csv-export';
 import { color, radius, shadow } from '@/theme/tokens';
 
 function StatCard({ label, value, tone }: { label: string; value: string; tone?: 'candidate' | 'purchased' }) {
@@ -30,13 +29,12 @@ function StatCard({ label, value, tone }: { label: string; value: string; tone?:
 }
 
 export default function DataManagementScreen() {
-  const { history, totalCount, budgetTotals, clearAll, reload } = useHistory();
+  const { totalCount, budgetTotals, clearAll, reload } = useHistory();
   const { activeTrip, loadTrips } = useTrips();
   const t = useT();
   const isPro = useIsPro();
   const discardUnsavedPhotos = useDiscardUnsavedPhotos(); // 写真は、どの記録も使っていない時だけ消す（H-X69）。DB を読むのは 1 回
   const [tripCount, setTripCount] = useState(0);
-  const [isExporting, setIsExporting] = useState(false);
   // CSV の形式（G7）。公開フラグが偽の間は選びを出さず・kv を読まず・待たず、いつも comma（今のバイト）
   const [csvChoice] = useState(() => createCsvFormatChoice(REGIONAL_FORMATS, REGION_FORMAT.separators.decimal));
   const [csvFormat, setCsvFormat] = useState<CsvFormat>(() => csvChoice.current());
@@ -64,82 +62,18 @@ export default function DataManagementScreen() {
   }
 
   /**
-   * CSV書き出し（Pro専用）。
-   *
-   * ■ 書き出す範囲
-   * `useHistory()`が読み込んでいる**現在の旅行の保存記録**をそのまま出す。
-   * 分析画面の「購入済みかつ期間内」という絞り込みは**流用しない**
-   * （CSVは履歴データの書き出しが目的なので、候補も含めて全件出し、
-   * 購入/候補は「状態」列として持たせ、受け取った側が自由に絞れる形にする）。
-   *
-   * ■ 読み込み上限との関係
-   * `useHistory()`は表示用に最大500件しか読み込まない。保存件数がそれを超えている場合、
-   * **黙って足りないCSVを渡さない**（完全な書き出しに見えて実際は欠けている状態が一番危ない）。
-   * 件数が食い違う時は何件書き出すのかを明示し、ユーザーの了解を取ってから続行する。
-   *
-   * ■ Free時
-   * ボタンは隠さず、押したらPro画面へ送る（何が得られるか分かる導線を優先）。
+   * CSV書き出し（Pro専用）。書き出しは旅行ごとの一覧（`/trip-csv-export`）で行う：終了した旅行も・各旅行の全件。
+   * 使用中の旅行が無い時・記録が0件の時も開く（0件の行は一覧が押せなくする）。
+   * ボタンは隠さず、無料版で押したらPro画面へ送る（何が得られるか分かる導線を優先）。
    */
   function handleExportCsv() {
-    if (!isPro) {
-      router.push('/pro');
-      return;
-    }
-    if (activeTrip == null || history.length === 0) {
-      Alert.alert(t('dataManagement.alert.noRecords.title'), t('dataManagement.alert.noRecords.body'), [
-        { text: t('common.ok') },
-      ]);
-      return;
-    }
-
-    if (history.length < totalCount) {
-      Alert.alert(
-        t('dataManagement.alert.partial.title'),
-        t('dataManagement.alert.partial.body', { total: totalCount, shown: history.length }),
-        [
-          { text: t('common.cancel'), style: 'cancel' },
-          {
-            text: t('dataManagement.alert.partial.confirm', { count: history.length }),
-            onPress: () => void runCsvExport(),
-          },
-        ],
-      );
-      return;
-    }
-
-    void runCsvExport();
+    router.push(isPro ? '/trip-csv-export' : '/pro');
   }
 
   /** CSV の形式を選ぶ（公開フラグが真の時だけ呼ばれる。保存は端末の kv に1つ） */
   function chooseCsvFormat(format: CsvFormat) {
     csvChoice.choose(format);
     setCsvFormat(csvChoice.current());
-  }
-
-  /** 実際の書き出し・共有。件数の確認は`handleExportCsv`側で済ませてから呼ぶ */
-  async function runCsvExport() {
-    if (activeTrip == null) return;
-
-    setIsExporting(true);
-    DATA_WORK_MARK.current += 1;
-    try {
-      // 形式：フラグが偽なら待たずに comma。真なら、選びの読み込みが終わっていなければ終わりを待ってから決める（読みは失敗しても例外にならない）
-      const format = REGIONAL_FORMATS ? await csvChoice.formatForExport() : csvChoice.current();
-      // 行の組み立てと共有は trip-csv-export（旅行の削除の前の書き出しと同じ道）。失敗は投げずに status で返る
-      const result = await shareHistoryCsv(history, activeTrip.name, t, format);
-      if (result.status === 'unavailable') {
-        Alert.alert(t('dataManagement.alert.unavailable.title'), t('dataManagement.alert.unavailable.body'), [
-          { text: t('common.ok') },
-        ]);
-      } else if (result.status === 'error') {
-        Alert.alert(t('dataManagement.alert.exportFailed.title'), t('dataManagement.alert.exportFailed.body'), [
-          { text: t('common.ok') },
-        ]);
-      }
-    } finally {
-      DATA_WORK_MARK.current -= 1;
-      setIsExporting(false);
-    }
   }
 
   function handleClearAll() {
@@ -195,14 +129,13 @@ export default function DataManagementScreen() {
 
         {/* 書き出し（Pro）。「バックアップについて」の直後に置き、
             端末内だけに残るデータを手元へ持ち出す手段としてつなげる。
-            日常のCSV導線はここ1か所だけにする（複数画面へ重複配置しない。例外は完全削除の前の書き出し：旅行の削除の確認と、全データの削除の確認から開く一覧 `trip-csv-export`）。 */}
+            日常のCSV導線はここ1か所だけにする（複数画面へ重複配置しない。例外は完全削除の前の書き出し：旅行の削除の確認と、全データの削除の確認）。行は旅行ごとの一覧 `trip-csv-export` を開く。 */}
         {SHOW_PRO && Platform.OS !== 'web' && (
           <SettingSection title={t('dataManagement.section.export')}>
             <SettingRow
-              label={isExporting ? t('dataManagement.export.running') : t('dataManagement.export.button')}
-              value={activeTrip != null ? t('dataManagement.export.count', { count: history.length }) : undefined}
+              label={t('dataManagement.export.button')}
               badge={isPro ? undefined : 'Pro'}
-              onPress={isExporting ? undefined : handleExportCsv}
+              onPress={handleExportCsv}
             />
           </SettingSection>
         )}

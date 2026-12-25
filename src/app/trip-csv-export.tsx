@@ -1,5 +1,5 @@
 /**
- * 旅行ごとの CSV の書き出しの一覧（H-X55・設計書 §15-2）：全データの削除の 1 回目の確認から開く。Pro 以上・Web 以外。
+ * 旅行ごとの CSV の書き出しの一覧（H-X55・設計書 §15-2）：データ管理の CSV の行と、全データの削除の 1 回目の確認から開く。Pro 以上・Web 以外。
  * 決めは `lib/trip-csv-export-screen-core.ts`。ここは口を結んで描くだけ（読み取りと書き出しだけ。何も消さない）。
  */
 import { Redirect, useFocusEffect } from 'expo-router';
