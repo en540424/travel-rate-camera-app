@@ -889,7 +889,9 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
   let upcomingTotal = 0; // 作った時刻より後に始まる予定（日付の窓の外も数える）
   let startDate: string | null = null;
   let endDate: string | null = null;
+  const dateOnlyIds = new Set<string>(); // 窓の外から足した日の予定
   if (trip) {
+    let farDay: string | null = null; // 窓の外から足した日
     startDate = validDate(trip.startDate) ? trip.startDate : null;
     endDate = validDate(trip.endDate) ? trip.endDate : null;
     if (startDate && endDate && startDate > endDate) { startDate = null; endDate = null; }
@@ -926,11 +928,22 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
       dayList = watchWindowDays(todayDate, startDate, endDate, [...dateLocals, ...addedDates], APPLE_COMPANION.watchMaxDays);
       daySet = new Set(dayList);
     }
-    days = dayList.map((d) => ({ dateLocal: d, label: dayLabel(d) }));
+    // 窓の中にこれから始まる予定が 1 件も無い時（旅行の期間が窓より長い時）は、窓の最後の日を、いちばん近い先の予定の日へ替える（H-X82 ⑧）。
+    // その日の予定は日付と題だけを渡す（時刻の文・終わり・場所・メモは渡さない。`startsAt` は「次」を選ぶのに要る）
     // 窓に入れるか：予定の日付が窓の中、または**この端末の時刻帯での日付**（ウィジェットの「今日」の決め方）が窓の中
     const inWindow = (x: EventRow) => daySet.has(dateOf(x)) || daySet.has(deviceDateOf(x));
+    if (!rows.some((x) => x.startMs > nowMs && inWindow(x))) {
+      const far = rows.filter((x) => x.startMs > nowMs).sort((a, b) => a.startMs - b.startMs || a.e.id.localeCompare(b.e.id))[0];
+      if (far) {
+        dayList = [...dayList.slice(0, APPLE_COMPANION.watchMaxDays - 1), dateOf(far)].sort();
+        daySet = new Set(dayList);
+        farDay = dateOf(far);
+      }
+    }
+    days = dayList.map((d) => ({ dateLocal: d, label: dayLabel(d) }));
     const inPeriod = rows.filter(inWindow).sort((a, b) => a.startMs - b.startMs || a.e.id.localeCompare(b.e.id));
     eventsTotal = inPeriod.length;
+    if (farDay !== null) for (const x of inPeriod) if (dateOf(x) === farDay || deviceDateOf(x) === farDay) dateOnlyIds.add(x.e.id);
     if (inPeriod.length <= APPLE_COMPANION.watchMaxEvents) eventRows = inPeriod;
     else {
       // 多い時は今日以降（ウィジェットと同じ：開始の時刻が今日の始まり以降）を先に残し、足りない分を今日より前の新しい方から足す
@@ -948,6 +961,8 @@ function watchContent(input: AppleWatchInput, access: ProPlusAccess, mode: 'cont
     placeName: e.placeId !== null ? (placeNames.get(e.placeId) ?? null) : null,
     memo: clipChars(e.memo, APPLE_COMPANION.watchMemoMaxChars),
   }));
+  // 窓の外から足した日の予定は、日付と題だけ（H-X82 ⑧）
+  for (const b of baseEvents) if (dateOnlyIds.has(b.id)) Object.assign(b, { timeText: '', endsAt: null, placeName: null, memo: '' });
 
   // リマインダー：今日以降の鳴るものと、今日完了したもの
   const remRows: { r: ProjReminder; sortMs: number }[] = [];
