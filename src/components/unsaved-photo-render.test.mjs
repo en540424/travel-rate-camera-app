@@ -575,6 +575,42 @@ test('換算の画面・消さない：Web（写真を写さない）', async ()
   deepEqual(world.deletes, []);
 });
 
+/* ───────────── H-X81：換算の画面の写しの失敗 ───────────── */
+
+for (const step of ['copyAsync', 'makeDirectoryAsync']) {
+  test(`換算の画面・写しの失敗（${step}）：保存できませんでしたと知らせ、記録は作らず、入力と写真は残り、もう一度保存できる`, async () => {
+    const s = await mountConverter();
+    const real = fileSystem[step];
+    if (step === 'copyAsync') world.copyFail = true;
+    else fileSystem.makeDirectoryAsync = async () => { throw new Error('mkdir failed'); };
+    try {
+      await s.press();
+    } finally {
+      fileSystem[step] = real;
+      world.copyFail = false;
+    }
+    deepEqual(world.alerts, [{ title: 'converter.alert.saveFailed.title', body: s.failBody }]);
+    deepEqual(await rows(s), [OTHER], '記録は作らない');
+    deepEqual(files(), UNTOUCHED);
+    deepEqual(world.deletes, []);
+    ok(s.keptInput(), '入力は残る');
+    equal(s.saving(), false);
+    await s.press();
+    deepEqual(await rows(s), [OTHER, copyName(5000)]);
+    equal(world.alerts.length, 1);
+  });
+}
+
+test('換算の画面・写真なしの保存の成功：写しを作らず、写真なしの記録が 1 件', async () => {
+  const s = await mountConverter({ photo: false });
+  await s.press();
+  deepEqual(world.alerts, []);
+  deepEqual(await rows(s), [OTHER, null]);
+  deepEqual(world.copies, []);
+  deepEqual(world.deletes, []);
+  equal(s.amount(), '');
+});
+
 test('Web の片付けは何もしない（DB もファイルも読み込まない）', async () => {
   const hook = load('hooks/use-discard-unsaved-photo.web.ts', {});
   equal(await hook.useDiscardUnsavedPhoto()(copyName(1)), 'none');
