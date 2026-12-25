@@ -8,7 +8,7 @@
  *   偽の間は、ここの関数は何も返さない（画面は `ed9b431` と同じ）
  * - 同意が無い時の「自動にする」は**押せない（理由の文つき）**。理由の文からは同意の画面（`/fx-consent`・W-10c）へ進める。旅行の画面は同意を書かない（`saveConsent` は同意の画面の「同意する」だけ）
  */
-import { FX_TIME } from '../../config/fx';
+import { FX_STALENESS, FX_TIME } from '../../config/fx';
 import { normalizeHomeCurrency } from '../../utils/home-currency-core';
 import { formatRateNumber } from '../../utils/money-core';
 import type { AutoRateValue } from './fx-snapshot-core';
@@ -379,6 +379,16 @@ export function describeRefetchEntry(input: {
 }
 
 /**
+ * 返ってきた値が古い時の、その取得日時（知らせの文に出す。H-X87）。古さの区切りは既にある `FX_STALENESS.staleAfterMs`。古くない・読めない時は null。
+ * **知らせの文だけに使う**（旅行へ書く値と条件〈`fx-apply-core`〉は変えない）
+ */
+export function oldFetchedAt(result: { status: string; snapshot?: { fetchedAt: string }; stored?: { snapshot: { fetchedAt: string } } }, now: Date): string | null {
+  const fetchedAt = result.status === 'fetched' ? result.snapshot?.fetchedAt : result.stored?.snapshot.fetchedAt;
+  if (fetchedAt === undefined) return null;
+  return now.getTime() - Date.parse(fetchedAt) > FX_STALENESS.staleAfterMs ? fetchedAt : null;
+}
+
+/**
  * 再取得の結果の文（`readRefreshResult('manual', …)` の読みから）。確認が要る時は文を出さない（確認のカードが出る）。
  * 同意が無かった時は「同意が要る」・間隔の内側で通信しなかった時は「{time}以降に再取得できます」（`nextPressableAt` が無ければ時刻なしの文）。
  * 失敗は「保存できませんでした」の題で出す（`failure`）。**取得できたが旅行へ反映できなかった時は、題（保存できませんでした）と別の本文**（`fx.result.applyFailed`：W-10c・小-7）
@@ -386,10 +396,13 @@ export function describeRefetchEntry(input: {
 export function describeRefetchNotice(
   result: Pick<FxResultView, 'outcome' | 'askConsent' | 'noticeKey'>,
   nextPressableAt: string | null = null,
+  /** 反映した値が古い時の、その取得日時（`oldFetchedAt`）。「更新しました」の代わりに、いつの値かを出す */
+  oldAt: string | null = null,
 ): { notice: FxText | null; failure: boolean } {
   switch (result.outcome) {
     case 'updated':
     case 'restored':
+      if (oldAt !== null) return { notice: fxText(FX_KEYS.resultAppliedOld, { time: oldAt }), failure: false };
       return { notice: fxText(FX_KEYS.resultUpdated), failure: false };
     case 'no_update':
     case 'interrupted':
@@ -473,6 +486,7 @@ export const FX_TRIP_SCREEN_KEYS: readonly string[] = [
   FX_KEYS.refetchFetching,
   FX_KEYS.refetchWait,
   FX_KEYS.resultUpdated,
+  FX_KEYS.resultAppliedOld,
   FX_KEYS.resultNoUpdate,
   // W-10c：検品の小の直し（`{time}` つきの再取得の間隔・反映できなかった時の本文・取り直せなかった古い値の1行）と、同意の画面への入口
   FX_KEYS.refetchWaitGeneric,

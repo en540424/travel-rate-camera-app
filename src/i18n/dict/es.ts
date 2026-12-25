@@ -2121,6 +2121,7 @@ export const es: Record<MessageKey, DictValue> = {
   'fx.refetch.fetching': 'Obteniendo…',
   'fx.refetch.wait': 'Próxima obtención posible: {time} o más tarde',
   'fx.result.updated': 'Se actualizó el tipo de cambio',
+  'fx.result.appliedOld': 'Se aplicó el tipo de cambio (obtenido: {time})',
   'fx.result.noUpdate': 'No había un tipo de cambio nuevo',
   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
   'fx.notice.noAdvice': 'No lo uses para decisiones fiscales, contables ni de inversión.',

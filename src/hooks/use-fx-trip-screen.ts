@@ -49,6 +49,7 @@ import {
   describeProvenanceLines,
   describeRefetchEntry,
   describeRefetchNotice,
+  oldFetchedAt,
   describeSwitchEntry,
   describeTripEditAuto,
   fetchStatusAfterRun,
@@ -377,7 +378,7 @@ export function useFxTripScreen(input: {
         state: view.state,
         now: new Date(),
       });
-      const n = describeRefetchNotice(read, next.nextPressableAt);
+      const n = describeRefetchNotice(read, next.nextPressableAt, oldFetchedAt(result, new Date()));
       return { notice: n.notice, failure: n.failure };
     } catch {
       return aliveRef.current ? { notice: fxText(FX_KEYS.createFailed), failure: true } : NONE;

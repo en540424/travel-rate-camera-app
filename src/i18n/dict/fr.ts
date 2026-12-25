@@ -2118,6 +2118,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'fx.refetch.fetching': 'Récupération…',
   'fx.refetch.wait': 'Nouvelle récupération possible : {time} ou plus tard',
   'fx.result.updated': 'Le taux a été mis à jour',
+  'fx.result.appliedOld': 'Le taux a été appliqué (récupéré : {time})',
   'fx.result.noUpdate': 'Il n’y avait pas de nouveau taux',
   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
   'fx.notice.noAdvice': 'Ne l’utilisez pas pour des décisions fiscales, comptables ou d’investissement.',

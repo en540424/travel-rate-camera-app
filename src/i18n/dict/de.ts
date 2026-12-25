@@ -2118,6 +2118,7 @@ export const de: Record<MessageKey, DictValue> = {
   'fx.refetch.fetching': 'Wird abgerufen…',
   'fx.refetch.wait': 'Nächster Abruf möglich: {time} oder später',
   'fx.result.updated': 'Der Kurs wurde aktualisiert',
+  'fx.result.appliedOld': 'Der Kurs wurde übernommen (abgerufen: {time})',
   'fx.result.noUpdate': 'Es gab keinen neuen Kurs',
   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
   'fx.notice.noAdvice': 'Verwende dies nicht für steuerliche, buchhalterische oder Anlageentscheidungen.',

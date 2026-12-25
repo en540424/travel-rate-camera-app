@@ -2118,6 +2118,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'fx.refetch.fetching': '正在获取…',
   'fx.refetch.wait': '{time} 之后可重新获取',
   'fx.result.updated': '汇率已更新',
+  'fx.result.appliedOld': '已应用汇率（获取时间：{time}）',
   'fx.result.noUpdate': '没有新的汇率',
   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
   'fx.notice.noAdvice': '请勿用于税务、会计或投资判断。',

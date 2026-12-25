@@ -2121,6 +2121,7 @@ export const en: Record<MessageKey, DictValue> = {
   'fx.refetch.fetching': 'Fetching…',
   'fx.refetch.wait': 'Next fetch available: {time} or later',
   'fx.result.updated': 'The rate was updated',
+  'fx.result.appliedOld': 'The rate was applied (retrieved: {time})',
   'fx.result.noUpdate': 'There was no new rate',
   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
   'fx.notice.noAdvice': 'Do not use this for tax, accounting, or investment decisions.',

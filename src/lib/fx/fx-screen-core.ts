@@ -90,6 +90,7 @@ export const FX_KEYS = {
   refetchFreeGuide: 'fx.refetch.freeGuide',
   // 取得の結果（手動の契機にだけ出す）
   resultUpdated: 'fx.result.updated',
+  resultAppliedOld: 'fx.result.appliedOld',
   resultStoredApplied: 'fx.result.storedApplied',
   resultNoUpdate: 'fx.result.noUpdate',
   resultInterrupted: 'fx.result.interrupted',

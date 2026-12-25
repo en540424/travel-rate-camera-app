@@ -2120,6 +2120,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'fx.refetch.fetching': 'Đang lấy…',
   'fx.refetch.wait': 'Có thể lấy lại: {time} hoặc muộn hơn',
   'fx.result.updated': 'Đã cập nhật tỷ giá',
+  'fx.result.appliedOld': 'Đã áp dụng tỷ giá (lấy lúc: {time})',
   'fx.result.noUpdate': 'Không có tỷ giá mới',
   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
   'fx.notice.noAdvice': 'Không dùng cho các quyết định về thuế, kế toán hoặc đầu tư.',

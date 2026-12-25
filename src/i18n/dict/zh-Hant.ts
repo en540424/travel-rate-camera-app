@@ -2118,6 +2118,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'fx.refetch.fetching': '正在取得…',
   'fx.refetch.wait': '{time} 之後可重新取得',
   'fx.result.updated': '匯率已更新',
+  'fx.result.appliedOld': '已套用匯率（取得時間：{time}）',
   'fx.result.noUpdate': '沒有新的匯率',
   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
   'fx.notice.noAdvice': '請勿用於稅務、會計或投資判斷。',

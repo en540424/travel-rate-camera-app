@@ -2118,6 +2118,7 @@ export const th: Record<MessageKey, DictValue> = {
   'fx.refetch.fetching': 'กำลังดึงข้อมูล…',
   'fx.refetch.wait': 'ดึงใหม่ได้: {time} เป็นต้นไป',
   'fx.result.updated': 'อัปเดตอัตราแล้ว',
+  'fx.result.appliedOld': 'ใช้อัตราแล้ว (ดึงเมื่อ: {time})',
   'fx.result.noUpdate': 'ไม่มีอัตราใหม่',
   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
   'fx.notice.noAdvice': 'โปรดอย่าใช้เพื่อการตัดสินใจด้านภาษี การบัญชี หรือการลงทุน',

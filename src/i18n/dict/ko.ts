@@ -2118,6 +2118,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'fx.refetch.fetching': '가져오는 중…',
   'fx.refetch.wait': '{time} 이후에 다시 가져올 수 있습니다',
   'fx.result.updated': '환율을 업데이트했습니다',
+  'fx.result.appliedOld': '환율을 반영했습니다(가져온 시각: {time})',
   'fx.result.noUpdate': '새로운 환율이 없습니다',
   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
   'fx.notice.noAdvice': '세금·회계·투자 판단에는 사용하지 마세요.',

@@ -2118,6 +2118,7 @@ export const id: Record<MessageKey, DictValue> = {
   'fx.refetch.fetching': 'Mengambil…',
   'fx.refetch.wait': 'Pengambilan ulang tersedia: {time} atau setelahnya',
   'fx.result.updated': 'Kurs diperbarui',
+  'fx.result.appliedOld': 'Kurs diterapkan (diambil: {time})',
   'fx.result.noUpdate': 'Tidak ada kurs baru',
   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
   'fx.notice.noAdvice': 'Jangan gunakan untuk keputusan pajak, akuntansi, atau investasi.',

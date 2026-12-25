@@ -2118,6 +2118,7 @@ export const pt: Record<MessageKey, DictValue> = {
   'fx.refetch.fetching': 'Obtendo…',
   'fx.refetch.wait': 'Próxima obtenção possível: {time} ou mais tarde',
   'fx.result.updated': 'A taxa foi atualizada',
+  'fx.result.appliedOld': 'A taxa foi aplicada (obtida: {time})',
   'fx.result.noUpdate': 'Não havia uma taxa nova',
   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
   'fx.notice.noAdvice': 'Não use para decisões fiscais, contábeis ou de investimento.',

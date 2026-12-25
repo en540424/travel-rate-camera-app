@@ -2121,6 +2121,7 @@ export const ja = {
   'fx.refetch.fetching': '取得しています…',
   'fx.refetch.wait': '{time}以降に再取得できます',
   'fx.result.updated': 'レートを更新しました',
+  'fx.result.appliedOld': 'レートを反映しました（{time}に取得した値です）',
   'fx.result.noUpdate': '新しいレートはありませんでした',
   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
   'fx.notice.noAdvice': '税務・会計・投資の判断には使用しないでください。',
