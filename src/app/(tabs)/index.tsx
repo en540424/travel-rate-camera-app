@@ -622,8 +622,9 @@ export default function CameraScreen() {
     });
   }
 
-  function handleOcrResult(raw: string) {
+  function handleOcrResult(rawText: string | null) {
     if (isWeb) return;
+    const raw = rawText ?? ''; // 失敗・文字なしは空（読み取った文字・価格とメモの候補にしない。H-X80）
     // [診断ログ] 開発ビルドのみ出力。本番では実行されない（P0-06）
     if (__DEV__) {
       console.log('[OCR Raw Text]', raw);
@@ -2077,16 +2078,19 @@ export default function CameraScreen() {
                       <ThemedText style={styles.ocrRawText} selectable>
                         {ocrResult.raw || t('home.ocrRaw.none')}
                       </ThemedText>
-                      <TouchableOpacity
-                        style={styles.ocrCopyBtn}
-                        onPress={handleCopyRawToMemo}
-                        accessibilityRole="button"
-                        hitSlop={{ top: 7, bottom: 7 }}
-                        activeOpacity={0.75}>
-                        <ThemedText style={styles.ocrCopyBtnText}>
-                          {t('home.ocrRaw.copyToMemo')}
-                        </ThemedText>
-                      </TouchableOpacity>
+                      {/* 読み取った文字が無い時はコピーを出さない（空を写すと、入力済みのメモが消えるため。H-X80） */}
+                      {ocrResult.raw !== '' && (
+                        <TouchableOpacity
+                          style={styles.ocrCopyBtn}
+                          onPress={handleCopyRawToMemo}
+                          accessibilityRole="button"
+                          hitSlop={{ top: 7, bottom: 7 }}
+                          activeOpacity={0.75}>
+                          <ThemedText style={styles.ocrCopyBtnText}>
+                            {t('home.ocrRaw.copyToMemo')}
+                          </ThemedText>
+                        </TouchableOpacity>
+                      )}
                     </View>
                   )}
                 </View>

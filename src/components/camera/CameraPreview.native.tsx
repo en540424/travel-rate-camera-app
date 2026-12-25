@@ -24,8 +24,8 @@ export interface CameraPreviewProps {
   /** 将来の OCR 統合のために予約済み */
   amountText?: string;
   onAmountChange?: (text: string) => void;
-  /** OCR検証: 撮影結果テキストを呼び出し元へ渡す */
-  onOcrResult?: (rawText: string) => void;
+  /** OCR検証: 撮影結果テキストを呼び出し元へ渡す。null＝読み取った文字が無い（撮影・読み取りの失敗、または文字なし。H-X80） */
+  onOcrResult?: (rawText: string | null) => void;
   /** 撮影した写真のURIを呼び出し元へ渡す */
   onPhotoCapture?: (uri: string) => void;
   /**
@@ -204,18 +204,17 @@ export function CameraPreview({
     try {
       const photo = await cameraRef.current.takePictureAsync({ base64: false });
       if (!photo?.uri) {
-        onOcrResult?.('エラー: 撮影失敗（URIなし）');
+        onOcrResult?.(null);
         return;
       }
       onPhotoCapture?.(photo.uri);
 
       const raw = await recognizeText(photo.uri, currency);
 
-      onOcrResult?.(raw || 'テキストなし');
+      onOcrResult?.(raw || null);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
       console.warn('[OCR error]', e);
-      onOcrResult?.(`エラー: ${msg}`);
+      onOcrResult?.(null);
     } finally {
       setIsProcessingOcr(false);
     }

@@ -15,7 +15,7 @@ export interface CameraPreviewProps {
   remainingIfSaved?: number | null;
   amountText?: string;
   onAmountChange?: (text: string) => void;
-  onOcrResult?: (rawText: string) => void;
+  onOcrResult?: (rawText: string | null) => void;
   onPhotoCapture?: (uri: string) => void;
   /** native版でのみ使用（カメラsessionを画面フォーカス中だけ動かす）。この版では無視する */
   active?: boolean;
