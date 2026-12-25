@@ -51,13 +51,13 @@ test('full でも読み込みが ok でない時（empty・blocked・loading）�
   }
 });
 
-test('ok：あるべき集合は「鳴る時刻が今より後〜14日以内・enabled・未完了・生きている」だけ', () => {
+test('ok：あるべき集合は「鳴る時刻が今より後（何日先でも）・enabled・未完了・生きている」だけ', () => {
   const { s, ids } = withReminders([
     { at: '2026-12-20T12:00' },                          // 0 ちょうど今：含めない（今より後だけ）
     { at: '2026-12-20T12:01' },                          // 1 含める
     { at: '2026-01-01T00:00' },                          // 2 過去
-    { at: '2027-01-03T12:00' },                          // 3 ちょうど14日後：含める
-    { at: '2027-01-03T12:01' },                          // 4 14日を1分超える：含めない
+    { at: '2027-01-03T12:00' },                          // 3 14日後
+    { at: '2029-06-01T12:00' },                          // 4 数年先も含める（H-X87。前は 14 日で打ち切っていた）
     { at: '2026-12-25T09:00', extra: { enabled: false } }, // 5 無効
     { at: '2026-12-25T10:00', done: true },              // 6 完了
     { at: '2026-12-25T11:00', deleted: true },           // 7 削除
@@ -65,7 +65,7 @@ test('ok：あるべき集合は「鳴る時刻が今より後〜14日以内・e
   ]);
   const p = plan({ state: s });
   assert.equal(p.kind, 'sync');
-  assert.deepEqual(p.desired.map((d) => d.reminderId), [ids[1], ids[8], ids[3]], '早い順');
+  assert.deepEqual(p.desired.map((d) => d.reminderId), [ids[1], ids[8], ids[3], ids[4]], '早い順');
   assert.deepEqual(p.cancel, []);
   assert.deepEqual(p.schedule, p.desired);
   assert.equal(p.desired[0].fireAt, '2026-12-20T12:01:00.000Z');
@@ -73,7 +73,7 @@ test('ok：あるべき集合は「鳴る時刻が今より後〜14日以内・e
 
 test('あるべき集合は早い順に 50 件まで（51件目は予約しない）', () => {
   assert.equal(Limits.notificationMaxScheduled, 50);
-  assert.equal(Limits.notificationWindowDays, 14);
+  assert.equal(Limits.notificationWindowDays, undefined);
   const specs = Array.from({ length: 60 }, (_, i) => ({ at: `2026-12-21T${String(Math.floor(i / 6)).padStart(2, '0')}:${String((i % 6) * 10).padStart(2, '0')}` }));
   const { s, ids } = withReminders(specs.slice().reverse());
   const p = plan({ state: s });
@@ -119,6 +119,23 @@ test('相対の時刻：対象の予定が生きている時だけ予約し、�
   // sig の無い控え（kv の形が時刻だけ）は時刻だけで比べる
   const noSig = plan({ state: renamed, scheduled: { [r.value.id]: { osId: 'os-1', fireAt: p1.desired[0].fireAt } } });
   assert.deepEqual([noSig.cancel, noSig.schedule], [[], []]);
+});
+
+test('H-X87：数年先・時刻にならない値・壊れた日付で落ちない。50 件ちょうどと 49・51 件の境目、同じ時刻は id の順', () => {
+  for (const n of [49, 50, 51]) {
+    const { s } = withReminders(Array.from({ length: n }, () => ({ at: '2031-02-03T09:00' })));
+    const d = plan({ state: s }).desired;
+    assert.equal(d.length, Math.min(n, 50), `${n}`);
+    assert.deepEqual(d.map((x) => x.reminderId), d.map((x) => x.reminderId).sort((a, b) => a.localeCompare(b)), `${n}：同じ時刻は id の順`);
+  }
+  const { s } = withReminders([{ at: '9999-12-31T23:59' }, { at: '2026-12-21T09:00' }]);
+  const broken = ['275999-01-01T00:00', 'こわれた値', '', '2026-13-45T99:99'].map((atLocal, i) => ({ ...s.reminders[1], id: `broken-${i}`, trigger: { ...s.reminders[1].trigger, atLocal } }));
+  const p = plan({ state: { ...s, reminders: [...s.reminders, ...broken] } });
+  assert.deepEqual(p.desired.map((x) => x.fireAt.slice(0, 4)), ['2026', '9999']);
+  // 壊れた相対の分数は、日付にならない時刻（NaN）になる。予約に入れず、落ちない
+  const ev = { id: 'ev-1', tripId: 1, kind: 'other', title: 'e', startsLocal: '2026-12-22T09:00', endsLocal: null, tz: 'UTC', allDay: false, placeId: null, memo: '', createdAt: s.reminders[0].createdAt, updatedAt: s.reminders[0].createdAt, deletedAt: null };
+  const huge = { ...s.reminders[1], id: 'huge', target: { type: 'event', eventId: 'ev-1' }, trigger: { kind: 'relative', offsetMinutes: 1e20 } };
+  assert.deepEqual(plan({ state: { ...s, events: [ev], reminders: [huge] } }).desired, []);
 });
 
 test('差分：消えたリマインダー・完了したもの・窓の外へ出たものを取り消し、新しいものだけ予約する', () => {
@@ -204,7 +221,7 @@ test('H-X25：旅行を再開（アーカイブを戻して集合から外す）
   assert.deepEqual(plan({ state: s, scheduled, endedTripIds: new Set([3]) }).schedule.map((d) => d.reminderId), [ids[1], ids[3]]);
 });
 
-test('H-X25：関係の無い id（リマインダーの無い旅行・存在しない旅行）だけの集合は、空の集合と同じ結果（deepEqual）。完了・無効・窓の外の規則も今のまま', () => {
+test('H-X25：関係の無い id（リマインダーの無い旅行・存在しない旅行）だけの集合は、空の集合と同じ結果（deepEqual）。完了・無効の規則も今のまま（数年先でなければ日数では切らない）', () => {
   const { s } = withReminders([
     { at: '2026-12-21T09:00' }, { at: '2026-12-22T09:00', done: true }, { at: '2026-12-23T09:00', extra: { enabled: false } }, { at: '2027-03-01T09:00' }, { at: '2026-12-24T09:00', deleted: true },
     { at: '2026-12-25T09:00', extra: { tripId: 2 } },
@@ -212,9 +229,9 @@ test('H-X25：関係の無い id（リマインダーの無い旅行・存在し
   const scheduled = entriesOf(plan({ state: s }));
   const base = plan({ state: s, scheduled });
   for (const ended of [new Set(), new Set([3]), new Set([99, 100, -1])]) assert.deepEqual(plan({ state: s, scheduled, endedTripIds: ended }), base);
-  assert.deepEqual(base.desired.map((d) => d.title), ['r', 'r'], '未完了・有効・窓の中・生きている（旅行1の1件と旅行2の1件）');
+  assert.deepEqual(base.desired.map((d) => d.title), ['r', 'r', 'r'], '未完了・有効・生きている（旅行1の近い物と 2 か月より先の物・旅行2の1件。H-X87 で日数の窓を無くした）');
   // 旅行2を終了すると、完了・無効などの規則は変えずに旅行2の1件だけが減る
-  assert.equal(plan({ state: s, scheduled, endedTripIds: new Set([2]) }).desired.length, 1);
+  assert.equal(plan({ state: s, scheduled, endedTripIds: new Set([2]) }).desired.length, 2);
 });
 
 test('H-X25：終了した旅行のものは枠（notificationMaxScheduled 件）を使わない（終了した旅行に早い時刻の物が50件以上あっても、終了していない旅行の物が予約される）', () => {

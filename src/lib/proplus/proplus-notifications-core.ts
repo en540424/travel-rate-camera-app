@@ -10,7 +10,7 @@
  *    空の状態との差分を取ると、利用者が作ったリマインダーの予約を全部取り消してしまう
  * 3. `ok` → あるべき集合を作り、差分（取り消し・予約）を返す（`sync`）
  *
- * あるべき集合：これから `notificationWindowDays` 日以内に鳴る、`isReminderActive` が真のリマインダー（生きている・`enabled`・`doneAt` が無い・
+ * あるべき集合：これから鳴る（何日先でも。H-X87）、`isReminderActive` が真のリマインダー（生きている・`enabled`・`doneAt` が無い・
  * 対象の予定/項目が生きている・対象の項目がチェック済みでない。**相対・絶対のどちらも**）のうち、**終了した旅行（`endedTripIds`。H-X25）のものを除いて**、
  * 早い順に `notificationMaxScheduled` 件まで（終了した旅行のものは枠を使わない）。
  * 行は残るので、対象が生き返る・チェックを外す・旅行を再開する（アーカイブを戻す）と次の予約し直しで戻る。終了した旅行のものを予約済みなら、次の計画で取り消す。
@@ -69,8 +69,12 @@ export type NotificationPlan =
  * その旅行のリマインダーは、枠（`notificationMaxScheduled` 件）に数える前に除く。旅行を再開（アーカイブを戻す）して集合から外せば、次の計画で戻る
  */
 export function desiredNotifications(state: ProPlusStateV2, now: Date, endedTripIds: ReadonlySet<number>): DesiredNotification[] {
+  return upcomingNotifications(state, now, endedTripIds).slice(0, PROPLUS_LIMITS.notificationMaxScheduled);
+}
+
+/** 件数で切る前の全部（早い順）。画面が「まだ予約していない件数」を数えるのにも使う */
+export function upcomingNotifications(state: ProPlusStateV2, now: Date, endedTripIds: ReadonlySet<number>): DesiredNotification[] {
   const nowMs = now.getTime();
-  const endMs = nowMs + PROPLUS_LIMITS.notificationWindowDays * 86_400_000;
   const out: (DesiredNotification & { ms: number })[] = [];
   for (const r of state.reminders) {
     if (endedTripIds.has(r.tripId)) continue; // 終了した旅行のリマインダーは鳴らさない（H-X25）。`isReminderActive` は旅行の状態を知らない（DB にある）ので別に除く。行は残す
@@ -78,13 +82,13 @@ export function desiredNotifications(state: ProPlusStateV2, now: Date, endedTrip
     const fire = reminderFireAt(state, r);
     if (!fire) continue;
     const ms = fire.getTime();
-    if (!(ms > nowMs && ms <= endMs)) continue;
+    if (!(ms > nowMs)) continue; // 過ぎた時刻と、時刻にならない値（NaN）はここで除く
     const ev = r.target.type === 'event' ? state.events.find((e) => e.id === (r.target as { eventId: string }).eventId && isLive(e)) : undefined;
     const eventTitle = ev ? ev.title ?? '' : null;
     out.push({ reminderId: r.id, fireAt: fire.toISOString(), title: r.title, eventTitle, sig: textSig(r.title, eventTitle), ms });
   }
   out.sort((a, b) => a.ms - b.ms || a.reminderId.localeCompare(b.reminderId));
-  return out.slice(0, PROPLUS_LIMITS.notificationMaxScheduled).map((d) => ({
+  return out.map((d) => ({
     reminderId: d.reminderId, fireAt: d.fireAt, title: d.title, eventTitle: d.eventTitle, sig: d.sig,
   }));
 }

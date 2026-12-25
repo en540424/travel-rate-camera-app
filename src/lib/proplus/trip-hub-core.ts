@@ -135,7 +135,7 @@ export type HubUnchecked = { unchecked: number; total: number };
 export type HubOverlap = { ids: [string, string]; spanning: 'none' | 'one' | 'both' };
 
 /**
- * 次に鳴るリマインダー（`buildNextRingsView` の結果）。`none`＝通知の予約の日数と件数の上限の中に無い・`ringsOff`＝権利が無いので鳴らない・
+ * 次に鳴るリマインダー（`buildNextRingsView` の結果）。`none`＝通知の予約の件数の上限の中に無い・`ringsOff`＝権利が無いので鳴らない・
  * `ended`＝終了した旅行は鳴らない・`failed`＝保存の結果が分からない・終了した旅行の一覧が読めない
  */
 export type HubNextReminder =
@@ -457,7 +457,7 @@ const checkedCount = (rows: readonly ListItem[]): HubCount => ({ checked: rows.f
 const uncheckedCount = (rows: readonly ListItem[]): HubUnchecked => ({ unchecked: rows.filter((x) => !x.checked).length, total: rows.length });
 
 /**
- * 次に鳴るリマインダー。**リマインダーの画面の「次に鳴る」と同じ計算**（`buildNextRingsView`：通知の予約の日数と件数の上限の中だけ）
+ * 次に鳴るリマインダー。**リマインダーの画面の「次に鳴る」と同じ計算**（`buildNextRingsView`：通知の予約の件数の上限の中だけ）
  */
 function nextReminderPart(i: HubPlusInput, tripId: number, ended: boolean): HubNextReminder {
   const gate = reminderGate(i, tripId, ended);

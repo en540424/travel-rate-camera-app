@@ -10,7 +10,6 @@
  *
  * 語の表は設計書 §3-5 の表から作った（試験が設計書と突き合わせる）。母語話者の確認の前。
  */
-import { PROPLUS_LIMITS } from '@/config/proplus-limits';
 
 import { CURRENCY_CODES, type CurrencyCode } from '../../constants/currencies';
 import type { CategoryTotal } from '../../db/queries/trip-category-totals';
@@ -78,7 +77,7 @@ type FactBody =
   /** 予定の登録はあるが、この後の予定が無い */
   | { kind: 'none_upcoming' }
   /** リマインダーの登録はあるが、通知を予約する範囲（`days` 日）に鳴る物が無い */
-  | { kind: 'no_reminder_soon'; days: number }
+  | { kind: 'no_reminder_soon' }
   | { kind: 'not_registered' };
 export type AskFact = FactBody & OfTrip;
 
@@ -981,7 +980,7 @@ function plusFacts(
         case 'failed': return unreadable(next.state);
         case 'ringsOff':
         case 'ended': return s.reminders === 0 ? NOT_REGISTERED : [{ kind: 'rings_off' }];
-        case 'none': return s.reminders === 0 ? NOT_REGISTERED : [{ kind: 'no_reminder_soon', days: PROPLUS_LIMITS.notificationWindowDays }];
+        case 'none': return s.reminders === 0 ? NOT_REGISTERED : [{ kind: 'no_reminder_soon' }];
       }
       break;
     }

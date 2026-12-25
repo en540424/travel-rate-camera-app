@@ -682,10 +682,10 @@ test('リマインダー：鳴る条件と件数・今の画面（次に鳴る�
   assert.equal(h.reminders, 8);
 });
 
-test('次に鳴る：28 日後は通知の予約の日数の外なので none（今の画面と同じ）・件数には入る', () => {
+test('次に鳴る：28 日後も予約の対象（日数では切らない。H-X87）・件数には入る', () => {
   const s = state({ reminders: [rem('far', '2027-01-17T09:00')] });
-  assert.equal(screenRings(s).kind, 'none');
-  assert.deepEqual(sections(s).nextReminder, { state: 'none' });
+  assert.equal(screenRings(s).kind, 'next');
+  assert.equal(sections(s).nextReminder.state, 'ready');
   assert.equal(sections(s).reminders, 1);
 });
 

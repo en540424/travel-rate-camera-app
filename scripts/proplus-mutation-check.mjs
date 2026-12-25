@@ -1156,7 +1156,7 @@ const MUTANTS = [
   { id: "PP10U4-27 入口：閲覧のみに相談", file: "src/lib/proplus/ask-route-core.ts", find: "const ai = readable && access === 'full';", replace: "const ai = readable;", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },
   { id: "PP10U4-28 次の予定に終日を入れない", file: "src/lib/proplus/ask-route-core.ts", find: "const ids = [...allDay, ...(timedId", replace: "const ids = [...(timedId", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },
   { id: "PP10U4-29 過ぎた終日も次にする", file: "src/lib/proplus/ask-route-core.ts", find: "d.date >= today && d.events", replace: "d.events", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },
-  { id: "PP10U4-30 範囲外のリマインダーを予定の文に", file: "src/lib/proplus/ask-route-core.ts", find: "[{ kind: 'no_reminder_soon', days: PROPLUS_LIMITS.notificationWindowDays }]", replace: "NONE_UPCOMING", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },
+  { id: "PP10U4-30 範囲外のリマインダーを予定の文に", file: "src/lib/proplus/ask-route-core.ts", find: "[{ kind: 'no_reminder_soon' }]", replace: "NONE_UPCOMING", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },
   { id: "PP10U4-31 ほかの旅行と何日目を除かない", file: "src/lib/proplus/ask-route-core.ts", find: "has(x, ['xOther', ...rule.not])", replace: "has(x, rule.not)", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },
   { id: "PP10U4-32 分類の予算に全体を答える", file: "src/lib/proplus/ask-route-core.ts", find: "'xTime', 'xBudget', 'xCat'] },", replace: "'xTime', 'xBudget'] },", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },
   { id: "PP10U4-33 今日の予算に全体を答える", file: "src/lib/proplus/ask-route-core.ts", find: "not: [...DAY_WORDS, 'xDay', 'xWhere', 'xTime', 'xBudget', 'xCat']", replace: "not: ['xDay', 'xWhere', 'xTime', 'xBudget', 'xCat']", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },

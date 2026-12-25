@@ -262,7 +262,7 @@ test('行の状態：核の isReminderActive・reminderFireAt と一致する（
   for (const k of ['done', 'disabled', 'targetGone', 'itemChecked', 'past', 'upcoming']) assert.ok(seen.has(k), `状態 ${k} を通った`);
 });
 
-test('次に鳴る：窓（14日）の中で通知の計画（desiredNotifications）と同じ集合・同じ先頭（ランダムな60の状態）', () => {
+test('次に鳴る：通知の計画（desiredNotifications）と同じ集合・同じ先頭（ランダムな60の状態）', () => {
   let nonEmpty = 0;
   for (let seed = 1; seed <= 60; seed++) {
     const s = randomState(seed);
@@ -276,13 +276,27 @@ test('次に鳴る：窓（14日）の中で通知の計画（desiredNotificatio
       assert.equal(view.kind, 'next');
       assert.equal(view.next.reminderId, mine[0], `seed ${seed}/${tripId}: 先頭は予約の先頭`);
       assert.equal(view.more, mine.length - 1);
-      // 行の側：「これから窓の中で鳴る」の集合も同じ
-      const end = NOW.getTime() + LIM.notificationWindowDays * 86_400_000;
-      const fromRows = S.buildReminderRows(s, tripId, NOW).filter((r) => r.status === 'upcoming' && Date.parse(r.fire.iso) <= end).map((r) => r.reminder.id);
+      // 行の側：「これから鳴る」の集合も同じ
+      const fromRows = S.buildReminderRows(s, tripId, NOW).filter((r) => r.status === 'upcoming').map((r) => r.reminder.id);
       assert.deepEqual(new Set(fromRows), new Set(mine), `seed ${seed}/${tripId}`);
     }
   }
   assert.ok(nonEmpty >= 20, `鳴るものがある旅行の数：${nonEmpty}`);
+});
+
+test('次に鳴る：50 件の上限に入らない、この旅行の件数を持つ（他の旅行と分け合う。全部が入らない旅行は none と件数。H-X87）', () => {
+  const at = (i, month) => `2027-0${month}-01T${String(Math.floor(i / 6)).padStart(2, '0')}:${String((i % 6) * 10).padStart(2, '0')}`;
+  const many = (tripId, n, month) => Array.from({ length: n }, (_, i) => absInput(tripId, at(i, month), 'UTC', { title: `${tripId}-${i}` }));
+  const view = (s, tripId) => S.buildNextRingsView({ state: s, tripId, access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, now: NOW, endedTripIds: NO_ENDED });
+  const fit = build({ reminders: many(1, 50, 3) }).s;
+  assert.equal('unscheduled' in view(fit, 1), false, '50 件ちょうどは出さない');
+  const over = build({ reminders: many(1, 53, 3) }).s;
+  assert.deepEqual([view(over, 1).kind, view(over, 1).more, view(over, 1).unscheduled], ['next', 49, 3]);
+  const shared = build({ reminders: [...many(1, 48, 3), ...many(2, 5, 4)] }).s;
+  assert.deepEqual([view(shared, 2).kind, view(shared, 2).more, view(shared, 2).unscheduled], ['next', 1, 3]);
+  const starved = build({ reminders: [...many(1, 50, 3), ...many(2, 4, 4)] }).s;
+  assert.deepEqual(view(starved, 2), { kind: 'none', unscheduled: 4 });
+  assert.match(code('src/app/proplus/reminders.tsx'), /t\('proplus\.reminders\.next\.overflow', \{ limit: PROPLUS_LIMITS\.notificationMaxScheduled, count: rings\.unscheduled \}\)/);
 });
 
 test('次に鳴る：keep（保存の結果が分からない・削除の途中）は何も出さない（空の一覧にも ringsOff にもしない）。Pro+ でない間は ringsOff。本物の engine の計画と同じ', async () => {
@@ -367,7 +381,7 @@ test('H-X25：終了した旅行のものが枠（50件）を使うかで、他�
   const { s } = build({ reminders: [...early, absInput(1, '2026-12-10T09:00', 'UTC', { title: 'mine' })] });
   const v = (endedTripIds) => S.buildNextRingsView({ state: s, tripId: 1, access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, now: NOW, endedTripIds });
   assert.deepEqual(v(new Set([2])).next.title, 'mine', '旅行2が終了している：枠を使わない');
-  assert.deepEqual(v(new Set()), { kind: 'none' }, '終了していない（空の集合）：枠は旅行2の早い50件で埋まり、旅行1の分は入らない');
+  assert.deepEqual(v(new Set()), { kind: 'none', unscheduled: 1 }, '終了していない（空の集合）：枠は旅行2の早い50件で埋まり、旅行1の分は入らない');
 });
 
 test('H-X25：終了した旅行の id がまだ分からない（null：旅行の一覧を読み込み中・読めない）間：集合が要る sync の道（full・ok）だけ「次に鳴る」を出さない（hidden・ringsOff なし）。計画は作らない', () => {
@@ -1007,7 +1021,7 @@ test('静的：日本語の直書きが無い・上限の数値を書かない�
   const core = code('src/lib/proplus/reminders-screen-core.ts');
   assert.match(core, /PROPLUS_LIMITS\.reminderTitleMax/);
   assert.match(core, /PROPLUS_LIMITS\.reminderOffsetMaxMinutes/);
-  assert.match(code('src/app/proplus/reminders.tsx'), /PROPLUS_LIMITS\.notificationWindowDays/);
+  assert.match(code('src/app/proplus/reminders.tsx'), /PROPLUS_LIMITS\.notificationMaxScheduled/);
   assert.equal(/translat|aiTranslate/i.test(code('src/lib/proplus/reminders-screen-core.ts') + code('src/lib/proplus/reminders-ops-core.ts')), false, '翻訳の内容に触れない');
 });
 

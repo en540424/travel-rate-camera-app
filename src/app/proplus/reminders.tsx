@@ -112,7 +112,10 @@ export default function RemindersScreen() {
             : t('proplus.reminders.next', { title: rings.next.title, date: rings.next.fire.date, time: rings.next.fire.time, tz: rings.next.fire.zone })}
         </Notice>
       )}
-      {rings.kind === 'none' && <ThemedText style={pp.muted}>{t('proplus.reminders.next.none', { days: PROPLUS_LIMITS.notificationWindowDays })}</ThemedText>}
+      {rings.kind === 'none' && <ThemedText style={pp.muted}>{t('proplus.reminders.next.none')}</ThemedText>}
+      {(rings.kind === 'next' || rings.kind === 'none') && rings.unscheduled !== undefined && (
+        <ThemedText style={pp.muted}>{t('proplus.reminders.next.overflow', { limit: PROPLUS_LIMITS.notificationMaxScheduled, count: rings.unscheduled })}</ThemedText>
+      )}
       {(rings.kind === 'next' || rings.kind === 'none') && view.items.length > 0 && <NotificationPermissionNotice />}
       {opened.name !== null && <ThemedText style={pp.muted}>{t('proplus.reminders.subtitle', { name: opened.name })}</ThemedText>}
       {view.showAdd && <PrimaryButton title={t('proplus.reminders.add')} onPress={openNew} />}

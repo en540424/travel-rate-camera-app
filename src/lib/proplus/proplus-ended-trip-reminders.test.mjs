@@ -170,7 +170,7 @@ test('必須の引数のまま：核・engine・store の型は ReadonlySet<numb
   assert.match(screen, /endedTripIds: ReadonlySet<number> \| null;\n\}\): NextRings \{/);
   // null の間も、集合が要らない道（full でない・keep）は今まで通り：計画の種類は核の決め（notificationPlanKind）から取る（別に書き写さない）
   assert.match(screen, /if \(i\.endedTripIds === null\) \{\n\s+return \{ kind: 'hidden', ringsOff: notificationPlanKind\(i\.access, screenLoadStatus\(i\)\) === 'cancel_all' \};\n\s+\}/);
-  assert.match(screen, /import \{ notificationPlanKind, planNotifications, type NotificationPlan \} from '\.\/proplus-notifications-core';/);
+  assert.match(screen, /import \{ notificationPlanKind, planNotifications, upcomingNotifications, type NotificationPlan \} from '\.\/proplus-notifications-core';/);
   assert.match(notif, /const kind = notificationPlanKind\(access, loadStatus\);\n\s+if \(kind === 'cancel_all'\) return \{ kind: 'cancel_all', cancel: cancelAll\(scheduled\) \};\n\s+if \(kind === 'keep'\) return \{ kind: 'keep' \};/);
   assert.match(screen, /scheduled: \{\}, endedTripIds: i\.endedTripIds \}\)/);
   // 画面の計画の呼び手は、集合をそのまま渡す（planForScreen へ null を渡さない）

@@ -30,7 +30,7 @@ import { NO_TRIP_MESSAGE_KEY } from './no-trip-guide-core';
 import type { OpenedTripGate } from './opened-trip-core';
 import type { ProPlusAccess } from './proplus-access-core';
 import { listItemsOf } from './proplus-lists-core';
-import { notificationPlanKind, planNotifications, type NotificationPlan } from './proplus-notifications-core';
+import { notificationPlanKind, planNotifications, upcomingNotifications, type NotificationPlan } from './proplus-notifications-core';
 import { canApplyProPlusOp, proPlusCapability } from './proplus-permissions-core';
 import { isReminderActive, reminderFireAt } from './proplus-reminders-core';
 import {
@@ -381,14 +381,17 @@ export type NextRing = { reminderId: string; title: string; fire: FireView };
 export type NextRings =
   /** 何も出さない：`keep`（保存の結果が分からない・削除の途中）か `cancel_all`（`ringsOff`：full でない間は通知しない：INV-18）。空の一覧にはしない */
   | { kind: 'hidden'; ringsOff: boolean }
-  /** `sync` で、この旅行に予約の窓（`notificationWindowDays` 日以内・`notificationMaxScheduled` 件まで）の中のものが無い */
-  | { kind: 'none' }
+  /**
+   * `sync` で、この旅行に予約の集合（早い順に `notificationMaxScheduled` 件まで。全部の旅行で分け合う）の中のものが無い。
+   * `unscheduled`：この旅行の、これから鳴るのに件数の上限で集合に入らない件数（1 件以上の時だけ持つ。H-X87）
+   */
+  | { kind: 'none'; unscheduled?: number }
   /**
    * `sync` で、この旅行が終了している（H-X25 5-B B3a・D7：終了した旅行のリマインダーは見て・足して・直せるが、**鳴らない**）。
    * 「N日以内に鳴るリマインダーはありません」（`none`）と言うと、鳴る予定が無いだけに読めるので、「終了しているので鳴りません」の案内を出す
    */
   | { kind: 'ended' }
-  | { kind: 'next'; next: NextRing; more: number };
+  | { kind: 'next'; next: NextRing; more: number; unscheduled?: number };
 
 export function buildNextRingsView(i: {
   state: ProPlusStateV2; tripId: number; access: ProPlusAccess; loadStatus: ProPlusLoadStatus; deleteIncomplete: boolean; saveUnknown: boolean; now: Date;
@@ -415,7 +418,9 @@ export function buildNextRingsView(i: {
     const fire = r ? reminderFireView(i.state, r) : null;
     if (r && fire) items.push({ reminderId: r.id, title: r.title, fire });
   }
-  return items.length === 0 ? { kind: 'none' } : { kind: 'next', next: items[0], more: items.length - 1 };
+  const unscheduled = upcomingNotifications(i.state, i.now, i.endedTripIds).filter((d) => mine.has(d.reminderId)).length - items.length;
+  const over = unscheduled > 0 ? { unscheduled } : {};
+  return items.length === 0 ? { kind: 'none', ...over } : { kind: 'next', next: items[0], more: items.length - 1, ...over };
 }
 
 export type RemindersView = {

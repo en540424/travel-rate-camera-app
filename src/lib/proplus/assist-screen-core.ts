@@ -172,7 +172,7 @@ export function factLines(c: AssistViewContext, fact: AskFact, rule: LocalAnswer
   const { t } = c;
   const state = askFactKey(fact);
   if (state !== null) {
-    return [{ kind: 'text', key, text: fact.kind === 'no_reminder_soon' ? t(state, { days: fact.days }) : t(state) }];
+    return [{ kind: 'text', key, text: t(state) }];
   }
   switch (fact.kind) {
     case 'event': {

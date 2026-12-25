@@ -373,7 +373,7 @@ function countAsk(counts: unknown, e: AskCountEvent): AskCounts;                
 | 続いている予定 | 開始日 < 今日 ≦ 終わりの日（G9）。件数に混ぜない | 0 件 |
 | 次の予定 | 時刻つきで、開始が今より後の最初の 1 件 | `null` |
 | 重なり | `findOverlaps`（この旅行の分だけ渡す） | 0 組。終了しても出す |
-| 次のリマインダー | **`buildNextRingsView` の結果をそのまま**（`P/reminders-screen-core.ts:393`。14 日・50 件の窓）。契約切れは `ringsOff`・終了した旅行は `ended` | 終了した旅行の一覧が未読なら `loading` |
+| 次のリマインダー | **`buildNextRingsView` の結果をそのまま**（`P/reminders-screen-core.ts:393`。50 件まで）。契約切れは `ringsOff`・終了した旅行は `ended` | 終了した旅行の一覧が未読なら `loading` |
 | リマインダー・予定・メモ・スポットの数 | 生きている行・この旅行 | 0 |
 | 持ち物 | 済み／全部。時期（出発前・帰国前）ごとも | 0 |
 | 買い物リスト | **この旅行の分**と**日常の分**を分けて返す | 0 |
