@@ -1949,6 +1949,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplus.attachments.empty.body': '可以儲存旅行中的圖片，以及訂位頁面等的 URL。',
   'proplus.attachments.empty.readOnly': '這個旅行沒有附件。',
   'proplus.attachments.empty.readOnlyOwner': '這個項目沒有附件。',
+  'proplus.attachments.restored': '已從先前的副本還原。該副本之後的變更和附件可能遺失。',
   'proplus.attachments.limit.count': '直接加到旅行的附件已達上限（{max} 個）。要新增附件，請先刪除其中一個直接加到旅行的附件。',
   'proplus.attachments.limit.total': '這個旅行的附件合計大小已達上限（{maxMb} MB）。要新增附件，請先刪除其中一個。',
   'proplus.attachments.limit.countOwner': '這個項目的附件已達上限（{max} 個）。要新增附件，請先刪除其中一個。',

@@ -1949,6 +1949,7 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.attachments.empty.body': 'บันทึกรูปภาพของทริปและ URL เช่นหน้าจองได้',
   'proplus.attachments.empty.readOnly': 'ทริปนี้ไม่มีไฟล์แนบ',
   'proplus.attachments.empty.readOnlyOwner': 'รายการนี้ไม่มีไฟล์แนบ',
+  'proplus.attachments.restored': 'กู้คืนจากสำเนาก่อนหน้าแล้ว การเปลี่ยนแปลงและไฟล์แนบหลังจากสำเนานั้นอาจหายไป',
   'proplus.attachments.limit.count': 'ไฟล์แนบที่เพิ่มเข้าทริปโดยตรงถึงขีดจำกัด ({max} รายการ) แล้ว ลบสักรายการในกลุ่มนั้นเพื่อเพิ่มใหม่',
   'proplus.attachments.limit.total': 'ขนาดรวมของไฟล์แนบในทริปนี้ถึงขีดจำกัด ({maxMb} MB) แล้ว ลบไฟล์แนบสักรายการเพื่อเพิ่มใหม่',
   'proplus.attachments.limit.countOwner': 'ไฟล์แนบของรายการนี้ถึงขีดจำกัด ({max} รายการ) แล้ว ลบไฟล์แนบสักรายการเพื่อเพิ่มใหม่',

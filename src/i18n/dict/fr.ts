@@ -1949,6 +1949,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'proplus.attachments.empty.body': 'Enregistrez des images de votre voyage et des URL, comme des pages de réservation.',
   'proplus.attachments.empty.readOnly': 'Ce voyage n’a aucune pièce jointe.',
   'proplus.attachments.empty.readOnlyOwner': 'Cet élément n’a aucune pièce jointe.',
+  'proplus.attachments.restored': 'Rétabli à partir d’une copie antérieure. Les modifications et pièces jointes postérieures à cette copie peuvent manquer.',
   'proplus.attachments.limit.count': 'Vous avez atteint la limite de pièces jointes ajoutées directement au voyage ({max}). Supprimez-en une pour en ajouter.',
   'proplus.attachments.limit.total': 'Le total des pièces jointes de ce voyage a atteint la limite ({maxMb} Mo). Supprimez-en une pour en ajouter.',
   'proplus.attachments.limit.countOwner': 'Cet élément a atteint la limite de pièces jointes ({max}). Supprimez-en une pour en ajouter.',

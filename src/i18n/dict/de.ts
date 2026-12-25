@@ -1949,6 +1949,7 @@ export const de: Record<MessageKey, DictValue> = {
   'proplus.attachments.empty.body': 'Speichere Bilder deiner Reise und URLs, etwa von Buchungsseiten.',
   'proplus.attachments.empty.readOnly': 'Für diese Reise gibt es keine Anhänge.',
   'proplus.attachments.empty.readOnlyOwner': 'Für diesen Eintrag gibt es keine Anhänge.',
+  'proplus.attachments.restored': 'Aus einer früheren Kopie wiederhergestellt. Änderungen und Anhänge, die nach dieser Kopie entstanden sind, fehlen möglicherweise.',
   'proplus.attachments.limit.count': 'Das Limit für Anhänge, die direkt zur Reise hinzugefügt wurden, ist erreicht ({max}). Lösche einen davon, um weitere hinzuzufügen.',
   'proplus.attachments.limit.total': 'Die Summe der Dateigrößen aller Anhänge dieser Reise hat das Limit ({maxMb} MB) erreicht. Lösche einen Anhang, um weitere hinzuzufügen.',
   'proplus.attachments.limit.countOwner': 'Dieser Eintrag hat das Limit für Anhänge erreicht ({max}). Lösche einen Anhang, um weitere hinzuzufügen.',

@@ -1949,6 +1949,7 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.attachments.empty.body': 'Simpan gambar dari perjalanan dan URL, seperti halaman pemesanan.',
   'proplus.attachments.empty.readOnly': 'Perjalanan ini tidak memiliki lampiran.',
   'proplus.attachments.empty.readOnlyOwner': 'Item ini tidak memiliki lampiran.',
+  'proplus.attachments.restored': 'Dipulihkan dari salinan sebelumnya. Perubahan dan lampiran setelah salinan itu mungkin tidak ada.',
   'proplus.attachments.limit.count': 'Lampiran yang ditambahkan langsung ke perjalanan telah mencapai batas ({max}). Hapus salah satunya untuk menambahkan lagi.',
   'proplus.attachments.limit.total': 'Total lampiran perjalanan ini telah mencapai batas ({maxMb} MB). Hapus salah satu untuk menambahkan lagi.',
   'proplus.attachments.limit.countOwner': 'Item ini telah mencapai batas lampiran ({max}). Hapus salah satu untuk menambahkan lagi.',

@@ -1949,6 +1949,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.attachments.empty.body': '여행 중 이미지와 예약 페이지 등의 URL을 저장할 수 있습니다.',
   'proplus.attachments.empty.readOnly': '이 여행에는 첨부 파일이 없습니다.',
   'proplus.attachments.empty.readOnlyOwner': '이 항목에는 첨부 파일이 없습니다.',
+  'proplus.attachments.restored': '이전 사본에서 복구했습니다. 그 사본 이후의 변경 내용과 첨부 파일이 없을 수 있습니다.',
   'proplus.attachments.limit.count': '여행에 직접 추가한 첨부 파일이 한도({max}개)에 도달했습니다. 추가하려면 여행에 직접 추가한 첨부 파일 중 하나를 삭제해 주세요.',
   'proplus.attachments.limit.total': '이 여행의 첨부 파일 합계가 한도({maxMb}MB)에 도달했습니다. 추가하려면 하나를 삭제해 주세요.',
   'proplus.attachments.limit.countOwner': '이 항목의 첨부 파일이 한도({max}개)에 도달했습니다. 추가하려면 하나를 삭제해 주세요.',

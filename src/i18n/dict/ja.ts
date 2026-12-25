@@ -1952,6 +1952,7 @@ export const ja = {
   'proplus.attachments.empty.body': '旅行の画像や、予約ページなどのURLを保存できます。',
   'proplus.attachments.empty.readOnly': 'この旅行の添付はありません。',
   'proplus.attachments.empty.readOnlyOwner': 'この項目の添付はありません。',
+  'proplus.attachments.restored': '前の控えから戻しました。この控えより後の変更や添付が無いことがあります。',
   'proplus.attachments.limit.count': '旅行に直接付けた添付は上限（{max}件）に達しています。追加するには、旅行に直接付けた添付のどれかを削除してください。',
   'proplus.attachments.limit.total': 'この旅行の添付の合計が上限（{maxMb}MB）に達しています。追加するには、どれかを削除してください。',
   'proplus.attachments.limit.countOwner': 'この項目の添付は上限（{max}件）に達しています。追加するには、どれかを削除してください。',

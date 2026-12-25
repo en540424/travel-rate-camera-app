@@ -1952,6 +1952,7 @@ export const it: Record<MessageKey, DictValue> = {
   'proplus.attachments.empty.body': 'Salva le immagini del viaggio e gli URL, come le pagine di prenotazione.',
   'proplus.attachments.empty.readOnly': 'Questo viaggio non ha allegati.',
   'proplus.attachments.empty.readOnlyOwner': 'Questa voce non ha allegati.',
+  'proplus.attachments.restored': 'Recuperato da una copia precedente. Le modifiche e gli allegati successivi a quella copia potrebbero mancare.',
   'proplus.attachments.limit.count': 'Hai raggiunto il limite di allegati aggiunti direttamente al viaggio ({max}). Elimina uno di questi per aggiungerne altri.',
   'proplus.attachments.limit.total': 'Il totale degli allegati di questo viaggio ha raggiunto il limite ({maxMb} MB). Elimina un allegato per aggiungerne altri.',
   'proplus.attachments.limit.countOwner': 'Questa voce ha raggiunto il limite di allegati ({max}). Elimina un allegato per aggiungerne altri.',

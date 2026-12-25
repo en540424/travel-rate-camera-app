@@ -1952,6 +1952,7 @@ export const en: Record<MessageKey, DictValue> = {
   'proplus.attachments.empty.body': 'Save images from your trip and URLs such as booking pages.',
   'proplus.attachments.empty.readOnly': 'This trip has no attachments.',
   'proplus.attachments.empty.readOnlyOwner': 'This item has no attachments.',
+  'proplus.attachments.restored': 'Restored from an earlier copy. Changes and attachments made after that copy may be missing.',
   'proplus.attachments.limit.count': 'You’ve reached the limit ({max}) for attachments added directly to this trip. Delete one of them to add another.',
   'proplus.attachments.limit.total': 'The attachments for this trip have reached the total size limit ({maxMb} MB). Delete one to add another.',
   'proplus.attachments.limit.countOwner': 'This item has reached the attachment limit ({max}). Delete one to add another.',

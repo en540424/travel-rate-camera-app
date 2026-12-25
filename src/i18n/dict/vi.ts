@@ -1951,6 +1951,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.attachments.empty.body': 'Lưu ảnh của chuyến đi và URL như trang đặt chỗ.',
   'proplus.attachments.empty.readOnly': 'Chuyến đi này không có tệp đính kèm.',
   'proplus.attachments.empty.readOnlyOwner': 'Mục này không có tệp đính kèm.',
+  'proplus.attachments.restored': 'Đã khôi phục từ bản sao trước đó. Các thay đổi và tệp đính kèm sau bản sao đó có thể bị thiếu.',
   'proplus.attachments.limit.count': 'Bạn đã đạt giới hạn tệp đính kèm thêm trực tiếp vào chuyến đi ({max}). Hãy xóa một trong số đó để thêm tệp khác.',
   'proplus.attachments.limit.total': 'Tổng dung lượng tệp đính kèm của chuyến đi này đã đạt giới hạn ({maxMb} MB). Hãy xóa một tệp để thêm tệp khác.',
   'proplus.attachments.limit.countOwner': 'Mục này đã đạt giới hạn tệp đính kèm ({max}). Hãy xóa một tệp để thêm tệp khác.',
