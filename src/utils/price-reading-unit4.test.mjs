@@ -8,6 +8,7 @@ import { addedOutputs, BLOCK } from '../../scripts/gx19-review/added-outputs.mjs
 globalThis.__DEV__ = false;
 register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
 const S = await import('./price-reading-spec.ts');
+const { STRICT } = await import('./price-reading-strict.ts');
 const E = await import('./extract-prices.ts');
 const U = await import('./price-unit-note.ts');
 const L = await import('../lib/live-text-core.ts');
@@ -35,6 +36,12 @@ test('§9-1：設計の表の固定の期待（581 行）', () => {
   deepEqual(bad, []);
 });
 
+/** ZAR を「値段の側の証拠が在れば確か」の形（`candidateOnly` を外した形）にして流す。証拠の仕組みの試験は、戻せるようにこの形で見続ける */
+const proven = (run) => () => {
+  const { proof } = STRICT.ZAR;
+  proof.candidateOnly = false;
+  try { run(); } finally { proof.candidateOnly = true; }
+};
 const UNIT4 = ['CHF', 'ZAR', 'AED', 'SAR', 'EGP'];
 /**
  * 翻訳の 2 画面と品名の道は、開いた通貨だけ行の全文でも確かめる（`isSpecCurrency`）。門を開けた後の動きを見るため、
@@ -94,7 +101,7 @@ test('§9-1：4 画面の確かな値は同じ。違う札は一覧（screenDiff
   deepEqual(joinedMore, ['R\n129.99', 'R 1\n299.99', 'Fr. 15.– bis 20.–\nFr. 9.50']);
 });
 
-test('§9-1：段落につないだ文で値段の側の証拠を作らない・1 行ずつ読む道には隣の行の証拠が渡る', () => {
+test('§9-1：段落につないだ文で値段の側の証拠を作らない・1 行ずつ読む道には隣の行の証拠が渡る', proven(() => {
   for (const [currency, text] of [['ZAR', 'Was\nR120'], ['ZAR', 'Entrance\nR120\neach way'], ['ZAR', '2\nfor\nR50'], ['CHF', 'Eintritt\nFr. 12.50']]) {
     deepEqual(screens(text, currency), { main: [], smart: [], tab: [], photo: [] }, text);
     deepEqual(oneParagraph(text, currency), [], text);
@@ -107,7 +114,7 @@ test('§9-1：段落につないだ文で値段の側の証拠を作らない・
   // 渡された証拠が偽なら、自分の文に証拠が在っても確かにしない（1 行ずつ読む経路は画面の全部から決める）
   deepEqual(shown('Fr. 12.50\nFr. 4.80', 'CHF', { proof: false }), ['△12.5', '◎4.8']);
   deepEqual(shown('Fr. 12.50', 'CHF', { proof: true }), ['◎12.5']);
-});
+}));
 
 test('単位 3 の「数＋コロンだけの行」を点の小数の 5 通貨にも：3 桁の後ろの印の額も候補だけ', () => {
   for (const [currency, text, value] of [['CHF', '1:\n250.50 CHF', 250.5], ['AED', '1:\n250.50 AED', 250.5], ['ZAR', '1:\n250 ZAR', 250], ['EGP', '1:\n250.00 LE', 250]]) {
@@ -118,8 +125,9 @@ test('単位 3 の「数＋コロンだけの行」を点の小数の 5 通貨�
   ok(shown('1:\nCHF 250.50', 'CHF').includes('◎250.5'));
 });
 
-test('§10：門は 5 通貨とも閉じたまま（対象外の案内が出る）。CHF・ZAR は監査の直しの後まで閉じる', () => {
-  for (const currency of UNIT4) {
+test('§10：CHF・AED・SAR・EGP の門は閉じたまま（対象外の案内が出る）。ZAR は控えめな形で開けた', () => {
+  deepEqual([S.isSpecCurrency('ZAR'), E.ocrPriceReadingEnabled('ZAR')], [true, true]);
+  for (const currency of UNIT4.filter((c) => c !== 'ZAR')) {
     deepEqual(S.isSpecCurrency(currency), false, currency);
     deepEqual(E.ocrPriceReadingEnabled(currency), false, currency);
     deepEqual(E.extractPriceReadings('CHF 12.50 R129.99 AED 25 SAR 45 420 LE', currency), [], currency);
@@ -160,7 +168,7 @@ test('後読みを使わない', () => {
   }
 });
 
-test('§9-4：欄ごとの守り（表の 581 行だけでは、壊しても落ちなかった所）', () => {
+test('§9-4：欄ごとの守り（表の 581 行だけでは、壊しても落ちなかった所）', proven(() => {
   for (const [currency, text, want] of [
     // 弱い印と記号
     ['EGP', 'le 250', ['△250']], ['AED', '7UP Dhs 4', ['◎4']], ['AED', 'Any 2 for Dhs 30', ['◎30']],
@@ -177,28 +185,28 @@ test('§9-4：欄ごとの守り（表の 581 行だけでは、壊しても落�
   ]) {
     deepEqual(shown(text, currency), wanted(want), `${currency} ${JSON.stringify(text)}`);
   }
-});
+}));
 
 const cards = (list) => {
   for (const [currency, text, want] of list) deepEqual(shown(text, currency), wanted(want), `${currency} ${JSON.stringify(text)}`);
 };
 
-test('検品の直し 1〜3（ZAR）：崩れたタイヤの大きさ・規則の証明書・道の from は確かにしない', () => {
+test('検品の直し 1〜3（ZAR）：崩れたタイヤの大きさ・規則の証明書・道の from は確かにしない', proven(() => {
   cards([
     ['ZAR', '195 65 R15\nR899.99', ['△15', '◎899.99']], ['ZAR', '19565 R15\nR899.99', ['△15', '◎899.99']], ['ZAR', '195/65-R15\nR899.99', ['△15', '◎899.99']],
     ['ZAR', 'Certificate of Acceptability R638\nPie R35.00', ['△638', '◎35']],
     ['ZAR', 'Entrance from R44', ['△44']], ['ZAR', 'Entry from R44', ['△44']], ['ZAR', 'Access from R304 only', ['△304']], ['ZAR', '5 min from R44', ['△44']], ['ZAR', 'From R44 at the entrance', ['△44']],
     ['ZAR', 'Burgers from R45', ['◎45']],
   ]);
-});
+}));
 
-test('検品の直し 4（CHF・ZAR）：`5G`・`3 G` は量の証拠にしない・小文字の g と ml・dl は今までどおり', () => {
+test('検品の直し 4（CHF・ZAR）：`5G`・`3 G` は量の証拠にしない・小文字の g と ml・dl は今までどおり', proven(() => {
   cards([
     ['CHF', 'Swisscom 5G\nFr. 20.15', ['△20.15']], ['CHF', 'Halle 3 G\nFr. 19.30', ['△19.3']], ['ZAR', 'Vodacom 5G\nR44', ['△44']],
     ['CHF', '5 g\nFr. 19.30', ['◎19.3']], ['CHF', '2 dl\nFr. 19.30', ['◎19.3']], ['CHF', '2 dL\nFr. 19.30', ['◎19.3']],
     ['ZAR', '250 g\nR44', ['◎44']], ['ZAR', '500 ml\nR44', ['◎44']], ['ZAR', '500 mL\nR44', ['◎44']], ['ZAR', 'R44 /KG', ['◎44']], ['ZAR', 'R44 /Kg', ['◎44']],
   ]);
-});
+}));
 
 test('検品の直し 5（CHF）：休みの語のすぐ後ろの日付は確かにしない', () => {
   cards(['Betriebsferien ab', 'Geschlossen:', 'Ferien bis zum', 'Fermé le', 'Chiuso dal'].map((head) => ['CHF', `${head} Fr. 24.12\nKaffee Fr. 4.80`, ['△24.12', '◎4.8']]));
@@ -250,12 +258,25 @@ test('検品の変異で見逃していた守り', () => {
   ok(shown('CHF 24.–28.', 'CHF').some((v) => v.slice(1) === '24'), '24.–28.');
 });
 
-test('ZAR：番号の見出しの語のすぐ後ろの `R`＋1〜3 桁は、値段の札が画面に在っても確かにしない', () => {
-  const heads = ['Rm', 'Office', 'Lab', 'Classroom', 'Boardroom', 'Venue:', 'Level 2', 'Block B', 'Flight', 'Order', 'Order number', 'Boarding', 'Departure', 'Arrivals', 'Version', 'Version 1.0', 'Firmware', 'Chapter',
-    'Page', 'Page 3 of', 'Figure', 'Step', 'Question', 'Answer', 'Number', '#', 'PO Box', 'Valid until', 'Expires', 'Since', 'Phone', 'Hotline', 'Date', 'Time', 'Hours', 'Class of', 'Lane', 'Berth', 'Desk', 'Sec', 'Postal', 'Plate CA'];
+test('ZAR（控えめな形）：`R`＋1〜3 桁の整数だけの額は、値段の札が画面に在っても候補', () => {
   const sureOf = (text) => shown(text, 'ZAR').filter((v) => v.startsWith('◎'));
-  for (const head of heads) deepEqual(sureOf(`Coffee R25.00\n${head} R12`).filter((v) => v === '◎12'), [], head);
-  for (const label of ['Flight', 'Table', 'Winter tyre', 'Winter tyres:']) deepEqual(sureOf(`Coffee R25.00\n${label}\nR12`).filter((v) => v === '◎12'), [], label);
-  // 4 桁の額・小数の付いた額・ふつうの品名の後ろは下げない
-  deepEqual(sureOf('Coffee R25.00\nOffice R1 299\nLevel 2 R129.99\nBurger R89'), wanted(['◎25', '◎1299', '◎129.99', '◎89']).filter((v) => v.startsWith('◎')));
+  for (const text of ['Burger R89', 'R45', '45 R', 'Audi R8', 'Room R12\nSales R21', 'Parking R12', 'DE R229', 'Time R8', 'Date R26', 'R999 each']) deepEqual(sureOf(`Coffee R25.00\n${text}`), ['◎25'], text);
+  cards([['ZAR', 'Burger R89\nChips R25', ['△89', '△25']], ['ZAR', 'Was R120\nNow R99 each', ['△120', '△99']]]);
+});
+
+test('ZAR（控えめな形）：`candidateOnly` を外せば、証拠の在る画面の整数は確かに戻る', proven(() => {
+  deepEqual(shown('Coffee R25.00\nBurger R89', 'ZAR'), wanted(['◎25', '◎89']));
+}));
+
+test('ZAR（控えめな形）：小数・桁の区切り・`ZAR`・`rand` の額は確かのまま。見出しの語の後ろでも下げない', () => {
+  for (const [text, value] of [['R129.99', 129.99], ['R1 299', 1299], ['R1,299', 1299], ['ZAR 45', 45], ['45 rand', 45], ['Table\nR1 299', 1299], ['Order R1 500', 1500], ['1-2 hours R1 200', 1200]]) {
+    deepEqual(shown(text, 'ZAR'), [`◎${value}`], text);
+  }
+});
+
+test('ZAR：機械の型の語が在る行の、`R`＋1 桁＋空白＋3 桁は候補', () => {
+  for (const word of ['Radeon', 'GPU', 'Graphics', 'AMD', 'GeForce', 'Ryzen']) cards([['ZAR', `${word} R7 250`, ['△7250']]]);
+  cards([['ZAR', 'Radeon R7\u00a0250', ['△7250']], ['ZAR', 'Radeon R7\u202f250', ['△7250']]]);
+  for (const model of [2, 4, 5, 9]) cards([['ZAR', `Radeon R${model} 290`, [`△${model}290`]]]);
+  cards([['ZAR', 'R7 250', ['◎7250']], ['ZAR', 'Sofa R7 250', ['◎7250']], ['ZAR', 'AMD Ryzen Laptop R8,999', ['◎8999']], ['ZAR', 'Laptop with Radeon graphics R1 299', ['◎1299']], ['ZAR', 'Graphics Card R4,599', ['◎4599']]]);
 });

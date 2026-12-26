@@ -552,6 +552,8 @@ CLDR 48.0.0〔C1〕の決め：
 
 門を開ける時に直す試験は正本 §13-13 の一覧。`extract-prices-gate.test.mjs` の閉じている例（TRY・BRL・DKK・CHF）は、残る AED・CHF・EGP・SAR・ZAR へ替える（消さない）。
 
+（2026-12-26 の追記：ZAR は控えめな形で開けた。単位 4 の §8-3。今の閉じている例は `extract-prices-gate.test.mjs` の `CLOSED`。）
+
 単位 3 の門を開ける時は、次の 5 つも直す。
 
 - `src/utils/price-reading-unit3.test.mjs`「§10：門は 8 通貨とも閉じたまま」（全通貨）

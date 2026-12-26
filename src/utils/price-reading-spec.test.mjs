@@ -35,9 +35,9 @@ const ADDED = [...DECIMAL, ...INTEGER];
 /** 単位 2 で表に入れた通貨（門は MYR・PHP だけ開いた。見本と条件の試験は price-reading-unit2.test.mjs） */
 const UNIT2 = ['MYR', 'PHP', 'CNY', 'INR', 'ILS'];
 const UNIT3 = ['TRY', 'BRL', 'SEK', 'NOK', 'DKK', 'CZK', 'PLN', 'HUF'];
-// 単位 4（門は閉じたまま）
+// 単位 4（ZAR だけ控えめな形で開けた。ほかは門は閉じたまま）
 const UNIT4 = ['CHF', 'ZAR', 'AED', 'SAR', 'EGP'];
-const OPEN = [...ADDED.filter((c) => !closed(c)), 'MYR', 'PHP', 'TRY', 'BRL', 'SEK', 'NOK', 'DKK', 'PLN'];
+const OPEN = [...ADDED.filter((c) => !closed(c)), 'MYR', 'PHP', 'TRY', 'BRL', 'SEK', 'NOK', 'DKK', 'PLN', 'ZAR'];
 const SEVEN = ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY'];
 const YUAN = String.fromCharCode(0x5143);
 
