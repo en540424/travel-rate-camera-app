@@ -23,6 +23,7 @@ import type { NotificationCancel, NotificationPlan, ScheduledMap } from '@/lib/p
 import type { ProjectionTrip, WidgetSnapshotResult, WidgetSnapshotV1 } from '@/lib/proplus/proplus-projection-core';
 import { makeProPlusActions } from '@/lib/proplus/proplus-store-actions-core';
 import { proPlusPlatform } from '@/lib/proplus/proplus-storage';
+import { onRecordsDeleted } from '@/lib/proplus/record-delete-signal';
 import { newLocalId, type OpContext } from '@/lib/proplus/proplus-store-core';
 import { shareInbox } from '@/lib/proplus/share-inbox';
 import type { ProPlusStateV2 } from '@/lib/proplus/proplus-v2-core';
@@ -73,9 +74,9 @@ type ProPlusStore = Pick<ProPlusEngineState, 'loadStatus' | 'access' | 'deleteIn
   apply: <T>(op: (s: ProPlusStateV2, c: OpContext) => OpResultV2<T>) => Promise<OpResultV2<T>>;
   /**
    * 記録の削除後に、消えた記録への紐付けを整理する。**全旅行の記録IDを渡すこと**
-   * （一部だけを渡すと、渡さなかった記録の場所が消える）。現時点で呼び出し元は無い（記録の削除の処理と合わせて接続する）
+   * （一部だけを渡すと、渡さなかった記録の結び付きが外れる）。記録の削除の合図で呼ぶ（このファイルの末尾）
    */
-  reconcileAllRecords: (allHistoryIds: ReadonlySet<number>) => Promise<void>;
+  reconcileAllRecords: ProPlusEngine['reconcileAllRecords'];
   setAccess: (access: ProPlusAccess) => void;
   /** PX-06。**確認の画面の後の利用者の操作からだけ**呼ぶ（自動で呼ばない） */
   deleteAllData: (confirm: { confirmed: true }) => Promise<DeleteAllResult>;
@@ -111,5 +112,8 @@ export const useProPlusStore = create<ProPlusStore>((set) => {
     ...makeProPlusActions(engine),
   };
 });
+
+// 記録を消した後の、場所との結び付きの片付け（H-X82 ③）。失敗しても記録の削除には響かせない（次の削除の時にまた合わせる）
+onRecordsDeleted((read) => useProPlusStore.getState().reconcileAllRecords(read).catch(() => undefined));
 
 export const proPlusOps = proPlusOpsV2;

@@ -314,7 +314,7 @@ test('0 と未登録を分ける・当てはまる物が無い・国内', () => 
   assert.deepEqual(facts('持ち物の残りは？', o), [{ kind: 'count', of: 'packing', value: 0 }]);
   assert.deepEqual(facts('買い物で買ってない物は？', o), [{ kind: 'count', of: 'shopping_trip', value: 0 }]);
   assert.deepEqual(facts('次の予定は？', o), [{ kind: 'none_upcoming' }]);
-  assert.deepEqual(facts('次のリマインダーはいつ？', o), [{ kind: 'no_reminder_soon', days: 14 }]);
+  assert.deepEqual(facts('次のリマインダーはいつ？', o), [{ kind: 'no_reminder_soon' }]);
   assert.deepEqual(facts('予定は重なってる？', o), [{ kind: 'overlaps', pairs: [] }]);
   assert.deepEqual(facts('今日の予定は？', o), [{ kind: 'not_registered' }]);
   assert.deepEqual(facts('今のレートは？', { hubOptions: { r: row({ base_currency: 'JPY' }) } }), [{ kind: 'domestic' }]);
@@ -789,7 +789,7 @@ test('画面・store・通信・保存を import しない（許した取り込�
   const source = fs.readFileSync(new URL('./ask-route-core.ts', import.meta.url), 'utf8');
   const modules = importedBindings(source, 'ask-route-core.ts').map((b) => `${b.kind} ${b.module}`).sort();
   assert.deepEqual([...new Set(modules)], [
-    '@/config/proplus-limits', '../../constants/currencies', '../../db/queries/trip-category-totals', '../../hooks/use-trip-hub-shared',
+    '../../constants/currencies', '../../db/queries/trip-category-totals', '../../hooks/use-trip-hub-shared',
     '../../i18n', '../../i18n/dict/index', '../../i18n/i18n-core', './assist-contract-core', './map-link-core',
     './proplus-access-core', './proplus-permissions-core', './proplus-search-core', './proplus-v2-core', './search-normalize-core',
     './search-screen-core', './search-terms-core', './trip-events-core', './trip-hub-core',

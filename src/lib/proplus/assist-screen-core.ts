@@ -124,7 +124,7 @@ const eventWhen = (c: AssistViewContext, e: TripEvent): string => factText(
 ) ?? '';
 
 const eventRow = (c: AssistViewContext, e: TripEvent, key: string, extra: string | null = null): AssistLine => ({
-  kind: 'row', key, title: e.title, sub: join([extra, eventWhen(c, e)], c.t), href: scheduleHref(e, e.tripId, c.activeTripId),
+  kind: 'row', key, title: e.title ?? '', sub: join([extra, eventWhen(c, e)], c.t), href: scheduleHref(e, e.tripId, c.activeTripId),
 });
 
 const itemRow = (c: AssistViewContext, id: string, key: string, extra: string | null = null): AssistLine[] => {
@@ -159,7 +159,7 @@ function overlapLines(c: AssistViewContext, pairs: readonly { ids: [string, stri
     return a && b ? [{ a, b }] : [];
   });
   const out: AssistLine[] = live.slice(0, OVERLAP_PAIRS_MAX).flatMap(({ a, b }, n): AssistLine[] => [
-    { kind: 'text', key: `${keyBase}:${n}`, text: c.t('proplus.assist.local.overlap', { a: a.title, b: b.title }) },
+    { kind: 'text', key: `${keyBase}:${n}`, text: c.t('proplus.assist.local.overlap', { a: a.title ?? '', b: b.title ?? '' }) },
     eventRow(c, a, `${keyBase}:${n}:a`), eventRow(c, b, `${keyBase}:${n}:b`),
   ]);
   const rest = live.length - OVERLAP_PAIRS_MAX;
@@ -172,7 +172,7 @@ export function factLines(c: AssistViewContext, fact: AskFact, rule: LocalAnswer
   const { t } = c;
   const state = askFactKey(fact);
   if (state !== null) {
-    return [{ kind: 'text', key, text: fact.kind === 'no_reminder_soon' ? t(state, { days: fact.days }) : t(state) }];
+    return [{ kind: 'text', key, text: t(state) }];
   }
   switch (fact.kind) {
     case 'event': {
@@ -209,7 +209,7 @@ export function factLines(c: AssistViewContext, fact: AskFact, rule: LocalAnswer
         for (const [n, gap] of digest.gaps.entries()) {
           const a = liveEvent(c.data, gap.afterId);
           const b = liveEvent(c.data, gap.beforeId);
-          if (a && b) out.push({ kind: 'text', key: `${key}:g${n}`, text: t('proplus.assist.local.gap', { a: a.title, b: b.title, minutes: gap.minutes }) });
+          if (a && b) out.push({ kind: 'text', key: `${key}:g${n}`, text: t('proplus.assist.local.gap', { a: a.title ?? '', b: b.title ?? '', minutes: gap.minutes }) });
         }
         if (gaps !== 'some') out.push({ kind: 'text', key: `${key}:g`, text: t(gaps === 'full' ? 'proplus.assist.local.noGaps' : 'proplus.assist.local.gapsUnknown') });
         if (digest.gaps.some((g) => g.endAssumed)) out.push({ kind: 'text', key: `${key}:ga`, text: t('proplus.assist.local.gapAssumed'), muted: true });
@@ -737,9 +737,9 @@ export function draftViews(c: AssistViewContext, rows: readonly AssistRow[], hid
         if (!e) break;
         const at = (x: DraftTimes) => eventWhen(c, { ...e, startsLocal: x.startsLocal, endsLocal: x.endsLocal });
         // 同じ予定への 2 案を、読み上げで区別できる名前にする
-        name = join([e.title, at(change.after)], t);
+        name = join([e.title ?? '', at(change.after)], t);
         // 案を作った後に直された予定は、前の日時を「今」に見せない
-        lines = [e.title, !saved && e.updatedAt !== change.baseUpdatedAt
+        lines = [e.title ?? '', !saved && e.updatedAt !== change.baseUpdatedAt
           ? t('proplus.assist.draft.current', { time: eventWhen(c, e) })
           : t('proplus.assist.draft.change', { before: at(change.before), after: at(change.after) })];
         break;
@@ -749,7 +749,7 @@ export function draftViews(c: AssistViewContext, rows: readonly AssistRow[], hid
         const e = liveEvent(c.data, change.eventId);
         const p = livePlace(c.data, change.placeId);
         name = join([e?.title ?? null, p?.name ?? null], t);
-        lines = e && p ? [t('proplus.assist.draft.change', { before: e.title, after: p.name })] : e ? [e.title] : [];
+        lines = e && p ? [t('proplus.assist.draft.change', { before: e.title ?? '', after: p.name })] : e ? [e.title ?? ''] : [];
         break;
       }
       case 'set_category': {

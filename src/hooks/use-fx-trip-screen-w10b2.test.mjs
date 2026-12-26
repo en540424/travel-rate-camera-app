@@ -886,6 +886,24 @@ const refetchLabel = (env) => L(env, 'fx.refetch.button');
 const waitAt = (env, nextIso) => L(env, 'fx.refetch.wait', { time: CORES.INSTANT.formatInstantText(nextIso, { now: new Date(), t: env.t, clock: '24h', language: 'ja', offsetAt: () => 540 }) });
 const HOUR_MS = 3600e3;
 
+test('H-X87 再取得：返ってきた値の取得日時が古い時は「更新しました」と出さず、いつの値かを出す（取得の後・保存してある値の反映）', async () => {
+  const at = daysAgo(3);
+  const old = snapshot({ fetchedAt: at, receivedAt: at });
+  const cases = [
+    fetchedResult({ snapshot: old }),
+    { status: 'skipped', reason: 'not_due', stored: { snapshot: old, tripUpdate: { kind: 'applied', tripId: 1 }, updatedTripIds: [1] } },
+  ];
+  for (const result of cases) {
+    const { env, s } = await open('rate-setup', { ...PLUS, trip: autoTripRow(), snapshot: snapshot({ fetchedAt: hoursAgo(3), receivedAt: hoursAgo(3) }), refreshResult: (t) => (t === 'manual' ? result : NOT_DUE) });
+    await s.press(refetchLabel(env));
+    equal(env.log.alerts.length, 1);
+    const time = CORES.INSTANT.formatInstantText(at, { now: new Date(), t: env.t, clock: '24h', language: 'ja', offsetAt: () => 540 });
+    equal(env.log.alerts[0].title, L(env, 'fx.result.appliedOld', { time }), result.status);
+    ok(!env.log.alerts[0].title.includes(at), '日時は端末の書き方');
+    s.unmount();
+  }
+});
+
 test('中-5 再取得：自動の旅行で、取得から1時間以上たっていれば押せる。押すと手動の取得を1回だけ呼び（stored は増えない）、結果の文を出す', async () => {
   const { env, s } = await open('rate-setup', { ...PLUS, trip: autoTripRow(), snapshot: snapshot({ fetchedAt: hoursAgo(3), receivedAt: hoursAgo(3) }), refreshResult: (t) => (t === 'manual' ? fetchedResult() : NOT_DUE) });
   const btn = find(s, refetchLabel(env));

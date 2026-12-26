@@ -163,12 +163,13 @@ export default function ConverterScreen() {
       return;
     }
     let savedUri: string | undefined;
-    if (selectedImageUri && Platform.OS !== 'web') {
-      savedUri = await copySelectedImageToPhotos(selectedImageUri);
-    }
     // 保存失敗時に何も表示されない箇所があったため try/catch + Alert を追加（P0-08）。
     // 保存ロジック本体（addEntry）は変更しない。
     try {
+      // 写真の写しの失敗も「保存できませんでした」で知らせ、入力は残す（記録は作らない。H-X81）
+      if (selectedImageUri && Platform.OS !== 'web') {
+        savedUri = await copySelectedImageToPhotos(selectedImageUri);
+      }
       // 保存の直前の読み直し（SF4）には、画面が換算に使った基準通貨（`resolved.basis.home`）を渡す
       const saveOutcome = await addEntry(v.currency, v.foreignAmount, v.jpyAmount, v.rate, undefined, savedUri, saveAsPurchased, undefined, resolved.basis.home, v.provenance);
       if (saveOutcome.blocked) {

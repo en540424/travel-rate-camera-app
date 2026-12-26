@@ -2749,8 +2749,9 @@ test('upcoming：作った時刻より後に始まる予定が載っていない
   const past = P.buildWatchContext(input({ trip: { id: 1, name: 't', startDate: '2026-12-18', endDate: '2026-12-25' }, state: stateOf({ events: many }) })).snapshot;
   assert.deepEqual([past.trimmed.events, past.trimmed.upcoming], [true, false]);
   const long = P.buildWatchContext(input({ trip: { id: 1, name: 't', startDate: '2026-12-18', endDate: '2027-06-30' }, state: stateOf({ events: [cutEv(1, '2027-06-01T10:00')] }) })).snapshot;
-  assert.equal(long.events.length, 0);
-  assert.deepEqual([long.trimmed.events, long.trimmed.upcoming], [false, true]);
+  // H-X82 ⑧：窓の中に先の予定が無ければ、いちばん近い 1 件の日を窓の最後の日と替えて渡す
+  assert.deepEqual([long.events.length, long.days.at(-1).dateLocal], [1, '2027-06-01']);
+  assert.deepEqual([long.trimmed.events, long.trimmed.upcoming], [false, false]);
 });
 
 test('境目の日付は today.tz で求める（UTC の日付ではない）：パリの 0:30 に作ると、期限の日は UTC より 1 日後', () => {

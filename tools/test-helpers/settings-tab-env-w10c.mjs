@@ -33,6 +33,8 @@ export async function makeSettingsEnv(scn = {}, options = {}) {
     'react-native-safe-area-context': comps('SafeAreaView'),
     '@/components/ui': comps('SettingRow', 'SettingSection'),
     '@/components/domain/ActiveTripSwitchSheet': comps('ActiveTripSwitchSheet'),
+    // 「AIの同意」の行（H-X87）は為替の比べの外（行の出し分けは hx87-ai-consents.test.mjs）。何も描かない
+    '@/components/domain/AiConsentsRow': { AiConsentsRow: () => null, useAiConsentsRowVisible: () => false },
     '@/components/domain/CurrencyFlagImage': comps('CurrencyFlagImage'),
     '@/components/domain/CurrentPlanCard': comps('CurrentPlanCard'),
     '@/components/domain/DevPlanSection': comps('DevPlanSection'),

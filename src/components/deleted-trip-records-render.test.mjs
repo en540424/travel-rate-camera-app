@@ -69,6 +69,7 @@ async function mount(screen, { row = record(), fromHistory = true } = {}) {
     '@/utils/item-route-core': { itemExitPathFor: () => '/history', itemEditPathnameFor: () => '/history/item-edit' },
     '@/utils/text-fit': { AMOUNT_BOXES: { historySummary: [430, 60], itemDetailHero: [480, 36], tripListActive: [480, 68] }, cardInnerWidth: () => 0, MIN_AMOUNT_SCALE: 0.6, shrinkFloorWidth: () => 0 },
     '@/utils/resolve-image-uri': { deleteStoredPhotoFile: async () => {} },
+    '@/hooks/use-discard-unsaved-photo': { useDiscardUnsavedPhoto: () => async () => 'kept' },
     '@/utils/format': { formatForeign: String, formatHomeAmount: String, formatTripRate: String, formatManualRate: String, amountInputDecimals: () => 2, amountKeyboard: () => ({ keyboardType: 'decimal-pad' }) },
     '@/i18n': { useT: () => (key) => key, useAppLanguage: () => 'ja' },
   };

@@ -108,7 +108,8 @@ export function createTripCsvScreen() {
         ports.mark.current -= 1;
         set({ exporting: null });
       }
-      if (!alive || status === 'shared') return;
+      // 書き出しの途中で画面を離れても、失敗は知らせる（知らせは画面に結び付かない）
+      if (status === 'shared') return;
       const kind = status === 'unavailable' ? 'unavailable' : 'exportFailed';
       ports.alert(`dataManagement.alert.${kind}.title`, `dataManagement.alert.${kind}.body`);
     },

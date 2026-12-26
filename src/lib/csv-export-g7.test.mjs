@@ -457,15 +457,16 @@ function settingRowAttrs(sf, labelKey) {
   return found;
 }
 
-test('(H) 静的：data-management.tsx の配線（フラグが真の時だけ選びを出す・読む。書き出しの形式は選びの object から。全削除の処理に触れない）', () => {
+test('(H) 静的：data-management.tsx の配線（フラグが真の時だけ選びを出す・読む。書き出しは一覧の側で選びの object から。全削除の処理に触れない）', () => {
   const raw = read('app', 'data-management.tsx');
   const src = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   ok(/import \{ REGION_FORMAT, REGIONAL_FORMATS \} from '@\/i18n\/region-format';/.test(src));
   ok(/import \{ createCsvFormatChoice \} from '@\/lib\/csv-format-preference';/.test(src));
   ok(src.includes('createCsvFormatChoice(REGIONAL_FORMATS, REGION_FORMAT.separators.decimal)'), 'enabled は公開フラグ・端末の小数点は起動の時に決まる定数から');
   ok(src.includes('if (REGIONAL_FORMATS) void csvChoice.load()'), '読むのはフラグが真の時だけ');
-  ok(src.includes('const format = REGIONAL_FORMATS ? await csvChoice.formatForExport() : csvChoice.current();'), '書き出しの形式：フラグが真なら読みの終わりを待つ・偽なら待たない');
-  ok(src.includes('await shareHistoryCsv(history, activeTrip.name, t, format)'), '上の形式を組み立てへ渡す');
+  const exporter = read('lib', 'trip-csv-export.ts');
+  ok(exporter.includes('const format = await choice.formatForExport();'), '書き出しの形式：端末の選びの読みの終わりを待つ');
+  ok(exporter.includes('return shareHistoryCsv(history, name, t, format);'), '上の形式を組み立てへ渡す');
   ok(/^\s+format,$/m.test(read('lib', 'trip-csv-export.ts')), 'buildHistoryCsv の format は渡された値');
   ok(src.includes("{REGIONAL_FORMATS && SHOW_PRO && Platform.OS !== 'web' && ("), '選びの表示はフラグが真の時だけ');
   for (const k of ['title', 'comma', 'semicolon', 'hint']) equal((src.match(new RegExp(`dataManagement\\.csvFormat\\.${k}`, 'g')) ?? []).length, 1, k);

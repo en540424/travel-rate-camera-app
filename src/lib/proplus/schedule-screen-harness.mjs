@@ -208,7 +208,7 @@ export function mountScreen(source, state) {
       consumeSharedItem: () => { throw new Error('not expected while the inbox is empty'); },
     },
     '@/components/ui/SectionCard': { SectionCard: 'SectionCard' },
-    '@/hooks/use-proplus': { useProPlusAccess: () => state.access, useProPlusData: () => ({ data: storeData(), blockedReason: state.blocked ?? null, status: state.status ?? 'ready' }) },
+    '@/hooks/use-proplus': { useRightsSettled: () => true, useRightsState: () => 'settled', useProPlusAccess: () => state.access, useProPlusData: () => ({ data: storeData(), blockedReason: state.blocked ?? null, status: state.status ?? 'ready' }) },
     // 旅行の行を読むだけの hook の偽物（本物の状態の決め `resolveOpenedTripLoad` と同じ結果を返す）。経路で旅行を開いていなければ `idle`
     '@/hooks/use-opened-trip': {
       useOpenedTrip: (route) => {

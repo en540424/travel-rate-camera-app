@@ -37,7 +37,7 @@ export default function AttachmentsScreen() {
   const addStack = useStackWhenWrapped([t('proplus.attachments.add.image'), t('proplus.attachments.add.url')]);
   const access = useProPlusAccess();
   const { tripId: tripParam, owner: ownerParam } = useLocalSearchParams<{ tripId?: string | string[]; owner?: string | string[] }>();
-  const { data, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();
+  const { data, loadStatus, deleteIncomplete, saveUnknown, source } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
   const activeTripId = activeTrip?.id ?? null;
   // 経路の引数 tripId（H-X25 5-B）：一覧に出す旅行はその旅行が先。形が違えば旅行なし（使用中の旅行へ落とさない）。旅行の行は読むだけ
@@ -110,6 +110,8 @@ export default function AttachmentsScreen() {
       <AccessNotice access={access} />
       {screen.notice !== null && <Notice tone="danger">{t(ATTACHMENT_WRITE_NOTICE_KEYS[screen.notice])}</Notice>}
       {banner !== null && <Notice>{t(banner.key, banner.params)}</Notice>}
+      {/* 本体が無く控え（`.bak`）から読んだ時だけ（H-X82 ①）。`.tmp` は確かめ済みの最新・版 1 は移行なので出さない */}
+      {source === 'v2_bak' && <Notice tone="danger">{t('proplus.attachments.restored')}</Notice>}
       {view.subtitle === null && opened.name !== null && <ThemedText style={pp.muted}>{t('proplus.attachments.subtitle', { name: opened.name })}</ThemedText>}
       {view.subtitle !== null && <ThemedText style={pp.muted}>{t(view.subtitle.key, view.subtitle.params)}</ThemedText>}
       {view.showAdd && (

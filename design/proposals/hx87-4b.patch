@@ -1,0 +1,131 @@
+diff --git a/src/app/proplus/ai-translate.tsx b/src/app/proplus/ai-translate.tsx
+index 968fe2e..9fd1853 100644
+--- a/src/app/proplus/ai-translate.tsx
++++ b/src/app/proplus/ai-translate.tsx
+@@ -95,7 +95,7 @@ function AiTranslateScreen() {
+   const [result, setResult] = useState<{ text: string; source: string; direction: AiDirection; partner: string; pair?: AiPair } | null>(null);
+   // 'region_uncounted'＝届いたか分からない送信の後に地域で断られた（前の送信が数えられたかもしれないので、回数に触れない文を出す）
+   // 'update_required'＝中継が同意の版を断った（端末では同意済み）。端末の未同意の 'consent_required' と分ける
+-  const [error, setError] = useState<AiErrorCode | 'region_uncounted' | 'update_required' | null>(null);
++  const [error, setError] = useState<AiErrorCode | 'region_uncounted' | 'update_required' | 'result_lost' | null>(null);
+   const [busy, setBusy] = useState(false);
+   // 送信中の印（押した瞬間に判定する。state の busy は再描画を待つので、すばやい2回押しで2回送らないように ref で止める）
+   const inFlightRef = useRef(false);
+@@ -287,6 +287,9 @@ function AiTranslateScreen() {
+           if (r.code === 'consent_required' && r.sent !== false) consentRefusedRef.current = 'by_send';
+           // 送り直しが端末の交換の間隔に当たった「少し待って」（送っていない）は、最初の失敗のまま出す。中継の 429 はそのまま
+           if (r.sent === false && r.code === 'rate_limited') setError(firstCode);
++          // 中継へ届いた後に答えを受け取れなかった（H-X87）：届いたか分からない送信の後の「分からない」答え（同じキーの再送に中継は結果を返さない）か、訳文の無い成功の応答。
++          // 次の押しは新しいキー＝あらためて回数を使う。送っていないと分かる失敗では出さない
++          if (r.code === 'unknown' && !unsent && (sent.lost === true || r.resultLost === true)) setError('result_lost');
+           // 停止・予算・未設定の後は、テキストを提供できるかを取り直す（停止の切り替えの後もボタンが前のまま残らない。N-5）
+           if (shouldRecheckService(r.code)) refreshQuota();
+           break;
+@@ -348,6 +351,7 @@ function AiTranslateScreen() {
+ 
+   const err = error === 'region_uncounted' ? { message: t('aiTranslate.text.regionUnavailable'), recovery: 'use_device_translation' as const }
+     : error === 'update_required' ? { message: t('apple.newerVersion'), recovery: 'use_device_translation' as const }
++    : error === 'result_lost' ? { message: t('proplus.assist.error.resultLost'), recovery: 'retry' as const }
+     : error ? describeAiError(error, t) : null;
+   const shownQuota = voiceUnknown || !hasVoice ? { ...quota, voiceRemainingMs: null } : quota;
+   const quotaLine = conversationQuotaLine(shownQuota, link, t);
+diff --git a/src/lib/ai/ai-gateway-client.ts b/src/lib/ai/ai-gateway-client.ts
+index 53f8ef7..47001e2 100644
+--- a/src/lib/ai/ai-gateway-client.ts
++++ b/src/lib/ai/ai-gateway-client.ts
+@@ -197,6 +197,8 @@ function createHttpGateway(base: string): AiGateway {
+       if (r.status === 200 && typeof r.body.translation === 'string') {
+         return { ok: true, translation: r.body.translation, quota: quotaFromJson(r.body.quota as Record<string, unknown>) };
+       }
++      // 成功の応答なのに訳文を読めない（受信の途中の切断など）：中継は回数に数えた後
++      if (r.status === 200) return { ok: false, code: 'unknown', resultLost: true, quota: quotaFromJson(r.body.quota as Record<string, unknown>) };
+       return { ok: false, code: toTranslationErrorCode(r.body.error), quota: quotaFromJson(r.body.quota as Record<string, unknown>) };
+     },
+     async extractItinerary(req, key): Promise<ItineraryExtractResult> {
+diff --git a/src/lib/ai/ai-gateway-types.ts b/src/lib/ai/ai-gateway-types.ts
+index cc14599..fc75695 100644
+--- a/src/lib/ai/ai-gateway-types.ts
++++ b/src/lib/ai/ai-gateway-types.ts
+@@ -25,7 +25,8 @@ import type { AiErrorCode, AiQuota, AiRegion, TextTranslateRequest, VoiceServerM
+ export type TextTranslateResult =
+   | { ok: true; translation: string; quota: Partial<AiQuota> }
+   /** `sent: false`：中継が受け付けていない（送る前の失敗か、本人の確認で断られた）＝回数に数えていないと分かる */
+-  | { ok: false; code: AiErrorCode; quota?: Partial<AiQuota>; sent?: false };
++  /** `resultLost`：成功の応答だが訳文を読めない（中継は回数に数えた後） */
++  | { ok: false; code: AiErrorCode; quota?: Partial<AiQuota>; sent?: false; resultLost?: true };
+ 
+ /** 送る物はこの 3 つだけ（旅行の名前・予算・記録・場所の一覧は送らない。設計書 pp09 §5-2） */
+ export type ItineraryExtractRequest = {
+diff --git a/src/lib/ai/ai-reexchange-screen.test.mjs b/src/lib/ai/ai-reexchange-screen.test.mjs
+index 9e5f07b..45a4c1f 100644
+--- a/src/lib/ai/ai-reexchange-screen.test.mjs
++++ b/src/lib/ai/ai-reexchange-screen.test.mjs
+@@ -69,7 +69,9 @@ function world(ctx, mode) {
+ // 画面の translate() をそのまま実行する（送り直しの方針は本物。待ちは 0）
+ const SCREEN = ts.createSourceFile('s.tsx', readFileSync(new URL('../../app/proplus/ai-translate.tsx', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+ let TRANSLATE = null;
+-const find = (node) => { if (ts.isFunctionDeclaration(node) && node.name?.text === 'translate') TRANSLATE = node.getText(); ts.forEachChild(node, find); };
++// 画面が知らせの文を決める式（`const err = …`）
++let ERR = null;
++const find = (node) => { if (ts.isFunctionDeclaration(node) && node.name?.text === 'translate') TRANSLATE = node.getText(); if (ts.isVariableDeclaration(node) && node.name.getText() === 'err') ERR = node.initializer.getText(); ts.forEachChild(node, find); };
+ find(SCREEN);
+ async function pressTranslate(patch = {}) {
+   let error = null;
+@@ -84,7 +86,9 @@ async function pressTranslate(patch = {}) {
+   };
+   const js = ts.transpileModule(`const run = ${TRANSLATE};`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+   await new Function(...Object.keys(scope), `${js}\nreturn run;`)(...Object.values(scope))();
+-  return error === null ? result : C.describeAiError(error, t).message;
++  if (error === null) return result;
++  const show = ts.transpileModule(`const err = ${ERR};`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
++  return new Function('error', 't', 'describeAiError', `${show}\nreturn err.message;`)(error, t, C.describeAiError);
+ }
+ 
+ async function conversationText() {
+@@ -243,3 +247,46 @@ test('文章の翻訳：版の印を立てるのは中継の断りだけ（送
+     assert.equal(consentRefusedRef.current, expected);
+   }
+ });
++
++// H-X87：中継へ届いた後に答えを受け取れなかった時の文（相談と同じ文）
++const LOST = () => t('proplus.assist.error.resultLost');
++
++test('文章の翻訳：届いたか分からない送信の後に中継が結果を返さない（同じキーの再送）と、受け取れなかったと出し、次は新しいキー', async () => {
++  const keys = [];
++  const answers = [{ ok: false, code: 'offline' }, { ok: false, code: 'unknown' }];
++  const gateway = { translateText: async (_req, key) => { keys.push(key); return answers.shift(); } };
++  const keyRef = { current: null };
++  let n = 0;
++  assert.equal(await pressTranslate({ gateway, keyRef, newLocalId: () => `k${n += 1}` }), LOST());
++  assert.deepEqual(keys, ['k1', 'k1']);
++  assert.equal(keyRef.current.key, 'k2');
++});
++
++test('文章の翻訳：押し直しの「分からない」答えでも、前の押しで届いたか分からなければ受け取れなかったと出す', async () => {
++  const keyRef = { current: null };
++  await pressTranslate({ keyRef, gateway: answering({ ok: false, code: 'busy' }) });
++  assert.equal(await pressTranslate({ keyRef, gateway: answering({ ok: false, code: 'unknown' }) }), LOST());
++});
++
++test('文章の翻訳：届いたと分からない失敗の無い「分からない」・送っていない失敗・圏外のままでは出さない', async () => {
++  const unknown = t('aiTranslation.error.unknown');
++  assert.equal(await pressTranslate({ gateway: answering({ ok: false, code: 'unknown' }) }), unknown);
++  assert.equal(await pressTranslate({ gateway: answering({ ok: false, code: 'offline' }, { ok: false, code: 'unknown', sent: false }) }), unknown);
++  assert.equal(await pressTranslate({ gateway: answering({ ok: false, code: 'offline', sent: false }, { ok: false, code: 'unknown' }) }), unknown);
++  const offline = { ok: false, code: 'offline' };
++  assert.equal(await pressTranslate({ gateway: answering(offline, offline, offline) }), t('aiTranslation.error.offline'));
++});
++
++test('文章の翻訳：成功の応答なのに訳文が無い時は、本物の口から「受け取れなかった」が画面に出る', async (ctx) => {
++  world(ctx, 'ok');
++  const relay = globalThis.fetch;
++  for (const body of [null, {}, { quota: { text_remaining: 1, text_limit: 2 } }]) {
++    globalThis.fetch = (url, init) => (String(url).endsWith('/v1/text/translate')
++      ? Promise.resolve({ status: 200, json: async () => { if (body === null) throw new Error('cut'); return body; } })
++      : relay(url, init));
++    const seen = [];
++    assert.equal(await pressTranslate({ setQuota: (f) => seen.push(f({})), mergeQuota: (_q, got) => got }), LOST());
++    // 数えた後の残りが付いていれば、画面の残りを更新する
++    if (body?.quota) assert.deepEqual(seen.map((q) => [q.textRemaining, q.textLimit]), [[1, 2]]);
++  }
++});

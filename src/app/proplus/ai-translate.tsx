@@ -95,7 +95,7 @@ function AiTranslateScreen() {
   const [result, setResult] = useState<{ text: string; source: string; direction: AiDirection; partner: string; pair?: AiPair } | null>(null);
   // 'region_uncounted'＝届いたか分からない送信の後に地域で断られた（前の送信が数えられたかもしれないので、回数に触れない文を出す）
   // 'update_required'＝中継が同意の版を断った（端末では同意済み）。端末の未同意の 'consent_required' と分ける
-  const [error, setError] = useState<AiErrorCode | 'region_uncounted' | 'update_required' | null>(null);
+  const [error, setError] = useState<AiErrorCode | 'region_uncounted' | 'update_required' | 'result_lost' | null>(null);
   const [busy, setBusy] = useState(false);
   // 送信中の印（押した瞬間に判定する。state の busy は再描画を待つので、すばやい2回押しで2回送らないように ref で止める）
   const inFlightRef = useRef(false);
@@ -255,6 +255,8 @@ function AiTranslateScreen() {
       // この押しの最初の失敗の種類
       let firstCode: AiErrorCode | null = null;
       for (;;) {
+        // 送る直前に同意の記録を読み直す（設定の「AIの同意」で取り消した後は送らない。送り直しの待ちの間の取り消しも。H-X87）
+        if (!(await hasAiConsent())) { setConsent(false); break; }
         // 送る直前に今の権利を引き直す（送り直しの待ちの間に失効したら送らない。PX-05 A-6）
         if (!usableRef.current) { setError('not_entitled'); break; }
         // 版が合わないと分かっていれば文を送らない（会話と同じ文）。取り直して、中継が直れば次の押しで送る
@@ -283,10 +285,15 @@ function AiTranslateScreen() {
           if (uncounted) setError('region_uncounted');
           // 端末はいつも今のアプリの同意の版を送る。断られるのは版が古い時か、中継の登録表が新しい版をまだ知らない時（中継を先に出す：ai-consent.ts の冒頭）。同意し直しでは通らない
           if (r.code === 'consent_required') setError('update_required');
+          // 端末が送る直前に止めた（同意が取り消された）時は、同意の画面へ戻す
+          if (r.code === 'consent_required' && r.sent === false) { setConsent(false); setError(null); }
           // 中継の断り（送る前の端末の失敗 `sent: false` は除く。端末の未同意は、上の送る前の検査で別の印）
           if (r.code === 'consent_required' && r.sent !== false) consentRefusedRef.current = 'by_send';
           // 送り直しが端末の交換の間隔に当たった「少し待って」（送っていない）は、最初の失敗のまま出す。中継の 429 はそのまま
           if (r.sent === false && r.code === 'rate_limited') setError(firstCode);
+          // 中継へ届いた後に答えを受け取れなかった（H-X87）：届いたか分からない送信の後の「分からない」答え（同じキーの再送に中継は結果を返さない）か、訳文の無い成功の応答。
+          // 次の押しは新しいキー＝あらためて回数を使う。送っていないと分かる失敗では出さない
+          if (r.code === 'unknown' && !unsent && (sent.lost === true || r.resultLost === true)) setError('result_lost');
           // 停止・予算・未設定の後は、テキストを提供できるかを取り直す（停止の切り替えの後もボタンが前のまま残らない。N-5）
           if (shouldRecheckService(r.code)) refreshQuota();
           break;
@@ -348,6 +355,10 @@ function AiTranslateScreen() {
 
   const err = error === 'region_uncounted' ? { message: t('aiTranslate.text.regionUnavailable'), recovery: 'use_device_translation' as const }
     : error === 'update_required' ? { message: t('apple.newerVersion'), recovery: 'use_device_translation' as const }
+    : error === 'result_lost' ? { message: t('proplus.assist.error.resultLost'), recovery: 'retry' as const }
+    // 送ろうとして「未設定」になった（公開の後に中継の鍵を外して止めた時・この端末で StoreKit が使えない時）：「提供開始の準備中」は事実と違い得るので
+    // 「現在使えません」と言う。準備中の案内は、中継の送り先が無い Build の行（gateway.kind）だけ
+    : error === 'unconfigured' ? { message: t('aiTranslate.text.serviceUnavailable'), recovery: 'use_device_translation' as const }
     : error ? describeAiError(error, t) : null;
   const shownQuota = voiceUnknown || !hasVoice ? { ...quota, voiceRemainingMs: null } : quota;
   const quotaLine = conversationQuotaLine(shownQuota, link, t);
@@ -427,7 +438,8 @@ function AiTranslateScreen() {
         inputStyle={{ minHeight: 96, maxHeight: 200, textAlignVertical: 'top' }}
       />
       {textGate.notice === 'region' && <Notice>{t('aiTranslate.text.regionUnavailable')}</Notice>}
-      {textGate.notice === 'service' && <Notice>{t('aiTranslate.text.serviceUnavailable')}</Notice>}
+      {/* 同じ文は 1 つだけ：送って「未設定」になった後は、通常の翻訳を開くボタンのある下の枠に出す */}
+      {error !== 'unconfigured' && textGate.notice === 'service' && <Notice>{t('aiTranslate.text.serviceUnavailable')}</Notice>}
       <PrimaryButton title={t('aiTranslate.text.translate')} onPress={() => { Keyboard.dismiss(); void translate(); }} loading={busy} disabled={!usable || !textOffered || busy || n === 0 || aiBlocked} />
       {busy && <ThemedText style={pp.muted} accessibilityLiveRegion="polite">{t('aiTranslate.text.translating')}</ThemedText>}
       {busy && <Announce message={t('aiTranslate.text.translating')} quiet={conversationView.voiceBusy} />}

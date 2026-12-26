@@ -481,9 +481,9 @@ export const PLACE_EVENTS_MAX = 5;
 export type PlaceEventRow = { id: string; title: string; sub: string; href: ScheduleHref };
 
 /**
- * 「この場所の予定」。今の旅行の、消されていない予定のうち、この場所を指すもの。**予定の画面の一覧（`groupEventsByDay`）と同じ順**（日 → 終日が先 → 開始 → 題）に最大 `PLACE_EVENTS_MAX` 件・残りは `more`。
- * 並びは `groupEventsByDay` の結果をそのまま使い、ここでは並べ直さない（比べる式を 2 つ持たない＝予定の画面とこの一覧の順が食い違わない）。開始まで同じ予定の中は題の順（`localeCompare`＝端末の言語の規則）で、予定の画面と同じ。
- * 題も同じなら入力の配列の順（予定の画面も同じ）。**予定の画面の見える順は変えない**ので、`groupEventsByDay` の比べ方（題の比べ方を含む）も変えない（`schedule-nav-core.test.mjs` が両方の順を固定する）。
+ * 「この場所の予定」。今の旅行の、消されていない予定のうち、この場所を指すもの。**予定の画面の一覧（`groupEventsByDay`）と同じ順**（日 → 終日が先 → 始まりの瞬間 → 開始の文字 → 題）に最大 `PLACE_EVENTS_MAX` 件・残りは `more`。
+ * 並びは `groupEventsByDay` の結果をそのまま使い、ここでは並べ直さない（比べる式を 2 つ持たない＝予定の画面とこの一覧の順が食い違わない）。始まりの瞬間も開始の文字も同じ予定の中は題の順（`localeCompare`＝端末の言語の規則）で、予定の画面と同じ。
+ * 題も同じなら入力の配列の順（予定の画面も同じ）。比べ方を変える時は `groupEventsByDay` の 1 か所で変える（`schedule-nav-core.test.mjs` が両方の順を固定する）。
  * 0 件なら `total` が 0（画面は節を出さない）。行の題は予定の画面と同じ（時刻＋題）・副は日の見出し。
  * `activeTripId`：使用中の旅行。**数える旅行**は `placeTripId`（**場所自身の旅行**。H-X25 5-B の通しの独立監査 中-2：終了した旅行の場所を開いても、その旅行の予定が出る）。
  * `placeTripId` を省く・null（旅行を持たない場所）の時は使用中の旅行（今まで通り）。場所の旅行が使用中の旅行と違う時だけ、各行の行き先へ `tripId` を足す（`scheduleHref`）。
@@ -499,7 +499,7 @@ export function placeEventsSection(args: {
   const list = groupEventsByDay(args.events.filter((e) => e.placeId === args.placeId), tripId).flatMap((d) => d.events);
   const rows = list.slice(0, PLACE_EVENTS_MAX).map((e) => ({
     id: e.id,
-    title: args.t('proplus.event.rowTitle', { time: args.timeOf(e), title: e.title }),
+    title: args.t('proplus.event.rowTitle', { time: args.timeOf(e), title: e.title ?? '' }),
     sub: formatDayLabel(e.startsLocal.slice(0, 10), args.t),
     href: scheduleHref(e, tripId, args.activeTripId),
   }));

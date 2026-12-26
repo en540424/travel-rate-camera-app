@@ -348,6 +348,42 @@ test('G-5b 会話の間に始めた照会の値は使わない', async () => {
   assert.deepEqual(voiceLines(s), []);
 });
 
+test('H-X34 ⑥：中継が止まっている時の文章の翻訳の文。「提供開始の準備中」は、中継の送り先が無い Build だけ', async () => {
+  const PREPARING = t('aiTranslation.error.unconfigured');
+  for (const [code, message] of [['budget_stop', t('aiTranslation.error.budgetStop')], ['unconfigured', t('aiTranslate.text.serviceUnavailable')]]) {
+    const s = await mount();
+    h.gateway.translateText = async () => ({ ok: false, code });
+    await act(() => s.type('おはよう'));
+    await s.press(translateButton);
+    await eventually(() => assert.ok(s.has(message), code));
+    assert.ok(!s.has(PREPARING), code);
+    assert.equal(s.button(t('aiTranslate.recovery.openTranslation')).disabled, false, code);
+    await act(() => mounted.unmount());
+    mounted = null;
+  }
+  const none = await mount({ consent: false, gateway: Object.assign(relay(), { kind: 'unconfigured' }) });
+  assert.ok(none.has(PREPARING));
+});
+
+test('H-X34 ⑥：送って「未設定」になった後に、残量の照会も「使えない」と答えても、同じ文は 1 つだけ', async () => {
+  const count = (s) => s.lines().filter((l) => l.includes(t('aiTranslate.text.serviceUnavailable'))).length;
+  const waiting = [];
+  const s = await mount({ gateway: Object.assign(relay(), { answer: () => new Promise((resolve) => waiting.push(resolve)), translateText: async () => ({ ok: false, code: 'unconfigured' }) }) });
+  await act(() => s.type('おはよう'));
+  await s.press(translateButton);
+  await eventually(() => assert.equal(count(s), 1));
+  const off = { ...h.gateway.ok(), services: { text: false, voice: false } };
+  await act(() => waiting.forEach((resolve) => resolve(off)));
+  await eventually(() => assert.equal(s.button(translateButton).disabled, true));
+  assert.equal(count(s), 1);
+  assert.equal(s.button(t('aiTranslate.recovery.openTranslation')).disabled, false);
+  // 送る前から使えない時の案内は残る
+  await act(() => mounted.unmount());
+  mounted = null;
+  const closed = await mount({ gateway: Object.assign(relay(), { answer: () => off }) });
+  await eventually(() => assert.equal(count(closed), 1));
+});
+
 test('PX-05 A-6：文章の翻訳の送り直しを待つ間に失効したら、送り直さない（本文は残り、権利が無い知らせを出す）', async () => {
   const s = await mount();
   let sent = 0;
@@ -773,4 +809,17 @@ test('版の印：新しい照会が成功した後に、古い照会の断り�
   await act(() => waiting[0]({ ...h.gateway.ok(), textConsentRefused: true }));
   await s.press(TRANSLATE);
   assert.equal(sent, 3);
+});
+
+test('H-X87：画面を開いた後で同意を取り消したら、次の翻訳は送らず、同意の画面に戻る', async () => {
+  let sent = 0;
+  const s = await mount();
+  h.gateway.translateText = async () => { sent += 1; return { ok: true, translation: 'x', quota: {} }; };
+  await act(() => s.type('こんにちは'));
+  await s.press(t('aiTranslate.text.translate'));
+  await eventually(() => assert.equal(sent, 1));
+  h.consent = false;
+  await s.press(t('aiTranslate.text.translate'));
+  await eventually(() => assert.ok(s.has(t('aiTranslate.consent.title'))));
+  assert.equal(sent, 1);
 });

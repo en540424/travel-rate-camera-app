@@ -3,7 +3,7 @@ import { useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
 
 import { getImageUris } from '@/db/queries/history';
 import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
-import { discardUnsavedPhoto, type DiscardUnsavedPhotoResult } from '@/utils/unsaved-photo-core';
+import { discardUnsavedPhoto, discardUnsavedPhotos, type DiscardUnsavedPhotoDeps, type DiscardUnsavedPhotoResult } from '@/utils/unsaved-photo-core';
 
 type Discard = (uri: string | undefined) => Promise<DiscardUnsavedPhotoResult>;
 
@@ -11,21 +11,25 @@ type Discard = (uri: string | undefined) => Promise<DiscardUnsavedPhotoResult>;
 // `useCallback` にしないのは、ホームの保存の試験が描画の外で呼ぶため（H-X67）
 const byDb = new WeakMap<SQLiteDatabase, Discard>();
 
+const depsFor = (db: SQLiteDatabase): DiscardUnsavedPhotoDeps => ({
+  docsDir: FileSystem.documentDirectory,
+  readImageUris: () => getImageUris(db, null),
+  deletePhoto: deleteStoredPhotoFile,
+});
+
 /** 使われていない写しを片付ける関数（H-X66・H-X67）。どの記録も使っていない時だけ消す */
 export function useDiscardUnsavedPhoto(): Discard {
   const db = useSQLiteContext();
   let discard = byDb.get(db);
   if (!discard) {
-    discard = (uri) =>
-      discardUnsavedPhoto(
-        {
-          docsDir: FileSystem.documentDirectory,
-          readImageUris: () => getImageUris(db, null),
-          deletePhoto: deleteStoredPhotoFile,
-        },
-        uri,
-      );
+    discard = (uri) => discardUnsavedPhoto(depsFor(db), uri);
     byDb.set(db, discard);
   }
   return discard;
+}
+
+/** 何枚もまとめて片付ける関数（H-X69 の「すべて削除」）。DB を読むのは 1 回だけ */
+export function useDiscardUnsavedPhotos(): (uris: readonly string[]) => Promise<number> {
+  const db = useSQLiteContext();
+  return (uris) => discardUnsavedPhotos(depsFor(db), uris);
 }

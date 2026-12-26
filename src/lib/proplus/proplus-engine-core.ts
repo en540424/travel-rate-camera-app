@@ -667,14 +667,26 @@ export function createProPlusEngine(deps: ProPlusEngineDeps) {
     },
 
     /**
-     * 記録の削除後に、消えた記録への紐付けを整理する（版 2 の `reconcileWithRecordsV2`）。**全旅行の記録IDを渡すこと**
-     * （一部だけを渡すと、渡さなかった記録の場所が消える）。入口の検査を通らない時は何もしない
+     * 記録の削除後に、消えた記録への紐付けを整理する（版 2 の `reconcileWithRecordsV2`。紐付けを外すだけで、場所は残す）。**全旅行の記録IDを渡すこと**
+     * （一部だけを渡すと、渡さなかった記録の結び付きが外れる）。入口の検査を通らない時は何もしない。
+     * 関数を渡すと、この job の中で「紐付けのある記録のうち、まだ在る物」を読む（先に読んだ一覧だと、後から足した記録の紐付けが消える）。
+     * 読めなければ何も書かずに投げる（空の一覧で代えない）
      */
-    reconcileAllRecords(allHistoryIds: ReadonlySet<number>): Promise<void> {
+    reconcileAllRecords(records: ReadonlySet<number> | ((linked: number[]) => Promise<number[]>)): Promise<void> {
       return enqueue(async () => {
-        if (gate(deps.getT()) !== null) return;
+        // 控え（`.bak`）から読んだ起動では動かさない：ここで保存すると、記録を消しただけで古い控えが本体になり、知らせが消え、控えに無い添付のファイルが掃除される
+        if (gate(deps.getT()) !== null || state.source === 'v2_bak') return;
+        let existing: ReadonlySet<number>;
+        if (typeof records === 'function') {
+          const linked = [...new Set(state.data.links.map((l) => l.historyId))];
+          if (linked.length === 0) return;
+          existing = new Set(await withTimeLimit(() => records(linked), hookMs));
+          if (gate(deps.getT()) !== null) return;
+        } else {
+          existing = records;
+        }
         const prev = state.data;
-        const next = reconcileWithRecordsV2(prev, allHistoryIds, clock());
+        const next = reconcileWithRecordsV2(prev, existing, clock(), { keepPlaces: true });
         if (next === prev) return;
         await commit(next);
       });

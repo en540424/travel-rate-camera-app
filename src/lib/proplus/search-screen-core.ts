@@ -22,7 +22,7 @@ import { WEEKDAY_SHORT_KEYS } from '../../i18n/weekday-keys';
 
 import type { ProPlusAccess } from './proplus-access-core';
 import { proPlusCapability } from './proplus-permissions-core';
-import { normalizeForSearch, parseSearchQuery, SEARCH_FIELDS, searchNeedle, searchProPlus, type SearchGroup } from './proplus-search-core';
+import { foldTries, normalizeForSearch, parseSearchQuery, SEARCH_FIELDS, searchNeedle, searchProPlus, type SearchGroup } from './proplus-search-core';
 import type { ProPlusBlockedReason, ProPlusLoadStatus, ProPlusStateV2 } from './proplus-v2-core';
 import { findTermSpan, type ParsedSearch } from './search-terms-core';
 import { eventZoneNote, isValidTimeZone, parseLocal, type EventTimes } from './trip-events-core';
@@ -134,20 +134,32 @@ export const EXCERPT_AFTER = 28;
 export function buildExcerpt(text: string, needle: string): string | null {
   if (needle === '' || typeof text !== 'string') return null;
   const at = normalizeForSearch(text).indexOf(needle);
-  return at < 0 ? null : excerptAt(text, at, needle.length);
+  if (at >= 0) return excerptAt(text, at, needle.length, normalizeForSearch);
+  for (const [fold, word] of foldTries(needle)) {
+    const normalize = (t: string): string => fold(normalizeForSearch(t));
+    const foldedAt = normalize(text).indexOf(word);
+    if (foldedAt >= 0) return excerptAt(text, foldedAt, word.length, normalize);
+  }
+  return null;
 }
+
+/** 畳めば当たるか（`cafe` と `Café`・`ss` と `ß`） */
+const foldedHit = (s: string, needle: string): boolean => {
+  const n = normalizeForSearch(s);
+  return foldTries(needle).some(([fold, word]) => fold(n).includes(word));
+};
 
 /** 語のままの一致が無い行の抜粋：分けた語（無ければ同じ物の語）が最初に当たる所の前後 */
 export function buildTermExcerpt(text: string, parsed: ParsedSearch): string | null {
   if (typeof text !== 'string') return null;
   const span = findTermSpan(normalizeForSearch(text), parsed);
-  return span === null ? null : excerptAt(text, span.at, span.length);
+  return span === null ? null : excerptAt(text, span.at, span.length, span.fold ? (t) => span.fold!(normalizeForSearch(t)) : normalizeForSearch);
 }
 
-/** 正規化した文字列の位置 `at` から `length` 文字の一致を、元の文字列の位置に直して切り出す */
-function excerptAt(text: string, at: number, length: number): string {
+/** `normalize` を通した文字列の位置 `at` から `length` 文字の一致を、元の文字列の位置に直して切り出す */
+function excerptAt(text: string, at: number, length: number, normalize: (s: string) => string): string {
   const cps = Array.from(text);
-  const lengthAt = (k: number): number => normalizeForSearch(cps.slice(0, k).join('')).length;
+  const lengthAt = (k: number): number => normalize(cps.slice(0, k).join('')).length;
   const smallest = (reached: (len: number) => boolean): number => {
     let lo = 0;
     let hi = cps.length;
@@ -345,6 +357,7 @@ function excerptFrom(fields: Field[], needle: string): string | null {
 /** 題名以外の欄の抜粋。語のままの一致がある行は今までどおり。無い行は、分けた語が当たった所 */
 function rowExcerpt(fields: Field[], others: Field[], parsed: ParsedSearch): string | null {
   if (fields.some((f) => typeof f === 'string' && normalizeForSearch(f).includes(parsed.phrase))) return excerptFrom(others, parsed.phrase);
+  if (fields.some((f) => typeof f === 'string' && foldedHit(f, parsed.phrase))) return excerptFrom(others, parsed.phrase);
   for (const f of others) {
     if (typeof f !== 'string') continue;
     const x = buildTermExcerpt(f, parsed);
@@ -388,7 +401,7 @@ export function buildSearchView(i: {
   const names = i.names;
   const F = SEARCH_FIELDS;
   const byKind: Record<Exclude<SearchGroupKind, 'history'>, SearchGroupView> = {
-    events: groupOf('events', r.events, r.events.items.map((e) => rowOf('events', e.id, e.title, F.events(e), [e.memo], e.tripId, names, parsed,
+    events: groupOf('events', r.events, r.events.items.map((e) => rowOf('events', e.id, e.title ?? '', F.events(e), [e.memo], e.tripId, names, parsed,
       { kind: 'event_time', startsLocal: e.startsLocal, endsLocal: e.endsLocal, allDay: e.allDay, tz: e.tz, endsTz: e.endsTz }))),
     places: groupOf('places', r.places, r.places.items.map((p) => rowOf('places', p.id, p.name, F.places(p), [p.memo], p.tripId, names, parsed))),
     notes: groupOf('notes', r.notes, r.notes.items.map((n) => rowOf('notes', n.id, n.title, F.notes(n), [n.body], n.tripId, names, parsed))),

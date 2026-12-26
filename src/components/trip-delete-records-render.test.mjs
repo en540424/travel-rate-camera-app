@@ -140,6 +140,7 @@ async function mount({ readOnly = true, archived = true, counts = [1, 2], moves 
     '@/utils/history-date-core': { deviceOffsetMinutesAt: () => 0, recordDateKey: () => '2026-01-01' },
     '@/utils/home-currency-core': { isDomesticRecord: () => false, isDomesticTrip: () => false, normalizeHomeCurrency: (v) => v, tripHomeCurrency: () => 'JPY' },
     '@/utils/resolve-image-uri': { deleteStoredPhotoFile: async () => {} },
+    '@/hooks/use-discard-unsaved-photo': { useDiscardUnsavedPhoto: () => async () => 'kept' },
     '@/i18n': { useT: () => t },
     '@/utils/trip-period-core': { formatTripPeriod: () => null },
   }).default;

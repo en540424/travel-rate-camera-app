@@ -15,12 +15,15 @@ import type { MessageKey, TypedTranslator } from '@/i18n';
 import { resolveEditGate, type EditWriteNotice } from './edit-screen-common-core';
 import { OPENED_TRIP_IDLE, ROUTE_TRIP_NONE, type OpenedTripGate, type OpenedTripLoad, type RouteTripId } from './opened-trip-core';
 import type { ProPlusAccess } from './proplus-access-core';
+import { zoneCandidates } from './itinerary-zone-core';
 import { isLive, type ProPlusBlockedReason, type ProPlusLoadStatus } from './proplus-v2-core';
 import type { Place } from './places-core';
 import {
   eventRange, findDuplicate, googleCalendarUrl, hasUsableEnd, parseLocal, previousZoneChoices, toCalendarPayload, validateEventInput,
   type CalendarPayload, type EventInput, type EventKind, type TripEvent,
 } from './trip-events-core';
+
+export { zoneCandidates };
 
 // ─── 画面の状態 ────────────────────────────────────────────────────────────────────
 
@@ -160,7 +163,7 @@ export function openEventDraft(args: {
   // 終わりの日は、始まりの日と違う時だけ欄に出す（保存で始まりの日に付け直して捨てないように、ここで保つ）
   const endDate = cur?.endsLocal?.slice(0, 10) ?? '';
   return {
-    title: cur?.title ?? '',
+    title: typeof cur?.title === 'string' ? cur.title : '',
     kind: cur?.kind ?? 'sightseeing',
     allDay: cur?.allDay ?? false,
     date: cur?.startsLocal.slice(0, 10) ?? initialDate ?? args.formTrip?.started_at?.slice(0, 10) ?? args.today,
@@ -219,7 +222,7 @@ export function eventDuplicate(args: { draft: EventDraft; tripId: number; events
 
 /** 重複の確認の文の値（開始は `T` を空白にして出す） */
 export function duplicateParams(dup: Pick<TripEvent, 'title' | 'startsLocal'>): { title: string; start: string } {
-  return { title: dup.title, start: dup.startsLocal.replace('T', ' ') };
+  return { title: dup.title ?? '', start: dup.startsLocal.replace('T', ' ') };
 }
 
 /**
@@ -231,6 +234,19 @@ export function eventSaveWarnings(args: {
 }): string[] {
   const v = validateEventInput(eventFormInput(args.draft, args.tripId), args.t, args.tripRange);
   return v.ok ? v.warnings : [];
+}
+
+/**
+ * 保存の前に時刻帯を 1 回確かめるか（H-X87）。出発の前に日本で入れると日本の時刻で保存され、リマインダーが現地の夜中に鳴る。
+ * 聞くのは、時刻帯が「この端末」の既定のままの新しい予定（`deviceDefault`：開いた時に新規で、引き継ぐ前の予定が無い）で、利用者が欄にも札にも触っていない（`chosen` でない）時だけ。
+ * 入力に誤りがある時は聞かない（先に保存の理由を出す）
+ */
+export function eventNeedsZoneCheck(args: {
+  deviceDefault: boolean; chosen: boolean; draft: EventDraft; tripId: number; tripRange: { startDate: string | null; endDate: string | null } | undefined;
+  deviceTz: string; t: TypedTranslator;
+}): boolean {
+  if (!args.deviceDefault || args.chosen || args.draft.tz.trim() !== args.deviceTz) return false;
+  return validateEventInput(eventFormInput(args.draft, args.tripId), args.t, args.tripRange).ok;
 }
 
 // ─── 終わりの欄（H-X56） ──────────────────────────────────────────────────────────────
@@ -259,7 +275,9 @@ export function eventLengthLine(draft: Pick<EventDraft, 'allDay' | 'date' | 'tim
   const r = eventRange(range);
   if (r === null) return null;
   const minutes = Math.round((r.end.getTime() - r.start.getTime()) / 60_000);
-  return minutes < 0 ? null : t('proplus.event.length.time', { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
+  // 夏時間で無い時刻に始まる予定は `eventRange` が長さ 0 にする。違う時刻を入れたのに「0 分」とは出さない
+  const collapsed = minutes === 0 && range.endsTz === null && range.endsLocal !== range.startsLocal;
+  return minutes < 0 || collapsed ? null : t('proplus.event.length.time', { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
 }
 
 // ─── 部品の出し分け ───────────────────────────────────────────────────────────────────

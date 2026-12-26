@@ -337,7 +337,9 @@ function timesProblem(e: TripEvent, after: EventTimes): 'gap' | 'order' | null {
   if (after.endsLocal === null) return null;
   if (after.endsLocal !== e.endsLocal && !existsInZone(after.endsLocal, endZone(e))) return 'gap';
   const range = eventRange({ ...e, ...after });
-  return range === null || range.end.getTime() < range.start.getTime() ? 'order' : null;
+  // `eventRange` は逆転を長さ 0 に直すので、終わりの瞬間は自分で求める
+  const end = localToDate(after.endsLocal, endZone(e));
+  return range === null || end === null || end.getTime() < range.start.getTime() ? 'order' : null;
 }
 
 function movedInput(e: TripEvent, after: EventTimes): EventInput {

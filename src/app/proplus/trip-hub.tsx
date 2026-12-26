@@ -16,7 +16,7 @@ import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { SettingRow } from '@/components/ui/SettingRow';
 import { canConsult } from '@/config/assist-gate';
-import { useProPlusData } from '@/hooks/use-proplus';
+import { useProPlusData, useRightsSettled } from '@/hooks/use-proplus';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { useTripHub } from '@/hooks/use-trip-hub';
 import { useAppLanguage, useT } from '@/i18n';
@@ -64,6 +64,7 @@ function TripHubBody({ route, activeTripId, introHidden, onHideIntro, onRetry, o
   const t = useT();
   const language = useAppLanguage();
   const rateLabels = useRateLabels();
+  const settled = useRightsSettled(); // 済むまでは契約中の人も紹介の対象に見えるので、紹介の場所に確認中・失敗の帯を出す
   // 形が違う引数は 0（どの旅行でもない＝何も読まない）
   const hub = useTripHub(route.kind === 'invalid' ? 0 : screenTripId(route, activeTripId));
   // 予定の題などを引く。Pro+ の保存を読み込んでいなければ、ここで読み込む
@@ -202,6 +203,8 @@ function TripHubBody({ route, activeTripId, introHidden, onHideIntro, onRetry, o
           </View>
         );
       case 'intro':
+        // 確認中・失敗の帯（再試行）は `AccessNotice` が描く
+        if (!settled) return <AccessNotice key={s.kind} access={hub.access} />;
         return (
           <SectionCard key={s.kind}>
             <View style={styles.intro}>

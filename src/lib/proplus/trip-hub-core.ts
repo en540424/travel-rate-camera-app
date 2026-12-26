@@ -135,7 +135,7 @@ export type HubUnchecked = { unchecked: number; total: number };
 export type HubOverlap = { ids: [string, string]; spanning: 'none' | 'one' | 'both' };
 
 /**
- * 次に鳴るリマインダー（`buildNextRingsView` の結果）。`none`＝通知の予約の日数と件数の上限の中に無い・`ringsOff`＝権利が無いので鳴らない・
+ * 次に鳴るリマインダー（`buildNextRingsView` の結果）。`none`＝通知の予約の件数の上限の中に無い・`ringsOff`＝権利が無いので鳴らない・
  * `ended`＝終了した旅行は鳴らない・`failed`＝保存の結果が分からない・終了した旅行の一覧が読めない
  */
 export type HubNextReminder =
@@ -246,7 +246,8 @@ function tripEvents(state: Pick<ProPlusStateV2, 'events'>, tripId: number): Trip
 /** ある日の予定：開始日がその日（予定の画面と同じ）と、前の日から続いている予定 */
 function eventsOfDay(events: TripEvent[], date: string): { starting: TripEvent[]; continuing: TripEvent[] } {
   return {
-    starting: groupEventsByDay(events).find((d) => d.date === date)?.events ?? [],
+    // その日の予定だけを並べる（全部を渡すと、ほかの日の分まで時刻帯の計算が走る）
+    starting: groupEventsByDay(events.filter((e) => dayOf(e.startsLocal) === date))[0]?.events ?? [],
     continuing: continuingOn(events, date),
   };
 }
@@ -264,7 +265,9 @@ function once<K, V>(f: (key: K) => V): (key: K) => V {
 
 /** 重なりの組。予定の画面と同じ並びで `findOverlaps` へ渡す（同じ組・同じ順） */
 function overlapsOf(events: TripEvent[]): [TripEvent, TripEvent][] {
-  return findOverlaps(groupEventsByDay(events).flatMap((d) => d.events));
+  // `findOverlaps` は始まりの瞬間で並べ直すので、渡す順が効くのは同じ瞬間の組だけ。開始の文字 → 題で足りる（時刻帯の計算を重ねない）
+  const title = (e: TripEvent) => (typeof e.title === 'string' ? e.title : '');
+  return findOverlaps([...events].sort((a, b) => a.startsLocal.localeCompare(b.startsLocal) || title(a).localeCompare(title(b))));
 }
 
 function toOverlap([a, b]: [TripEvent, TripEvent], spanning: (e: TripEvent) => boolean): HubOverlap {
@@ -454,7 +457,7 @@ const checkedCount = (rows: readonly ListItem[]): HubCount => ({ checked: rows.f
 const uncheckedCount = (rows: readonly ListItem[]): HubUnchecked => ({ unchecked: rows.filter((x) => !x.checked).length, total: rows.length });
 
 /**
- * 次に鳴るリマインダー。**リマインダーの画面の「次に鳴る」と同じ計算**（`buildNextRingsView`：通知の予約の日数と件数の上限の中だけ）
+ * 次に鳴るリマインダー。**リマインダーの画面の「次に鳴る」と同じ計算**（`buildNextRingsView`：通知の予約の件数の上限の中だけ）
  */
 function nextReminderPart(i: HubPlusInput, tripId: number, ended: boolean): HubNextReminder {
   const gate = reminderGate(i, tripId, ended);

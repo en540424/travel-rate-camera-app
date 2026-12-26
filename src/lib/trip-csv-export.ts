@@ -1,6 +1,6 @@
 /**
  * 旅行 1 件の記録の CSV を組み立てて共有する（PX-07 の単位 HD-08・`design/px07-08-hard-delete-design-2026-12.md` §6-1・§12）。
- * データ管理の画面と、旅行の削除の前の書き出し、全データの削除の前の旅行ごとの一覧（H-X55）が同じ道を通る。ここは画面を出さない（Alert は呼び手）。Pro の判定も呼び手がする。
+ * 旅行の削除の前の書き出しと、旅行ごとの一覧（H-X55。データ管理の CSV の行と全データの削除の前）が同じ道を通る。ここは画面を出さない（Alert は呼び手）。Pro の判定も呼び手がする。
  * CSV の文字列の決めは `csv-export-core.ts`、ファイルと共有は `csv-export-service.ts`。
  */
 import type { SQLiteDatabase } from 'expo-sqlite';

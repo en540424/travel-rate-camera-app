@@ -1,0 +1,631 @@
+diff --git a/design/pp01-pp09-pp10-data-and-logic-design-2026-12.md b/design/pp01-pp09-pp10-data-and-logic-design-2026-12.md
+index 0caccd0a..8f09c1da 100644
+--- a/design/pp01-pp09-pp10-data-and-logic-design-2026-12.md
++++ b/design/pp01-pp09-pp10-data-and-logic-design-2026-12.md
+@@ -373,7 +373,7 @@ function countAsk(counts: unknown, e: AskCountEvent): AskCounts;
+ | 続いている予定 | 開始日 < 今日 ≦ 終わりの日（G9）。件数に混ぜない | 0 件 |
+ | 次の予定 | 時刻つきで、開始が今より後の最初の 1 件 | `null` |
+ | 重なり | `findOverlaps`（この旅行の分だけ渡す） | 0 組。終了しても出す |
+-| 次のリマインダー | **`buildNextRingsView` の結果をそのまま**（`P/reminders-screen-core.ts:393`。14 日・50 件の窓）。契約切れは `ringsOff`・終了した旅行は `ended` | 終了した旅行の一覧が未読なら `loading` |
++| 次のリマインダー | **`buildNextRingsView` の結果をそのまま**（`P/reminders-screen-core.ts:393`。50 件まで）。契約切れは `ringsOff`・終了した旅行は `ended` | 終了した旅行の一覧が未読なら `loading` |
+ | リマインダー・予定・メモ・スポットの数 | 生きている行・この旅行 | 0 |
+ | 持ち物 | 済み／全部。時期（出発前・帰国前）ごとも | 0 |
+ | 買い物リスト | **この旅行の分**と**日常の分**を分けて返す | 0 |
+diff --git a/design/world-data-architecture-2026-12.md b/design/world-data-architecture-2026-12.md
+index 0bcc72a9..63cdc020 100644
+--- a/design/world-data-architecture-2026-12.md
++++ b/design/world-data-architecture-2026-12.md
+@@ -1523,12 +1523,12 @@ export type ProPlusStateV2 = {
+ ### 5-4. リマインダーの通知（PP-03）
+ 
+ - 依存：`expo-notifications`（`package.json` に無い＝Build が要る・Human。§9-2 HX-5）。予約は `scheduleNotificationAsync`（日付の trigger）・取り消しは `cancelScheduledNotificationAsync`・一覧は `getAllScheduledNotificationsAsync`（Expo の文書で確認。2026-12-03）
+-- **予約の窓**：これから14日以内に鳴る、`enabled` で `doneAt` が無いリマインダーのうち、早い順に50件まで。理由：iOS のアプリごとの予約の上限（64件と広く言われる。Apple の文書では未確認）に余裕を残し、失効の後に鳴り続ける期間を短くする
++- **予約の範囲**（H-X87 で変更。前は「14日以内」）：これから鳴る、`enabled` で `doneAt` が無いリマインダーのうち、早い順に50件まで（日数では切らない）。理由：iOS のアプリごとの予約の上限（64件と広く言われる。Apple の文書では未確認）に余裕を残す。14日で切ると、アプリを14日開かないと出発の日の通知が予約されない
+ - **予約し直す時**：起動・前面復帰・リマインダーと予定の変更の保存の後・アクセスの変化。純粋関数 `planNotifications(state, access, now)` が「あるべき予約の集合」（キー＝`reminderId` と鳴る時刻）を返し、kv `proplus_notifications_v1`（`{ [reminderId]: { osId, fireAt } }`）との差だけを取り消し・予約する
+ - **対象が消えた・チェック済みのリマインダーは予約しない（射影にも出さない）**：`isReminderActive(state, reminder)`（1つの関数。通知の予約と射影が同じものを使う）が偽なら対象外。偽になるのは、無効（`enabled: false`）・完了（`doneAt`）・論理削除のほか、**対象（`target`）の予定・持ち物が論理削除されている時**と**対象の持ち物がチェック済みの時**（相対の時刻でも絶対の時刻でも）。**行は消さず**、対象が生き返る・チェックを外すと、また予約・表示される。`target.type === 'none'` は今までどおり。予定を消した時にリマインダーの行を残すのは、予定を戻した時（同期の墓標）に戻すため（D-28）
+ - **アクセスが `full` でない時は、あるべき集合は空**（INV-18）＝全部取り消す。データは消さない。全部の取り消しは読み込みの状態に依らない
+ - **読み込みが `ok` でない時（`blocked`・`empty`・読み込み中）は差分を取らない**（予約をそのままにし、kv の `proplus_notifications_v1` も書かない。INV-23）。空の状態との差分で、利用者が作ったリマインダーの予約を全部取り消してしまうため。`ok` に戻った時に差分を取り直す。**例外（親の決定・2026-12-24）：`full` で読み込みが `empty`（ファイルが無いと確かめた時）の同期は、OS に在る自分の番号（`proplus-reminder:`）を全部取り消し、対応表を空にする**（全削除の後に遅れて効いた予約が、題名ごと残らないように）。`empty` は「無いと確かめた時」だけで、読み込みの失敗は `blocked` なので、読めないデータの予約は消えない。削除が未完了・保存の結果が分からない間は、これもしない。画面の「次に鳴る」の決め（`notificationPlanKind`）は変えない
+-- 限界：失効の後にアプリを一度も開かないと、既に予約した分（最長14日）は鳴る。端末の通知の許可が無い時は予約しない（画面に案内）。Watch への通知は iPhone の通知の転送に任せる
++- 限界：失効の後にアプリを一度も開かないと、既に予約した分（50件まで。日数の上限は無い）は鳴る。50件を超える分は、アプリを開いた時に順に予約する（画面に件数を出す）。端末の通知の許可が無い時は予約しない（画面に案内）。Watch への通知は iPhone の通知の転送に任せる
+ - 通知の文：リマインダーの `title` と予定の名前。翻訳の内容は入れない
+ 
+ #### 5-4 の追記：W-16b の JS の側（2026-12-24。ネイティブの部品はまだ入れていない）
+@@ -2048,7 +2048,7 @@ v8 の列を使わない単位（今の branch）：W-01・W-02・W-03・W-05・
+ | D-13 | 無料版は通信なし。プランが下がっても値を消さず、書き込まない | INV-09。利用者が得た値を突然消さない | 下がった時に自動の旅行を手動へ戻す（DB の書き込みが要り、`manual_rate` の意味が変わる） |
+ | D-14 | 急変（±30%）は採らず確認を求める | 調査 §4・§7-4 | 黙って採る／黙って捨てる |
+ | D-15 | Pro+ は JSON の版 2（新しいファイル）。SQLite に入れない | §5-1 | SQLite v8（記録の DB に触れる・Web が別方式） |
+-| D-16 | 通知は14日・50件の窓で予約し直す | 予約の上限・失効の後に鳴る期間を短く | 全部を予約（上限を超える） |
++| D-16 | 通知は近い順に50件を予約し直す（H-X87 で14日の窓を無くした） | 予約の上限。開かない期間が長くても出発の通知が鳴る | 全部を予約（上限を超える）／14日の窓（前の形） |
+ | D-17 | ウィジェット・Watch は App Group の射影と操作の記録。競合は**操作の対象の欄ごとの時刻**で後勝ち（同じ時刻・古い時は iPhone の値）。操作は4種類（チェック・その取り消し・完了・その取り消し） | 正本を1つ（iPhone）に保つ。`travelrate.db` を動かさない。iPhone の別の欄の変更で Watch の操作が負けない（第2版・pp12-16 との食い違い 3）。押し間違いを Watch で戻せる（同 4） | DB を App Group へ移す（記録の移動の危険）／行の `updatedAt` と比べる（題名の変更の後のチェックが負ける：第1版）／同じ時刻は `deviceId` の大きい方（欄に最後の端末を持つ必要があり、iPhone が正本の考えと合わない） |
+ | D-18 | 買い物リストを「買った」にしても記録を作らない。保存の画面への導線だけ | INV-16・H-PP05 の推奨（確認の区分） | 自動で記録を作る（`FREE_LIMITS` と保存時レートの規則を迂回する） |
+ | D-19 | 横断検索は端末の中・AI なし・Pro+ の機能 | PP-08・PP-10 の最初の層 | 索引の表を作る（今の量では要らない） |
+diff --git a/scripts/proplus-mutation-check.mjs b/scripts/proplus-mutation-check.mjs
+index 79fc2d20..136fed57 100644
+--- a/scripts/proplus-mutation-check.mjs
++++ b/scripts/proplus-mutation-check.mjs
+@@ -1156,7 +1156,7 @@ const MUTANTS = [
+   { id: "PP10U4-27 入口：閲覧のみに相談", file: "src/lib/proplus/ask-route-core.ts", find: "const ai = readable && access === 'full';", replace: "const ai = readable;", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },
+   { id: "PP10U4-28 次の予定に終日を入れない", file: "src/lib/proplus/ask-route-core.ts", find: "const ids = [...allDay, ...(timedId", replace: "const ids = [...(timedId", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },
+   { id: "PP10U4-29 過ぎた終日も次にする", file: "src/lib/proplus/ask-route-core.ts", find: "d.date >= today && d.events", replace: "d.events", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },
+-  { id: "PP10U4-30 範囲外のリマインダーを予定の文に", file: "src/lib/proplus/ask-route-core.ts", find: "[{ kind: 'no_reminder_soon', days: PROPLUS_LIMITS.notificationWindowDays }]", replace: "NONE_UPCOMING", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },
++  { id: "PP10U4-30 範囲外のリマインダーを予定の文に", file: "src/lib/proplus/ask-route-core.ts", find: "[{ kind: 'no_reminder_soon' }]", replace: "NONE_UPCOMING", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },
+   { id: "PP10U4-31 ほかの旅行と何日目を除かない", file: "src/lib/proplus/ask-route-core.ts", find: "has(x, ['xOther', ...rule.not])", replace: "has(x, rule.not)", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },
+   { id: "PP10U4-32 分類の予算に全体を答える", file: "src/lib/proplus/ask-route-core.ts", find: "'xTime', 'xBudget', 'xCat'] },", replace: "'xTime', 'xBudget'] },", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },
+   { id: "PP10U4-33 今日の予算に全体を答える", file: "src/lib/proplus/ask-route-core.ts", find: "not: [...DAY_WORDS, 'xDay', 'xWhere', 'xTime', 'xBudget', 'xCat']", replace: "not: ['xDay', 'xWhere', 'xTime', 'xBudget', 'xCat']", tests: ["src/lib/proplus/ask-route-core.test.mjs"] },
+diff --git a/src/app/proplus/reminders.tsx b/src/app/proplus/reminders.tsx
+index 31df16f3..93f358a3 100644
+--- a/src/app/proplus/reminders.tsx
++++ b/src/app/proplus/reminders.tsx
+@@ -112,7 +112,10 @@ export default function RemindersScreen() {
+             : t('proplus.reminders.next', { title: rings.next.title, date: rings.next.fire.date, time: rings.next.fire.time, tz: rings.next.fire.zone })}
+         </Notice>
+       )}
+-      {rings.kind === 'none' && <ThemedText style={pp.muted}>{t('proplus.reminders.next.none', { days: PROPLUS_LIMITS.notificationWindowDays })}</ThemedText>}
++      {rings.kind === 'none' && <ThemedText style={pp.muted}>{t('proplus.reminders.next.none')}</ThemedText>}
++      {(rings.kind === 'next' || rings.kind === 'none') && rings.unscheduled !== undefined && (
++        <ThemedText style={pp.muted}>{t('proplus.reminders.next.overflow', { limit: PROPLUS_LIMITS.notificationMaxScheduled, count: rings.unscheduled })}</ThemedText>
++      )}
+       {(rings.kind === 'next' || rings.kind === 'none') && view.items.length > 0 && <NotificationPermissionNotice />}
+       {opened.name !== null && <ThemedText style={pp.muted}>{t('proplus.reminders.subtitle', { name: opened.name })}</ThemedText>}
+       {view.showAdd && <PrimaryButton title={t('proplus.reminders.add')} onPress={openNew} />}
+diff --git a/src/config/proplus-limits.ts b/src/config/proplus-limits.ts
+index 2d1058e4..439ba017 100644
+--- a/src/config/proplus-limits.ts
++++ b/src/config/proplus-limits.ts
+@@ -35,7 +35,6 @@ export const PROPLUS_LIMITS = {
+   /** リマインダーの相対の指定：予定の開始の何分前か（0〜10080＝7日） */
+   reminderOffsetMaxMinutes: 10080,
+   /** 通知の予約の窓：これから何日以内に鳴るものを予約するか／最大何件 */
+-  notificationWindowDays: 14,
+   notificationMaxScheduled: 50,
+   /** 横断検索：種類ごとの最大件数 */
+   searchPerKindMax: 50,
+diff --git a/src/i18n/dict/de.ts b/src/i18n/dict/de.ts
+index ec5fefa7..44f9c90c 100644
+--- a/src/i18n/dict/de.ts
++++ b/src/i18n/dict/de.ts
+@@ -1877,7 +1877,8 @@ export const de: Record<MessageKey, DictValue> = {
+   'proplus.notificationPermission.openSettings': 'Einstellungen öffnen',
+   'proplus.reminders.next': 'Als Nächstes: {title} ({date} {time}, {tz})',
+   'proplus.reminders.next.more': { one: 'Als Nächstes: {title} ({date} {time}, {tz}) und {count} weitere', other: 'Als Nächstes: {title} ({date} {time}, {tz}) und {count} weitere' },
+-  'proplus.reminders.next.none': 'In den nächsten {days} Tagen ist keine Erinnerung fällig.',
++  'proplus.reminders.next.none': 'Keine Erinnerungen sind zur Benachrichtigung vorgemerkt.',
++  'proplus.reminders.next.overflow': 'Es werden bis zu {limit} Benachrichtigungen geplant, die nächsten zuerst. Noch nicht geplante Erinnerungen dieser Reise: {count} (sie folgen nach und nach, wenn du die App öffnest).',
+   'proplus.reminders.status.done': 'Erledigt',
+   'proplus.reminders.status.disabled': 'Aus',
+   'proplus.reminders.status.targetGone': 'Ertönt nicht: Der zugehörige Termin oder Eintrag ist nicht mehr vorhanden',
+diff --git a/src/i18n/dict/en.ts b/src/i18n/dict/en.ts
+index f5c1dba4..c3377478 100644
+--- a/src/i18n/dict/en.ts
++++ b/src/i18n/dict/en.ts
+@@ -1880,7 +1880,8 @@ export const en: Record<MessageKey, DictValue> = {
+   'proplus.notificationPermission.openSettings': 'Open Settings',
+   'proplus.reminders.next': 'Next: {title} ({date} {time}, {tz})',
+   'proplus.reminders.next.more': { one: 'Next: {title} ({date} {time}, {tz}) and {count} more', other: 'Next: {title} ({date} {time}, {tz}) and {count} more' },
+-  'proplus.reminders.next.none': 'No reminders are due within {days} days.',
++  'proplus.reminders.next.none': 'No reminders are queued for notification.',
++  'proplus.reminders.next.overflow': 'Up to {limit} notifications are scheduled, soonest first. Reminders for this trip not yet scheduled: {count} (they are scheduled in turn when you open the app).',
+   'proplus.reminders.status.done': 'Done',
+   'proplus.reminders.status.disabled': 'Off',
+   'proplus.reminders.status.targetGone': 'Will not sound: the linked event or item is gone',
+diff --git a/src/i18n/dict/es.ts b/src/i18n/dict/es.ts
+index a5460d24..19567eec 100644
+--- a/src/i18n/dict/es.ts
++++ b/src/i18n/dict/es.ts
+@@ -1880,7 +1880,8 @@ export const es: Record<MessageKey, DictValue> = {
+   'proplus.notificationPermission.openSettings': 'Abrir Ajustes',
+   'proplus.reminders.next': 'Siguiente: {title} ({date} {time}, {tz})',
+   'proplus.reminders.next.more': { one: 'Siguiente: {title} ({date} {time}, {tz}) y {count} más', other: 'Siguiente: {title} ({date} {time}, {tz}) y {count} más' },
+-  'proplus.reminders.next.none': 'No hay recordatorios en los próximos {days} días.',
++  'proplus.reminders.next.none': 'No hay recordatorios en cola para notificar.',
++  'proplus.reminders.next.overflow': 'Se programan hasta {limit} notificaciones, las más próximas primero. Recordatorios de este viaje aún sin programar: {count} (se programan por turno al abrir la app).',
+   'proplus.reminders.status.done': 'Hecho',
+   'proplus.reminders.status.disabled': 'Desactivado',
+   'proplus.reminders.status.targetGone': 'No sonará: ya no existe el evento o elemento vinculado',
+diff --git a/src/i18n/dict/fr.ts b/src/i18n/dict/fr.ts
+index 746d4198..fadf9293 100644
+--- a/src/i18n/dict/fr.ts
++++ b/src/i18n/dict/fr.ts
+@@ -1877,7 +1877,8 @@ export const fr: Record<MessageKey, DictValue> = {
+   'proplus.notificationPermission.openSettings': 'Ouvrir les Réglages',
+   'proplus.reminders.next': 'Prochain : {title} ({date} {time}, {tz})',
+   'proplus.reminders.next.more': { one: 'Prochain : {title} ({date} {time}, {tz}) et {count} autre', other: 'Prochain : {title} ({date} {time}, {tz}) et {count} autres' },
+-  'proplus.reminders.next.none': 'Aucun rappel prévu dans les {days} prochains jours.',
++  'proplus.reminders.next.none': 'Aucun rappel n’est en attente de notification.',
++  'proplus.reminders.next.overflow': 'Jusqu’à {limit} notifications sont programmées, les plus proches d’abord. Rappels de ce voyage pas encore programmés : {count} (ils le seront à leur tour quand vous ouvrirez l’appli).',
+   'proplus.reminders.status.done': 'Terminé',
+   'proplus.reminders.status.disabled': 'Désactivé',
+   'proplus.reminders.status.targetGone': 'Ne sonnera pas : sa cible n’existe plus',
+diff --git a/src/i18n/dict/id.ts b/src/i18n/dict/id.ts
+index c0650d44..44fb593a 100644
+--- a/src/i18n/dict/id.ts
++++ b/src/i18n/dict/id.ts
+@@ -1877,7 +1877,8 @@ export const id: Record<MessageKey, DictValue> = {
+   'proplus.notificationPermission.openSettings': 'Buka Pengaturan',
+   'proplus.reminders.next': 'Berikutnya: {title} ({date} {time}, {tz})',
+   'proplus.reminders.next.more': { other: 'Berikutnya: {title} ({date} {time}, {tz}) dan {count} lainnya' },
+-  'proplus.reminders.next.none': 'Tidak ada pengingat dalam {days} hari ke depan.',
++  'proplus.reminders.next.none': 'Tidak ada pengingat dalam antrean notifikasi.',
++  'proplus.reminders.next.overflow': 'Notifikasi dijadwalkan hingga {limit}, dimulai dari yang terdekat. Pengingat perjalanan ini yang belum dijadwalkan: {count} (dijadwalkan bergiliran saat Anda membuka aplikasi).',
+   'proplus.reminders.status.done': 'Selesai',
+   'proplus.reminders.status.disabled': 'Nonaktif',
+   'proplus.reminders.status.targetGone': 'Tidak akan berbunyi: acara atau item terkait sudah tidak ada',
+diff --git a/src/i18n/dict/it.ts b/src/i18n/dict/it.ts
+index 9510967c..a458db9a 100644
+--- a/src/i18n/dict/it.ts
++++ b/src/i18n/dict/it.ts
+@@ -1880,7 +1880,8 @@ export const it: Record<MessageKey, DictValue> = {
+   'proplus.notificationPermission.openSettings': 'Apri Impostazioni',
+   'proplus.reminders.next': 'Prossimo: {title} ({date} {time}, {tz})',
+   'proplus.reminders.next.more': { one: 'Prossimo: {title} ({date} {time}, {tz}) e altri {count}', other: 'Prossimo: {title} ({date} {time}, {tz}) e altri {count}' },
+-  'proplus.reminders.next.none': 'Nessun promemoria previsto nei prossimi {days} giorni.',
++  'proplus.reminders.next.none': 'Non ci sono promemoria in coda per la notifica.',
++  'proplus.reminders.next.overflow': 'Vengono programmate fino a {limit} notifiche, a partire dalle più vicine. Promemoria di questo viaggio non ancora programmati: {count} (vengono programmati man mano quando apri l’app).',
+   'proplus.reminders.status.done': 'Fatto',
+   'proplus.reminders.status.disabled': 'Disattivato',
+   'proplus.reminders.status.targetGone': 'Non suonerà: l’evento o l’elemento collegato non c’è più',
+diff --git a/src/i18n/dict/ja.ts b/src/i18n/dict/ja.ts
+index ea47a153..50e70083 100644
+--- a/src/i18n/dict/ja.ts
++++ b/src/i18n/dict/ja.ts
+@@ -1880,7 +1880,8 @@ export const ja = {
+   'proplus.notificationPermission.openSettings': '設定を開く',
+   'proplus.reminders.next': '次に鳴る：{title}（{date} {time}・{tz}）',
+   'proplus.reminders.next.more': { other: '次に鳴る：{title}（{date} {time}・{tz}）ほか{count}件' },
+-  'proplus.reminders.next.none': '{days}日以内に鳴るリマインダーはありません。',
++  'proplus.reminders.next.none': '通知の予約に入っているリマインダーはありません。',
++  'proplus.reminders.next.overflow': '通知の予約は、近い順に{limit}件までです。この旅行でまだ予約していないリマインダー：{count}件（アプリを開くと順に予約します）',
+   'proplus.reminders.status.done': '完了',
+   'proplus.reminders.status.disabled': 'オフ',
+   'proplus.reminders.status.targetGone': '対象が無いため鳴りません',
+diff --git a/src/i18n/dict/ko.ts b/src/i18n/dict/ko.ts
+index 0c3ab515..20eebc83 100644
+--- a/src/i18n/dict/ko.ts
++++ b/src/i18n/dict/ko.ts
+@@ -1877,7 +1877,8 @@ export const ko: Record<MessageKey, DictValue> = {
+   'proplus.notificationPermission.openSettings': '설정 열기',
+   'proplus.reminders.next': '다음: {title} ({date} {time}, {tz})',
+   'proplus.reminders.next.more': { other: '다음: {title} ({date} {time}, {tz}) 외 {count}개' },
+-  'proplus.reminders.next.none': '앞으로 {days}일 안에 울릴 리마인더가 없습니다.',
++  'proplus.reminders.next.none': '알림이 예약된 리마인더가 없습니다.',
++  'proplus.reminders.next.overflow': '알림은 가까운 순서로 최대 {limit}건까지 예약됩니다. 이 여행에서 아직 예약되지 않은 리마인더: {count}건(앱을 열면 차례로 예약됩니다).',
+   'proplus.reminders.status.done': '완료',
+   'proplus.reminders.status.disabled': '꺼짐',
+   'proplus.reminders.status.targetGone': '울리지 않음: 대상이 없습니다',
+diff --git a/src/i18n/dict/pt.ts b/src/i18n/dict/pt.ts
+index b0b1d014..25fa21bf 100644
+--- a/src/i18n/dict/pt.ts
++++ b/src/i18n/dict/pt.ts
+@@ -1877,7 +1877,8 @@ export const pt: Record<MessageKey, DictValue> = {
+   'proplus.notificationPermission.openSettings': 'Abrir Ajustes',
+   'proplus.reminders.next': 'Próximo: {title} ({date} {time}, {tz})',
+   'proplus.reminders.next.more': { one: 'Próximo: {title} ({date} {time}, {tz}) e mais {count}', other: 'Próximo: {title} ({date} {time}, {tz}) e mais {count}' },
+-  'proplus.reminders.next.none': 'Nenhum lembrete previsto nos próximos {days} dias.',
++  'proplus.reminders.next.none': 'Não há lembretes na fila de notificação.',
++  'proplus.reminders.next.overflow': 'São agendadas até {limit} notificações, as mais próximas primeiro. Lembretes desta viagem ainda não agendados: {count} (são agendados aos poucos quando você abre o app).',
+   'proplus.reminders.status.done': 'Concluído',
+   'proplus.reminders.status.disabled': 'Desligado',
+   'proplus.reminders.status.targetGone': 'Não tocará: o evento ou item vinculado não existe mais',
+diff --git a/src/i18n/dict/th.ts b/src/i18n/dict/th.ts
+index 4004c4fa..213f2341 100644
+--- a/src/i18n/dict/th.ts
++++ b/src/i18n/dict/th.ts
+@@ -1877,7 +1877,8 @@ export const th: Record<MessageKey, DictValue> = {
+   'proplus.notificationPermission.openSettings': 'เปิดการตั้งค่า',
+   'proplus.reminders.next': 'ถัดไป: {title} ({date} {time}, {tz})',
+   'proplus.reminders.next.more': { other: 'ถัดไป: {title} ({date} {time}, {tz}) และอีก {count} รายการ' },
+-  'proplus.reminders.next.none': 'ไม่มีการแจ้งเตือนภายใน {days} วันข้างหน้า',
++  'proplus.reminders.next.none': 'ไม่มีการเตือนที่รอแจ้งอยู่',
++  'proplus.reminders.next.overflow': 'ตั้งการแจ้งเตือนได้สูงสุด {limit} รายการ โดยเรียงจากที่ใกล้ที่สุด การเตือนของทริปนี้ที่ยังไม่ได้ตั้ง: {count} รายการ (จะตั้งให้ตามลำดับเมื่อคุณเปิดแอป)',
+   'proplus.reminders.status.done': 'เสร็จแล้ว',
+   'proplus.reminders.status.disabled': 'ปิด',
+   'proplus.reminders.status.targetGone': 'จะไม่ดัง: ไม่มีกำหนดการหรือรายการที่ผูกไว้แล้ว',
+diff --git a/src/i18n/dict/vi.ts b/src/i18n/dict/vi.ts
+index 73a24e39..c5119bc2 100644
+--- a/src/i18n/dict/vi.ts
++++ b/src/i18n/dict/vi.ts
+@@ -1879,7 +1879,8 @@ export const vi: Record<MessageKey, DictValue> = {
+   'proplus.notificationPermission.openSettings': 'Mở Cài đặt',
+   'proplus.reminders.next': 'Tiếp theo: {title} ({date} {time}, {tz})',
+   'proplus.reminders.next.more': { other: 'Tiếp theo: {title} ({date} {time}, {tz}) và {count} mục khác' },
+-  'proplus.reminders.next.none': 'Không có lời nhắc nào trong {days} ngày tới.',
++  'proplus.reminders.next.none': 'Không có lời nhắc nào đang chờ thông báo.',
++  'proplus.reminders.next.overflow': 'Ứng dụng đặt lịch tối đa {limit} thông báo, ưu tiên thời điểm gần nhất. Lời nhắc của chuyến đi này chưa được đặt lịch: {count} (sẽ được đặt lần lượt khi bạn mở ứng dụng).',
+   'proplus.reminders.status.done': 'Đã xong',
+   'proplus.reminders.status.disabled': 'Tắt',
+   'proplus.reminders.status.targetGone': 'Sẽ không kêu: không còn đối tượng',
+diff --git a/src/i18n/dict/zh-Hans.ts b/src/i18n/dict/zh-Hans.ts
+index cdae459b..5ae25535 100644
+--- a/src/i18n/dict/zh-Hans.ts
++++ b/src/i18n/dict/zh-Hans.ts
+@@ -1877,7 +1877,8 @@ export const zhHans: Record<MessageKey, DictValue> = {
+   'proplus.notificationPermission.openSettings': '打开设置',
+   'proplus.reminders.next': '下一个：{title}（{date} {time}，{tz}）',
+   'proplus.reminders.next.more': { other: '下一个：{title}（{date} {time}，{tz}）等另外 {count} 项' },
+-  'proplus.reminders.next.none': '未来 {days} 天内没有提醒。',
++  'proplus.reminders.next.none': '没有已排入通知的提醒。',
++  'proplus.reminders.next.overflow': '通知按时间从近到远最多预约{limit}条。本次旅行尚未预约的提醒：{count}条（打开应用时会依次预约）。',
+   'proplus.reminders.status.done': '已完成',
+   'proplus.reminders.status.disabled': '已关闭',
+   'proplus.reminders.status.targetGone': '不会响：对象已不存在',
+diff --git a/src/i18n/dict/zh-Hant.ts b/src/i18n/dict/zh-Hant.ts
+index cd1deb93..f72c6380 100644
+--- a/src/i18n/dict/zh-Hant.ts
++++ b/src/i18n/dict/zh-Hant.ts
+@@ -1877,7 +1877,8 @@ export const zhHant: Record<MessageKey, DictValue> = {
+   'proplus.notificationPermission.openSettings': '開啟設定',
+   'proplus.reminders.next': '下一個：{title}（{date} {time}，{tz}）',
+   'proplus.reminders.next.more': { other: '下一個：{title}（{date} {time}，{tz}）等另外 {count} 項' },
+-  'proplus.reminders.next.none': '未來 {days} 天內沒有提醒。',
++  'proplus.reminders.next.none': '沒有已排入通知的提醒。',
++  'proplus.reminders.next.overflow': '通知依時間由近到遠最多預約{limit}則。本次旅行尚未預約的提醒：{count}則（開啟應用程式時會依序預約）。',
+   'proplus.reminders.status.done': '完成',
+   'proplus.reminders.status.disabled': '已關閉',
+   'proplus.reminders.status.targetGone': '不會響：對象已不存在',
+diff --git a/src/lib/proplus/ask-route-core.test.mjs b/src/lib/proplus/ask-route-core.test.mjs
+index 9478fbc6..2e977702 100644
+--- a/src/lib/proplus/ask-route-core.test.mjs
++++ b/src/lib/proplus/ask-route-core.test.mjs
+@@ -314,7 +314,7 @@ test('0 と未登録を分ける・当てはまる物が無い・国内', () =>
+   assert.deepEqual(facts('持ち物の残りは？', o), [{ kind: 'count', of: 'packing', value: 0 }]);
+   assert.deepEqual(facts('買い物で買ってない物は？', o), [{ kind: 'count', of: 'shopping_trip', value: 0 }]);
+   assert.deepEqual(facts('次の予定は？', o), [{ kind: 'none_upcoming' }]);
+-  assert.deepEqual(facts('次のリマインダーはいつ？', o), [{ kind: 'no_reminder_soon', days: 14 }]);
++  assert.deepEqual(facts('次のリマインダーはいつ？', o), [{ kind: 'no_reminder_soon' }]);
+   assert.deepEqual(facts('予定は重なってる？', o), [{ kind: 'overlaps', pairs: [] }]);
+   assert.deepEqual(facts('今日の予定は？', o), [{ kind: 'not_registered' }]);
+   assert.deepEqual(facts('今のレートは？', { hubOptions: { r: row({ base_currency: 'JPY' }) } }), [{ kind: 'domestic' }]);
+@@ -789,7 +789,7 @@ test('画面・store・通信・保存を import しない（許した取り込
+   const source = fs.readFileSync(new URL('./ask-route-core.ts', import.meta.url), 'utf8');
+   const modules = importedBindings(source, 'ask-route-core.ts').map((b) => `${b.kind} ${b.module}`).sort();
+   assert.deepEqual([...new Set(modules)], [
+-    '@/config/proplus-limits', '../../constants/currencies', '../../db/queries/trip-category-totals', '../../hooks/use-trip-hub-shared',
++    '../../constants/currencies', '../../db/queries/trip-category-totals', '../../hooks/use-trip-hub-shared',
+     '../../i18n', '../../i18n/dict/index', '../../i18n/i18n-core', './assist-contract-core', './map-link-core',
+     './proplus-access-core', './proplus-permissions-core', './proplus-search-core', './proplus-v2-core', './search-normalize-core',
+     './search-screen-core', './search-terms-core', './trip-events-core', './trip-hub-core',
+diff --git a/src/lib/proplus/ask-route-core.ts b/src/lib/proplus/ask-route-core.ts
+index e1400b57..55c13a77 100644
+--- a/src/lib/proplus/ask-route-core.ts
++++ b/src/lib/proplus/ask-route-core.ts
+@@ -10,7 +10,6 @@
+  *
+  * 語の表は設計書 §3-5 の表から作った（試験が設計書と突き合わせる）。母語話者の確認の前。
+  */
+-import { PROPLUS_LIMITS } from '@/config/proplus-limits';
+ 
+ import { CURRENCY_CODES, type CurrencyCode } from '../../constants/currencies';
+ import type { CategoryTotal } from '../../db/queries/trip-category-totals';
+@@ -78,7 +77,7 @@ type FactBody =
+   /** 予定の登録はあるが、この後の予定が無い */
+   | { kind: 'none_upcoming' }
+   /** リマインダーの登録はあるが、通知を予約する範囲（`days` 日）に鳴る物が無い */
+-  | { kind: 'no_reminder_soon'; days: number }
++  | { kind: 'no_reminder_soon' }
+   | { kind: 'not_registered' };
+ export type AskFact = FactBody & OfTrip;
+ 
+@@ -981,7 +980,7 @@ function plusFacts(
+         case 'failed': return unreadable(next.state);
+         case 'ringsOff':
+         case 'ended': return s.reminders === 0 ? NOT_REGISTERED : [{ kind: 'rings_off' }];
+-        case 'none': return s.reminders === 0 ? NOT_REGISTERED : [{ kind: 'no_reminder_soon', days: PROPLUS_LIMITS.notificationWindowDays }];
++        case 'none': return s.reminders === 0 ? NOT_REGISTERED : [{ kind: 'no_reminder_soon' }];
+       }
+       break;
+     }
+diff --git a/src/lib/proplus/assist-screen-core.test.mjs b/src/lib/proplus/assist-screen-core.test.mjs
+index 0d15d03b..07160c3a 100644
+--- a/src/lib/proplus/assist-screen-core.test.mjs
++++ b/src/lib/proplus/assist-screen-core.test.mjs
+@@ -89,7 +89,7 @@ test('事実：どの種類も文にする。消えた項目は出さない', ()
+     { kind: 'rate_not_fetched' }, { kind: 'domestic' }, { kind: 'day', digest: day, gaps: 'too_few' },
+     { kind: 'overlaps', pairs: [{ ids: ['e1', 'e2'], spanning: 'none' }] },
+     { kind: 'totals', purchased: 100, candidate: 50, currency: 'JPY', byCategory: { state: 'failed' } },
+-    { kind: 'none_upcoming' }, { kind: 'no_reminder_soon', days: 7 }, { kind: 'not_registered' },
++    { kind: 'none_upcoming' }, { kind: 'no_reminder_soon' }, { kind: 'not_registered' },
+   ];
+   const withRate = { ...ctx, hubRate: { usable: true, staleness: null, storedRate: 160, date: '2026-12-28', fetchedAt: null, local: 'EUR', home: 'JPY', mode: 'auto', provider: 'frankfurter' } };
+   for (const fact of facts) assert.ok(C.factLines(withRate, { tripId: 1, ...fact }, null, 'k').length > 0, fact.kind);
+diff --git a/src/lib/proplus/assist-screen-core.ts b/src/lib/proplus/assist-screen-core.ts
+index 53a43546..5a3f3406 100644
+--- a/src/lib/proplus/assist-screen-core.ts
++++ b/src/lib/proplus/assist-screen-core.ts
+@@ -172,7 +172,7 @@ export function factLines(c: AssistViewContext, fact: AskFact, rule: LocalAnswer
+   const { t } = c;
+   const state = askFactKey(fact);
+   if (state !== null) {
+-    return [{ kind: 'text', key, text: fact.kind === 'no_reminder_soon' ? t(state, { days: fact.days }) : t(state) }];
++    return [{ kind: 'text', key, text: t(state) }];
+   }
+   switch (fact.kind) {
+     case 'event': {
+diff --git a/src/lib/proplus/proplus-ended-trip-reminders.test.mjs b/src/lib/proplus/proplus-ended-trip-reminders.test.mjs
+index 0bb1610c..eeaa8f5f 100644
+--- a/src/lib/proplus/proplus-ended-trip-reminders.test.mjs
++++ b/src/lib/proplus/proplus-ended-trip-reminders.test.mjs
+@@ -170,7 +170,7 @@ test('必須の引数のまま：核・engine・store の型は ReadonlySet<numb
+   assert.match(screen, /endedTripIds: ReadonlySet<number> \| null;\n\}\): NextRings \{/);
+   // null の間も、集合が要らない道（full でない・keep）は今まで通り：計画の種類は核の決め（notificationPlanKind）から取る（別に書き写さない）
+   assert.match(screen, /if \(i\.endedTripIds === null\) \{\n\s+return \{ kind: 'hidden', ringsOff: notificationPlanKind\(i\.access, screenLoadStatus\(i\)\) === 'cancel_all' \};\n\s+\}/);
+-  assert.match(screen, /import \{ notificationPlanKind, planNotifications, type NotificationPlan \} from '\.\/proplus-notifications-core';/);
++  assert.match(screen, /import \{ notificationPlanKind, planNotifications, upcomingNotifications, type NotificationPlan \} from '\.\/proplus-notifications-core';/);
+   assert.match(notif, /const kind = notificationPlanKind\(access, loadStatus\);\n\s+if \(kind === 'cancel_all'\) return \{ kind: 'cancel_all', cancel: cancelAll\(scheduled\) \};\n\s+if \(kind === 'keep'\) return \{ kind: 'keep' \};/);
+   assert.match(screen, /scheduled: \{\}, endedTripIds: i\.endedTripIds \}\)/);
+   // 画面の計画の呼び手は、集合をそのまま渡す（planForScreen へ null を渡さない）
+diff --git a/src/lib/proplus/proplus-notifications-core.test.mjs b/src/lib/proplus/proplus-notifications-core.test.mjs
+index 5b98b534..8dff337f 100644
+--- a/src/lib/proplus/proplus-notifications-core.test.mjs
++++ b/src/lib/proplus/proplus-notifications-core.test.mjs
+@@ -51,13 +51,13 @@ test('full でも読み込みが ok でない時（empty・blocked・loading）
+   }
+ });
+ 
+-test('ok：あるべき集合は「鳴る時刻が今より後〜14日以内・enabled・未完了・生きている」だけ', () => {
++test('ok：あるべき集合は「鳴る時刻が今より後（何日先でも）・enabled・未完了・生きている」だけ', () => {
+   const { s, ids } = withReminders([
+     { at: '2026-12-20T12:00' },                          // 0 ちょうど今：含めない（今より後だけ）
+     { at: '2026-12-20T12:01' },                          // 1 含める
+     { at: '2026-01-01T00:00' },                          // 2 過去
+-    { at: '2027-01-03T12:00' },                          // 3 ちょうど14日後：含める
+-    { at: '2027-01-03T12:01' },                          // 4 14日を1分超える：含めない
++    { at: '2027-01-03T12:00' },                          // 3 14日後
++    { at: '2029-06-01T12:00' },                          // 4 数年先も含める（H-X87。前は 14 日で打ち切っていた）
+     { at: '2026-12-25T09:00', extra: { enabled: false } }, // 5 無効
+     { at: '2026-12-25T10:00', done: true },              // 6 完了
+     { at: '2026-12-25T11:00', deleted: true },           // 7 削除
+@@ -65,7 +65,7 @@ test('ok：あるべき集合は「鳴る時刻が今より後〜14日以内・e
+   ]);
+   const p = plan({ state: s });
+   assert.equal(p.kind, 'sync');
+-  assert.deepEqual(p.desired.map((d) => d.reminderId), [ids[1], ids[8], ids[3]], '早い順');
++  assert.deepEqual(p.desired.map((d) => d.reminderId), [ids[1], ids[8], ids[3], ids[4]], '早い順');
+   assert.deepEqual(p.cancel, []);
+   assert.deepEqual(p.schedule, p.desired);
+   assert.equal(p.desired[0].fireAt, '2026-12-20T12:01:00.000Z');
+@@ -73,7 +73,7 @@ test('ok：あるべき集合は「鳴る時刻が今より後〜14日以内・e
+ 
+ test('あるべき集合は早い順に 50 件まで（51件目は予約しない）', () => {
+   assert.equal(Limits.notificationMaxScheduled, 50);
+-  assert.equal(Limits.notificationWindowDays, 14);
++  assert.equal(Limits.notificationWindowDays, undefined);
+   const specs = Array.from({ length: 60 }, (_, i) => ({ at: `2026-12-21T${String(Math.floor(i / 6)).padStart(2, '0')}:${String((i % 6) * 10).padStart(2, '0')}` }));
+   const { s, ids } = withReminders(specs.slice().reverse());
+   const p = plan({ state: s });
+@@ -121,6 +121,23 @@ test('相対の時刻：対象の予定が生きている時だけ予約し、
+   assert.deepEqual([noSig.cancel, noSig.schedule], [[], []]);
+ });
+ 
++test('H-X87：数年先・時刻にならない値・壊れた日付で落ちない。50 件ちょうどと 49・51 件の境目、同じ時刻は id の順', () => {
++  for (const n of [49, 50, 51]) {
++    const { s } = withReminders(Array.from({ length: n }, () => ({ at: '2031-02-03T09:00' })));
++    const d = plan({ state: s }).desired;
++    assert.equal(d.length, Math.min(n, 50), `${n}`);
++    assert.deepEqual(d.map((x) => x.reminderId), d.map((x) => x.reminderId).sort((a, b) => a.localeCompare(b)), `${n}：同じ時刻は id の順`);
++  }
++  const { s } = withReminders([{ at: '9999-12-31T23:59' }, { at: '2026-12-21T09:00' }]);
++  const broken = ['275999-01-01T00:00', 'こわれた値', '', '2026-13-45T99:99'].map((atLocal, i) => ({ ...s.reminders[1], id: `broken-${i}`, trigger: { ...s.reminders[1].trigger, atLocal } }));
++  const p = plan({ state: { ...s, reminders: [...s.reminders, ...broken] } });
++  assert.deepEqual(p.desired.map((x) => x.fireAt.slice(0, 4)), ['2026', '9999']);
++  // 壊れた相対の分数は、日付にならない時刻（NaN）になる。予約に入れず、落ちない
++  const ev = { id: 'ev-1', tripId: 1, kind: 'other', title: 'e', startsLocal: '2026-12-22T09:00', endsLocal: null, tz: 'UTC', allDay: false, placeId: null, memo: '', createdAt: s.reminders[0].createdAt, updatedAt: s.reminders[0].createdAt, deletedAt: null };
++  const huge = { ...s.reminders[1], id: 'huge', target: { type: 'event', eventId: 'ev-1' }, trigger: { kind: 'relative', offsetMinutes: 1e20 } };
++  assert.deepEqual(plan({ state: { ...s, events: [ev], reminders: [huge] } }).desired, []);
++});
++
+ test('差分：消えたリマインダー・完了したもの・窓の外へ出たものを取り消し、新しいものだけ予約する', () => {
+   const { s, ids } = withReminders([{ at: '2026-12-21T09:00' }, { at: '2026-12-22T09:00' }, { at: '2026-12-23T09:00' }]);
+   const first = plan({ state: s });
+@@ -204,7 +221,7 @@ test('H-X25：旅行を再開（アーカイブを戻して集合から外す）
+   assert.deepEqual(plan({ state: s, scheduled, endedTripIds: new Set([3]) }).schedule.map((d) => d.reminderId), [ids[1], ids[3]]);
+ });
+ 
+-test('H-X25：関係の無い id（リマインダーの無い旅行・存在しない旅行）だけの集合は、空の集合と同じ結果（deepEqual）。完了・無効・窓の外の規則も今のまま', () => {
++test('H-X25：関係の無い id（リマインダーの無い旅行・存在しない旅行）だけの集合は、空の集合と同じ結果（deepEqual）。完了・無効の規則も今のまま（数年先でなければ日数では切らない）', () => {
+   const { s } = withReminders([
+     { at: '2026-12-21T09:00' }, { at: '2026-12-22T09:00', done: true }, { at: '2026-12-23T09:00', extra: { enabled: false } }, { at: '2027-03-01T09:00' }, { at: '2026-12-24T09:00', deleted: true },
+     { at: '2026-12-25T09:00', extra: { tripId: 2 } },
+@@ -212,9 +229,9 @@ test('H-X25：関係の無い id（リマインダーの無い旅行・存在し
+   const scheduled = entriesOf(plan({ state: s }));
+   const base = plan({ state: s, scheduled });
+   for (const ended of [new Set(), new Set([3]), new Set([99, 100, -1])]) assert.deepEqual(plan({ state: s, scheduled, endedTripIds: ended }), base);
+-  assert.deepEqual(base.desired.map((d) => d.title), ['r', 'r'], '未完了・有効・窓の中・生きている（旅行1の1件と旅行2の1件）');
++  assert.deepEqual(base.desired.map((d) => d.title), ['r', 'r', 'r'], '未完了・有効・生きている（旅行1の近い物と 2 か月より先の物・旅行2の1件。H-X87 で日数の窓を無くした）');
+   // 旅行2を終了すると、完了・無効などの規則は変えずに旅行2の1件だけが減る
+-  assert.equal(plan({ state: s, scheduled, endedTripIds: new Set([2]) }).desired.length, 1);
++  assert.equal(plan({ state: s, scheduled, endedTripIds: new Set([2]) }).desired.length, 2);
+ });
+ 
+ test('H-X25：終了した旅行のものは枠（notificationMaxScheduled 件）を使わない（終了した旅行に早い時刻の物が50件以上あっても、終了していない旅行の物が予約される）', () => {
+diff --git a/src/lib/proplus/proplus-notifications-core.ts b/src/lib/proplus/proplus-notifications-core.ts
+index 4025a911..1569254d 100644
+--- a/src/lib/proplus/proplus-notifications-core.ts
++++ b/src/lib/proplus/proplus-notifications-core.ts
+@@ -10,7 +10,7 @@
+  *    空の状態との差分を取ると、利用者が作ったリマインダーの予約を全部取り消してしまう
+  * 3. `ok` → あるべき集合を作り、差分（取り消し・予約）を返す（`sync`）
+  *
+- * あるべき集合：これから `notificationWindowDays` 日以内に鳴る、`isReminderActive` が真のリマインダー（生きている・`enabled`・`doneAt` が無い・
++ * あるべき集合：これから鳴る（何日先でも。H-X87）、`isReminderActive` が真のリマインダー（生きている・`enabled`・`doneAt` が無い・
+  * 対象の予定/項目が生きている・対象の項目がチェック済みでない。**相対・絶対のどちらも**）のうち、**終了した旅行（`endedTripIds`。H-X25）のものを除いて**、
+  * 早い順に `notificationMaxScheduled` 件まで（終了した旅行のものは枠を使わない）。
+  * 行は残るので、対象が生き返る・チェックを外す・旅行を再開する（アーカイブを戻す）と次の予約し直しで戻る。終了した旅行のものを予約済みなら、次の計画で取り消す。
+@@ -69,8 +69,12 @@ export type NotificationPlan =
+  * その旅行のリマインダーは、枠（`notificationMaxScheduled` 件）に数える前に除く。旅行を再開（アーカイブを戻す）して集合から外せば、次の計画で戻る
+  */
+ export function desiredNotifications(state: ProPlusStateV2, now: Date, endedTripIds: ReadonlySet<number>): DesiredNotification[] {
++  return upcomingNotifications(state, now, endedTripIds).slice(0, PROPLUS_LIMITS.notificationMaxScheduled);
++}
++
++/** 件数で切る前の全部（早い順）。画面が「まだ予約していない件数」を数えるのにも使う */
++export function upcomingNotifications(state: ProPlusStateV2, now: Date, endedTripIds: ReadonlySet<number>): DesiredNotification[] {
+   const nowMs = now.getTime();
+-  const endMs = nowMs + PROPLUS_LIMITS.notificationWindowDays * 86_400_000;
+   const out: (DesiredNotification & { ms: number })[] = [];
+   for (const r of state.reminders) {
+     if (endedTripIds.has(r.tripId)) continue; // 終了した旅行のリマインダーは鳴らさない（H-X25）。`isReminderActive` は旅行の状態を知らない（DB にある）ので別に除く。行は残す
+@@ -78,13 +82,13 @@ export function desiredNotifications(state: ProPlusStateV2, now: Date, endedTrip
+     const fire = reminderFireAt(state, r);
+     if (!fire) continue;
+     const ms = fire.getTime();
+-    if (!(ms > nowMs && ms <= endMs)) continue;
++    if (!(ms > nowMs)) continue; // 過ぎた時刻と、時刻にならない値（NaN）はここで除く
+     const ev = r.target.type === 'event' ? state.events.find((e) => e.id === (r.target as { eventId: string }).eventId && isLive(e)) : undefined;
+     const eventTitle = ev ? ev.title ?? '' : null;
+     out.push({ reminderId: r.id, fireAt: fire.toISOString(), title: r.title, eventTitle, sig: textSig(r.title, eventTitle), ms });
+   }
+   out.sort((a, b) => a.ms - b.ms || a.reminderId.localeCompare(b.reminderId));
+-  return out.slice(0, PROPLUS_LIMITS.notificationMaxScheduled).map((d) => ({
++  return out.map((d) => ({
+     reminderId: d.reminderId, fireAt: d.fireAt, title: d.title, eventTitle: d.eventTitle, sig: d.sig,
+   }));
+ }
+diff --git a/src/lib/proplus/reminders-screen-core.ts b/src/lib/proplus/reminders-screen-core.ts
+index 9f0772ed..82acab2a 100644
+--- a/src/lib/proplus/reminders-screen-core.ts
++++ b/src/lib/proplus/reminders-screen-core.ts
+@@ -30,7 +30,7 @@ import { NO_TRIP_MESSAGE_KEY } from './no-trip-guide-core';
+ import type { OpenedTripGate } from './opened-trip-core';
+ import type { ProPlusAccess } from './proplus-access-core';
+ import { listItemsOf } from './proplus-lists-core';
+-import { notificationPlanKind, planNotifications, type NotificationPlan } from './proplus-notifications-core';
++import { notificationPlanKind, planNotifications, upcomingNotifications, type NotificationPlan } from './proplus-notifications-core';
+ import { canApplyProPlusOp, proPlusCapability } from './proplus-permissions-core';
+ import { isReminderActive, reminderFireAt } from './proplus-reminders-core';
+ import {
+@@ -381,14 +381,17 @@ export type NextRing = { reminderId: string; title: string; fire: FireView };
+ export type NextRings =
+   /** 何も出さない：`keep`（保存の結果が分からない・削除の途中）か `cancel_all`（`ringsOff`：full でない間は通知しない：INV-18）。空の一覧にはしない */
+   | { kind: 'hidden'; ringsOff: boolean }
+-  /** `sync` で、この旅行に予約の窓（`notificationWindowDays` 日以内・`notificationMaxScheduled` 件まで）の中のものが無い */
+-  | { kind: 'none' }
++  /**
++   * `sync` で、この旅行に予約の集合（早い順に `notificationMaxScheduled` 件まで。全部の旅行で分け合う）の中のものが無い。
++   * `unscheduled`：この旅行の、これから鳴るのに件数の上限で集合に入らない件数（1 件以上の時だけ持つ。H-X87）
++   */
++  | { kind: 'none'; unscheduled?: number }
+   /**
+    * `sync` で、この旅行が終了している（H-X25 5-B B3a・D7：終了した旅行のリマインダーは見て・足して・直せるが、**鳴らない**）。
+    * 「N日以内に鳴るリマインダーはありません」（`none`）と言うと、鳴る予定が無いだけに読めるので、「終了しているので鳴りません」の案内を出す
+    */
+   | { kind: 'ended' }
+-  | { kind: 'next'; next: NextRing; more: number };
++  | { kind: 'next'; next: NextRing; more: number; unscheduled?: number };
+ 
+ export function buildNextRingsView(i: {
+   state: ProPlusStateV2; tripId: number; access: ProPlusAccess; loadStatus: ProPlusLoadStatus; deleteIncomplete: boolean; saveUnknown: boolean; now: Date;
+@@ -415,7 +418,9 @@ export function buildNextRingsView(i: {
+     const fire = r ? reminderFireView(i.state, r) : null;
+     if (r && fire) items.push({ reminderId: r.id, title: r.title, fire });
+   }
+-  return items.length === 0 ? { kind: 'none' } : { kind: 'next', next: items[0], more: items.length - 1 };
++  const unscheduled = upcomingNotifications(i.state, i.now, i.endedTripIds).filter((d) => mine.has(d.reminderId)).length - items.length;
++  const over = unscheduled > 0 ? { unscheduled } : {};
++  return items.length === 0 ? { kind: 'none', ...over } : { kind: 'next', next: items[0], more: items.length - 1, ...over };
+ }
+ 
+ export type RemindersView = {
+diff --git a/src/lib/proplus/reminders-screen-view.test.mjs b/src/lib/proplus/reminders-screen-view.test.mjs
+index b8e32a19..bbfdf51e 100644
+--- a/src/lib/proplus/reminders-screen-view.test.mjs
++++ b/src/lib/proplus/reminders-screen-view.test.mjs
+@@ -262,7 +262,7 @@ test('行の状態：核の isReminderActive・reminderFireAt と一致する（
+   for (const k of ['done', 'disabled', 'targetGone', 'itemChecked', 'past', 'upcoming']) assert.ok(seen.has(k), `状態 ${k} を通った`);
+ });
+ 
+-test('次に鳴る：窓（14日）の中で通知の計画（desiredNotifications）と同じ集合・同じ先頭（ランダムな60の状態）', () => {
++test('次に鳴る：通知の計画（desiredNotifications）と同じ集合・同じ先頭（ランダムな60の状態）', () => {
+   let nonEmpty = 0;
+   for (let seed = 1; seed <= 60; seed++) {
+     const s = randomState(seed);
+@@ -276,15 +276,29 @@ test('次に鳴る：窓（14日）の中で通知の計画（desiredNotificatio
+       assert.equal(view.kind, 'next');
+       assert.equal(view.next.reminderId, mine[0], `seed ${seed}/${tripId}: 先頭は予約の先頭`);
+       assert.equal(view.more, mine.length - 1);
+-      // 行の側：「これから窓の中で鳴る」の集合も同じ
+-      const end = NOW.getTime() + LIM.notificationWindowDays * 86_400_000;
+-      const fromRows = S.buildReminderRows(s, tripId, NOW).filter((r) => r.status === 'upcoming' && Date.parse(r.fire.iso) <= end).map((r) => r.reminder.id);
++      // 行の側：「これから鳴る」の集合も同じ
++      const fromRows = S.buildReminderRows(s, tripId, NOW).filter((r) => r.status === 'upcoming').map((r) => r.reminder.id);
+       assert.deepEqual(new Set(fromRows), new Set(mine), `seed ${seed}/${tripId}`);
+     }
+   }
+   assert.ok(nonEmpty >= 20, `鳴るものがある旅行の数：${nonEmpty}`);
+ });
+ 
++test('次に鳴る：50 件の上限に入らない、この旅行の件数を持つ（他の旅行と分け合う。全部が入らない旅行は none と件数。H-X87）', () => {
++  const at = (i, month) => `2027-0${month}-01T${String(Math.floor(i / 6)).padStart(2, '0')}:${String((i % 6) * 10).padStart(2, '0')}`;
++  const many = (tripId, n, month) => Array.from({ length: n }, (_, i) => absInput(tripId, at(i, month), 'UTC', { title: `${tripId}-${i}` }));
++  const view = (s, tripId) => S.buildNextRingsView({ state: s, tripId, access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, now: NOW, endedTripIds: NO_ENDED });
++  const fit = build({ reminders: many(1, 50, 3) }).s;
++  assert.equal('unscheduled' in view(fit, 1), false, '50 件ちょうどは出さない');
++  const over = build({ reminders: many(1, 53, 3) }).s;
++  assert.deepEqual([view(over, 1).kind, view(over, 1).more, view(over, 1).unscheduled], ['next', 49, 3]);
++  const shared = build({ reminders: [...many(1, 48, 3), ...many(2, 5, 4)] }).s;
++  assert.deepEqual([view(shared, 2).kind, view(shared, 2).more, view(shared, 2).unscheduled], ['next', 1, 3]);
++  const starved = build({ reminders: [...many(1, 50, 3), ...many(2, 4, 4)] }).s;
++  assert.deepEqual(view(starved, 2), { kind: 'none', unscheduled: 4 });
++  assert.match(code('src/app/proplus/reminders.tsx'), /t\('proplus\.reminders\.next\.overflow', \{ limit: PROPLUS_LIMITS\.notificationMaxScheduled, count: rings\.unscheduled \}\)/);
++});
++
+ test('次に鳴る：keep（保存の結果が分からない・削除の途中）は何も出さない（空の一覧にも ringsOff にもしない）。Pro+ でない間は ringsOff。本物の engine の計画と同じ', async () => {
+   const { s } = build({ events: [EV('e1', 1, '2026-12-05T10:00')], reminders: [relInput(1, 'e1', 30)] });
+   const v = (over) => S.buildNextRingsView({ state: s, tripId: 1, access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, now: NOW, endedTripIds: NO_ENDED, ...over });
+@@ -367,7 +381,7 @@ test('H-X25：終了した旅行のものが枠（50件）を使うかで、他
+   const { s } = build({ reminders: [...early, absInput(1, '2026-12-10T09:00', 'UTC', { title: 'mine' })] });
+   const v = (endedTripIds) => S.buildNextRingsView({ state: s, tripId: 1, access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, now: NOW, endedTripIds });
+   assert.deepEqual(v(new Set([2])).next.title, 'mine', '旅行2が終了している：枠を使わない');
+-  assert.deepEqual(v(new Set()), { kind: 'none' }, '終了していない（空の集合）：枠は旅行2の早い50件で埋まり、旅行1の分は入らない');
++  assert.deepEqual(v(new Set()), { kind: 'none', unscheduled: 1 }, '終了していない（空の集合）：枠は旅行2の早い50件で埋まり、旅行1の分は入らない');
+ });
+ 
+ test('H-X25：終了した旅行の id がまだ分からない（null：旅行の一覧を読み込み中・読めない）間：集合が要る sync の道（full・ok）だけ「次に鳴る」を出さない（hidden・ringsOff なし）。計画は作らない', () => {
+@@ -1007,7 +1021,7 @@ test('静的：日本語の直書きが無い・上限の数値を書かない
+   const core = code('src/lib/proplus/reminders-screen-core.ts');
+   assert.match(core, /PROPLUS_LIMITS\.reminderTitleMax/);
+   assert.match(core, /PROPLUS_LIMITS\.reminderOffsetMaxMinutes/);
+-  assert.match(code('src/app/proplus/reminders.tsx'), /PROPLUS_LIMITS\.notificationWindowDays/);
++  assert.match(code('src/app/proplus/reminders.tsx'), /PROPLUS_LIMITS\.notificationMaxScheduled/);
+   assert.equal(/translat|aiTranslate/i.test(code('src/lib/proplus/reminders-screen-core.ts') + code('src/lib/proplus/reminders-ops-core.ts')), false, '翻訳の内容に触れない');
+ });
+ 
+diff --git a/src/lib/proplus/trip-hub-core.test.mjs b/src/lib/proplus/trip-hub-core.test.mjs
+index 163b6ee4..b907d6d5 100644
+--- a/src/lib/proplus/trip-hub-core.test.mjs
++++ b/src/lib/proplus/trip-hub-core.test.mjs
+@@ -682,10 +682,10 @@ test('リマインダー：鳴る条件と件数・今の画面（次に鳴る
+   assert.equal(h.reminders, 8);
+ });
+ 
+-test('次に鳴る：28 日後は通知の予約の日数の外なので none（今の画面と同じ）・件数には入る', () => {
++test('次に鳴る：28 日後も予約の対象（日数では切らない。H-X87）・件数には入る', () => {
+   const s = state({ reminders: [rem('far', '2027-01-17T09:00')] });
+-  assert.equal(screenRings(s).kind, 'none');
+-  assert.deepEqual(sections(s).nextReminder, { state: 'none' });
++  assert.equal(screenRings(s).kind, 'next');
++  assert.equal(sections(s).nextReminder.state, 'ready');
+   assert.equal(sections(s).reminders, 1);
+ });
+ 
+diff --git a/src/lib/proplus/trip-hub-core.ts b/src/lib/proplus/trip-hub-core.ts
+index b0cab1f8..bccfb9ec 100644
+--- a/src/lib/proplus/trip-hub-core.ts
++++ b/src/lib/proplus/trip-hub-core.ts
+@@ -135,7 +135,7 @@ export type HubUnchecked = { unchecked: number; total: number };
+ export type HubOverlap = { ids: [string, string]; spanning: 'none' | 'one' | 'both' };
+ 
+ /**
+- * 次に鳴るリマインダー（`buildNextRingsView` の結果）。`none`＝通知の予約の日数と件数の上限の中に無い・`ringsOff`＝権利が無いので鳴らない・
++ * 次に鳴るリマインダー（`buildNextRingsView` の結果）。`none`＝通知の予約の件数の上限の中に無い・`ringsOff`＝権利が無いので鳴らない・
+  * `ended`＝終了した旅行は鳴らない・`failed`＝保存の結果が分からない・終了した旅行の一覧が読めない
+  */
+ export type HubNextReminder =
+@@ -457,7 +457,7 @@ const checkedCount = (rows: readonly ListItem[]): HubCount => ({ checked: rows.f
+ const uncheckedCount = (rows: readonly ListItem[]): HubUnchecked => ({ unchecked: rows.filter((x) => !x.checked).length, total: rows.length });
+ 
+ /**
+- * 次に鳴るリマインダー。**リマインダーの画面の「次に鳴る」と同じ計算**（`buildNextRingsView`：通知の予約の日数と件数の上限の中だけ）
++ * 次に鳴るリマインダー。**リマインダーの画面の「次に鳴る」と同じ計算**（`buildNextRingsView`：通知の予約の件数の上限の中だけ）
+  */
+ function nextReminderPart(i: HubPlusInput, tripId: number, ended: boolean): HubNextReminder {
+   const gate = reminderGate(i, tripId, ended);

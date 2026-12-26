@@ -5,10 +5,10 @@ const STUBS = {
   '@/config/ai-gateway-resolved': "export const RESOLVED_AI_GATEWAY_URL = globalThis.__noRelay ? null : 'https://relay.test';",
   '@/config/feature-flags': 'export const DEV_PRO_PLUS_PREVIEW = false;',
   '@/stores/purchases-store': "export const usePurchasesStore = { getState: () => ({ customerInfo: { originalAppUserId: 'user-test' } }) };",
-  './ai-consent': 'export const AI_CONSENT_VERSION = 1;',
+  './ai-consent': 'export const AI_CONSENT_VERSION = 1; export async function hasAiConsent() { return globalThis.__revoked !== "translate"; }',
   // 翻訳の版と違う数にして、見出しの取り違えが分かるようにする
-  './ai-itinerary-consent': 'export const AI_ITINERARY_CONSENT_VERSION = 7;',
-  './ai-assistant-consent': 'export const AI_ASSISTANT_CONSENT_VERSION = 9;',
+  './ai-itinerary-consent': 'export const AI_ITINERARY_CONSENT_VERSION = 7; export async function hasAiItineraryConsent() { return globalThis.__revoked !== "itinerary"; }',
+  './ai-assistant-consent': 'export const AI_ASSISTANT_CONSENT_VERSION = 9; export async function hasAiAssistantConsent() { return globalThis.__revoked !== "assistant"; }',
   './ai-auth-client': [
     "export async function getGatewayToken(_base, _id, options) { globalThis.__tokenOptions = options; globalThis.__tokenCalls = (globalThis.__tokenCalls ?? 0) + 1; return globalThis.__token ?? { ok: true, token: 'tok-test' }; }",
     'export function forgetGatewayToken() { globalThis.__forgets = (globalThis.__forgets ?? 0) + 1; }',

@@ -177,16 +177,26 @@ export function buildWidgetSnapshot(input: WidgetSnapshotInput): WidgetSnapshotR
   const reminders: ProjReminder[] = [];
   let packing = EMPTY_LIST();
   if (trip) {
-    const evs = state.events
+    const all = state.events
       .filter((e) => isLive(e) && e.tripId === trip.id)
       .map((e) => ({ e, r: eventRange(e) }))
       .filter((x): x is { e: typeof x.e; r: NonNullable<typeof x.r> } => x.r !== null && x.r.start.getTime() >= dayStart)
-      .sort((a, b) => a.r.start.getTime() - b.r.start.getTime() || a.e.id.localeCompare(b.e.id))
-      .slice(0, APPLE_COMPANION.widgetMaxEvents);
+      .sort((a, b) => a.r.start.getTime() - b.r.start.getTime() || a.e.id.localeCompare(b.e.id));
+    const evs = all.slice(0, APPLE_COMPANION.widgetMaxEvents);
+    // 先頭の上限まで全部が始まっている時は、次の予定を足す（H-X82 ⑧）。落とすのは終わった物のいちばん古い 1 件（進行中の予定を残す。全部が進行中なら先頭）。
+    // 落とすのは始まった予定だけなので、後の日の一覧は欠けない
+    const next = all.find((x) => x.r.start.getTime() > now.getTime());
+    if (next && !evs.includes(next)) {
+      evs.splice(Math.max(0, evs.findIndex((x) => x.r.end.getTime() <= now.getTime())), 1);
+      evs.push(next);
+    }
     for (const { e, r } of evs) {
+      const startsAt = r.start.toISOString();
+      const endsAt = e.endsLocal && hasUsableEnd(e) ? (localToDate(e.endsLocal, endZone(e), e.allDay)?.toISOString() ?? null) : null;
       events.push({
-        id: e.id, title: e.title, startsAt: r.start.toISOString(),
-        endsAt: e.endsLocal && hasUsableEnd(e) ? (localToDate(e.endsLocal, endZone(e), e.allDay)?.toISOString() ?? null) : null,
+        id: e.id, title: e.title ?? '', startsAt,
+        // 夏時間で無い時刻の始まりは先の時刻へ進むので、終わりを始まりより前にしない（`eventRange` と同じ）
+        endsAt: endsAt !== null && endsAt < startsAt ? startsAt : endsAt,
         allDay: e.allDay, dateLocal: e.startsLocal.slice(0, 10), tz: e.tz,
       });
     }

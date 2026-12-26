@@ -19,6 +19,7 @@ import {
 } from '@/db/queries/history';
 import type { TripRow } from '@/db/queries/trips';
 import { getTripById } from '@/db/queries/trips';
+import { useDiscardUnsavedPhoto } from '@/hooks/use-discard-unsaved-photo';
 import { useProPlusAccess } from '@/hooks/use-proplus';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useTrips } from '@/hooks/use-trips';
@@ -29,7 +30,6 @@ import { EMPTY_BUDGET_TOTALS, type BudgetTotals } from '@/utils/budget-core';
 import { formatForeign, formatHomeAmount } from '@/utils/format';
 import { deviceOffsetMinutesAt, recordDateKey } from '@/utils/history-date-core';
 import { isDomesticRecord, isDomesticTrip, normalizeHomeCurrency, tripHomeCurrency } from '@/utils/home-currency-core';
-import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 import { type TypedTranslator, useT } from '@/i18n';
 import { formatTripPeriod } from '@/utils/trip-period-core';
 
@@ -71,6 +71,7 @@ export default function TripRecordsScreen() {
   const params = useLocalSearchParams<{ id?: string }>();
   const id = params.id != null ? parseInt(params.id, 10) : NaN;
   const db = useSQLiteContext();
+  const discardUnsavedPhoto = useDiscardUnsavedPhoto(); // 写真は、どの記録も使っていない時だけ消す（H-X69）
   const { isReadOnlyTrip } = useTrips();
   // Pro+ の行（H-X25 5-B B4）：Pro+ の見え方と Pro 以上かを核へ渡すだけ（出す・出さないの判断は `lib/trip-records-entry-core.ts`）
   const proPlusAccess = useProPlusAccess();
@@ -155,7 +156,7 @@ export default function TripRecordsScreen() {
             busyRef.current = false;
           }
           if (item.image_uri && Platform.OS !== 'web') {
-            try { await deleteStoredPhotoFile(item.image_uri); } catch {}
+            try { await discardUnsavedPhoto(item.image_uri); } catch {}
           }
           try { await load(); } catch (e) { console.warn('[trip-records reload]', e); }
         },

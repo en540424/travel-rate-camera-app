@@ -18,10 +18,11 @@ import { SectionCard } from '@/components/ui/SectionCard';
 import { SettingRow } from '@/components/ui/SettingRow';
 import { canConsult } from '@/config/assist-gate';
 import { PRO_PLUS_QA } from '@/config/feature-flags';
-import { useProPlusAccess, useProPlusData, useProPlusFeatures, useProPlusSimulated } from '@/hooks/use-proplus';
+import { useProPlusAccess, useProPlusData, useProPlusFeatures, useProPlusSimulated, useRightsState } from '@/hooks/use-proplus';
 import { usePlanTier } from '@/hooks/use-purchases';
 import { useT } from '@/i18n';
 import { countLiveAttachments } from '@/lib/proplus/attachments-screen-core';
+import { homeTripData } from '@/lib/proplus/home-counts-core';
 import { countLiveListItems } from '@/lib/proplus/lists-screen-core';
 import { showHomeNoTripGuide } from '@/lib/proplus/no-trip-guide-core';
 import { countLiveNotes } from '@/lib/proplus/notes-screen-core';
@@ -35,11 +36,15 @@ export default function ProPlusHome() {
   const simulated = useProPlusSimulated();
   const devPlanNotice = useDevPlanNoticeText();
   const planTier = usePlanTier(); // 本物の契約（開発ビルドの「契約を装う」ではない）
+  const rights = useRightsState(); // 済むまでは契約中の人も Free に見えるので、プランの名前を出さない。確認中だけ押せない（失敗の時の再試行はプラン画面にも在る）
   const { features, hasPreparing } = useProPlusFeatures();
   const { data, blockedReason, loadStatus, deleteIncomplete } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
-  const places = data.places.filter((p) => p.deletedAt === null).length;
-  const events = data.events.filter((e) => e.deletedAt === null).length;
+  // 件数は、行を押した先に出る物（使用中の旅行の物）。旅行が無い時は、地図の場所のほかは件数を出さない（H-X87）
+  const inTrip = activeTrip != null;
+  const shown = homeTripData(data, activeTrip?.id ?? null);
+  const places = shown.places.filter((p) => p.deletedAt === null).length;
+  const events = shown.events.filter((e) => e.deletedAt === null).length;
   return (
     <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
       {simulated && <Notice>{t('proplus.home.devNotice')}</Notice>}
@@ -63,17 +68,17 @@ export default function ProPlusHome() {
       {/* 保存した件数（今までの行。地図・予定へ直接） */}
       <SectionCard padding={0}>
         <SettingRow label={t('proplus.feature.map.title')} value={t('proplus.home.placeCount', { count: places })} onPress={() => router.push('/proplus/map')} />
-        <SettingRow label={t('proplus.feature.schedule.title')} wrapLabel value={t('proplus.home.eventCount', { count: events })} onPress={() => router.push('/proplus/schedule')} />
-        <SettingRow label={t('proplus.notes.title')} value={t('proplus.notes.home.count', { count: countLiveNotes(data) })} onPress={() => router.push('/proplus/notes')} />
-        <SettingRow label={t('proplus.lists.packing.title')} value={t('proplus.lists.home.count', { count: countLiveListItems(data, 'packing') })} onPress={() => router.push({ pathname: '/proplus/lists', params: { kind: 'packing' } })} />
-        <SettingRow label={t('proplus.lists.shopping.title')} value={t('proplus.lists.home.count', { count: countLiveListItems(data, 'shopping') })} onPress={() => router.push({ pathname: '/proplus/lists', params: { kind: 'shopping' } })} />
-        <SettingRow label={t('proplus.reminders.title')} value={t('proplus.reminders.home.count', { count: countLiveReminders(data) })} onPress={() => router.push('/proplus/reminders')} />
-        <SettingRow label={t('proplus.attachments.title')} wrapLabel value={t('proplus.attachments.home.count', { count: countLiveAttachments(data) })} onPress={() => router.push('/proplus/attachments')} />
+        <SettingRow label={t('proplus.feature.schedule.title')} wrapLabel value={inTrip ? t('proplus.home.eventCount', { count: events }) : undefined} onPress={() => router.push('/proplus/schedule')} />
+        <SettingRow label={t('proplus.notes.title')} value={inTrip ? t('proplus.notes.home.count', { count: countLiveNotes(shown) }) : undefined} onPress={() => router.push('/proplus/notes')} />
+        <SettingRow label={t('proplus.lists.packing.title')} value={inTrip ? t('proplus.lists.home.count', { count: countLiveListItems(shown, 'packing') }) : undefined} onPress={() => router.push({ pathname: '/proplus/lists', params: { kind: 'packing' } })} />
+        <SettingRow label={t('proplus.lists.shopping.title')} value={inTrip ? t('proplus.lists.home.count', { count: countLiveListItems(shown, 'shopping') }) : undefined} onPress={() => router.push({ pathname: '/proplus/lists', params: { kind: 'shopping' } })} />
+        <SettingRow label={t('proplus.reminders.title')} value={inTrip ? t('proplus.reminders.home.count', { count: countLiveReminders(shown) }) : undefined} onPress={() => router.push('/proplus/reminders')} />
+        <SettingRow label={t('proplus.attachments.title')} wrapLabel value={inTrip ? t('proplus.attachments.home.count', { count: countLiveAttachments(shown) }) : undefined} onPress={() => router.push('/proplus/attachments')} />
         <SettingRow label={t('proplus.search.title')} value={t('proplus.search.home.value')} onPress={() => router.push('/proplus/search')} />
       </SectionCard>
       {/* 3プランの比較・購入・アップグレード・復元・現在の契約。既存のProの利用者のアップグレードもここから */}
       <SectionCard padding={0}>
-        <SettingRow label={t('nav.proplus.plans')} value={tierLabel(planTier, t)} onPress={() => router.push('/proplus/plans')} />
+        <SettingRow label={t('nav.proplus.plans')} value={rights === 'settled' ? tierLabel(planTier, t) : t(rights === 'checking' ? 'currentPlan.checking' : 'currentPlan.failed.title')} shrinkValue={rights !== 'settled'} onPress={rights === 'checking' ? undefined : () => router.push('/proplus/plans')} />
       </SectionCard>
     </ScrollView>
   );

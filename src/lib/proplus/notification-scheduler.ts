@@ -28,6 +28,10 @@ export type NotificationPort = {
   cancelAll: () => Promise<void>;
   /** 予約中の物。`fireAt`・`sig` は予約の時の `data`（無い・形が違うことがある） */
   listScheduled: () => Promise<{ id: string; fireAt?: unknown; sig?: unknown }[]>;
+  /** もう出ている（通知の一覧に残っている）通知 */
+  listPresented: () => Promise<{ id: string }[]>;
+  /** 出ている通知を1件消す（予約には触らない） */
+  dismiss: (id: string) => Promise<void>;
   getPermission: () => Promise<NotificationPermission>;
   requestPermission: () => Promise<NotificationPermission>;
   /** 通知が押された時（閉じた状態から開いた時の分は、登録の時に1回だけ） */
@@ -35,7 +39,12 @@ export type NotificationPort = {
 };
 
 /** 同期の材料。`data` は計画の元の状態（全部の取り消しで消したデータかを、参照で見分ける） */
-export type NotificationFacts = { data: ProPlusStateV2; plan: (scheduled: ScheduledMap) => NotificationPlan };
+export type NotificationFacts = {
+  data: ProPlusStateV2;
+  plan: (scheduled: ScheduledMap) => NotificationPlan;
+  /** そのリマインダー（か旅行）が消されたと言い切れる時だけ true。出ている通知を消す相手はこれで決める */
+  gone?: (reminderId: string) => boolean;
+};
 
 export const NOTIFICATION_ID_PREFIX = 'proplus-reminder:';
 export const notificationId = (reminderId: string): string => `${NOTIFICATION_ID_PREFIX}${reminderId}`;
@@ -164,6 +173,16 @@ export function createNotificationScheduler(port: NotificationPort) {
       if (yielded()) return false;
       if (await attempt(() => cancelOne(osId))) drop(osId);
       else complete = false;
+    }
+    // 出ている通知（題名が残る）は、予約の一覧にも対応表にも無い。出ている一覧から、消した物の分だけを消す
+    if (f.gone) {
+      const shown = await limit(() => port.listPresented()).catch(() => null);
+      if (shown === null) complete = false;
+      for (const { id } of shown ?? []) {
+        if (yielded()) return false;
+        if (!id.startsWith(NOTIFICATION_ID_PREFIX) || !f.gone(id.slice(NOTIFICATION_ID_PREFIX.length))) continue;
+        if (!(await attempt(() => limit(() => port.dismiss(id))))) complete = false;
+      }
     }
     for (const d of toSchedule) {
       if (yielded()) return false;

@@ -1,6 +1,6 @@
 /**
  * HD-10 の結線の描く試験：本物の `data-management.tsx` を描く。全データの削除の部品は代役で、渡る値（`busy`・CSV・注記）と置き場所を見る。
- * CSV の書き出し・履歴の削除の途中は `busy` が真で、画面を外して描き直しても変わらない。終われば（失敗でも）偽に戻る。
+ * 履歴の削除の途中は `busy` が真で、画面を外して描き直しても変わらない。終われば（失敗でも）偽に戻る。
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { test } from 'node:test';
@@ -20,7 +20,7 @@ const deferred = () => {
 const marks = load('hooks/data-work-mark.ts');
 const saving = load('hooks/history-save-mark.ts');
 
-async function mount({ isPro = true, share, clearAll } = {}) {
+async function mount({ isPro = true, clearAll } = {}) {
   const log = { rows: {}, order: [], alerts: [], props: null };
   const Screen = load('app/data-management.tsx', {
     'expo-router': { router: { push: () => {}, back: () => {} }, useFocusEffect: () => {} },
@@ -46,9 +46,9 @@ async function mount({ isPro = true, share, clearAll } = {}) {
     '@/i18n/region-format': { REGION_FORMAT: { separators: { decimal: '.' } }, REGIONAL_FORMATS: false },
     '@/lib/csv-export-core': {},
     '@/lib/csv-format-preference': { createCsvFormatChoice: () => ({ current: () => 'comma' }) },
-    '@/lib/trip-csv-export': { shareHistoryCsv: share },
     '@/theme/tokens': { color: {}, radius: {}, shadow: {} },
     '@/utils/resolve-image-uri': { deleteStoredPhotoFile: async () => {} },
+    '@/hooks/use-discard-unsaved-photo': { useDiscardUnsavedPhotos: () => async () => 0 },
   }).default;
   const ui = await render(h(Screen));
   return { log, ui, act: (run) => React.act(async () => run()) };
@@ -60,22 +60,6 @@ test('節は「危険な操作」の後。CSV の案内は Pro 以上、閲覧�
     ok(g.log.order.indexOf('delete-all') > g.log.order.indexOf('dataManagement.section.danger'));
     deepEqual([g.log.props.csv, g.log.props.readOnlyNote], [isPro, !isPro]);
     await g.ui.unmount();
-  }
-});
-
-test('CSV の書き出し中は busy。画面を開き直しても busy で、終わる・失敗すると戻る', async () => {
-  for (const end of ['resolve', 'reject']) {
-    const running = deferred();
-    const first = await mount({ share: () => running.promise.catch(() => ({ status: 'error' })) });
-    equal(first.log.props.busy(), false);
-    await first.act(() => first.log.rows['dataManagement.export.button']());
-    equal(first.log.props.busy(), true);
-    await first.ui.unmount();
-    const again = await mount();
-    equal(again.log.props.busy(), true, '開き直しても');
-    await again.act(() => running[end]({ status: 'shared' }));
-    equal(again.log.props.busy(), false);
-    await again.ui.unmount();
   }
 });
 

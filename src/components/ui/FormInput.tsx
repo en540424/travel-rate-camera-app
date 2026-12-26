@@ -23,6 +23,8 @@ export interface FormInputProps extends Omit<TextInputProps, 'style' | 'value' |
   error?: string;
   containerStyle?: StyleProp<ViewStyle>;
   inputStyle?: StyleProp<TextStyle>;
+  /** 欄へ入力の位置を移すための参照（要る画面だけ） */
+  inputRef?: { current: { focus(): void } | null };
 }
 
 /**
@@ -48,6 +50,7 @@ export function FormInput({
   onFocus,
   onBlur,
   accessibilityLabel,
+  inputRef,
   ...rest
 }: FormInputProps) {
   const [focused, setFocused] = useState(false);
@@ -61,6 +64,9 @@ export function FormInput({
       {label != null && <Text style={styles.label}>{label}</Text>}
       <View style={[styles.field, { borderColor }]}>
         <TextInput
+          ref={(node) => {
+            if (inputRef) inputRef.current = node;
+          }}
           value={value}
           onChangeText={onChangeText}
           keyboardType={keyboardType}

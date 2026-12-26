@@ -69,7 +69,9 @@ function world(ctx, mode) {
 // 画面の translate() をそのまま実行する（送り直しの方針は本物。待ちは 0）
 const SCREEN = ts.createSourceFile('s.tsx', readFileSync(new URL('../../app/proplus/ai-translate.tsx', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 let TRANSLATE = null;
-const find = (node) => { if (ts.isFunctionDeclaration(node) && node.name?.text === 'translate') TRANSLATE = node.getText(); ts.forEachChild(node, find); };
+// 画面が知らせの文を決める式（`const err = …`）
+let ERR = null;
+const find = (node) => { if (ts.isFunctionDeclaration(node) && node.name?.text === 'translate') TRANSLATE = node.getText(); if (ts.isVariableDeclaration(node) && node.name.getText() === 'err') ERR = node.initializer.getText(); ts.forEachChild(node, find); };
 find(SCREEN);
 async function pressTranslate(patch = {}) {
   let error = null;
@@ -78,13 +80,15 @@ async function pressTranslate(patch = {}) {
     aiBlocked: false, text: 'hello', direction: 'from_ja', partner: 'en', requestPair: null, aiIdempotencyBody: (a) => a.text,
     validateTextRequest: () => [], t, Alert: { alert: () => {} }, consent: true, setError: (e) => { error = e; }, inFlightRef: { current: false },
     keyRef: { current: null }, newLocalId: () => KEY, voiceActive: false, stopSpeech: () => {}, setBusy: () => {}, setResult: (r) => { result = r; },
-    conversationRef: { current: { started: 0, live: false } }, usableRef: { current: true }, consentRefusedRef: { current: false }, gateway: getAiGateway(),
+    conversationRef: { current: { started: 0, live: false } }, usableRef: { current: true }, hasAiConsent: async () => true, setConsent: () => {}, consentRefusedRef: { current: false }, gateway: getAiGateway(),
     setQuota: () => {}, mergeQuota: (q) => q, withoutVoice: (q) => q, keepIdempotencyKey: C.keepIdempotencyKey, shouldRetryText: C.shouldRetryText,
     shouldRecheckService: C.shouldRecheckService, refreshQuota: () => {}, textRetryDelayMs: () => 0, ...patch,
   };
   const js = ts.transpileModule(`const run = ${TRANSLATE};`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   await new Function(...Object.keys(scope), `${js}\nreturn run;`)(...Object.values(scope))();
-  return error === null ? result : C.describeAiError(error, t).message;
+  if (error === null) return result;
+  const show = ts.transpileModule(`const err = ${ERR};`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  return new Function('error', 't', 'describeAiError', `${show}\nreturn err.message;`)(error, t, C.describeAiError);
 }
 
 async function conversationText() {
@@ -176,6 +180,67 @@ for (const [road, press, cases] of ROADS) {
   });
 }
 
+// H-X87：同意の取り消しの後は本文を送らない（トークンの待ちの後・401 や 403 の後の送り直しの前にも読み直す）
+const SENDS = [
+  ['translate', '/v1/text/translate', (g) => g.translateText({ text: 'hello', direction: 'from_ja', partnerLang: 'en' }, KEY)],
+  ['itinerary', '/v1/itinerary/', (g) => g.extractItinerary({ lines: ['x'], lang: 'ja' }, KEY)],
+  ['assistant', '/v1/assistant/ask', (g) => g.askAssistant(ASK, KEY)],
+];
+
+test('同意の取り消し：401・403 の後の送り直しの前に読み直し、本文を 2 回目は送らない（翻訳・読み取り・相談）', async (ctx) => {
+  ctx.after(() => { globalThis.__revoked = undefined; });
+  for (const status of [401, 403]) {
+    for (const [kind, path, send] of SENDS) {
+      world(ctx, 'ok');
+      const relay = globalThis.fetch;
+      let sends = 0;
+      globalThis.__revoked = undefined;
+      globalThis.fetch = (url, init) => {
+        if (!String(url).includes(path)) return relay(url, init);
+        sends += 1;
+        globalThis.__revoked = kind;
+        return Promise.resolve({ status, json: async () => ({ error: status === 401 ? 'unauthorized' : 'not_entitled' }) });
+      };
+      const r = await send(getAiGateway());
+      assert.deepEqual([sends, r.code, r.sent], [1, 'consent_required', false], `${status} ${kind}`);
+    }
+  }
+});
+
+test('同意の取り消し：本人確認のトークンを待つ間に取り消されたら、本文を 1 回も送らない', async (ctx) => {
+  ctx.after(() => { globalThis.__revoked = undefined; });
+  for (const [kind, path, send] of SENDS) {
+    world(ctx, 'ok');
+    const relay = globalThis.fetch;
+    let sends = 0;
+    globalThis.__revoked = undefined;
+    globalThis.fetch = (url, init) => {
+      if (String(url).includes(path)) sends += 1;
+      else globalThis.__revoked = kind;
+      return relay(url, init);
+    };
+    const r = await send(getAiGateway());
+    assert.deepEqual([sends, r.code, r.sent], [0, 'consent_required', false], kind);
+  }
+});
+
+test('文章の翻訳：自動の送り直しのたびに同意を読み直し、取り消した後は送らない', async () => {
+  let sends = 0;
+  let consent = true;
+  const gateway = { translateText: async () => { sends += 1; consent = false; return { ok: false, code: 'offline' }; } };
+  const seen = [];
+  await pressTranslate({ gateway, hasAiConsent: async () => consent, setConsent: (v) => seen.push(v) });
+  assert.equal(sends, 1);
+  assert.deepEqual(seen, [false]);
+});
+
+test('文章の翻訳：端末が送る直前に止めた時は「アプリの更新」と言わず、同意の画面へ戻す', async () => {
+  const seen = [];
+  const text = await pressTranslate({ gateway: answering({ ok: false, code: 'consent_required', sent: false }), setConsent: (v) => seen.push(v), setResult: () => {} });
+  assert.equal(text, null);
+  assert.deepEqual(seen, [false]);
+});
+
 test('画面が先に残量を照会して間隔を使った後の 1 回目の押しも、「契約が無い」と出さない（取り込み・相談）', async (ctx) => {
   for (const [press, key] of [[itineraryText, 'proplus.itinerary.error.rateLimited'], [assistText, 'proplus.itinerary.error.rateLimited']]) {
     const w = world(ctx, 'offline');
@@ -241,5 +306,48 @@ test('文章の翻訳：版の印を立てるのは中継の断りだけ（送�
     const consentRefusedRef = { current: false };
     await pressTranslate({ consentRefusedRef, gateway: answering({ ok: false, code: 'consent_required', ...sent }) });
     assert.equal(consentRefusedRef.current, expected);
+  }
+});
+
+// H-X87：中継へ届いた後に答えを受け取れなかった時の文（相談と同じ文）
+const LOST = () => t('proplus.assist.error.resultLost');
+
+test('文章の翻訳：届いたか分からない送信の後に中継が結果を返さない（同じキーの再送）と、受け取れなかったと出し、次は新しいキー', async () => {
+  const keys = [];
+  const answers = [{ ok: false, code: 'offline' }, { ok: false, code: 'unknown' }];
+  const gateway = { translateText: async (_req, key) => { keys.push(key); return answers.shift(); } };
+  const keyRef = { current: null };
+  let n = 0;
+  assert.equal(await pressTranslate({ gateway, keyRef, newLocalId: () => `k${n += 1}` }), LOST());
+  assert.deepEqual(keys, ['k1', 'k1']);
+  assert.equal(keyRef.current.key, 'k2');
+});
+
+test('文章の翻訳：押し直しの「分からない」答えでも、前の押しで届いたか分からなければ受け取れなかったと出す', async () => {
+  const keyRef = { current: null };
+  await pressTranslate({ keyRef, gateway: answering({ ok: false, code: 'busy' }) });
+  assert.equal(await pressTranslate({ keyRef, gateway: answering({ ok: false, code: 'unknown' }) }), LOST());
+});
+
+test('文章の翻訳：届いたと分からない失敗の無い「分からない」・送っていない失敗・圏外のままでは出さない', async () => {
+  const unknown = t('aiTranslation.error.unknown');
+  assert.equal(await pressTranslate({ gateway: answering({ ok: false, code: 'unknown' }) }), unknown);
+  assert.equal(await pressTranslate({ gateway: answering({ ok: false, code: 'offline' }, { ok: false, code: 'unknown', sent: false }) }), unknown);
+  assert.equal(await pressTranslate({ gateway: answering({ ok: false, code: 'offline', sent: false }, { ok: false, code: 'unknown' }) }), unknown);
+  const offline = { ok: false, code: 'offline' };
+  assert.equal(await pressTranslate({ gateway: answering(offline, offline, offline) }), t('aiTranslation.error.offline'));
+});
+
+test('文章の翻訳：成功の応答なのに訳文が無い時は、本物の口から「受け取れなかった」が画面に出る', async (ctx) => {
+  world(ctx, 'ok');
+  const relay = globalThis.fetch;
+  for (const body of [null, {}, { quota: { text_remaining: 1, text_limit: 2 } }]) {
+    globalThis.fetch = (url, init) => (String(url).endsWith('/v1/text/translate')
+      ? Promise.resolve({ status: 200, json: async () => { if (body === null) throw new Error('cut'); return body; } })
+      : relay(url, init));
+    const seen = [];
+    assert.equal(await pressTranslate({ setQuota: (f) => seen.push(f({})), mergeQuota: (_q, got) => got }), LOST());
+    // 数えた後の残りが付いていれば、画面の残りを更新する
+    if (body?.quota) assert.deepEqual(seen.map((q) => [q.textRemaining, q.textLimit]), [[1, 2]]);
   }
 });

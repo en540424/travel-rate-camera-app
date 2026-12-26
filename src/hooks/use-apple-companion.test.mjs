@@ -256,6 +256,7 @@ function loadStore(companion) {
     '@/lib/proplus/proplus-engine-core': { createProPlusEngine: (d) => { deps = d; return engine; }, proPlusOps: {} },
     '@/lib/proplus/proplus-store-actions-core': { makeProPlusActions: () => ({}) },
     '@/lib/proplus/proplus-storage': { proPlusPlatform: {} },
+    '@/lib/proplus/record-delete-signal': { onRecordsDeleted: () => () => {} },
     '@/lib/proplus/proplus-store-core': { newLocalId: () => 'id' },
     '@/lib/proplus/widget-bridge': { appleCompanion: () => companion },
     '@/lib/proplus/share-inbox': { shareInbox: () => null },

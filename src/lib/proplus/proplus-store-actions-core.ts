@@ -9,7 +9,7 @@ export function makeProPlusActions(engine: ProPlusEngine) {
   return {
     load: () => engine.load(),
     apply: engine.apply,
-    reconcileAllRecords: (ids: ReadonlySet<number>) => engine.reconcileAllRecords(ids),
+    reconcileAllRecords: (records: Parameters<ProPlusEngine['reconcileAllRecords']>[0]) => engine.reconcileAllRecords(records),
     setAccess: (access: Parameters<ProPlusEngine['setAccess']>[0]) => engine.setAccess(access),
     /** PX-06。引数は呼び手のものをそのまま渡す（ここで `{ confirmed: true }` を作らない） */
     deleteAllData: (confirm: { confirmed: true }) => engine.deleteAll(confirm),

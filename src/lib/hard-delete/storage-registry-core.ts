@@ -148,6 +148,7 @@ export const STORAGE_CODE_FILES = {
     'src/hooks/use-photo-translation.ts',
     'src/lib/ai/ai-assistant-consent.ts',
     'src/lib/ai/ai-consent.ts',
+    'src/lib/ai/ai-consents.ts',
     'src/lib/ai/ai-itinerary-consent.ts',
     'src/lib/csv-export-service.ts',
     'src/lib/hard-delete/all-delete.native.ts',

@@ -41,7 +41,8 @@ import { editOtherTripNotice, EDIT_WRITE_NOTICE_KEYS, type EditWriteNotice } fro
 import { buildRemoveEventOp, buildSaveEventOp } from '@/lib/proplus/events-ops-core';
 import {
   applyEventDraftPatch, calendarAlertFor, duplicateParams, eventCalendarRequest, eventDuplicate, eventFormControls, eventFormTrip, eventLastTz, eventPlaceChoices,
-  eventFormTripRoute, eventLengthLine, eventPreviousZones, eventSaveWarnings, eventTripRange, GOOGLE_CALENDAR_FAILED_KEY, liveEventById, openEventDraft, resolveEventEdit, showEndZone, todayLocalDate,
+  eventFormTripRoute, eventLengthLine, eventNeedsZoneCheck, eventPreviousZones, eventSaveWarnings, eventTripRange, GOOGLE_CALENDAR_FAILED_KEY, liveEventById, openEventDraft, resolveEventEdit, showEndZone, todayLocalDate,
+  zoneCandidates,
   type EventDraft,
 } from '@/lib/proplus/events-screen-core';
 import {
@@ -162,6 +163,8 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
   const openMapLink = useOpenMapLink();
   // 警告の案内は、押しが続けて来ても（再描画の前の2回目）1回だけ出す（保存そのものの二重の押下は flow の門が止める）
   const warnGate = useRef(createTapGate(Date.now));
+  // 時刻帯の確かめも 1 回だけ出す（保存の二重押し）
+  const zoneAskGate = useRef(createTapGate(Date.now));
 
   // フォームの旅行の行（追加は開いている旅行・編集はその予定自身の旅行。使用中の旅行とは限らない）。新しい予定の既定の日・旅行の期間の外の警告は、この行から出す。
   // 使用中の旅行・経路の旅行の行がフォームの旅行と合わない時（終了した旅行の予定を id だけで開いた時）は、その予定自身の旅行の行を読む（読むだけ）
@@ -172,7 +175,14 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
     event: liveEventById(data.events, eventId), dateParam, formTrip, lastTz: eventLastTz(data.events, tripId), deviceTz: deviceTimeZone(), today: todayLocalDate(new Date()),
   }));
   const controls = eventFormControls({ mode, editable, busy: flow.busy, draft });
-  const set = (patch: Partial<EventDraft>) => setDraft((d) => applyEventDraftPatch(d, patch, controls.fieldsEditable));
+  // 時刻帯が「この端末」の既定のままの新しい予定は、保存の前に 1 回確かめる（H-X87）。開いた時に決め、欄か札で時刻帯を変えたら聞かない
+  const [deviceZoneDefault] = useState(() => eventId === null && eventLastTz(data.events, tripId) === undefined);
+  const zoneChosen = useRef(false);
+  const tzInput = useRef<{ focus(): void } | null>(null);
+  const set = (patch: Partial<EventDraft>) => {
+    if (patch.tz !== undefined) zoneChosen.current = true;
+    setDraft((d) => applyEventDraftPatch(d, patch, controls.fieldsEditable));
+  };
   const places = eventPlaceChoices(data.places, tripId, draft.placeId);
   // 選んだ場所を地図で開く導線（座標のある・フォームの旅行〈予定の保存先〉の場所だけ。フォームの旅行が使用中と違う時は行き先に tripId を足す。行き先は core が組む）
   const mapHref = placeMapHref(draft.placeId, data.places, tripId, activeTripId);
@@ -199,6 +209,19 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
 
   function confirmSave() {
     if (!controls.saveEnabled) return;
+    if (!eventNeedsZoneCheck({ deviceDefault: deviceZoneDefault, chosen: zoneChosen.current, draft, tripId, tripRange, deviceTz, t })) {
+      confirmDuplicate();
+      return;
+    }
+    if (!zoneAskGate.current.tap()) return;
+    Alert.alert(t('proplus.event.tzCheck.title'), t('proplus.event.tzCheck.body', { tz: deviceTz }), [
+      // 欄を空にして入力の位置を移す（地名を打てば候補の札が出る。選ばずに保存すると、時刻帯の入力の誤りになる）
+      { text: t('proplus.event.tzCheck.choose'), style: 'cancel', onPress: () => { set({ tz: '' }); tzInput.current?.focus(); } },
+      { text: t('proplus.event.tzCheck.keep'), onPress: () => { zoneChosen.current = true; confirmDuplicate(); } },
+    ]);
+  }
+
+  function confirmDuplicate() {
     const dup = eventDuplicate({ draft, tripId, events: data.events, eventId });
     if (dup === null) {
       commit();
@@ -270,15 +293,18 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
         </View>
       )}
       <FormInput label={t('proplus.event.endDate.label')} accessibilityLabel={t('proplus.event.endDate.label')} value={draft.endDate} onChangeText={(v) => set({ endDate: v })} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" placeholder="YYYY-MM-DD" inputAccessoryViewID={KEYBOARD_BAR_ID} />
-      <FormInput label={t('proplus.event.tz.label')} value={draft.tz} onChangeText={(v) => set({ tz: v })} editable={controls.fieldsEditable} autoCapitalize="none" placeholder={t('proplus.event.tz.placeholder')} inputAccessoryViewID={KEYBOARD_BAR_ID} />
+      <FormInput label={t('proplus.event.tz.label')} value={draft.tz} onChangeText={(v) => set({ tz: v })} editable={controls.fieldsEditable} autoCapitalize="none" placeholder={t('proplus.event.tz.placeholderPlace')} inputAccessoryViewID={KEYBOARD_BAR_ID} inputRef={tzInput} />
       <View style={pp.chips}>
+        {zoneCandidates(draft.tz).map((z) => <Chip key={`candidate:${z}`} label={z} selected={draft.tz === z} disabled={!controls.fieldsEditable} onPress={() => set({ tz: z })} />)}
         <Chip label={t('proplus.event.tz.device', { tz: deviceTz })} selected={draft.tz === deviceTz} disabled={!controls.fieldsEditable} onPress={() => set({ tz: deviceTz })} />
         {previousZones.map((z) => <Chip key={z} label={t('proplus.event.tz.previous', { tz: z })} selected={draft.tz === z} disabled={!controls.fieldsEditable} onPress={() => set({ tz: z })} />)}
       </View>
+      {controls.fieldsEditable && <ThemedText style={pp.muted}>{t('proplus.event.tz.hint')}</ThemedText>}
       {showEndZone(draft) && (
         <>
-          <FormInput label={t('proplus.event.endTz.label')} accessibilityLabel={t('proplus.event.endTz.label')} value={draft.endsTz} onChangeText={(v) => set({ endsTz: v })} editable={controls.fieldsEditable} autoCapitalize="none" placeholder={t('proplus.event.tz.placeholder')} inputAccessoryViewID={KEYBOARD_BAR_ID} />
+          <FormInput label={t('proplus.event.endTz.label')} accessibilityLabel={t('proplus.event.endTz.label')} value={draft.endsTz} onChangeText={(v) => set({ endsTz: v })} editable={controls.fieldsEditable} autoCapitalize="none" placeholder={t('proplus.event.tz.placeholderPlace')} inputAccessoryViewID={KEYBOARD_BAR_ID} />
           <View style={pp.chips}>
+            {zoneCandidates(draft.endsTz).map((z) => <Chip key={`candidate:${z}`} label={z} accessibilityLabel={joinSubParts([t('proplus.event.endTz.label'), z], t)} selected={draft.endsTz === z} disabled={!controls.fieldsEditable} onPress={() => set({ endsTz: z })} />)}
             <Chip label={t('proplus.event.endTz.same')} selected={draft.endsTz === ''} disabled={!controls.fieldsEditable} onPress={() => set({ endsTz: '' })} />
             <Chip label={t('proplus.event.tz.device', { tz: deviceTz })} accessibilityLabel={joinSubParts([t('proplus.event.endTz.label'), t('proplus.event.tz.device', { tz: deviceTz })], t)} selected={draft.endsTz === deviceTz} disabled={!controls.fieldsEditable} onPress={() => set({ endsTz: deviceTz })} />
             {previousZones.map((z) => <Chip key={z} label={t('proplus.event.tz.previous', { tz: z })} accessibilityLabel={joinSubParts([t('proplus.event.endTz.label'), t('proplus.event.tz.previous', { tz: z })], t)} selected={draft.endsTz === z} disabled={!controls.fieldsEditable} onPress={() => set({ endsTz: z })} />)}

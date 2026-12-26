@@ -4,3 +4,8 @@
  */
 export const rightsSettled = (s: { isInitialized: boolean; customerInfo: unknown; isConfigured: boolean }): boolean =>
   s.isInitialized && (s.customerInfo !== null || !s.isConfigured);
+
+/** 画面に出す言い分け：`settled`＝確認が済んだ・`checking`＝確認中・`failed`＝確認を終えたが契約の情報を取れなかった（「契約が無い」とは言わない） */
+export type RightsState = 'checking' | 'failed' | 'settled';
+export const rightsState = (s: Parameters<typeof rightsSettled>[0] & { isLoading: boolean }): RightsState =>
+  rightsSettled(s) ? 'settled' : !s.isInitialized || s.isLoading ? 'checking' : 'failed';

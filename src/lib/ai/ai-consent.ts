@@ -5,6 +5,8 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
 const FILE = `${FileSystem.documentDirectory ?? ''}proplus/ai-consent-v1.json`;
+/** 状態を読む側（`ai-consents.ts`）へ */
+export const AI_CONSENT_FILE = FILE;
 
 // 2026-12-02：送信先を Anthropic（Claude）へ変えたので版を上げ、改めて同意を取る（v1 の同意は使わない）。
 // この版はテキストの翻訳の要求の見出し `x-ai-consent-version` で中継へ送る（ai-gateway-client.ts）。中継は登録表
@@ -19,6 +21,16 @@ export async function hasAiConsent(): Promise<boolean> {
     if (!info.exists) return false;
     const raw = JSON.parse(await FileSystem.readAsStringAsync(FILE)) as { version?: number };
     return raw.version === AI_CONSENT_VERSION;
+  } catch {
+    return false;
+  }
+}
+
+/** 同意の記録を消す。無ければ何もせず true。消せなければ false */
+export async function deleteAiConsent(): Promise<boolean> {
+  try {
+    await FileSystem.deleteAsync(FILE, { idempotent: true });
+    return true;
   } catch {
     return false;
   }

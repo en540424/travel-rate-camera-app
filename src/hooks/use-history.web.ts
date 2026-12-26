@@ -148,14 +148,11 @@ export function useHistory() {
 
   /** native版と同じ契約：削除した記録の写真URIを返す（Webでは写真fileは扱わないが形を揃える） */
   async function clearAll(): Promise<{ imageUris: string[] }> {
+    if (!activeTrip) return { imageUris: [] };
     const all = loadAll();
-    const target = activeTrip ? all.filter((r) => r.trip_id === activeTrip.id) : all;
+    const target = all.filter((r) => r.trip_id === activeTrip.id);
     const imageUris = Array.from(new Set(target.map((r) => r.image_uri).filter((u): u is string => !!u)));
-    if (activeTrip) {
-      persistAll(all.filter((r) => r.trip_id !== activeTrip.id));
-    } else {
-      persistAll([]);
-    }
+    persistAll(all.filter((r) => r.trip_id !== activeTrip.id));
     load();
     return { imageUris };
   }

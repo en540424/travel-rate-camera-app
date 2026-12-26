@@ -4,6 +4,8 @@
 // 1本ごとの始めに条件を確かめる：空きメモリ 3GB 以上・画面の試験（ヘッドレスのブラウザ）が動いていない。満たさなければ待たずに止まる（終了コード 75）
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
+// PAUSE-MUT が在る間は始めない（型・全体の試験を先に流すため）
+if ((await import('node:fs')).existsSync(new URL('./PAUSE-MUT', import.meta.url))) { console.log('PAUSE-MUT'); process.exit(75); }
 const [W, ...tools] = process.argv.slice(2);
 const S = import.meta.dirname.replaceAll('\\', '/');
 const git = (...a) => spawnSync('git', ['-C', W, ...a], { encoding: 'utf8' }).stdout.trim();

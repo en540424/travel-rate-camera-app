@@ -18,7 +18,8 @@ const CONVERTER = 'src/app/(tabs)/converter.tsx';
 
 const TESTS = ['src/utils/unsaved-photo-core.test.mjs', 'src/components/unsaved-photo-render.test.mjs'];
 
-const IN_USE = "if (photoNamesInUse(await deps.readImageUris()).has(photoNameKey(name))) return 'kept';";
+const IN_USE = '.filter(({ key }) => !used.has(key))';
+const READ_USED = 'const used = photoNamesInUse(await deps.readImageUris());';
 
 /** 2つの画面に同じ形で入れる変異 */
 const screen = (label, file, uri, source, success) => [
@@ -38,10 +39,10 @@ const screen = (label, file, uri, source, success) => [
 
 const MUTANTS = [
   { id: '使用中の確かめを外す', file: CORE, find: IN_USE, replace: '' },
-  { id: '全体の一致だけで比べる（大小文字・古いコンテナを見落とす）', file: CORE, find: IN_USE, replace: "if ((await deps.readImageUris()).includes(uri)) return 'kept';" },
+  { id: '全体の一致だけで比べる（大小文字・古いコンテナを見落とす）', file: CORE, find: READ_USED, replace: 'const all = await deps.readImageUris();\n    const used = new Set(candidates.filter(({ uri }) => all.includes(uri)).map(({ key }) => key));' },
   { id: 'DB を読めない時に消す', file: CORE, find: 'await deps.readImageUris()', replace: 'await deps.readImageUris().catch(() => [])' },
   { id: '名前の検査を外す（photos/ の外も消す）', file: CORE, find: "photoFileNameInPhotos(uri, deps.docsDir ?? '')", replace: "uri.slice(uri.lastIndexOf('/') + 1)" },
-  { id: '例外を外へ出す', file: CORE, find: "  } catch {\n    return 'kept';", replace: '  } catch (e) {\n    throw e;' },
+  { id: '例外を外へ出す', file: CORE, find: '  } catch {\n    // 迷う時は残す', replace: '  } catch (e) {\n    throw e;' },
   { id: '写しが無いのに「残した」と返す', file: CORE, find: "if (!uri) return 'none';", replace: "if (!uri) return 'kept';" },
   { id: '旅行の記録だけを読む（旅行なしの記録を見落とす）', file: HOOK, find: 'getImageUris(db, null)', replace: 'getImageUris(db, 1)' },
   ...screen('ホーム', HOME, 'savedPhotoUri', 'photoToSave ?? undefined', '    // 保存成功トースト'),

@@ -364,3 +364,11 @@ test('(D) 静的：画面の3か所（履歴・記録の詳細・分析）と Pr
   // 予定の表示の元の関数は trip-events-core にある（引数は、H-X56 で終わりの時刻帯を落とせない型になった）
   ok(code(read('lib', 'proplus', 'trip-events-core.ts')).includes('export function formatEventTime(e: TripEvent | EventTimes'));
 });
+
+test('(A) 表に無い地域（未知・存在しないコード・地域の番号）は、英語の画面で日/月（H-X82 ⑦・H-GX18-6 の案 a）。日付のキーは 7 つとも日/月のキーになる', () => {
+  for (const r of ['ZZ', 'QQ', 'XX', '419', '001', '150', 'zz', ' ZZ ']) {
+    equal(L.dateOrderOf('en', r), 'dmy', `en ${JSON.stringify(r)}`);
+    equal(L.dateOrderOf('ja', r), 'default', `ja ${JSON.stringify(r)}`);
+  }
+  for (const [from, to] of Object.entries(L.DATE_ORDER_KEY_ALIASES)) equal(L.resolveDateKey(from, L.dateOrderOf('en', 'ZZ')), to, from);
+});

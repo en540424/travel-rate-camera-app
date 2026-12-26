@@ -460,12 +460,11 @@ export type SupportedLanguagesSnapshot =
  * 端末の対応言語を**読み直すか**（翻訳タブを開いた時の判断。入れ物は覚えた結果を返すだけなので、失敗・空の時だけ読み直す）。
  * 読み込み中（ready が偽）は読み直さない（重ねない・待つ）。読めた一覧がある時・OS が非対応の時（読み直しても変わらない）は読み直さない。
  * 読み取りの失敗（環境が null）・OS は対応しているのに一覧が空の時だけ読み直す。
- * **訳先が途中で変わる経路を作らない**：表示 ja の訳先は常に ja で一覧に左右されない（変わらない）。ja 以外は読み直しで英語への切り替え・null が起きうるので、
- * 開発の版（devPreview）だけで読み直す（正式の版は表示 ja に固定されている間、起きない）
+ * **表示言語では分けない**：ja 以外は読み直しで訳先が途中で英語に替わる・翻訳しない（null）になることがあるが、使えないままにするより読み直す
+ * （表示 ja の訳先は常に ja で一覧に左右されない）
  */
-export function shouldReloadSupportedLanguages(snapshot: SupportedLanguagesSnapshot, display: AppLanguage, devPreview: boolean): boolean {
+export function shouldReloadSupportedLanguages(snapshot: SupportedLanguagesSnapshot): boolean {
   if (!snapshot.ready) return false;
-  if (display !== 'ja' && !devPreview) return false;
   const environment = snapshot.environment;
   if (environment == null) return true;
   if (environment.osSupported !== true) return false;
@@ -495,8 +494,8 @@ export function languageListForSelect(snapshot: SupportedLanguagesSnapshot, relo
  * 言語選択の画面を開いた時、覚えた結果が「読み直す条件」を満たすか（＝読み直しの間は読み込み中を出すか）。
  * 条件は翻訳タブと同じ（`shouldReloadSupportedLanguages`）：失敗・一覧が空の時だけ。読み込みがまだ（ready が偽）なら最初の読みを待つ（読み込み中）
  */
-export function selectScreenReloading(snapshot: SupportedLanguagesSnapshot, display: AppLanguage, devPreview: boolean): boolean {
-  return snapshot.ready && shouldReloadSupportedLanguages(snapshot, display, devPreview);
+export function selectScreenReloading(snapshot: SupportedLanguagesSnapshot): boolean {
+  return snapshot.ready && shouldReloadSupportedLanguages(snapshot);
 }
 
 /**

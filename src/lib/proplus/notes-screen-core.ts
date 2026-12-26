@@ -183,7 +183,7 @@ export function buildNoteRows(state: Pick<ProPlusStateV2, 'notes' | 'events'>, t
   return listNotes(state, tripId).map((note) => {
     const ev = linkedEvent(note.eventId, state.events, note.tripId);
     const p = notePreview(note.body);
-    return { note, eventTitle: ev ? ev.title : null, preview: p.truncated ? `${p.text}…` : p.text };
+    return { note, eventTitle: ev ? ev.title ?? '' : null, preview: p.truncated ? `${p.text}…` : p.text };
   });
 }
 
@@ -470,7 +470,7 @@ export function eventChoices(events: readonly TripEvent[], tripId: number): Even
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(e.startsLocal);
     if (!m) continue;
     const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
-    out.push({ id: e.id, title: e.title, month: mo, day: d, weekday: new Date(Date.UTC(y, mo - 1, d)).getUTCDay(), startsLocal: e.startsLocal });
+    out.push({ id: e.id, title: e.title ?? '', month: mo, day: d, weekday: new Date(Date.UTC(y, mo - 1, d)).getUTCDay(), startsLocal: e.startsLocal });
   }
   return out.sort((a, b) => (a.startsLocal < b.startsLocal ? -1 : a.startsLocal > b.startsLocal ? 1 : a.id.localeCompare(b.id)));
 }

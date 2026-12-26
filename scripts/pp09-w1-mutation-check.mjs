@@ -44,7 +44,7 @@ const TESTS = [
 const MUTANTS = [
   { id: 'ASKW-01 呼ぶ側の本文をそのまま送る', file: CLIENT, find: 'body: JSON.stringify(assistRequestOf(req)),', replace: 'body: JSON.stringify(req),' },
   { id: 'ASKW-02 同意の版に取り込みの版を付ける', file: CLIENT, find: "'x-ai-assistant-consent-version': String(AI_ASSISTANT_CONSENT_VERSION)", replace: "'x-ai-assistant-consent-version': String(AI_ITINERARY_CONSENT_VERSION)" },
-  { id: 'ASKW-03 時間切れを翻訳と同じ 20 秒にする', file: CLIENT, find: '      }, ASSISTANT_TIMEOUT_MS);', replace: '      });' },
+  { id: 'ASKW-03 時間切れを翻訳と同じ 20 秒にする', file: CLIENT, find: '      }, ASSISTANT_TIMEOUT_MS, hasAiAssistantConsent);', replace: '      }, undefined, hasAiAssistantConsent);' },
   { id: 'ASKW-04 本文を読めない応答を成功や語にする', file: CLIENT, find: 'if (!r || r.unreadable) return', replace: 'if (!r) return' },
   { id: 'ASKW-05 翻訳の口に相談の語を通す', file: WORDS, find: " || c === 'out_of_scope' || c === 'need_more' ? 'unknown'", replace: " ? 'unknown'" },
   { id: 'ASKW-06 services.assistant を読まない', file: CLIENT, find: '...(assistant === undefined ? {} : { assistant }),', replace: '' },

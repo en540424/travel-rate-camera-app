@@ -751,3 +751,25 @@ test('見本 A：間違いの確かな値は 0（メイン・スマートカメ�
     INR: { n: 15, cand: 12, sure: 11 }, ILS: { n: 15, cand: 12, sure: 10 }, CNY: { n: 15, cand: 12, sure: 12 },
   });
 });
+
+test('H-X75 ②：`4:` と `50 MYR` の 2 行に割れた札の 2 桁は候補だけ（上の行が数と印とコロンだけ・下の行が 2 桁と印・単位だけの時）', () => {
+  const fifty = (text, currency) => read(text, currency).filter((v) => v.startsWith('50'));
+  for (const [currency, own, suffixes] of [['CNY', 'RMB', ['RMB', '元', 'CNY']], ['MYR', 'RM', ['MYR', 'ringgit']], ['PHP', '₱', ['PHP', 'pesos', 'piso']], ['INR', 'Rs.', ['INR', 'rupees']], ['ILS', '₪', ['ILS', 'ש"ח', '₪']]]) {
+    for (const suffix of suffixes) {
+      for (const head of ['4:', '4：', `${own} 4:`, `${own}4 : `, '1234:']) deepEqual(fifty(`${head}\n50 ${suffix}`, currency), ['50.00?'], `${currency} ${head} ${suffix}`);
+      for (const unit of ['/kg', '/100g', ' / 100 g', '/pax', '/pcs']) deepEqual(fifty(`4:\n50 ${suffix}${unit}`, currency), ['50.00?'], `${currency} ${suffix}${unit}`);
+      // 上の行にほかの語や時刻が在る・下の行にほかの語が在る・隣でない時は、前と同じ
+      for (const text of [`Set 4:\n50 ${suffix}`, `Table 4:\n50 ${suffix}`, `Nasi Lemak 4:\n50 ${suffix}`, `9:30:\n50 ${suffix}`, `4.5:\n50 ${suffix}`, `12345:\n50 ${suffix}`,
+        `4:\nNasi Lemak 50 ${suffix}`, `4:\n50 ${suffix} only`, `4:\nTeh\n50 ${suffix}`, `4:\n\n50 ${suffix}`, `50 ${suffix}`]) {
+        deepEqual(fifty(text, currency), ['50.00'], `${currency} ${text}`);
+      }
+    }
+    // 1 桁と 3 桁は下げない
+    const [suffix] = suffixes;
+    deepEqual(read(`4:\n5 ${suffix}`, currency).filter((v) => v.startsWith('5.')), read(`5 ${suffix}`, currency), currency);
+    deepEqual(read(`4:\n150 ${suffix}`, currency).filter((v) => v.startsWith('150')), ['150.00'], currency);
+  }
+  deepEqual(read('RM 50', 'MYR'), ['50.00']);
+  // 印の大文字小文字・量の単位
+  for (const second of ['50 myr', '50 MYR/pack', '50 MYR/kilo', '50 MYR/head']) deepEqual(fifty(`4:\n${second}`, 'MYR'), ['50.00?'], second);
+});

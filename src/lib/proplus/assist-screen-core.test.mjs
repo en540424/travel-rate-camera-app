@@ -89,7 +89,7 @@ test('事実：どの種類も文にする。消えた項目は出さない', ()
     { kind: 'rate_not_fetched' }, { kind: 'domestic' }, { kind: 'day', digest: day, gaps: 'too_few' },
     { kind: 'overlaps', pairs: [{ ids: ['e1', 'e2'], spanning: 'none' }] },
     { kind: 'totals', purchased: 100, candidate: 50, currency: 'JPY', byCategory: { state: 'failed' } },
-    { kind: 'none_upcoming' }, { kind: 'no_reminder_soon', days: 7 }, { kind: 'not_registered' },
+    { kind: 'none_upcoming' }, { kind: 'no_reminder_soon' }, { kind: 'not_registered' },
   ];
   const withRate = { ...ctx, hubRate: { usable: true, staleness: null, storedRate: 160, date: '2026-12-28', fetchedAt: null, local: 'EUR', home: 'JPY', mode: 'auto', provider: 'frankfurter' } };
   for (const fact of facts) assert.ok(C.factLines(withRate, { tripId: 1, ...fact }, null, 'k').length > 0, fact.kind);

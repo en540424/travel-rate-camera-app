@@ -103,7 +103,7 @@ export default function RemindersScreen() {
       <AccessNotice access={access} />
       {screen.notice !== null && <Notice tone="danger">{t(REMINDERS_WRITE_NOTICE_KEYS[screen.notice])}</Notice>}
       {banner !== null && <Notice>{t(banner.key, banner.params)}</Notice>}
-      {rings.kind === 'hidden' && rings.ringsOff && <Notice>{t('proplus.reminders.ringsOff')}</Notice>}
+      {rings.kind === 'hidden' && rings.ringsOff && <Notice contract>{t('proplus.reminders.ringsOff')}</Notice>}
       {rings.kind === 'ended' && <Notice>{t('proplus.reminders.edit.tripEnded')}</Notice>}
       {rings.kind === 'next' && (
         <Notice>
@@ -112,7 +112,10 @@ export default function RemindersScreen() {
             : t('proplus.reminders.next', { title: rings.next.title, date: rings.next.fire.date, time: rings.next.fire.time, tz: rings.next.fire.zone })}
         </Notice>
       )}
-      {rings.kind === 'none' && <ThemedText style={pp.muted}>{t('proplus.reminders.next.none', { days: PROPLUS_LIMITS.notificationWindowDays })}</ThemedText>}
+      {rings.kind === 'none' && <ThemedText style={pp.muted}>{t('proplus.reminders.next.none')}</ThemedText>}
+      {(rings.kind === 'next' || rings.kind === 'none') && rings.unscheduled !== undefined && (
+        <ThemedText style={pp.muted}>{t('proplus.reminders.next.overflow', { limit: PROPLUS_LIMITS.notificationMaxScheduled, count: rings.unscheduled })}</ThemedText>
+      )}
       {(rings.kind === 'next' || rings.kind === 'none') && view.items.length > 0 && <NotificationPermissionNotice />}
       {opened.name !== null && <ThemedText style={pp.muted}>{t('proplus.reminders.subtitle', { name: opened.name })}</ThemedText>}
       {view.showAdd && <PrimaryButton title={t('proplus.reminders.add')} onPress={openNew} />}

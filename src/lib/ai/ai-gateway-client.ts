@@ -21,11 +21,11 @@ import { normalizeErrorCode, regionFromJson, textLanguagesOf, toTranslationError
 import type { AssistRequestBody } from '@/lib/proplus/assist-contract-core';
 import { usePurchasesStore } from '@/stores/purchases-store';
 
-import { AI_ASSISTANT_CONSENT_VERSION } from './ai-assistant-consent';
+import { AI_ASSISTANT_CONSENT_VERSION, hasAiAssistantConsent } from './ai-assistant-consent';
 import { shouldReexchangeAfterDenied, shouldRefreshAfter } from './ai-auth-core';
-import { AI_CONSENT_VERSION } from './ai-consent';
+import { AI_CONSENT_VERSION, hasAiConsent } from './ai-consent';
 import { CONVERSATION_SPEAKING_MESSAGE, CONVERSATION_STOP_MESSAGE, conversationHello, conversationUrlFor, createConversationGate, utteranceMessage } from './ai-conversation-protocol';
-import { AI_ITINERARY_CONSENT_VERSION } from './ai-itinerary-consent';
+import { AI_ITINERARY_CONSENT_VERSION, hasAiItineraryConsent } from './ai-itinerary-consent';
 import { aiGuardAnyPair } from './ai-language-core';
 import { forgetGatewayToken, getGatewayToken, reexchangeAfterDenied } from './ai-auth-client';
 import type { AiGateway, AiServices, AssistAskResult, ConversationConnection, ItineraryExtractResult, TextTranslateResult, VoiceConnection } from './ai-gateway-types';
@@ -147,12 +147,14 @@ function createHttpGateway(base: string): AiGateway {
    * @returns 応答、または送る前の失敗（利用者のIDが無い・証拠が取れない）の語彙
    */
   type Authed = { early: AiErrorCode } | { response: HttpReply | null };
-  async function authed(path: string, init: RequestInit & { headers?: Record<string, string> }, timeoutMs: number = TIMEOUT_MS): Promise<Authed> {
+  async function authed(path: string, init: RequestInit & { headers?: Record<string, string> }, timeoutMs: number = TIMEOUT_MS, consented?: () => Promise<boolean>): Promise<Authed> {
     const id = appUserId();
     if (!id) return { early: 'not_entitled' };
     for (let attempt = 0; ; attempt += 1) {
       const tok = await getGatewayToken(base, id, { force: attempt > 0 });
       if (!tok.ok) return { early: tok.code };
+      // 本文を送る直前に同意を読み直す（トークンの待ちの間・401 の後の送り直しの前に取り消され得る。H-X87）
+      if (consented && !(await consented())) return { early: 'consent_required' };
       const r = await fetchJson(`${base}${path}`, {
         ...init,
         headers: { 'content-type': 'application/json', ...(init.headers ?? {}), 'x-app-user-id': id, authorization: `Bearer ${tok.token}` },
@@ -167,6 +169,7 @@ function createHttpGateway(base: string): AiGateway {
         // 交換し直せなかったが、拒否と確定していない（証拠・通信・一時停止など）：中継の「契約が無い」をそのまま出さない
         if (fresh?.ok === false) return { early: fresh.code };
         if (fresh) {
+          if (consented && !(await consented())) return { early: 'consent_required' };
           const again = await fetchJson(`${base}${path}`, {
             ...init,
             headers: { 'content-type': 'application/json', ...(init.headers ?? {}), 'x-app-user-id': id, authorization: `Bearer ${fresh.token}` },
@@ -190,13 +193,15 @@ function createHttpGateway(base: string): AiGateway {
         method: 'POST',
         headers: { 'idempotency-key': key, 'x-ai-consent-version': String(AI_CONSENT_VERSION) },
         body: JSON.stringify({ text: req.text, source, target }),
-      });
+      }, TIMEOUT_MS, hasAiConsent);
       if ('early' in a) return { ok: false, code: a.early, sent: false };
       const r = a.response;
       if (!r) return { ok: false, code: 'offline' };
       if (r.status === 200 && typeof r.body.translation === 'string') {
         return { ok: true, translation: r.body.translation, quota: quotaFromJson(r.body.quota as Record<string, unknown>) };
       }
+      // 成功の応答なのに訳文を読めない（受信の途中の切断など）：中継は回数に数えた後
+      if (r.status === 200) return { ok: false, code: 'unknown', resultLost: true, quota: quotaFromJson(r.body.quota as Record<string, unknown>) };
       return { ok: false, code: toTranslationErrorCode(r.body.error), quota: quotaFromJson(r.body.quota as Record<string, unknown>) };
     },
     async extractItinerary(req, key): Promise<ItineraryExtractResult> {
@@ -206,7 +211,7 @@ function createHttpGateway(base: string): AiGateway {
         method: 'POST',
         headers: { 'idempotency-key': key, 'x-ai-itinerary-consent-version': String(AI_ITINERARY_CONSENT_VERSION) },
         body: JSON.stringify({ lines: req.lines, lang: req.lang, ...(trip ? { trip } : {}) }),
-      }, ITINERARY_TIMEOUT_MS);
+      }, ITINERARY_TIMEOUT_MS, hasAiItineraryConsent);
       if ('early' in a) return { ok: false, code: a.early, sent: false };
       return countedResult(a.response);
     },
@@ -215,7 +220,7 @@ function createHttpGateway(base: string): AiGateway {
         method: 'POST',
         headers: { 'idempotency-key': key, 'x-ai-assistant-consent-version': String(AI_ASSISTANT_CONSENT_VERSION) },
         body: JSON.stringify(assistRequestOf(req)),
-      }, ASSISTANT_TIMEOUT_MS);
+      }, ASSISTANT_TIMEOUT_MS, hasAiAssistantConsent);
       if ('early' in a) return { ok: false, code: a.early, sent: false };
       return countedResult(a.response);
     },

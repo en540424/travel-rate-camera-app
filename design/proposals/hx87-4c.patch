@@ -1,0 +1,327 @@
+diff --git a/src/hooks/use-fx-trip-screen-w10b2.test.mjs b/src/hooks/use-fx-trip-screen-w10b2.test.mjs
+index 922b289..69f427b 100644
+--- a/src/hooks/use-fx-trip-screen-w10b2.test.mjs
++++ b/src/hooks/use-fx-trip-screen-w10b2.test.mjs
+@@ -886,6 +886,24 @@ const refetchLabel = (env) => L(env, 'fx.refetch.button');
+ const waitAt = (env, nextIso) => L(env, 'fx.refetch.wait', { time: CORES.INSTANT.formatInstantText(nextIso, { now: new Date(), t: env.t, clock: '24h', language: 'ja', offsetAt: () => 540 }) });
+ const HOUR_MS = 3600e3;
+ 
++test('H-X87 再取得：返ってきた値の取得日時が古い時は「更新しました」と出さず、いつの値かを出す（取得の後・保存してある値の反映）', async () => {
++  const at = daysAgo(3);
++  const old = snapshot({ fetchedAt: at, receivedAt: at });
++  const cases = [
++    fetchedResult({ snapshot: old }),
++    { status: 'skipped', reason: 'not_due', stored: { snapshot: old, tripUpdate: { kind: 'applied', tripId: 1 }, updatedTripIds: [1] } },
++  ];
++  for (const result of cases) {
++    const { env, s } = await open('rate-setup', { ...PLUS, trip: autoTripRow(), snapshot: snapshot({ fetchedAt: hoursAgo(3), receivedAt: hoursAgo(3) }), refreshResult: (t) => (t === 'manual' ? result : NOT_DUE) });
++    await s.press(refetchLabel(env));
++    equal(env.log.alerts.length, 1);
++    const time = CORES.INSTANT.formatInstantText(at, { now: new Date(), t: env.t, clock: '24h', language: 'ja', offsetAt: () => 540 });
++    equal(env.log.alerts[0].title, L(env, 'fx.result.appliedOld', { time }), result.status);
++    ok(!env.log.alerts[0].title.includes(at), '日時は端末の書き方');
++    s.unmount();
++  }
++});
++
+ test('中-5 再取得：自動の旅行で、取得から1時間以上たっていれば押せる。押すと手動の取得を1回だけ呼び（stored は増えない）、結果の文を出す', async () => {
+   const { env, s } = await open('rate-setup', { ...PLUS, trip: autoTripRow(), snapshot: snapshot({ fetchedAt: hoursAgo(3), receivedAt: hoursAgo(3) }), refreshResult: (t) => (t === 'manual' ? fetchedResult() : NOT_DUE) });
+   const btn = find(s, refetchLabel(env));
+diff --git a/src/hooks/use-fx-trip-screen.ts b/src/hooks/use-fx-trip-screen.ts
+index 03f2f1a..456a2c4 100644
+--- a/src/hooks/use-fx-trip-screen.ts
++++ b/src/hooks/use-fx-trip-screen.ts
+@@ -49,6 +49,7 @@ import {
+   describeProvenanceLines,
+   describeRefetchEntry,
+   describeRefetchNotice,
++  oldFetchedAt,
+   describeSwitchEntry,
+   describeTripEditAuto,
+   fetchStatusAfterRun,
+@@ -377,7 +378,7 @@ export function useFxTripScreen(input: {
+         state: view.state,
+         now: new Date(),
+       });
+-      const n = describeRefetchNotice(read, next.nextPressableAt);
++      const n = describeRefetchNotice(read, next.nextPressableAt, oldFetchedAt(result, new Date()));
+       return { notice: n.notice, failure: n.failure };
+     } catch {
+       return aliveRef.current ? { notice: fxText(FX_KEYS.createFailed), failure: true } : NONE;
+diff --git a/src/i18n/dict/de.ts b/src/i18n/dict/de.ts
+index ec5fefa..cb8c76a 100644
+--- a/src/i18n/dict/de.ts
++++ b/src/i18n/dict/de.ts
+@@ -2117,6 +2117,7 @@ export const de: Record<MessageKey, DictValue> = {
+   'fx.refetch.fetching': 'Wird abgerufen…',
+   'fx.refetch.wait': 'Nächster Abruf möglich: {time} oder später',
+   'fx.result.updated': 'Der Kurs wurde aktualisiert',
++  'fx.result.appliedOld': 'Der Kurs wurde übernommen (abgerufen: {time})',
+   'fx.result.noUpdate': 'Es gab keinen neuen Kurs',
+   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
+   'fx.notice.noAdvice': 'Verwende dies nicht für steuerliche, buchhalterische oder Anlageentscheidungen.',
+diff --git a/src/i18n/dict/en.ts b/src/i18n/dict/en.ts
+index f5c1dba..141de7a 100644
+--- a/src/i18n/dict/en.ts
++++ b/src/i18n/dict/en.ts
+@@ -2120,6 +2120,7 @@ export const en: Record<MessageKey, DictValue> = {
+   'fx.refetch.fetching': 'Fetching…',
+   'fx.refetch.wait': 'Next fetch available: {time} or later',
+   'fx.result.updated': 'The rate was updated',
++  'fx.result.appliedOld': 'The rate was applied (retrieved: {time})',
+   'fx.result.noUpdate': 'There was no new rate',
+   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
+   'fx.notice.noAdvice': 'Do not use this for tax, accounting, or investment decisions.',
+diff --git a/src/i18n/dict/es.ts b/src/i18n/dict/es.ts
+index a5460d2..a1b327b 100644
+--- a/src/i18n/dict/es.ts
++++ b/src/i18n/dict/es.ts
+@@ -2120,6 +2120,7 @@ export const es: Record<MessageKey, DictValue> = {
+   'fx.refetch.fetching': 'Obteniendo…',
+   'fx.refetch.wait': 'Próxima obtención posible: {time} o más tarde',
+   'fx.result.updated': 'Se actualizó el tipo de cambio',
++  'fx.result.appliedOld': 'Se aplicó el tipo de cambio (obtenido: {time})',
+   'fx.result.noUpdate': 'No había un tipo de cambio nuevo',
+   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
+   'fx.notice.noAdvice': 'No lo uses para decisiones fiscales, contables ni de inversión.',
+diff --git a/src/i18n/dict/fr.ts b/src/i18n/dict/fr.ts
+index 746d419..328e19e 100644
+--- a/src/i18n/dict/fr.ts
++++ b/src/i18n/dict/fr.ts
+@@ -2117,6 +2117,7 @@ export const fr: Record<MessageKey, DictValue> = {
+   'fx.refetch.fetching': 'Récupération…',
+   'fx.refetch.wait': 'Nouvelle récupération possible : {time} ou plus tard',
+   'fx.result.updated': 'Le taux a été mis à jour',
++  'fx.result.appliedOld': 'Le taux a été appliqué (récupéré : {time})',
+   'fx.result.noUpdate': 'Il n’y avait pas de nouveau taux',
+   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
+   'fx.notice.noAdvice': 'Ne l’utilisez pas pour des décisions fiscales, comptables ou d’investissement.',
+diff --git a/src/i18n/dict/id.ts b/src/i18n/dict/id.ts
+index c0650d4..e03f986 100644
+--- a/src/i18n/dict/id.ts
++++ b/src/i18n/dict/id.ts
+@@ -2117,6 +2117,7 @@ export const id: Record<MessageKey, DictValue> = {
+   'fx.refetch.fetching': 'Mengambil…',
+   'fx.refetch.wait': 'Pengambilan ulang tersedia: {time} atau setelahnya',
+   'fx.result.updated': 'Kurs diperbarui',
++  'fx.result.appliedOld': 'Kurs diterapkan (diambil: {time})',
+   'fx.result.noUpdate': 'Tidak ada kurs baru',
+   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
+   'fx.notice.noAdvice': 'Jangan gunakan untuk keputusan pajak, akuntansi, atau investasi.',
+diff --git a/src/i18n/dict/it.ts b/src/i18n/dict/it.ts
+index 9510967..adc3694 100644
+--- a/src/i18n/dict/it.ts
++++ b/src/i18n/dict/it.ts
+@@ -2120,6 +2120,7 @@ export const it: Record<MessageKey, DictValue> = {
+   'fx.refetch.fetching': 'Recupero in corso…',
+   'fx.refetch.wait': 'Prossima acquisizione possibile: {time} o più tardi',
+   'fx.result.updated': 'Tasso aggiornato',
++  'fx.result.appliedOld': 'Tasso applicato (ottenuto: {time})',
+   'fx.result.noUpdate': 'Non c’era un tasso nuovo',
+   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
+   'fx.notice.noAdvice': 'Non usarlo per decisioni fiscali, contabili o di investimento.',
+diff --git a/src/i18n/dict/ja.ts b/src/i18n/dict/ja.ts
+index ea47a15..3040b50 100644
+--- a/src/i18n/dict/ja.ts
++++ b/src/i18n/dict/ja.ts
+@@ -2120,6 +2120,7 @@ export const ja = {
+   'fx.refetch.fetching': '取得しています…',
+   'fx.refetch.wait': '{time}以降に再取得できます',
+   'fx.result.updated': 'レートを更新しました',
++  'fx.result.appliedOld': 'レートを反映しました（{time}に取得した値です）',
+   'fx.result.noUpdate': '新しいレートはありませんでした',
+   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
+   'fx.notice.noAdvice': '税務・会計・投資の判断には使用しないでください。',
+diff --git a/src/i18n/dict/ko.ts b/src/i18n/dict/ko.ts
+index 0c3ab51..4950fc6 100644
+--- a/src/i18n/dict/ko.ts
++++ b/src/i18n/dict/ko.ts
+@@ -2117,6 +2117,7 @@ export const ko: Record<MessageKey, DictValue> = {
+   'fx.refetch.fetching': '가져오는 중…',
+   'fx.refetch.wait': '{time} 이후에 다시 가져올 수 있습니다',
+   'fx.result.updated': '환율을 업데이트했습니다',
++  'fx.result.appliedOld': '환율을 반영했습니다(가져온 시각: {time})',
+   'fx.result.noUpdate': '새로운 환율이 없습니다',
+   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
+   'fx.notice.noAdvice': '세금·회계·투자 판단에는 사용하지 마세요.',
+diff --git a/src/i18n/dict/pt.ts b/src/i18n/dict/pt.ts
+index b0b1d01..66c5d4a 100644
+--- a/src/i18n/dict/pt.ts
++++ b/src/i18n/dict/pt.ts
+@@ -2117,6 +2117,7 @@ export const pt: Record<MessageKey, DictValue> = {
+   'fx.refetch.fetching': 'Obtendo…',
+   'fx.refetch.wait': 'Próxima obtenção possível: {time} ou mais tarde',
+   'fx.result.updated': 'A taxa foi atualizada',
++  'fx.result.appliedOld': 'A taxa foi aplicada (obtida: {time})',
+   'fx.result.noUpdate': 'Não havia uma taxa nova',
+   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
+   'fx.notice.noAdvice': 'Não use para decisões fiscais, contábeis ou de investimento.',
+diff --git a/src/i18n/dict/th.ts b/src/i18n/dict/th.ts
+index 4004c4f..805a597 100644
+--- a/src/i18n/dict/th.ts
++++ b/src/i18n/dict/th.ts
+@@ -2117,6 +2117,7 @@ export const th: Record<MessageKey, DictValue> = {
+   'fx.refetch.fetching': 'กำลังดึงข้อมูล…',
+   'fx.refetch.wait': 'ดึงใหม่ได้: {time} เป็นต้นไป',
+   'fx.result.updated': 'อัปเดตอัตราแล้ว',
++  'fx.result.appliedOld': 'ใช้อัตราแล้ว (ดึงเมื่อ: {time})',
+   'fx.result.noUpdate': 'ไม่มีอัตราใหม่',
+   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
+   'fx.notice.noAdvice': 'โปรดอย่าใช้เพื่อการตัดสินใจด้านภาษี การบัญชี หรือการลงทุน',
+diff --git a/src/i18n/dict/vi.ts b/src/i18n/dict/vi.ts
+index 73a24e3..270da47 100644
+--- a/src/i18n/dict/vi.ts
++++ b/src/i18n/dict/vi.ts
+@@ -2119,6 +2119,7 @@ export const vi: Record<MessageKey, DictValue> = {
+   'fx.refetch.fetching': 'Đang lấy…',
+   'fx.refetch.wait': 'Có thể lấy lại: {time} hoặc muộn hơn',
+   'fx.result.updated': 'Đã cập nhật tỷ giá',
++  'fx.result.appliedOld': 'Đã áp dụng tỷ giá (lấy lúc: {time})',
+   'fx.result.noUpdate': 'Không có tỷ giá mới',
+   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
+   'fx.notice.noAdvice': 'Không dùng cho các quyết định về thuế, kế toán hoặc đầu tư.',
+diff --git a/src/i18n/dict/zh-Hans.ts b/src/i18n/dict/zh-Hans.ts
+index cdae459..8cc9a45 100644
+--- a/src/i18n/dict/zh-Hans.ts
++++ b/src/i18n/dict/zh-Hans.ts
+@@ -2117,6 +2117,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
+   'fx.refetch.fetching': '正在获取…',
+   'fx.refetch.wait': '{time} 之后可重新获取',
+   'fx.result.updated': '汇率已更新',
++  'fx.result.appliedOld': '已应用汇率（获取时间：{time}）',
+   'fx.result.noUpdate': '没有新的汇率',
+   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
+   'fx.notice.noAdvice': '请勿用于税务、会计或投资判断。',
+diff --git a/src/i18n/dict/zh-Hant.ts b/src/i18n/dict/zh-Hant.ts
+index cd1deb9..7a68cb5 100644
+--- a/src/i18n/dict/zh-Hant.ts
++++ b/src/i18n/dict/zh-Hant.ts
+@@ -2117,6 +2117,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
+   'fx.refetch.fetching': '正在取得…',
+   'fx.refetch.wait': '{time} 之後可重新取得',
+   'fx.result.updated': '匯率已更新',
++  'fx.result.appliedOld': '已套用匯率（取得時間：{time}）',
+   'fx.result.noUpdate': '沒有新的匯率',
+   // --- fx (W-10c：同意の画面・為替の設定の画面の文。ja 以外は AI の下訳＝母語の確認は H-X08) ---
+   'fx.notice.noAdvice': '請勿用於稅務、會計或投資判斷。',
+diff --git a/src/lib/fx/fx-screen-core.ts b/src/lib/fx/fx-screen-core.ts
+index 64a1223..429745b 100644
+--- a/src/lib/fx/fx-screen-core.ts
++++ b/src/lib/fx/fx-screen-core.ts
+@@ -90,6 +90,7 @@ export const FX_KEYS = {
+   refetchFreeGuide: 'fx.refetch.freeGuide',
+   // 取得の結果（手動の契機にだけ出す）
+   resultUpdated: 'fx.result.updated',
++  resultAppliedOld: 'fx.result.appliedOld',
+   resultStoredApplied: 'fx.result.storedApplied',
+   resultNoUpdate: 'fx.result.noUpdate',
+   resultInterrupted: 'fx.result.interrupted',
+diff --git a/src/lib/fx/fx-static-w10b.test.mjs b/src/lib/fx/fx-static-w10b.test.mjs
+index f9c3606..edbca12 100644
+--- a/src/lib/fx/fx-static-w10b.test.mjs
++++ b/src/lib/fx/fx-static-w10b.test.mjs
+@@ -99,7 +99,8 @@ test('5 辞書：FX_TRIP_SCREEN_KEYS（旅行の画面）と FX_SETTINGS_SCREEN_
+   const { APP_LANGUAGES } = await import('../../i18n/i18n-core.ts');
+   equal(new Set(FX_TRIP_SCREEN_KEYS).size, FX_TRIP_SCREEN_KEYS.length, '重複なし');
+   // 54（W-10b）＋7（W-10b2：自動の旅行の「再取得」5・L の変更の注 2）＋4（W-10c：再取得の間隔の時刻なしの文・反映できなかった本文・取り直せなかった古い値の1行・同意の画面への入口）＋2（PX-05 の検品の小：入口が出せない時の古い値の文・旅行の内容は書けてレートだけ書けなかった文）
+-  equal(FX_TRIP_SCREEN_KEYS.length, 67);
++  // ＋1（H-X87：返ってきた値が古い時の文）
++  equal(FX_TRIP_SCREEN_KEYS.length, 68);
+   // W-10c：同意の画面・為替の設定の画面の文（同意 11・使い方の限り 1・設定 17・プランの文 1・定期更新を明示的に選ばせる文 3）
+   equal(new Set(FX_SETTINGS_SCREEN_KEYS).size, FX_SETTINGS_SCREEN_KEYS.length, '重複なし');
+   equal(FX_SETTINGS_SCREEN_KEYS.length, 35);
+diff --git a/src/lib/fx/fx-trip-screen-core.ts b/src/lib/fx/fx-trip-screen-core.ts
+index 03854e1..fff3a5e 100644
+--- a/src/lib/fx/fx-trip-screen-core.ts
++++ b/src/lib/fx/fx-trip-screen-core.ts
+@@ -8,7 +8,7 @@
+  *   偽の間は、ここの関数は何も返さない（画面は `ed9b431` と同じ）
+  * - 同意が無い時の「自動にする」は**押せない（理由の文つき）**。理由の文からは同意の画面（`/fx-consent`・W-10c）へ進める。旅行の画面は同意を書かない（`saveConsent` は同意の画面の「同意する」だけ）
+  */
+-import { FX_TIME } from '../../config/fx';
++import { FX_STALENESS, FX_TIME } from '../../config/fx';
+ import { normalizeHomeCurrency } from '../../utils/home-currency-core';
+ import { formatRateNumber } from '../../utils/money-core';
+ import type { AutoRateValue } from './fx-snapshot-core';
+@@ -378,6 +378,16 @@ export function describeRefetchEntry(input: {
+   }
+ }
+ 
++/**
++ * 返ってきた値が古い時の、その取得日時（知らせの文に出す。H-X87）。古さの区切りは既にある `FX_STALENESS.staleAfterMs`。古くない・読めない時は null。
++ * **知らせの文だけに使う**（旅行へ書く値と条件〈`fx-apply-core`〉は変えない）
++ */
++export function oldFetchedAt(result: { status: string; snapshot?: { fetchedAt: string }; stored?: { snapshot: { fetchedAt: string } } }, now: Date): string | null {
++  const fetchedAt = result.status === 'fetched' ? result.snapshot?.fetchedAt : result.stored?.snapshot.fetchedAt;
++  if (fetchedAt === undefined) return null;
++  return now.getTime() - Date.parse(fetchedAt) > FX_STALENESS.staleAfterMs ? fetchedAt : null;
++}
++
+ /**
+  * 再取得の結果の文（`readRefreshResult('manual', …)` の読みから）。確認が要る時は文を出さない（確認のカードが出る）。
+  * 同意が無かった時は「同意が要る」・間隔の内側で通信しなかった時は「{time}以降に再取得できます」（`nextPressableAt` が無ければ時刻なしの文）。
+@@ -386,10 +396,13 @@ export function describeRefetchEntry(input: {
+ export function describeRefetchNotice(
+   result: Pick<FxResultView, 'outcome' | 'askConsent' | 'noticeKey'>,
+   nextPressableAt: string | null = null,
++  /** 反映した値が古い時の、その取得日時（`oldFetchedAt`）。「更新しました」の代わりに、いつの値かを出す */
++  oldAt: string | null = null,
+ ): { notice: FxText | null; failure: boolean } {
+   switch (result.outcome) {
+     case 'updated':
+     case 'restored':
++      if (oldAt !== null) return { notice: fxText(FX_KEYS.resultAppliedOld, { time: oldAt }), failure: false };
+       return { notice: fxText(FX_KEYS.resultUpdated), failure: false };
+     case 'no_update':
+     case 'interrupted':
+@@ -473,6 +486,7 @@ export const FX_TRIP_SCREEN_KEYS: readonly string[] = [
+   FX_KEYS.refetchFetching,
+   FX_KEYS.refetchWait,
+   FX_KEYS.resultUpdated,
++  FX_KEYS.resultAppliedOld,
+   FX_KEYS.resultNoUpdate,
+   // W-10c：検品の小の直し（`{time}` つきの再取得の間隔・反映できなかった時の本文・取り直せなかった古い値の1行）と、同意の画面への入口
+   FX_KEYS.refetchWaitGeneric,
+diff --git a/src/lib/fx/hx87-fx-old-notice.test.mjs b/src/lib/fx/hx87-fx-old-notice.test.mjs
+new file mode 100644
+index 0000000..b8902fc
+--- /dev/null
++++ b/src/lib/fx/hx87-fx-old-notice.test.mjs
+@@ -0,0 +1,37 @@
++/** H-X87：返ってきた値が古い時の知らせ（取得日時の区切りは `FX_STALENESS.staleAfterMs`）。旅行へ書く値と条件は変えない */
++import assert from 'node:assert/strict';
++import { register } from 'node:module';
++import { test } from 'node:test';
++
++register('../proplus/ts-resolve-hook.mjs', import.meta.url);
++const S = await import('./fx-trip-screen-core.ts');
++const { FX_STALENESS } = await import('../../config/fx.ts');
++const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
++
++const NOW = new Date('2026-12-25T00:00:00.000Z');
++const ago = (ms) => new Date(NOW.getTime() - ms).toISOString();
++const EDGE = FX_STALENESS.staleAfterMs;
++const fetched = (fetchedAt) => ({ status: 'fetched', snapshot: { fetchedAt } });
++const stored = (fetchedAt) => ({ status: 'skipped', reason: 'not_due', stored: { snapshot: { fetchedAt } } });
++
++test('古い値の取得日時：区切りを越えた時だけ返す（取得の後・保存してある値の反映の両方）', () => {
++  for (const make of [fetched, stored]) {
++    assert.equal(S.oldFetchedAt(make(ago(EDGE + 1)), NOW), ago(EDGE + 1));
++    assert.equal(S.oldFetchedAt(make(ago(EDGE)), NOW), null);
++    assert.equal(S.oldFetchedAt(make(ago(0)), NOW), null);
++    assert.equal(S.oldFetchedAt(make(ago(-EDGE * 2)), NOW), null, '先の日時は古くない');
++    assert.equal(S.oldFetchedAt(make('壊れた値'), NOW), null);
++  }
++  assert.equal(S.oldFetchedAt({ status: 'skipped', reason: 'not_due' }, NOW), null);
++  assert.equal(S.oldFetchedAt({ status: 'failed', state: {} }, NOW), null);
++});
++
++test('知らせ：反映した時だけ文が替わる（新しい値が無い・失敗の文は今までどおり）', () => {
++  const at = ago(EDGE * 3);
++  const read = (outcome) => S.describeRefetchNotice({ outcome, askConsent: false, noticeKey: null }, null, at);
++  for (const outcome of ['updated', 'restored']) assert.deepEqual(read(outcome), { notice: { key: 'fx.result.appliedOld', params: { time: at } }, failure: false });
++  for (const outcome of ['no_update', 'interrupted', 'apply_failed', 'fetch_failed', 'confirm', 'silent']) {
++    assert.deepEqual(read(outcome), S.describeRefetchNotice({ outcome, askConsent: false, noticeKey: null }, null), outcome);
++  }
++  for (const [lang, dict] of Object.entries(DICTIONARIES)) assert.ok(dict['fx.result.appliedOld'].includes('{time}'), lang);
++});
