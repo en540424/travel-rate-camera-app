@@ -343,7 +343,7 @@ export const LIST_PIN_SCREENS = [
 /**
  * 一覧の画面ごとの、`listPinViolations` の追加の規則（B3a）。**リストの一覧だけ**：操作の出し分け（終了した旅行では「前の旅行から写す」を出さない・使用中と違う旅行では「記録として保存」を出さない・
  * 日常の買い物には案内を出さない）が核（`openedListActions`・`listsOpenedBanner`）にあり、画面はその入力（`openedBanner: opened.banner`）と案内（`listsOpenedBanner(screen.scope, opened.banner)`）を結ぶ。
- * 「記録として保存」で保存の画面を開く `router.navigate(internalHref(h))`（追加の画面ではなく、カメラのタブ）だけを、この画面に限って許す
+ * 「記録として保存」で保存の画面を開く `openTab(internalHref(h))`（追加の画面ではなく、カメラのタブ。UX-02 U9a）だけを、この画面に限って許す
  * （B3b の検品の直し：許すのは `const openSave = (h: RecordSaveHandoff) =>` の**中の1回だけ**・`h` の宣言がその引数の1つだけの時）。
  * **予定・地図の画面**（B3b。`navScreen`）：状態を決める関数・経路の引数の取り方・使用中の旅行を使ってよい所が、一覧の4画面と少し違う（`listPinViolations` の説明）。
  * @param {string} path repo 相対のパス
@@ -376,10 +376,10 @@ export function listPinOptionsOf(path) {
  *   作った変数（`xxxParams`）は、宣言がファイルに1つだけで、使うのは `params: xxxParams` だけ（`p.tripId = '7'`・`p['tripId'] = …`・`Object.assign(p, …)`・別の関数へ渡す、は止まる）
  * - 経路の引数の取り出しは `{ tripId: tripParam }` を含む分割代入（リストの一覧は `kind`・`scope` も読む。`{ kind: kindParam, scope: scopeParam, tripId: tripParam }`）
  * - `opts.listsActions`（リストの一覧だけ。`listPinOptionsOf`）：状態の決めへ `openedBanner: opened.banner` を渡す（終了した旅行では写す・使用中と違う旅行では記録として保存を出さない）・
- *   案内は `openedTripBannerMessage(listsOpenedBanner(screen.scope, opened.banner))`（日常の買い物には出さない）・`router.navigate(internalHref(h))` だけを例外として許す
+ *   案内は `openedTripBannerMessage(listsOpenedBanner(screen.scope, opened.banner))`（日常の買い物には出さない）・`openTab(internalHref(h))` だけを例外として許す（`openTab` のほかの呼び出し・別名はどの画面でも止める）
  *   （保存の画面〈カメラのタブ〉を開く導線。追加の画面ではない。他の画面では止める）。**例外は `const openSave = (h: RecordSaveHandoff) =>` の中の1回だけ**で、
  *   `openSave` と `h` の宣言（引数・変数・分割代入・catch）がファイルにそれぞれ1つだけで、`h` を書き換える書き方（`identifierWrites`：`h = …`・`h += …`・`++h`・`h.pathname = …`・`delete h.x`・分割代入・
- *   `Object.assign(h, …)`）が無い時（`const h = { pathname: '…' }; router.navigate(internalHref(h));` のような、`h` を別の物にした呼び出しは止まる。B4 の直し：代入で別の行き先にする書き方も止まる）
+ *   `Object.assign(h, …)`）が無い時（`const h = { pathname: '…' }; openTab(internalHref(h));` のような、`h` を別の物にした呼び出しは止まる。B4 の直し：代入で別の行き先にする書き方も止まる）
  * - `opts.navScreen`（予定 `'schedule'`・地図 `'map'`。B3b）：一覧の4画面と違い、`useLocalSearchParams` の結果は1つの変数 `params`（単位 8 の「外から来る値は検査を通ってからしか使わない」の規則と同じ）で受け、
  *   経路の引数は `const route = parseRouteTripId(params.tripId);`（型に `tripId?: string | string[]`）。状態を決める関数は `resolveScheduleScreen`（予定）・`resolveMapScreen`（地図）だけ（`tripId: listTripId`・`openedGate: opened.gate`）。
  *   予定は、開いている旅行の終了の印・日程を `const span = scheduleTripSpan({ route, activeTrip, loaded: loadedTrip });`（使用中の旅行を使ってよい4つ目の所）で求める。
@@ -486,7 +486,7 @@ export function listPinViolations(code, opts = {}) {
     const used = body.replace(PARAM_DECL(v), '').replace(new RegExp(`\\bparams:\\s*${v}\\b(?![\\w$.\\[(])`, 'g'), '');
     for (const m of used.matchAll(new RegExp(`\\b${v}\\b`, 'g'))) add(`${v} is used other than as "params: ${v}": ${used.slice(Math.max(0, m.index - 15), m.index + 25)}`);
   }
-  // 例外：リストの一覧の「記録として保存」（保存の画面を開く navigate）。`const openSave = (h: RecordSaveHandoff) => …` の中の1回だけ・`openSave`・`h` の宣言がそれぞれ1つだけ
+  // 例外：リストの一覧の「記録として保存」（保存の画面を開く `openTab`）。`const openSave = (h: RecordSaveHandoff) => …` の中の1回だけ・`openSave`・`h` の宣言がそれぞれ1つだけ
   const saveSpan = opts.listsActions === true ? openSaveSpan(sf) : null;
   // `h` を書き換える書き方（`h = …`・`h += …`・`++h`・`h.pathname = …`・`delete h.x`・分割代入・`Object.assign(h, …)`）があれば例外を認めない（H-X25 B4 の直し：宣言が1つでも、代入で別の行き先にできた）
   const hWrites = opts.listsActions === true ? identifierWrites(sf, 'h') : [];
@@ -506,13 +506,19 @@ export function listPinViolations(code, opts = {}) {
   for (const m of body.matchAll(new RegExp(`\\brouter\\.(${NAV})\\s*\\(`, 'g'))) {
     const inner = balancedInner(body, m.index + m[0].length - 1) ?? '';
     const form = FORM.exec(inner);
-    // 例外（リストの一覧だけ）：保存の画面（カメラのタブ）を開く導線。`router.navigate(internalHref(h))` の形だけ（`h` は core が作った `RecordSaveHandoff`）で、`openSave` の中の1回だけ
-    const handoff = saveOk && m[1] === 'navigate' && /^\s*internalHref\(\s*h\s*\)\s*$/.test(inner) && m.index >= saveSpan.start && m.index < saveSpan.end && saveUses === 0;
     const mapLink = mapLinkOk && m[1] === 'push' && /^\s*internalHref\(\s*mapHref\s*\)\s*$/.test(inner) && mapUses === 0;
-    if (handoff) saveUses += 1;
     if (mapLink) mapUses += 1;
-    const ok = handoff || mapLink || (form !== null && (form[1] === undefined || paramVars.has(form[1])));
+    const ok = mapLink || (form !== null && (form[1] === undefined || paramVars.has(form[1])));
     if (!ok) add(m[0] + inner);
+  }
+  // 下タブへ移る `openTab`（`router.dismissTo`）。許すのはリストの一覧の「記録として保存」だけ：`openTab(internalHref(h))` の形（`h` は core が作った `RecordSaveHandoff`）で、`openSave` の中の1回だけ。
+  // 直書きの行き先・2 回目・別名（呼び出さない参照）は止める
+  for (const m of body.matchAll(/\bopenTab\b/g)) {
+    const call = /^openTab\s*\(/.exec(body.slice(m.index));
+    const inner = call ? balancedInner(body, m.index + call[0].length - 1) ?? '' : '';
+    const handoff = call !== null && saveOk && /^\s*internalHref\(\s*h\s*\)\s*$/.test(inner) && m.index >= saveSpan.start && m.index < saveSpan.end && saveUses === 0;
+    if (handoff) saveUses += 1;
+    else add(`openTab: ${body.slice(m.index, m.index + 40)}`);
   }
   // `router` を移動の呼び出し以外の形で使わない（別名・分割代入・添字・呼び出さない参照は、上の確かめを通らずに追加の画面へ行ける）。行き先を持たない戻る系だけは許す
   for (const m of body.matchAll(new RegExp(`\\brouter\\b(?!\\.(?:${NAV})\\s*\\(|\\.(?:back|dismiss|dismissAll|canGoBack|canDismiss)\\b)`, 'g'))) add(`router: ${body.slice(m.index, m.index + 30)}`);
@@ -1181,6 +1187,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/lib/proplus/schedule-nav-core': ['scheduleTripSpan'],
     '@/lib/proplus/screen-flow-core': ['createTapGate', 'internalHref'],
     '@/stores/record-name-handoff': ['putRecordName'],
+    '@/components/navigation/open-tab': ['openTab'],
     '@/stores/trip-store': ['useTripStore'],
     '@/theme/tokens': ['spacing'],
   },

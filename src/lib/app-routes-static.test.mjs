@@ -51,6 +51,14 @@ const SCREENS = new Set(
     .map((f) => `/${f.split('/').filter((s) => !/^\(.*\)$/.test(s) && s !== 'index').join('/')}`),
 );
 
+/** 下タブの中の画面の道（`openTab` に渡してよい行き先） */
+const TAB_SCREENS = new Set(
+  files(join(SRC, 'app', '(tabs)'))
+    .map((f) => slash(relative(join(SRC, 'app'), f)).replace(/(\.(web|ios|android|native))?\.tsx?$/, ''))
+    .filter((f) => !/(^|\/)(_layout|\+)/.test(f))
+    .map((f) => `/${f.split('/').filter((s) => !/^\(.*\)$/.test(s) && s !== 'index').join('/')}`),
+);
+
 const ROUTER_METHODS = new Set(['push', 'replace', 'navigate', 'dismissTo', 'prefetch']);
 const unwrap = (node) => (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) ? unwrap(node.expression) : node);
 /** その場で道が分かる形なら、文字列の並び。分からなければ null */
@@ -71,7 +79,7 @@ function literalTargets(node) {
 /** 1 つのファイルから：`paths`＝道らしい文字列、`dynamic`＝その場で分からない `router.*` の引数、`broken`＝確かめようの無い書き方 */
 function scan(file, text) {
   const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-  const out = { paths: [], dynamic: [], broken: [], calls: 0 };
+  const out = { paths: [], dynamic: [], broken: [], calls: 0, tabTargets: [] };
   const visit = (node) => {
     if (ts.isStringLiteralLike(node) && /^\/[A-Za-z(]/.test(node.text)) out.paths.push(node.text);
     // `/proplus/${x}` のように、道の途中が値の形は確かめられない（`?` より後ろの値はよい）
@@ -85,6 +93,13 @@ function scan(file, text) {
       const [argument] = node.arguments;
       targets = literalTargets(argument);
       if (!targets) out.dynamic.push(argument.getText().replace(/\s+/g, ' '));
+    }
+    // `openTab(…)`（`components/navigation/open-tab.ts`＝`dismissTo`）は、下タブの中の道だけ
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'openTab') {
+      const [argument] = node.arguments;
+      targets = literalTargets(argument);
+      if (!targets) out.dynamic.push(argument.getText().replace(/\s+/g, ' '));
+      else out.tabTargets.push(...targets);
     }
     if (ts.isJsxAttribute(node) && node.name.getText() === 'href' && node.initializer) {
       targets = literalTargets(ts.isJsxExpression(node.initializer) ? node.initializer.expression : node.initializer);
@@ -127,6 +142,13 @@ test('その場の文字列でない `router.*` の引数は、一覧の形だ�
   deepEqual([...new Set(scanned.flatMap((s) => s.dynamic))].sort(), [...DYNAMIC_ARGUMENTS].sort());
   // `lib/deep-link-core.ts` の `/x/` を見る正規表現の外に、途中が値の道は無い
   deepEqual(scanned.flatMap((s) => s.broken.map((b) => `${s.file} ${b}`)), []);
+});
+
+test('`openTab` に直に書く行き先は、下タブの中の画面だけ（root の画面へ `dismissTo` しない）', () => {
+  const tabs = scanned.flatMap((s) => s.tabTargets.map((t) => `${s.file} ${t}`));
+  deepEqual(tabs.filter((x) => !TAB_SCREENS.has(x.split(' ')[1].split(/[?#]/)[0])), []);
+  ok(tabs.length >= 2, '呼び出しが集まっていない');
+  deepEqual(scan('x.tsx', "openTab('/settings'); openTab({ pathname: '/trip' });").tabTargets.filter((t) => !TAB_SCREENS.has(t)), ['/settings']);
 });
 
 test('検査そのもの：書き間違い・括弧のフォルダー・条件の両側・`pathname`・`Redirect`・相対の道を見つける', () => {

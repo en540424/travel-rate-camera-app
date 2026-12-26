@@ -13,12 +13,13 @@
  * **買い物の「日常」は旅行に属さない**ので、経路の旅行が何でも日常のリストのまま（案内も出さない）。
  * 追加・写すの画面へは、経路で開いた時に `tripId` を渡す（`routeAddParams`・`routeTripParams`。渡さないと別の旅行〈使用中の旅行〉へ入る）。
  * **終了した旅行では「前の旅行から写す」を出さない**（D6）・**使用中と違う旅行では「記録として保存」を出さない**（保存の画面は使用中の旅行へ記録を書く。どちらも `openedListActions`）。
- * 「記録として保存」の `router.navigate(internalHref(h))` は、追加の画面ではなく保存の画面（カメラのタブ・値は core が作る）を開く唯一の例外（静的な規則 `listPin` が、この1行の形だけ許す）
+ * 「記録として保存」の `openTab(internalHref(h))` は、追加の画面ではなく保存の画面（カメラのタブ・値は core が作る）を開く唯一の例外（静的な規則 `listPin` が、この1行の形だけ許す）
  */
 import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
+import { openTab } from '@/components/navigation/open-tab';
 import { AssistEntry } from '@/components/proplus/assist-entry';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Chip, joinSubParts, Notice, pp, ProPlusError, Row } from '@/components/proplus/proplus-ui';
@@ -141,7 +142,7 @@ export default function ListsScreen() {
   const openSave = (h: RecordSaveHandoff) => {
     if (!tapGate.current.tap()) return;
     putRecordName(h.params.memo); // 名前だけをメモリへ置く（1回で読み捨て。カメラのタブが取り出す）
-    router.navigate(internalHref(h));
+    openTab(internalHref(h));
   };
   const move = (plan: ListMovePlan) => flow.run(buildMoveListOp(plan));
 

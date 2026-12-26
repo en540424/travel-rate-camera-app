@@ -521,7 +521,7 @@ const M = [
   ['B3a-56 リストの一覧：日常の買い物にも案内を出す', LLIST, [["openedTripBannerMessage(listsOpenedBanner(screen.scope, opened.banner))", "openedTripBannerMessage(opened.banner)"]], { by: ['B3a-16', 'B3a-S2'] }],
   ['B3a-57 リストの一覧：一覧の旅行を使用中の旅行にする', LLIST, [["tripId: listTripId, openedGate", "tripId: activeTripId, openedGate"]], { by: ['B3a-16', 'B3a-S2'] }],
   ['B3a-58 リストの一覧：題を使用中の旅行の名前にする', LLIST, [["{ name: opened.name ?? '' }", "{ name: activeTrip?.name ?? '' }"]], { by: ['B3a-16', 'B3a-S2'] }],
-  ['B3a-59 リストの一覧：記録として保存の導線を push にする（保存の画面を重ねる）', LLIST, [["router.navigate(internalHref(h));", "router.push(internalHref(h));"]], { by: ['B3a-16', 'B3a-S2', '静的：リストの画面は状態・出し分け'] }],
+  ['B3a-59 リストの一覧：記録として保存の導線を push にする（保存の画面を重ねる）', LLIST, [["openTab(internalHref(h));", "router.push(internalHref(h));"]], { by: ['B3a-16', 'B3a-S2', '静的：リストの画面は状態・出し分け'] }],
   ['B3a-60 リストの一覧：追加の引数の種類・範囲（kind・scope）を落とす（経路の旅行だけ）', LLIST, [["const newItemParams = routeAddParams(route, { kind: screen.list, scope: screen.scope });", "const newItemParams = routeTripParams(route);"]], { by: ['B3a-16', 'B3a-S2'] }],
   // ── リストを写す画面 ──
   ['B3a-61 写す画面：終了した旅行の案内を出さない（空の画面になる）', LCOPY, [["          <Notice>{t('proplus.lists.copy.endedTrip')}</Notice>\n", ""]], { by: ['B3a-17'] }],
@@ -535,11 +535,11 @@ const M = [
   ['B3a-69 写す画面：どの旅行へ写すかの案内（フォームの上）を渡さない', LCOPY, [["banner={opened.banner} route={route}", "banner={{ kind: 'none' }} route={route}"]], { by: ['B3a-17'] }],
   // ── 静的な規則（listPin の追加）・許可リスト ──
   // （B3b の検品の直しで、例外の式を `openSave` の中の1回だけに絞ったので、B3a-70・71・74 の from を新しい式へ合わせた。意味は同じ：例外を広げる／対象を広げる／変数の確かめを外す）
-  ['B3a-70 listPin：保存の画面を開く navigate の例外を、どの画面にも許す', STATIC, [["const handoff = saveOk && m[1] === 'navigate' && /^\\s*internalHref\\(\\s*h\\s*\\)\\s*$/.test(inner) && m.index >= saveSpan.start && m.index < saveSpan.end && saveUses === 0;", "const handoff = m[1] === 'navigate' && /^\\s*internalHref\\(\\s*h\\s*\\)\\s*$/.test(inner);"]], { by: ['B3a-S1', 'B3a-S2'] }],
+  ['B3a-70 listPin：保存の画面を開く openTab の例外を、どの画面にも許す', STATIC, [["const handoff = call !== null && saveOk && /^\\s*internalHref\\(\\s*h\\s*\\)\\s*$/.test(inner) && m.index >= saveSpan.start && m.index < saveSpan.end && saveUses === 0;", "const handoff = call !== null && /^\\s*internalHref\\(\\s*h\\s*\\)\\s*$/.test(inner);"]], { by: ['B3a-S1', 'B3a-S2'] }],
   ['B3a-71 listPin：例外と追加の規則の対象を、全部の一覧の画面にする', STATIC, [["const base = { listsActions: path === 'src/app/proplus/lists.tsx' };", "const base = { listsActions: true };"]], { by: ['B3a-S1', 'B3a-S2'] }],
   ['B3a-72 listPin：リストの一覧が案内の種類（openedBanner）を渡す規則を外す', STATIC, [["    if (opts.listsActions && !bannerKind) add('openedBanner: (none)');\n", ""]], { by: ['B3a-S1', 'B3a-S2'] }],
   ['B3a-73 listPin：案内の種類の値（opened.banner 以外）を止める規則を外す', STATIC, [["if (bannerKind && bannerKind[1].trim() !== 'opened.banner') add(", "if (false) add("]], { by: ['B3a-S1'] }],
-  ['B3a-74 listPin：追加の引数の変数が `routeTripParams`・`routeAddParams` で作った物かの確かめを外す', STATIC, [["const ok = handoff || mapLink || (form !== null && (form[1] === undefined || paramVars.has(form[1])));", "const ok = handoff || mapLink || form !== null;"]], { by: ['B3a-S1', 'B3a-S2'] }],
+  ['B3a-74 listPin：追加の引数の変数が `routeTripParams`・`routeAddParams` で作った物かの確かめを外す', STATIC, [["const ok = mapLink || (form !== null && (form[1] === undefined || paramVars.has(form[1])));", "const ok = mapLink || form !== null;"]], { by: ['B3a-S1', 'B3a-S2'] }],
   ['B3a-75 listPin：`routeAddParams` で作った変数を、追加の引数として数えない', STATIC, [["|routeAddParams\\\\(\\\\s*route\\\\s*,\\\\s*\\\\{[^{}]*\\\\}\\\\s*\\\\)", ""]], { by: ['B3a-S2'] }],
   ['B3a-76 listPin：リストの一覧の案内が `listsOpenedBanner` を通す規則を外す', STATIC, [["    if (!/\\bopenedTripBannerMessage\\(\\s*listsOpenedBanner\\(\\s*screen\\.scope\\s*,\\s*opened\\.banner\\s*\\)\\s*\\)/.test(body)) add('banner is not openedTripBannerMessage(listsOpenedBanner(screen.scope, opened.banner))');\n", ""]], { by: ['B3a-S1', 'B3a-S2'] }],
   ['B3a-77 listPin：対象の画面の表からリマインダーの一覧を外す', STATIC, [["export const LIST_PIN_SCREENS = [\n  'src/app/proplus/notes.tsx',\n  'src/app/proplus/reminders.tsx',\n", "export const LIST_PIN_SCREENS = [\n  'src/app/proplus/notes.tsx',\n"]], { by: ['B1-S1', 'B3a-S2'] }],

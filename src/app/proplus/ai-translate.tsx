@@ -10,6 +10,7 @@ import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Keyboard, Linking, ScrollView, View } from 'react-native';
 
+import { openTab } from '@/components/navigation/open-tab';
 import { ConversationPanel } from '@/components/proplus/conversation-panel';
 import { AccessNotice, Chip, Notice, pp, ProPlusError } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
@@ -508,7 +509,7 @@ function AiTranslateScreen() {
         onStopSpeech={conversation.stopSpeech}
         onRecovery={(kind) => {
           if (kind === 'settings') void Linking.openSettings();
-          else if (kind === 'translation') router.push('/translation');
+          else if (kind === 'translation') openTab('/translation');
           else if (kind === 'restore') router.push('/purchase-restore');
           // 「もう一度」は始めるのと同じ（同じ門。始められない時はボタンを出さない）
           else if (conversationView.start && !conversationView.start.disabled) startVoice();
@@ -521,7 +522,7 @@ function AiTranslateScreen() {
       {err && (
         <SectionCard>
           <ProPlusError quiet>{err.message}</ProPlusError>
-          {err.recovery === 'use_device_translation' && <GhostButton title={t('aiTranslate.recovery.openTranslation')} tone="primary" onPress={() => router.push('/translation')} />}
+          {err.recovery === 'use_device_translation' && <GhostButton title={t('aiTranslate.recovery.openTranslation')} tone="primary" onPress={() => openTab('/translation')} />}
           {err.recovery === 'restore_purchase' && <GhostButton title={t('plan.restore')} tone="primary" onPress={() => router.push('/purchase-restore')} />}
           {(err.recovery === 'retry' || err.recovery === 'retry_later') && <GhostButton title={t('aiTranslate.recovery.retry')} tone="primary" onPress={() => setError(null)} />}
         </SectionCard>

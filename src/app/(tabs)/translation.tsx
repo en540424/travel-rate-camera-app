@@ -46,6 +46,7 @@ import { PhotoZoomViewer } from '@/components/live-text/PhotoZoomViewer';
 import { TranslationHost, isTranslationPlatformSupported } from '@/components/translation-host';
 import { EmptyState, ErrorMessage, GhostButton, PrimaryButton, SectionCard, Toast } from '@/components/ui';
 import { VoiceSelectSheet } from '@/components/domain/VoiceSelectSheet';
+import { AiTranslateEntry } from '@/components/domain/AiTranslateEntry';
 import { Announce } from '@/hooks/use-announce';
 import { canRetryPhotoTranslation } from '@/lib/photo-translation-core';
 import {
@@ -784,6 +785,8 @@ export default function TranslationScreen() {
               title={t('translation.unavailable.title')}
               body={t('translation.unavailable.body')}
             />
+            {/* AI 翻訳は端末の翻訳が無くても使える */}
+            <AiTranslateEntry style={styles.aiEntryUnavailable} />
           </View>
         </SafeAreaView>
       </View>
@@ -1168,6 +1171,8 @@ export default function TranslationScreen() {
             />
           )}
 
+          {/* 一番下に置く（言語の選択と入力の位置を動かさない） */}
+          <AiTranslateEntry />
         </ScrollView>
       </SafeAreaView>
 
@@ -1223,6 +1228,7 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   emptyWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  aiEntryUnavailable: { alignSelf: 'stretch', marginTop: 16 },
 
   titleRow: { gap: 3 },
   title: { fontSize: 20, fontWeight: '700', color: color.text },

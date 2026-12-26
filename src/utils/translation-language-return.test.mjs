@@ -7,6 +7,7 @@
  * 付いていない間の翻訳は `host_unavailable`）。本当の長さは実機で確かめる。
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { register } from 'node:module';
 import { afterEach, beforeEach, test } from 'node:test';
 
@@ -58,7 +59,8 @@ async function until(done, max = 10_000) {
     await wait(5);
   }
 }
-function translationScreen() {
+/** 翻訳の画面の `text` の版。`aiEntry` を渡すと、「AI 翻訳」の行をその部品で描く */
+function translationScreen({ text, aiEntry = empty } = {}) {
   const rn = require('react-native');
   const usePhotoTranslation = load('hooks/use-photo-translation.ts', {
     '@/lib/live-text-core': liveCore,
@@ -117,14 +119,15 @@ function translationScreen() {
         return null;
       },
     },
-    '@/components/ui': { EmptyState: empty, ErrorMessage: ({ message }) => h('v', null, message), GhostButton: button, PrimaryButton: button, SectionCard: Host, Toast: empty },
+    '@/components/ui': { EmptyState: ({ title }) => h('v', null, title), ErrorMessage: ({ message }) => h('v', null, message), GhostButton: button, PrimaryButton: button, SectionCard: Host, Toast: empty },
     '@/components/domain/VoiceSelectSheet': { VoiceSelectSheet: empty },
+    '@/components/domain/AiTranslateEntry': { AiTranslateEntry: aiEntry },
     '@/hooks/use-announce': { Announce: empty },
     '@/lib/photo-translation-core': photoCore,
     '@/config/speech-locales': speechLocales,
     '@/config/translation-language-names': languageNames,
     '@/hooks/use-photo-translation': usePhotoTranslation,
-    '@/hooks/use-screen-translation': { useScreenTranslation: () => SCREEN },
+    '@/hooks/use-screen-translation': { useScreenTranslation: () => world.screen ?? SCREEN },
     '@/lib/translation-notice-core': { noticeText: () => '', tabFallbackNotice: () => null },
     '@/lib/translation-plan-core': { resolveTabInitialLanguages: () => INITIAL, tabEnvironmentView: (environment) => environment },
     '@/utils/conversion-display-core': { planConversionDisplay: () => null, shownConversion: () => null },
@@ -149,7 +152,7 @@ function translationScreen() {
     '@/hooks/use-active-trip-rate': { useActiveTripRate: () => null },
     '@/i18n': { useT: () => (key) => key },
     '@/theme/tokens': load('theme/tokens.ts'),
-  }).default;
+  }, text).default;
 }
 const INITIAL = { source: 'en', target: 'ja' };
 const SCREEN = { screen: { target: { language: 'ja' }, plan: null }, environment: { osSupported: true, supportedLanguages: ['en', 'ja', 'th', 'ko'] }, reloadSupportedLanguages: () => {}, localLanguage: null, chooseLocalLanguage: () => {} };
@@ -376,3 +379,71 @@ test('行を続けて 2 回押しても、画面は 1 枚で、何も落ちな�
   single();
   deepEqual(languages(), ['en', 'th']);
 });
+
+// ─── UX-02 U9a：公開の門が閉の時、翻訳タブの見え方は直前の版と同じ（本物の `AiTranslateEntry` と本物の `use-proplus.ts`） ───
+
+const BEFORE_U9A = execFileSync('git', ['show', '1a5d44f4:src/app/(tabs)/translation.tsx'], { encoding: 'utf8' });
+const accessCore = await import('../lib/proplus/proplus-access-core.ts');
+const permissions = await import('../lib/proplus/proplus-permissions-core.ts');
+const purchase = await import('../lib/proplus/proplus-purchase-core.ts');
+const boot = await import('../lib/proplus/proplus-boot-core.ts');
+const { FREE_LIMITS } = await import('../config/limits.ts');
+
+/** 本物の「AI 翻訳」の行。`gate`＝公開の門。`loads` は Pro+ の保存の読み */
+function realAiEntry(gate) {
+  const { create } = require('zustand');
+  const log = { loads: 0 };
+  const store = create(() => ({ data: {}, loadStatus: { status: 'ok' }, load: async () => void (log.loads += 1) }));
+  const useProplus = load('hooks/use-proplus.ts', {
+    'expo-router': { useFocusEffect: () => {} },
+    'react-native': { Alert: {} },
+    '@/config/ai-gateway': { AI_CONVERSATION_READY: false },
+    '@/config/ai-gateway-resolved': { RESOLVED_AI_GATEWAY_URL: 'https://gateway.invalid' },
+    '@/config/feature-flags': { SHOW_PRO_PLUS: gate, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false },
+    '@/config/limits': { FREE_LIMITS },
+    '@/i18n': { useT: () => (key) => key },
+    '@/hooks/use-purchases': { useHasTier: () => true, usePurchases: () => ({}) },
+    '@/lib/dev-plan-override': { useDevPlanOverride: () => null },
+    '@/lib/proplus/proplus-access-core': accessCore,
+    '@/lib/proplus/proplus-boot-core': boot,
+    '@/lib/proplus/proplus-permissions-core': permissions,
+    '@/lib/proplus/proplus-purchase-core': purchase,
+    '@/lib/proplus/proplus-store-core': { hasAnyProPlusData: () => false },
+    '@/lib/rights-settled-core': {},
+    '@/stores/proplus-store': { useProPlusStore: store },
+    '@/stores/purchases-store': {},
+  });
+  const { AiTranslateEntry } = load('components/domain/AiTranslateEntry.tsx', {
+    'expo-router': require('expo-router/build/index.js'),
+    'react-native': { View: Host },
+    '@/components/proplus/plan-compare': { useFeatureStatusLabel: () => (status) => status },
+    '@/components/ui/SettingRow': { SettingRow: ({ label }) => h('v', null, label) },
+    '@/components/ui/SettingSection': { SettingSection: Host },
+    '@/hooks/use-proplus': useProplus,
+    '@/i18n': { useT: () => (key) => key },
+  });
+  return { AiTranslateEntry, log };
+}
+
+for (const [form, osSupported] of [['通常の形', true], ['端末の翻訳が使えない形', false]]) {
+  test(`UX-02 U9a（${form}）：門が閉なら直前の版と同じ見え方・保存を読まない。開なら「AI 翻訳」の行が足される`, async () => {
+    const draw = async (options) => {
+      world = freshWorld();
+      world.screen = { ...SCREEN, environment: { ...SCREEN.environment, osSupported } };
+      app = await startApp({ ...currentRoutes(), '(tabs)/translation': page('(tabs)/translation', translationScreen(options)) });
+      await app.press('tabs.translation');
+      await wait(20);
+      const drawn = app.text();
+      await app.close();
+      app = undefined;
+      return drawn;
+    };
+    const before = await draw({ text: BEFORE_U9A });
+    ok(before.includes(osSupported ? 'translation.title' : 'translation.unavailable.title'), before);
+    const closed = realAiEntry(false);
+    equal(await draw({ aiEntry: closed.AiTranslateEntry }), before);
+    equal(closed.log.loads, 0);
+    const open = await draw({ aiEntry: realAiEntry(true).AiTranslateEntry });
+    ok(open !== before && open.includes('proplus.feature.aiText.title'), open);
+  });
+}

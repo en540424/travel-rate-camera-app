@@ -624,31 +624,38 @@ const LISTS_GOOD = [
     .replace('openedTripBannerMessage(opened.banner)', 'openedTripBannerMessage(listsOpenedBanner(screen.scope, opened.banner))'),
   'const openSave = (h: RecordSaveHandoff) => {',
   '  putRecordName(h.params.memo);',
-  '  router.navigate(internalHref(h));',
+  '  openTab(internalHref(h));',
   '};',
 ].join('\n');
 
-test('B3b-S2 listPin の抜け道（B3a の検品）：保存の画面を開く navigate の例外は `const openSave = (h: RecordSaveHandoff) =>` の中の1回だけ。`h` や `openSave` を別の物にした呼び出しは止まる', () => {
+test('B3b-S2 listPin の抜け道（B3a の検品）：保存の画面を開く openTab の例外は `const openSave = (h: RecordSaveHandoff) =>` の中の1回だけ。`h` や `openSave` を別の物にした呼び出しは止まる', () => {
   const ok = (code) => assert.deepEqual(listPinViolations(code, { listsActions: true }), [], code);
   const bad = (code, why) => assert.ok(listPinViolations(code, { listsActions: true }).length > 0, why);
   ok(LISTS_GOOD);
   // 実物（lists.tsx）の形も通る
   assert.deepEqual(listPinViolations(codeOf('src/app/proplus/lists.tsx'), { listsActions: true }), []);
-  // 検品の悪い例：`h` を別の物（追加の画面ではない行き先）にして navigate する（形 `internalHref(h)` だけを見ていた時は通った）
-  bad(`${LISTS_GOOD}\nconst h = { pathname: '/proplus/reminders-edit' };\nrouter.navigate(internalHref(h));`, '`h` を別の物にして、openSave の外から navigate する');
-  bad(`${LISTS_GOOD}\nconst other = () => { const h = { pathname: '/proplus/reminders-edit' }; router.navigate(internalHref(h)); };`, '別の関数の中の `h`');
-  bad(LISTS_GOOD.replace('  router.navigate(internalHref(h));', "  const h = { pathname: '/proplus/reminders-edit' };\n  router.navigate(internalHref(h));"), 'openSave の中で `h` を宣言し直す（引数の `h` を隠す）');
+  // 検品の悪い例：`h` を別の物（追加の画面ではない行き先）にして openTab する（形 `internalHref(h)` だけを見ていた時は通った）
+  bad(`${LISTS_GOOD}\nconst h = { pathname: '/proplus/reminders-edit' };\nopenTab(internalHref(h));`, '`h` を別の物にして、openSave の外から openTab する');
+  bad(`${LISTS_GOOD}\nconst other = () => { const h = { pathname: '/proplus/reminders-edit' }; openTab(internalHref(h)); };`, '別の関数の中の `h`');
+  bad(LISTS_GOOD.replace('  openTab(internalHref(h));', "  const h = { pathname: '/proplus/reminders-edit' };\n  openTab(internalHref(h));"), 'openSave の中で `h` を宣言し直す（引数の `h` を隠す）');
   bad(LISTS_GOOD.replace('(h: RecordSaveHandoff)', '(h: SomethingElse)'), '引数の型が違う');
   bad(LISTS_GOOD.replace('(h: RecordSaveHandoff)', '(h: RecordSaveHandoff, x: number)'), '引数が2つ');
   bad(LISTS_GOOD.replace('(h: RecordSaveHandoff)', '(g: RecordSaveHandoff)').replace('putRecordName(h.params.memo)', 'putRecordName(g.params.memo)'), '引数の名前が h でない（形 internalHref(h) の h は別の物）');
   bad(LISTS_GOOD.replace('const openSave = ', 'const openSaveX = '), '名前が openSave でない');
-  bad(`${LISTS_GOOD}\nconst openSave = (h: RecordSaveHandoff) => { router.navigate(internalHref(h)); };`, 'openSave を2回宣言する');
-  bad(LISTS_GOOD.replace('  router.navigate(internalHref(h));', '  router.navigate(internalHref(h));\n  router.navigate(internalHref(h));'), '1回しか許さない（同じ関数の中で2回呼ぶ）');
-  bad(`${LISTS_GOOD}\nconst go = (g: RecordSaveHandoff) => router.navigate(internalHref(g));`, '別の名前の関数での navigate');
-  // 変異検査（B3b-66）の指摘で足した悪い例：`openSave` の中では呼ばず、外から `internalHref(h)`（`h` は openSave の引数1つだけ＝外の `h` は別の物）で navigate する
-  bad(`${LISTS_GOOD.replace('  router.navigate(internalHref(h));\n', '')}\nconst z = () => router.navigate(internalHref(h));`, 'openSave の外の navigate（openSave の中の範囲だけ許す）');
-  assert.equal(LISTS_GOOD.replace('  router.navigate(internalHref(h));\n', '').includes('navigate'), false, '入れ替えの確かめ：openSave の中の呼び出しを外した');
-  bad(`${LISTS_GOOD}\nconst once = (h: RecordSaveHandoff) => router.navigate(internalHref(h));`, 'openSave の外の、同じ形の関数（h は引数の1つだけだが openSave ではない）');
+  bad(`${LISTS_GOOD}\nconst openSave = (h: RecordSaveHandoff) => { openTab(internalHref(h)); };`, 'openSave を2回宣言する');
+  bad(LISTS_GOOD.replace('  openTab(internalHref(h));', '  openTab(internalHref(h));\n  openTab(internalHref(h));'), '1回しか許さない（同じ関数の中で2回呼ぶ）');
+  bad(`${LISTS_GOOD}\nconst go = (g: RecordSaveHandoff) => openTab(internalHref(g));`, '別の名前の関数での openTab');
+  // 変異検査（B3b-66）の指摘で足した悪い例：`openSave` の中では呼ばず、外から `internalHref(h)`（`h` は openSave の引数1つだけ＝外の `h` は別の物）で openTab する
+  bad(`${LISTS_GOOD.replace('  openTab(internalHref(h));\n', '')}\nconst z = () => openTab(internalHref(h));`, 'openSave の外の openTab（openSave の中の範囲だけ許す）');
+  assert.equal(LISTS_GOOD.replace('  openTab(internalHref(h));\n', '').includes('openTab'), false, '入れ替えの確かめ：openSave の中の呼び出しを外した');
+  bad(`${LISTS_GOOD}\nconst once = (h: RecordSaveHandoff) => openTab(internalHref(h));`, 'openSave の外の、同じ形の関数（h は引数の1つだけだが openSave ではない）');
+  // UX-02 U9a：openSave の中の形のほかの `openTab` は、直書き・2 回目・別名・前の `navigate` も止める
+  bad(`${LISTS_GOOD}\nconst away = () => openTab('/proplus/reminders-edit');`, '直書きの行き先');
+  bad(`${LISTS_GOOD}\nconst away = () => openTab({ pathname: '/proplus/reminders-edit', params: addParams });`, '追加の画面へ、引数の形を整えた openTab');
+  bad(`${LISTS_GOOD}\nconst go = openTab;`, '別名');
+  bad(LISTS_GOOD.replace('openTab(internalHref(h));', "openTab('/translation');"), 'openSave の中で別の行き先');
+  bad(LISTS_GOOD.replace('openTab(internalHref(h));', 'router.navigate(internalHref(h));'), '前の navigate は (tabs) が 2 枚になる');
+  bad(LISTS_GOOD.replace('openTab(internalHref(h));', 'router.dismissTo(internalHref(h));'), 'router を直に使わない');
   // 例外は、リストの一覧以外では使えない（ほかの画面の既定の規則）
   assert.ok(listPinViolations(LISTS_GOOD, {}).length > 0);
 });

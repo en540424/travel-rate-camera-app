@@ -337,7 +337,7 @@ test('静的：受け口へ値を入れる入口（putRecordName）を import �
   assert.ok(read('../app/proplus/_layout.tsx').includes('SHOW_PRO_PLUS') || read('../app/proplus/_layout.tsx').includes('useProPlusAccess'), 'Pro+ の画面の入口は、公開フラグ・権利で閉じる');
   // 送る側：タップの門の後・移動の前に、核が作った名前だけを置く
   const lists = read('../app/proplus/lists.tsx').replace(/\/\/[^\n]*/g, '');
-  assert.ok(/const openSave = \(h: RecordSaveHandoff\) => \{\s*if \(!tapGate\.current\.tap\(\)\) return;\s*putRecordName\(h\.params\.memo\);\s*router\.navigate\(internalHref\(h\)\);\s*\};/.test(lists));
+  assert.ok(/const openSave = \(h: RecordSaveHandoff\) => \{\s*if \(!tapGate\.current\.tap\(\)\) return;\s*putRecordName\(h\.params\.memo\);\s*openTab\(internalHref\(h\)\);\s*\};/.test(lists));
   assert.equal((lists.match(/putRecordName\(/g) ?? []).length, 1);
 });
 
