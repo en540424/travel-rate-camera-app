@@ -4,8 +4,10 @@
  * ■ 種類は**中身の頭**で決める（申告の MIME・拡張子より実際）。先頭の 5 バイトが `%PDF-` なら `pdf`、ほかは全部 `file`。
  *   先頭の 1024 バイトまで探さない：途中に `%PDF-` の文字がある別の形式（HTML など）を PDF と呼ばないため（ISO 32000 の見出しは 0 バイト目）。
  *   頭が読めない時は `file` にせず断る。`file` の中身はアプリの中で描かない（描くのは種類が画像の添付だけ）。
- * ■ 部品が `cache` に作る写しは、ここの `createCopyKeeper` だけが消す。消してよいのは `<cacheDirectory>DocumentPicker/` の直下の 1 つだけ
+ * ■ 部品が `cache` に作る写しは、ここの `createCopyKeeper` だけが消す。消してよいのは `<cache>DocumentPicker/` の直下の 1 つだけ
  *   （`documentCopyPath`。人の元のファイルは、どの道でも消さない）。
+ * ■ 共有の窓へ渡すのは、題名の名前を付けた写し `<cache>AttachmentShare/<添付の id>/<名前>.<拡張子>`。前の写しは次に開く時と全データの削除が消す
+ *   （窓が閉じた直後は、受け取る側がまだ読んでいる事があるので消さない）。開く時に消すのは `<cache>AttachmentShare` の下だけ。
  * ■ 大きさ：部品の申告が上限を超える・写しの実際の大きさが上限を超える物は選んだ時に断る。保存する前後の判定は engine（`addAttachmentFile`）が行う。
  * 題名・URI・中身をログへ出さない。
  */
@@ -17,8 +19,12 @@ import type { AddAttachmentRequest, AttachmentResult } from './proplus-engine-co
 import type { AttachmentOwner } from './proplus-v2-core';
 import { trimmed } from './proplus-v2-core';
 
-/** 部品が `cache` の下に作るフォルダー（iOS・Android とも同じ名前） */
-export const DOCUMENT_COPY_DIR = 'DocumentPicker/';
+/** 部品が `cache` の下に作るフォルダー（iOS・Android とも同じ名前）。全データの削除の登録簿と同じ名前 */
+export const DOCUMENT_COPY_DIR = 'DocumentPicker';
+/** 共有の窓へ渡す写しを置く `cache` の下のフォルダー。全データの削除の登録簿と同じ名前 */
+export const SHARE_COPY_DIR = 'AttachmentShare';
+/** 相手に届く名前の上限（拡張子を含む UTF-8 のバイト数） */
+const SHARE_NAME_MAX_BYTES = 200;
 
 /** `%PDF-`（5 バイト）の base64 */
 export const PDF_HEAD_BASE64 = 'JVBERi0=';
@@ -38,13 +44,18 @@ export type DocumentPort = {
   remove(uri: string): Promise<void>;
   /** フォルダーの中の名前。フォルダーが無ければ空 */
   list(dir: string): Promise<string[]>;
-  cacheDirectory: string | null;
+  /** `cache` の場所（`/` で終わる） */
+  cacheRoot: string | null;
 };
 
-/** 部品が作った写し（`<cacheDirectory>DocumentPicker/<1 つの名前>`）ならその URI、それ以外は null（消さない） */
-export function documentCopyPath(cacheDirectory: unknown, uri: unknown): string | null {
-  if (typeof cacheDirectory !== 'string' || !cacheDirectory.startsWith('file:///') || !cacheDirectory.endsWith('/')) return null;
-  const base = `${cacheDirectory}${DOCUMENT_COPY_DIR}`;
+function isCacheRoot(root: unknown): root is string {
+  return typeof root === 'string' && root.startsWith('file:///') && root.endsWith('/');
+}
+
+/** 部品が作った写し（`<cache>DocumentPicker/<1 つの名前>`）ならその URI、それ以外は null（消さない） */
+export function documentCopyPath(cacheRoot: unknown, uri: unknown): string | null {
+  if (!isCacheRoot(cacheRoot)) return null;
+  const base = `${cacheRoot}${DOCUMENT_COPY_DIR}/`;
   if (typeof uri !== 'string' || !uri.startsWith(base)) return null;
   const name = uri.slice(base.length);
   // 名前は 1 段だけ。`%2F`（区切り）と `.`・`..`（`%2E` で書いた物を含む）は通さない
@@ -64,7 +75,7 @@ export type CopyKeeper = {
   sweep(): Promise<void>;
 };
 
-export function createCopyKeeper(port: Pick<DocumentPort, 'remove' | 'list' | 'cacheDirectory'>): CopyKeeper {
+export function createCopyKeeper(port: Pick<DocumentPort, 'remove' | 'list' | 'cacheRoot'>): CopyKeeper {
   const held = new Set<string>();
   const using = new Map<string, number>();
   const pending = new Set<string>();
@@ -72,7 +83,7 @@ export function createCopyKeeper(port: Pick<DocumentPort, 'remove' | 'list' | 'c
   async function discard(uri: string): Promise<void> {
     held.delete(uri);
     pending.delete(uri);
-    const path = documentCopyPath(port.cacheDirectory, uri);
+    const path = documentCopyPath(port.cacheRoot, uri);
     if (path === null) return;
     try {
       await port.remove(path);
@@ -107,22 +118,22 @@ export function createCopyKeeper(port: Pick<DocumentPort, 'remove' | 'list' | 'c
       }
     },
     async sweep() {
-      const cache = port.cacheDirectory;
+      const cache = port.cacheRoot;
       if (typeof cache !== 'string') return;
       let names: string[];
       try {
-        names = await port.list(`${cache}${DOCUMENT_COPY_DIR}`);
+        names = await port.list(`${cache}${DOCUMENT_COPY_DIR}/`);
       } catch {
         return;
       }
-      // 一覧の名前は素の文字。持っている URI は % で書かれていることがあるので、戻して比べる
-      const keep = new Set([...held].map((u) => decodeName(u.slice(u.lastIndexOf('/') + 1))));
+      // 一覧の名前は素の文字。持っている URI は % で書かれていることがあるので、戻して比べる（端末により字の組み方が違うので NFC にそろえる）
+      const keep = new Set([...held].map((u) => decodeName(u.slice(u.lastIndexOf('/') + 1)).normalize('NFC')));
       for (const name of names) {
-        if (keep.has(name)) continue;
-        const path = documentCopyPath(cache, `${cache}${DOCUMENT_COPY_DIR}${encodeURIComponent(name)}`);
-        if (path === null) continue;
+        if (keep.has(name.normalize('NFC'))) continue;
         try {
-          await port.remove(path);
+          // 消す URI は、一覧の名前のままから作る。壊れた字の名前は URI にできないので飛ばす
+          const path = documentCopyPath(cache, `${cache}${DOCUMENT_COPY_DIR}/${encodeURIComponent(name)}`);
+          if (path !== null) await port.remove(path);
         } catch {
           // 次の掃除で消える
         }
@@ -142,9 +153,14 @@ function decodeName(name: string): string {
 // 題名に入れない字：制御文字と、文字の向きを変える制御文字（拡張子を偽って見せられるため）。幅の無い結合の字（絵文字）は残す
 const TITLE_STRIP = /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028-\u202E\u2066-\u2069\uFEFF]/g;
 
+/** 画面に出す元のファイル名（制御文字と向きの制御文字を除く）。無ければ空 */
+export function documentName(name: unknown): string {
+  return typeof name === 'string' ? trimmed(name.normalize('NFC').replace(TITLE_STRIP, '')) : '';
+}
+
 /** 元のファイル名から題名の初めの値を作る（拡張子は残す。長い時は拡張子を残して切る。空なら `fallback`） */
 export function documentTitle(name: unknown, fallback: string): string {
-  const clean = typeof name === 'string' ? trimmed(name.normalize('NFC').replace(TITLE_STRIP, '')) : '';
+  const clean = documentName(name);
   if (clean === '') return fallback;
   const chars = Array.from(clean);
   const max = PROPLUS_LIMITS.attachmentTitleMax;
@@ -164,6 +180,8 @@ export function documentKind(headBase64: string, name: unknown, mimeType: unknow
 
 export type PickedDocument = {
   uri: string;
+  /** 元のファイル名（画面に出す。無ければ空） */
+  name: string;
   /** 題名の初めの値 */
   title: string;
   kind: 'pdf' | 'file';
@@ -224,7 +242,7 @@ export async function runFilePick(port: DocumentPort, keeper: CopyKeeper, t: Tra
   }
   keeper.hold(uri);
   const title = documentTitle(asset.name, t('proplus.attachments.kind.file'));
-  return { kind: 'picked', file: { uri, title, byteSize, ...documentKind(head, asset.name, asset.mimeType) } };
+  return { kind: 'picked', file: { uri, name: documentName(asset.name), title, byteSize, ...documentKind(head, asset.name, asset.mimeType) } };
 }
 
 /** 追加の結果。`discard`：この写しはもう使えない（成功した・消えた・大きさで通らない） */
@@ -272,16 +290,81 @@ export type ShareFileDeps = {
   exists: (uri: string) => Promise<boolean>;
   isAvailable: () => Promise<boolean>;
   share: (uri: string, dialogTitle: string) => Promise<void>;
+  /** `cache` の場所 */
+  cacheRoot: () => Promise<string | null>;
+  /** 中身ごと消す。無ければ何もしない */
+  remove: (uri: string) => Promise<void>;
+  /** 途中のフォルダーも作る */
+  makeDirectory: (uri: string) => Promise<void>;
+  copy: (from: string, to: string) => Promise<void>;
 };
+
+export type ShareTarget = {
+  id: string;
+  /** 保存してある相対パス（拡張子はここから） */
+  relPath: unknown;
+  title: string;
+  /** 題名から名前が作れない時の名前（種類の名前） */
+  fallbackName: string;
+};
+
+// 相手に届く名前に入れない字（`TITLE_STRIP` の制御文字と向きの制御文字に加えて）
+const NAME_FORBIDDEN = /[/\\:*?"<>|]/g;
+const EDGE_DOTS = /^[.\s]+|[.\s]+$/g;
+const TAIL_DOTS = /[.\s]+$/;
+
+function utf8Bytes(char: string): number {
+  const code = char.codePointAt(0) as number;
+  return code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+}
+
+function cleanBaseName(value: string, suffix: string): string {
+  let base = value.normalize('NFC').replace(TITLE_STRIP, '').replace(NAME_FORBIDDEN, '').replace(TAIL_DOTS, '');
+  // 題名が同じ拡張子で終わる時は、重ねない
+  while (suffix !== '' && base.toLowerCase().endsWith(suffix.toLowerCase())) base = base.slice(0, -suffix.length).replace(TAIL_DOTS, '');
+  base = base.replace(EDGE_DOTS, '');
+  let out = '';
+  let size = suffix.length;
+  for (const char of base) {
+    size += utf8Bytes(char);
+    if (size > SHARE_NAME_MAX_BYTES) break;
+    out += char;
+  }
+  return out.replace(TAIL_DOTS, '');
+}
+
+/** 共有の窓の相手に届くファイル名：題名から作り、拡張子は保存してある物 */
+export function shareFileName(title: string, relPath: unknown, fallbackName: string): string {
+  const ext = typeof relPath === 'string' ? /\.[A-Za-z0-9]{1,8}$/.exec(relPath)?.[0] ?? '' : '';
+  return `${cleanBaseName(title, ext) || cleanBaseName(fallbackName, ext) || 'file'}${ext}`;
+}
+
+/** 題名の名前を付けた写しを作る。作れない時は元の URI（開けないより、内部の名前で届く方がよい） */
+async function shareCopy(deps: ShareFileDeps, uri: string, target: ShareTarget): Promise<string> {
+  try {
+    const root = await deps.cacheRoot();
+    // id はフォルダー名にするので、1 段の安全な形だけ
+    if (!isCacheRoot(root) || !/^[A-Za-z0-9_-]+$/.test(target.id)) return uri;
+    const base = `${root}${SHARE_COPY_DIR}`;
+    await deps.remove(base);
+    const dir = `${base}/${target.id}`;
+    await deps.makeDirectory(dir);
+    const to = `${dir}/${encodeURIComponent(shareFileName(target.title, target.relPath, target.fallbackName))}`;
+    await deps.copy(uri, to);
+    return to;
+  } catch {
+    return uri;
+  }
+}
 
 export type ShareFileOutcome = 'shared' | 'missing' | 'failed';
 
 /** 保存してあるファイルを共有の窓へ渡す（窓を閉じただけでも `shared`）。投げない */
-export async function shareAttachmentFile(deps: ShareFileDeps, uri: string, dialogTitle: string): Promise<ShareFileOutcome> {
+export async function shareAttachmentFile(deps: ShareFileDeps, uri: string, target: ShareTarget): Promise<ShareFileOutcome> {
   try {
     if (!(await deps.exists(uri))) return 'missing';
     if (!(await deps.isAvailable())) return 'failed';
-    await deps.share(uri, dialogTitle);
+    await deps.share(await shareCopy(deps, uri, target), target.title);
     return 'shared';
   } catch {
     return 'failed';

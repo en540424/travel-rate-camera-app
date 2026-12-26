@@ -37,7 +37,10 @@ export default function AttachmentsScreen() {
   const t = useT();
   const filesAvailable = documentAddAvailable();
   const baseTitles = [t('proplus.attachments.add.image'), t('proplus.attachments.add.url')];
-  const addStack = useStackWhenWrapped(filesAvailable ? baseTitles.concat(t('proplus.attachments.add.file')) : baseTitles);
+  const addStack = useStackWhenWrapped(baseTitles);
+  // 3 つの時は初めから縦に並べる（一瞬だけ横に並ばないように）
+  const addRowStyle = filesAvailable ? ({ flexDirection: 'column' } as const) : addStack.rowStyle;
+  const addButtonStyle = filesAvailable ? undefined : addStack.buttonStyle({ flex: 1 });
   const access = useProPlusAccess();
   const { tripId: tripParam, owner: ownerParam } = useLocalSearchParams<{ tripId?: string | string[]; owner?: string | string[] }>();
   const { data, loadStatus, deleteIncomplete, saveUnknown, source } = useProPlusData();
@@ -122,10 +125,10 @@ export default function AttachmentsScreen() {
       {view.subtitle === null && opened.name !== null && <ThemedText style={pp.muted}>{t('proplus.attachments.subtitle', { name: opened.name })}</ThemedText>}
       {view.subtitle !== null && <ThemedText style={pp.muted}>{t(view.subtitle.key, view.subtitle.params)}</ThemedText>}
       {view.showAdd && (
-        <View style={[pp.rowButtons, addStack.rowStyle]}>
-          <PrimaryButton title={t('proplus.attachments.add.image')} onPress={openImageAdd} disabled={view.addBlock !== null} style={addStack.buttonStyle({ flex: 1 })} onTitleLayout={addStack.onTitleLayout} />
-          <PrimaryButton title={t('proplus.attachments.add.url')} onPress={openUrlAdd} disabled={view.addBlock !== null} style={addStack.buttonStyle({ flex: 1 })} onTitleLayout={addStack.onTitleLayout} />
-          {filesAvailable && <PrimaryButton title={t('proplus.attachments.add.file')} onPress={openFileAdd} disabled={view.addBlock !== null} style={addStack.buttonStyle({ flex: 1 })} onTitleLayout={addStack.onTitleLayout} />}
+        <View style={[pp.rowButtons, addRowStyle]}>
+          <PrimaryButton title={t('proplus.attachments.add.image')} onPress={openImageAdd} disabled={view.addBlock !== null} style={addButtonStyle} onTitleLayout={addStack.onTitleLayout} />
+          <PrimaryButton title={t('proplus.attachments.add.url')} onPress={openUrlAdd} disabled={view.addBlock !== null} style={addButtonStyle} onTitleLayout={addStack.onTitleLayout} />
+          {filesAvailable && <PrimaryButton title={t('proplus.attachments.add.file')} onPress={openFileAdd} disabled={view.addBlock !== null} style={addButtonStyle} onTitleLayout={addStack.onTitleLayout} />}
         </View>
       )}
       {view.addBlock !== null && <Notice>{t(view.limit.blockKeys[view.addBlock], attachmentBlockParams(view.limit, view.addBlock))}</Notice>}

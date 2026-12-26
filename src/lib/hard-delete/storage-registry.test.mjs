@@ -338,6 +338,8 @@ const DESIGN_TABLE = [
   ['cache', 'expo-image', 'gate'],
   ['cache', 'Camera', 'gate'],
   ['cache', 'ImagePicker', 'gate'],
+  ['cache', 'DocumentPicker', 'gate'],
+  ['cache', 'AttachmentShare', 'gate'],
   ['os', 'scheduled notifications', 'px06'],
   ['os', 'app group and watch copies', 'px06'],
   ['os', 'widget-snapshot-v1.json', 'px06'],

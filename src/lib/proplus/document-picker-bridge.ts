@@ -37,7 +37,7 @@ export function documentPickerBridge(): DocumentBridge | null {
         const info = await fs.getInfoAsync(dir);
         return info.exists && info.isDirectory ? fs.readDirectoryAsync(dir) : [];
       },
-      cacheDirectory: fs.cacheDirectory,
+      cacheRoot: fs.cacheDirectory,
     };
     cached = { port, keeper: createCopyKeeper(port) };
   } catch {

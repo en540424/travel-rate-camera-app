@@ -4,6 +4,7 @@
  */
 /* global Buffer */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { load } from '../../../tools/test-helpers/mini-render.mjs';
@@ -42,7 +43,7 @@ async function world(pickOf = {}, preload = V2.EMPTY_PROPLUS_STATE_V2) {
   engine.setAccess('full');
   const w = { e, engine, next: { name: 'チケット.pdf', text: PDF, size: undefined, mimeType: 'application/pdf', ...pickOf }, removed: [] };
   w.port = {
-    cacheDirectory: CACHE,
+    cacheRoot: CACHE,
     async pick() {
       const x = w.next;
       const uri = `${COPIES}copy-${++n}.pdf`;
@@ -257,15 +258,197 @@ test('写し：追加で使っている間の release は、終わってから�
 
 // ─── 開く ─────────────────────────────────────────────────────────────────────────
 
-test('開く：在れば共有の窓へ。無い・使えない・失敗は結果で返し、投げない', async () => {
-  const shared = [];
-  const deps = (o = {}) => ({ exists: async () => true, isAvailable: async () => true, share: async (...a) => { shared.push(a); }, ...o });
-  assert.equal(await F.shareAttachmentFile(deps(), 'file:///doc/x.pdf', '題'), 'shared');
-  assert.deepEqual(shared, [['file:///doc/x.pdf', '題']]);
-  assert.equal(await F.shareAttachmentFile(deps({ exists: async () => false }), 'u', 't'), 'missing');
-  assert.equal(await F.shareAttachmentFile(deps({ isAvailable: async () => false }), 'u', 't'), 'failed');
-  assert.equal(await F.shareAttachmentFile(deps({ share: async () => { throw new Error('x'); } }), 'u', 't'), 'failed');
-  assert.equal(shared.length, 1);
+/** 共有の道具の偽物。呼んだ順を `ops` に残す */
+function shareDeps(o = {}) {
+  const ops = [];
+  const act = (name) => async (...a) => { ops.push([name, ...a]); };
+  return {
+    ops,
+    deps: {
+      exists: async () => true, isAvailable: async () => true, cacheRoot: async () => CACHE,
+      share: act('share'), remove: act('remove'), makeDirectory: act('makeDirectory'), copy: act('copy'), ...o,
+    },
+  };
+}
+const TARGET = { id: 'ab-12_c', relPath: 'attachments/ab-12_c.pdf', title: '予約', fallbackName: 'PDF' };
+const SRC_URI = 'file:///doc/proplus/attachments/ab-12_c.pdf';
+const SHARE = `${CACHE}AttachmentShare`;
+
+test('開く：前の写しを消し、題名の名前へ写してから共有の窓へ。無い・使えない・失敗は結果で返し、投げない', async () => {
+  const ok = shareDeps();
+  assert.equal(await F.shareAttachmentFile(ok.deps, SRC_URI, TARGET), 'shared');
+  const to = `${SHARE}/ab-12_c/${encodeURIComponent('予約.pdf')}`;
+  assert.deepEqual(ok.ops, [['remove', SHARE], ['makeDirectory', `${SHARE}/ab-12_c`], ['copy', SRC_URI, to], ['share', to, '予約']]);
+  for (const [o, want] of [[{ exists: async () => false }, 'missing'], [{ isAvailable: async () => false }, 'failed']]) {
+    const d = shareDeps(o);
+    assert.equal(await F.shareAttachmentFile(d.deps, SRC_URI, TARGET), want);
+    assert.deepEqual(d.ops, [], '写しを作らない・前の写しも消さない');
+  }
+  let shares = 0;
+  const thrown = shareDeps({ share: async () => { shares += 1; throw new Error('x'); } });
+  assert.equal(await F.shareAttachmentFile(thrown.deps, SRC_URI, TARGET), 'failed');
+  assert.equal(shares, 1, '共有の失敗で、元の物をもう一度渡さない');
+});
+
+test('開く：写しを作れない時は、元の物をそのまま渡す。消すのは AttachmentShare だけ', async () => {
+  const fail = async () => { throw new Error('EIO'); };
+  for (const o of [{ remove: fail }, { makeDirectory: fail }, { copy: fail }, { cacheRoot: fail }, { cacheRoot: async () => null }, { cacheRoot: async () => 'file:///cache' }]) {
+    const d = shareDeps(o);
+    assert.equal(await F.shareAttachmentFile(d.deps, SRC_URI, TARGET), 'shared');
+    assert.deepEqual(d.ops.filter((x) => x[0] === 'share'), [['share', SRC_URI, '予約']], Object.keys(o)[0]);
+    assert.deepEqual(d.ops.filter((x) => x[0] === 'remove' && x[1] !== SHARE), []);
+  }
+  for (const id of ['..', '.', 'a/b', 'a%2Fb', '', '予約']) {
+    const d = shareDeps();
+    await F.shareAttachmentFile(d.deps, SRC_URI, { ...TARGET, id });
+    assert.deepEqual(d.ops, [['share', SRC_URI, '予約']], `id=${id}`);
+  }
+});
+
+test('相手に届く名前：使えない字と前後の点・空白を除く・200 バイトまで・拡張子は重ねない・空なら種類の名前', () => {
+  const name = (title, relPath = 'attachments/x.pdf', fallback = '種類') => F.shareFileName(title, relPath, fallback);
+  for (const [title, want] of [
+    ['予約', '予約.pdf'], ['予約.pdf', '予約.pdf'], ['予約.PDF', '予約.pdf'], ['予約.pdf ', '予約.pdf'], ['予約.pdf.pdf', '予約.pdf'],
+    ['a/b\\c:d*e?f"g<h>i|j', 'abcdefghij.pdf'], ['a\u0000\n\u009Fb', 'ab.pdf'], ['invoice\u202Efdp\u2066\u200F', 'invoicefdp.pdf'],
+    ['../../etc/passwd', 'etcpasswd.pdf'], [' .隠し. ', '隠し.pdf'], ['100%#1', '100%#1.pdf'], ['ガイド'.normalize('NFD'), 'ガイド.pdf'],
+    ['', '種類.pdf'], ['...', '種類.pdf'], ['.pdf', '種類.pdf'], ['///', '種類.pdf'],
+  ]) assert.equal(name(title), want, JSON.stringify(title));
+  assert.equal(name('請求書.pdf', 'attachments/x.html'), '請求書.pdf.html', '拡張子は保存してある物');
+  assert.equal(name('メモ', 'attachments/x'), 'メモ', '拡張子の無い物');
+  assert.equal(name('', 'attachments/x.bin', 'a/b'), 'ab.bin', '種類の名前も同じ決まり');
+  assert.equal(name('', 'attachments/x.bin', '...'), 'file.bin');
+  for (const [title, unit] of [['a'.repeat(300), 'a'], ['é'.repeat(300), 'é'], ['予'.repeat(300), '予'], ['😀'.repeat(300), '😀']]) {
+    const got = name(title);
+    const size = Buffer.byteLength(got);
+    assert.ok(got.endsWith('.pdf') && size <= 200 && size + Buffer.byteLength(unit) > 200, `${unit} ${size}`);
+    assert.equal(got, `${unit.repeat((got.length - 4) / unit.length)}.pdf`, '字の途中で切らない');
+  }
+  assert.equal(name(`${'a'.repeat(195)} b`), `${'a'.repeat(195)}.pdf`, '切った後の末尾の空白も除く');
+});
+
+// ─── 写し・一覧の比べ ─────────────────────────────────────────────────────────────
+
+test('掃く：持っている写しは % の書き方・NFC と NFD の違いがあっても残し、ほかは % を付けた URI で消す', async () => {
+  const names = ['a b#1.ガイド'.normalize('NFD'), 'held.ガイド'.normalize('NFD'), 'bad.\uD800', 'z'];
+  const removed = [];
+  const keeper = F.createCopyKeeper({ cacheRoot: CACHE, list: async () => names, remove: async (u) => { removed.push(u); } });
+  keeper.hold(`${COPIES}${encodeURIComponent('held.ガイド'.normalize('NFC'))}`);
+  await keeper.sweep();
+  assert.deepEqual(removed, [`${COPIES}${encodeURIComponent(names[0])}`, `${COPIES}z`]);
+
+  // 逆の組み（持っている URI が NFD・一覧が NFC）も残す
+  const gone = [];
+  const other = F.createCopyKeeper({ cacheRoot: CACHE, list: async () => ['held.ガイド'.normalize('NFC')], remove: async (u) => { gone.push(u); } });
+  other.hold(`${COPIES}${encodeURIComponent('held.ガイド'.normalize('NFD'))}`);
+  await other.sweep();
+  assert.deepEqual(gone, []);
+});
+
+test('2 つ以上返った時は、2 つ目からの写しを消す', async () => {
+  const w = await world();
+  w.e.put(`${COPIES}extra.pdf`, PDF);
+  const pick = w.port.pick;
+  w.port.pick = async () => ({ canceled: false, assets: [...(await pick()).assets, { uri: `${COPIES}extra.pdf`, name: 'e.pdf' }] });
+  const held = w.port.list;
+  w.port.list = async () => [];
+  const out = await w.pick();
+  w.port.list = held;
+  assert.equal(out.kind, 'picked');
+  assert.deepEqual(copies(w.e), [out.file.uri]);
+});
+
+test('追加：選んだ後に消えていたら、engine を呼ばない', async () => {
+  const w = await world();
+  const { file } = await w.pick();
+  w.e.files.delete(file.uri);
+  let calls = 0;
+  const r = await w.add(file, {}, async () => { calls += 1; return { ok: true }; });
+  assert.deepEqual([calls, r.ok, r.discard], [0, false, true]);
+});
+
+test('選んだ物の元の名前：向きの制御文字と制御文字を除き、80 文字で切らない', async () => {
+  const long = `${'あ'.repeat(120)}.pdf`;
+  for (const [name, want] of [[long, long], ['a\u202Eb\u0007.pdf', 'ab.pdf'], ['', ''], [undefined, '']]) {
+    const w = await world();
+    const pick = w.port.pick;
+    w.port.pick = async () => { const x = await pick(); x.assets[0].name = name; return x; };
+    assert.equal((await w.pick()).file.name, want);
+  }
+});
+
+test('写しのフォルダーの名前は / の無い形で、全データの削除が消す登録簿の名前と同じ', () => {
+  assert.deepEqual([F.DOCUMENT_COPY_DIR, F.SHARE_COPY_DIR], ['DocumentPicker', 'AttachmentShare']);
+  const source = readFileSync(new URL('../hard-delete/storage-registry-core.ts', import.meta.url), 'utf8');
+  for (const dir of [F.DOCUMENT_COPY_DIR, F.SHARE_COPY_DIR]) assert.ok(source.includes(`entry('cache', '${dir}', 'gate',`), dir);
+});
+
+// ─── 部品へ渡す所 ─────────────────────────────────────────────────────────────────
+
+/** ファイルの部品の偽物。呼んだ引数を `calls` に残す */
+function fakeFs({ dirs = [], files = {} } = {}) {
+  const calls = [];
+  const record = (name, result) => async (...a) => { calls.push([name, ...a]); return typeof result === 'function' ? result(...a) : result; };
+  const fs = {
+    cacheDirectory: CACHE,
+    documentDirectory: 'file:///doc/',
+    EncodingType: { Base64: 'base64', UTF8: 'utf8' },
+    getInfoAsync: record('getInfo', (uri) => (dirs.includes(uri) ? { exists: true, isDirectory: true, size: 64 } : uri in files ? { exists: true, isDirectory: false, ...files[uri] } : { exists: false })),
+    readAsStringAsync: record('read', 'JVBERi0='),
+    deleteAsync: record('delete'),
+    readDirectoryAsync: record('readDirectory', ['a', 'b']),
+    makeDirectoryAsync: record('makeDirectory'),
+    copyAsync: record('copy'),
+  };
+  return { fs, calls };
+}
+
+test('部品へ渡す引数と返り値（選ぶ・見る・頭を読む・消す・一覧・cache の場所）', async () => {
+  const picked = { canceled: false, assets: [] };
+  const options = [];
+  const { fs, calls } = fakeFs({ dirs: [`${CACHE}DocumentPicker`, 'file:///d'], files: { 'file:///f': { size: 7 }, 'file:///nosize': {} } });
+  const { port } = load('lib/proplus/document-picker-bridge.ts', {
+    expo: { requireOptionalNativeModule: () => ({}) },
+    'react-native': { Platform: { OS: 'ios' } },
+    'expo-document-picker': { getDocumentAsync: async (o) => { options.push(o); return picked; } },
+    'expo-file-system/legacy': fs,
+    './attachments-file-core': F,
+  }).documentPickerBridge();
+  assert.equal(await port.pick(), picked);
+  assert.deepEqual(options, [{ multiple: false, copyToCacheDirectory: true }]);
+  assert.deepEqual(await port.stat('file:///f'), { isDirectory: false, size: 7 });
+  assert.deepEqual(await port.stat('file:///d'), { isDirectory: true, size: 64 });
+  assert.deepEqual(await port.stat('file:///nosize'), { isDirectory: false, size: null });
+  assert.equal(await port.stat('file:///none'), null);
+  calls.length = 0;
+  assert.equal(await port.readHeadBase64('file:///f'), 'JVBERi0=');
+  await port.remove('file:///f');
+  assert.deepEqual(calls, [['read', 'file:///f', { encoding: 'base64', position: 0, length: 5 }], ['delete', 'file:///f', { idempotent: true }]]);
+  assert.deepEqual(await port.list(`${CACHE}DocumentPicker`), ['a', 'b']);
+  assert.deepEqual(await port.list('file:///f'), []);
+  assert.deepEqual(await port.list('file:///none'), []);
+  assert.equal(port.cacheRoot, CACHE);
+});
+
+test('共有の部品へ渡す引数と返り値', async () => {
+  const { fs, calls } = fakeFs({ files: { 'file:///f': { size: 1 } } });
+  const shares = [];
+  let available = false;
+  const { attachmentShareDeps: d } = load('lib/proplus/attachment-share.ts', {
+    'expo-file-system/legacy': fs,
+    'expo-sharing': { isAvailableAsync: async () => available, shareAsync: async (...a) => { shares.push(a); } },
+  });
+  assert.deepEqual([await d.exists('file:///f'), await d.exists('file:///none')], [true, false]);
+  assert.equal(await d.isAvailable(), false);
+  available = true;
+  assert.equal(await d.isAvailable(), true);
+  await d.share('file:///f', '題');
+  assert.deepEqual(shares, [['file:///f', { dialogTitle: '題' }]]);
+  assert.equal(await d.cacheRoot(), CACHE);
+  calls.length = 0;
+  await d.remove('file:///x');
+  await d.makeDirectory('file:///y');
+  await d.copy('file:///a', 'file:///b');
+  assert.deepEqual(calls, [['delete', 'file:///x', { idempotent: true }], ['makeDirectory', 'file:///y', { intermediates: true }], ['copy', { from: 'file:///a', to: 'file:///b' }]]);
 });
 
 // ─── 画面の決め ───────────────────────────────────────────────────────────────────

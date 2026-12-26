@@ -326,7 +326,9 @@ test('(C) 静的：添付の大きさ（sizeMb）を出すのは proplus/attachm
   }
   const callers = realFiles().filter(([rel, text]) => /\bformatMegabytes\(/.test(code(text)) && rel !== core).map(([rel]) => rel);
   deepEqual(callers.sort(), ['app/proplus/attachments-add.tsx', 'lib/proplus/search-screen-core.ts'], 'formatMegabytes を core の外から直に呼ぶのは、追加の画面と検索の行だけ');
-  ok(code(read('app', 'proplus', 'attachments-add.tsx')).includes("t('proplus.attachments.row.size', { mb: formatDisplayNumberText(formatMegabytes(picked.byteSize)) })"), '追加の画面の大きさ');
+  const addScreen = code(read('app', 'proplus', 'attachments-add.tsx'));
+  ok(addScreen.includes("t('proplus.attachments.row.size', { mb: formatDisplayNumberText(formatMegabytes(picked.byteSize)) })"), '追加の画面の大きさ');
+  equal(addScreen.split('formatMegabytes(').length, addScreen.split('formatDisplayNumberText(formatMegabytes(').length, '追加の画面に、書式を通さない formatMegabytes が無い');
   ok(code(read('lib', 'proplus', 'search-screen-core.ts')).includes("t('proplus.attachments.row.size', { mb: opts.numberText?.(fact.sizeMb) ?? fact.sizeMb })"), '検索の行の大きさ');
   ok(code(read('app', 'proplus', 'search.tsx')).includes('numberText: formatDisplayNumberText }'), '検索の画面は数の書式を渡す');
   ok(code(read('lib', 'proplus', 'attachments-screen-core.ts')).includes('return (Math.ceil((bytes / BYTES_PER_MIB) * 10) / 10).toFixed(1);'), 'MB の数の式（切り上げ・小数1桁）');

@@ -1197,6 +1197,8 @@ const ATT_MUTATIONS = [
   ['A23 詳細：部品の key から経路の引数の鍵を外す', ATT_DETAIL, 'key={`${state.attachment.id}:${settledPin.key}`}', 'key={state.attachment.id}', ['tripPin']],
   ['A24 詳細：固定を今の経路の引数に合わせない', ATT_DETAIL, 'const settledPin = settleOpenedPin(pin, activeTripId, route);', 'const settledPin = pin;', ['tripPin']],
   // PP-07：持ち主つきの添付（別の物・旅行の添付へ付く書き換え）
+  ['A33 追加：ファイルの追加の戻り先が経路の旅行を持たない', ATT_ADD, "const documentAdd = useAttachmentDocumentAdd({ fallback: { pathname: '/proplus/attachments', params: ownerFallbackParams(route, ownerRoute) } });", "const documentAdd = useAttachmentDocumentAdd({ fallback: '/proplus/attachments' });", ['tripPin']],
+  ['A34 追加：ファイルの追加の持ち主を作った値にする', ATT_ADD, 'documentAdd.add({ tripId, owner, title: draft.title }, picked', 'documentAdd.add({ tripId, owner: Object.assign({}, owner), title: draft.title }, picked', ['attachOwner']],
   ['A31 追加：URL の追加の戻り先が持ち主を落とす', ATT_ADD, "const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: ownerFallbackParams(route, ownerRoute) } });", "const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });", ['tripPin']],
   ['A32 追加：画像の追加の戻り先が持ち主を落とす', ATT_ADD, "useAttachmentImageAdd({ fallback: { pathname: '/proplus/attachments', params: ownerFallbackParams(route, ownerRoute) } });", "useAttachmentImageAdd({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });", ['tripPin']],
   ['A30 追加：状態の決めへ旅行の持ち主を直書き', ATT_ADD, 'deleting: flow.deleting, target,', "deleting: flow.deleting, target: { kind: 'trip' },", ['attachOwner']],

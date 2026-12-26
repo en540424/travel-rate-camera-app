@@ -57,7 +57,7 @@ async function device({ native = true } = {}) {
   let n = 0;
   const d = { env, engine, access: 'full', shared: [], picks: 0, next: { name: '予約.pdf', text: '%PDF-1.7' }, pickHold: null, addHold: null };
   const port = {
-    cacheDirectory: 'file:///cache/',
+    cacheRoot: 'file:///cache/',
     async pick() {
       d.picks += 1;
       if (d.pickHold) await d.pickHold;
@@ -86,10 +86,12 @@ async function screen(d, file, params = {}) {
   const pushes = [];
   const backs = [];
   const alerts = [];
-  const button = ({ title, onPress, disabled }) => { buttons.set(title, { onPress, disabled: disabled === true }); return h('button', null, title); };
+  const button = ({ title, onPress, disabled, style }) => { buttons.set(title, { onPress, disabled: disabled === true, style }); return h('button', null, title); };
   const router = { push: (x) => pushes.push(x), back: () => backs.push(1), replace: () => backs.push(1) };
   const navigation = { isFocused: () => true, getState: () => ({ index: 1 }) };
-  const rn = { View: host('view'), ScrollView: host('scroll'), Alert: { alert: (...a) => alerts.push(a) }, Linking: {} };
+  const styles = [];
+  const View = ({ children, style }) => { if (Array.isArray(style)) styles.push(style); return h('view', null, children); };
+  const rn = { View, ScrollView: host('scroll'), Alert: { alert: (...a) => alerts.push(a) }, Linking: {} };
   const expoRouter = { router, useLocalSearchParams: () => params, useNavigation: () => navigation, useFocusEffect() {} };
   const state = () => engine();
   const engine = () => d.engine.getState();
@@ -106,7 +108,13 @@ async function screen(d, file, params = {}) {
   const openFile = await loadReal('hooks/use-open-attachment-file.ts', {
     ...hookStubs,
     '@/lib/proplus/attachment-share': {
-      attachmentShareDeps: { exists: async (uri) => d.env.files.has(uri), isAvailable: async () => true, share: async (uri, title) => { d.shared.push([uri, title]); } },
+      attachmentShareDeps: {
+        exists: async (uri) => d.env.files.has(uri), isAvailable: async () => true, share: async (uri, title) => { d.shared.push([uri, title]); },
+        cacheRoot: async () => 'file:///cache/',
+        remove: async (uri) => { for (const k of [...d.env.files.keys()]) if (k === uri || k.startsWith(`${uri}/`)) d.env.files.delete(k); },
+        makeDirectory: async () => {},
+        copy: async (from, to) => { d.env.put(to, d.env.files.get(from).text); },
+      },
     },
   });
   const Screen = (await loadReal(`app/proplus/${file}.tsx`, {
@@ -134,16 +142,16 @@ async function screen(d, file, params = {}) {
     '@/hooks/use-open-attachment-url': { useOpenAttachmentUrl: () => ({ error: null, failures: 0, open() {} }) },
     '@/hooks/use-opened-trip': { useOpenedTrip: () => openedCore.OPENED_TRIP_IDLE },
     '@/hooks/use-proplus': { useNoContract: () => d.access !== 'full', useProPlusAccess: () => d.access, useProPlusData: () => ({ ...state() }) },
-    '@/hooks/use-stack-when-wrapped': { useStackWhenWrapped: (titles) => { d.stackTitles = titles; return { rowStyle: null, buttonStyle: (s) => s, onTitleLayout() {} }; } },
+    '@/hooks/use-stack-when-wrapped': { useStackWhenWrapped: (titles) => { d.stackTitles = titles; return { rowStyle: { alignItems: 'flex-start' }, buttonStyle: (s) => s, onTitleLayout() {} }; } },
     '@/stores/trip-store': { useTripStore: (pick) => pick({ activeTrip: { id: 1, name: '旅', ended_at: null } }) },
     '@/utils/format': { formatDisplayNumberText: (x) => x },
   })).default;
   let n = 0;
   const r = await render(h(Screen, { n }));
   return {
-    r, inputs, buttons, rows, pushes, backs, alerts, params,
+    r, inputs, buttons, rows, pushes, backs, alerts, params, styles,
     words: () => r.text(),
-    async rerender() { buttons.clear(); inputs.clear(); rows.length = 0; n += 1; await r.rerender(h(Screen, { n })); },
+    async rerender() { buttons.clear(); inputs.clear(); rows.length = 0; styles.length = 0; n += 1; await r.rerender(h(Screen, { n })); },
     press: (title) => r.act(async () => { buttons.get(title).onPress(); await flush(); }),
     type: (label, text) => r.act(() => inputs.get(label).onChangeText(text)),
     async unmount() { await r.unmount(); await flush(); },
@@ -156,11 +164,12 @@ const REPICK = t('proplus.attachments.file.repick');
 const ADD = t('proplus.ui.add');
 const ADD_FILE = t('proplus.attachments.add.file');
 const OPEN = t('proplus.attachments.detail.openFile');
+/** 選んだ物の行（名前・種類・大きさ） */
+const chosenLine = (name, kind) => t('proplus.ui.listJoin', { a: name, b: t('proplus.ui.listJoin', { a: t(`proplus.attachments.kind.${kind}`), b: t('proplus.attachments.row.size', { mb: '0.1' }) }) });
 
 test('選ぶ → 追加 → 一覧 → 詳細 → 開く → 消す。cache の写しは追加の後に残らない', async () => {
   const d = await device();
   const list = await screen(d, 'attachments');
-  deepEqual(d.stackTitles, [t('proplus.attachments.add.image'), t('proplus.attachments.add.url'), ADD_FILE]);
   await list.press(ADD_FILE);
   deepEqual(list.pushes, [{ pathname: '/proplus/attachments-add', params: { mode: 'file' } }]);
 
@@ -168,7 +177,7 @@ test('選ぶ → 追加 → 一覧 → 詳細 → 開く → 消す。cache の�
   ok(!add.buttons.has(ADD), '選ぶ前は追加のボタンが無い');
   await add.press(PICK);
   equal(add.inputs.get(TITLE).value, '予約.pdf');
-  ok(add.words().includes(t('proplus.attachments.kind.pdf')), add.words());
+  ok(add.words().includes(chosenLine('予約.pdf', 'pdf')), add.words());
   equal(d.copies().length, 1);
   equal(d.rows().length, 0, '選んだだけでは保存しない');
   await add.press(ADD);
@@ -181,7 +190,9 @@ test('選ぶ → 追加 → 一覧 → 詳細 → 開く → 消す。cache の�
 
   const detail = await screen(d, 'attachments-detail', { id: d.rows()[0].id });
   await detail.press(OPEN);
-  deepEqual(d.shared, [[`${L.dir}attachments/new-1.pdf`, '予約.pdf']]);
+  const sharedUri = `file:///cache/AttachmentShare/new-1/${encodeURIComponent('予約.pdf')}`;
+  deepEqual(d.shared, [[sharedUri, '予約.pdf']]);
+  ok(d.env.files.has(sharedUri) && d.env.files.has(`${L.dir}attachments/new-1.pdf`), '窓が閉じた直後は消さない');
   d.access = 'read_only';
   d.engine.setAccess('read_only');
   await detail.rerender();
@@ -274,4 +285,65 @@ test('部品が無い：一覧に入口が無く、mode=file の追加の画面�
   const asImage = await screen(d, 'attachments-add', { mode: 'image' });
   equal(asFile.words(), asImage.words());
   ok(!asFile.buttons.has(PICK));
+});
+
+test('題を先に打っても、選んだ物の名前が出る。断られた選び直しの後も、前の名前が残る', async () => {
+  const d = await device();
+  const add = await screen(d, 'attachments-add', { mode: 'file' });
+  await add.type(TITLE, '自分の題');
+  await add.press(PICK);
+  ok(add.words().includes(chosenLine('予約.pdf', 'pdf')), add.words());
+  d.next = { name: '空.pdf', text: '' };
+  await add.press(REPICK);
+  ok(add.words().includes(t('proplus.attachments.error.fileEmpty')), add.words());
+  ok(add.words().includes(chosenLine('予約.pdf', 'pdf')), add.words());
+});
+
+test('題を打っていなければ、選び直した物の名前が題になる', async () => {
+  const d = await device();
+  const add = await screen(d, 'attachments-add', { mode: 'file' });
+  await add.press(PICK);
+  d.next = { name: 'b.txt', text: 'hello' };
+  await add.press(REPICK);
+  equal(add.inputs.get(TITLE).value, 'b.txt');
+  ok(add.words().includes(chosenLine('b.txt', 'file')), add.words());
+});
+
+test('追加の時に写しが消えていたら、選んだ物の表示を消して、選ぶ所へ戻る', async () => {
+  const d = await device();
+  const add = await screen(d, 'attachments-add', { mode: 'file' });
+  await add.press(PICK);
+  for (const uri of d.copies()) d.env.files.delete(uri);
+  await add.press(ADD);
+  await add.rerender();
+  ok(add.words().includes(t('proplus.attachments.error.fileGone')), add.words());
+  ok(add.buttons.has(PICK) && !add.buttons.has(ADD), [...add.buttons.keys()].join());
+  ok(!add.words().includes(chosenLine('予約.pdf', 'pdf')));
+});
+
+test('選んでいる間は押せない。その間に契約が切れても、下書きと選んだ物は残る', async () => {
+  const d = await device();
+  let done;
+  d.pickHold = new Promise((r) => { done = r; });
+  const add = await screen(d, 'attachments-add', { mode: 'file' });
+  await add.press(PICK);
+  await add.rerender();
+  equal(add.buttons.get(PICK).disabled, true);
+  d.access = 'read_only';
+  d.engine.setAccess('read_only');
+  await add.rerender();
+  ok(add.inputs.has(TITLE), add.words());
+  await add.r.act(async () => { done(); await flush(); });
+  await add.rerender();
+  ok(add.words().includes(chosenLine('予約.pdf', 'pdf')), add.words());
+});
+
+test('ファイルの部品が在る時、一覧の 3 つのボタンは初めから縦に並ぶ', async () => {
+  const d = await device();
+  const list = await screen(d, 'attachments');
+  const row = list.styles.find((s) => s?.[1]?.flexDirection !== undefined);
+  equal(row?.[1].flexDirection, 'column');
+  deepEqual([t('proplus.attachments.add.image'), t('proplus.attachments.add.url'), ADD_FILE].map((x) => list.buttons.get(x).style), [undefined, undefined, undefined]);
+  const without = await screen(await device({ native: false }), 'attachments');
+  deepEqual(without.buttons.get(t('proplus.attachments.add.url')).style, { flex: 1 });
 });

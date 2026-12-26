@@ -15,4 +15,16 @@ export const attachmentShareDeps: ShareFileDeps = {
   async share(uri, dialogTitle) {
     await (await import('expo-sharing')).shareAsync(uri, { dialogTitle });
   },
+  async cacheRoot() {
+    return (await import('expo-file-system/legacy')).cacheDirectory;
+  },
+  async remove(uri) {
+    await (await import('expo-file-system/legacy')).deleteAsync(uri, { idempotent: true });
+  },
+  async makeDirectory(uri) {
+    await (await import('expo-file-system/legacy')).makeDirectoryAsync(uri, { intermediates: true });
+  },
+  async copy(from, to) {
+    await (await import('expo-file-system/legacy')).copyAsync({ from, to });
+  },
 };

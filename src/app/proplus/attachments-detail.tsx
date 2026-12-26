@@ -137,7 +137,7 @@ function AttachmentDetail({ attachment, activeTripId, actions, notice, flow }: D
       {urlOpener.error !== null && <ProPlusError token={urlOpener.failures}>{urlOpener.error}</ProPlusError>}
       {openUrl !== null && <PrimaryButton title={t('proplus.attachments.detail.open')} onPress={() => urlOpener.open(openUrl)} />}
       {fileOpener.error !== null && <ProPlusError token={fileOpener.failures}>{fileOpener.error}</ProPlusError>}
-      {fileUri !== null && <PrimaryButton title={t('proplus.attachments.detail.openFile')} onPress={() => fileOpener.open(fileUri, attachment.title)} />}
+      {fileUri !== null && <PrimaryButton title={t('proplus.attachments.detail.openFile')} onPress={() => fileOpener.open(fileUri, attachment)} />}
       {/* 削除に失敗した時は、理由を出して残る（この部品は削除の保存の間も畳まれない） */}
       <ProPlusError quiet={notice !== null} token={flow.errors}>{flow.errors}</ProPlusError>
       {detail.canDelete && <GhostButton title={t(ATTACHMENT_DELETE_KEYS.button)} tone="danger" disabled={flow.busy} onPress={remove} />}

@@ -8,6 +8,8 @@ import { useCallback, useRef, useState } from 'react';
 import { useT } from '@/i18n';
 import { attachmentShareDeps } from '@/lib/proplus/attachment-share';
 import { SHARE_FILE_ERROR_KEYS, shareAttachmentFile } from '@/lib/proplus/attachments-file-core';
+import { ATTACHMENT_KIND_KEYS } from '@/lib/proplus/attachments-screen-core';
+import type { Attachment } from '@/lib/proplus/proplus-v2-core';
 import { createBusyGate } from '@/lib/proplus/screen-flow-core';
 
 export function useOpenAttachmentFile() {
@@ -17,9 +19,9 @@ export function useOpenAttachmentFile() {
   // 失敗の回数（同じ文の 2 回目からも読み上げるため）
   const [failures, setFailures] = useState(0);
 
-  const open = useCallback((uri: string, title: string): void => {
+  const open = useCallback((uri: string, { id, relPath, title, kind }: Attachment): void => {
     if (!gate.current.enter()) return;
-    void shareAttachmentFile(attachmentShareDeps, uri, title).then((outcome) => {
+    void shareAttachmentFile(attachmentShareDeps, uri, { id, relPath, title, fallbackName: t(ATTACHMENT_KIND_KEYS[kind]) }).then((outcome) => {
       gate.current.exit();
       setError(outcome === 'shared' ? null : t(SHARE_FILE_ERROR_KEYS[outcome]));
       if (outcome !== 'shared') setFailures((n) => n + 1);

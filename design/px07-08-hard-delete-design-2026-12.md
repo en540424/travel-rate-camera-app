@@ -142,6 +142,7 @@
 | 書き出した CSV の一時ファイル（`Paths.cache` の直下の `.csv`） | 消す | 消す | 削除の直前に作った CSV が残る。共有が終わった後の写しなので、X 以外の分も消してよい。消せなくても失敗にしない |
 | 画像の表示のキャッシュ（`expo-image`） | 消す（全体） | 消す | 写真の写しが残る。元の写真から作り直せる。消せなくても失敗にしない |
 | `Caches/Camera`・`Caches/ImagePicker` | 残す | 消す | 撮影・選択の写し。PX-07 で消すと、保存の途中のほかの写真を壊すので、OS に任せる |
+| `Caches/DocumentPicker`・`Caches/AttachmentShare` | 残す | 消す | 添付に選んだファイルの写し・共有の窓へ渡した添付の写し（PP-07）。共有の写しは、次に開く時にも消える |
 | 予約済みの通知（OS） | X のリマインダー | 全部 | 口は `cancelNotifications`（W-16b がつなぐ） |
 | App Group の射影・`ops/`・Watch の控え | 保存の後の書き直しで X が消える | 消す | 口は `replaceProjection`・`clearWatchData`（W-19・AW-04 がつなぐ） |
 
@@ -431,7 +432,7 @@ DELETE FROM conversion_history
 | 4 Pro+ | 門 | `engine.resetAll`（下） | 失敗の画面 |
 | 5 残りのファイル | 門 | 同意のファイル・受け箱を消す | 失敗の画面 |
 | 6 写真 | 門 | `photos/` の一覧から、残った記録が使っていないファイル。30 秒は 1 つの呼び出しごとに計る | 失敗の画面 |
-| 7 キャッシュ | 門 | 画像のキャッシュ・`Caches/Camera`・`Caches/ImagePicker`・CSV | 続ける |
+| 7 キャッシュ | 門 | 画像のキャッシュ・`Caches/Camera`・`Caches/ImagePicker`・`Caches/DocumentPicker`・`Caches/AttachmentShare`・CSV | 続ける |
 | 8 kv | 門 | 登録簿（3-10）の「門が消す」キー | 失敗の画面 |
 | 9 確かめ | 門 | **3 つの表が空**（「残して終える」を選んだ時だけ、3 の条件に当たる行が無く、終了していない旅行が在れば使用中が在る事）・6 ファイル・同意・kv が無い事・**`photos/` の一覧を読み直し、残っているのが、使用中の写真・形の違う名前・フォルダーだけである事** | 失敗の画面 |
 | 10 印 | 門 | 印を消す（3-6 の消し方） | 失敗の画面 |

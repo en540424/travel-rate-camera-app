@@ -27,7 +27,7 @@
 | ウィジェットの控え | App Group の中の 1 ファイル | `widget-snapshot-v1.json` | OS | 消す | 消す |
 | 共有メニューの受け箱 | 共有された地図のリンク（取り込みを待つ間） | `share-inbox` | OS | 消す | 消す |
 | 削除の途中の印 | 旅行の削除・全データの削除・Pro+ の削除 | `trip_delete_pending_v1`・`all_data_delete_pending_v1`・`proplus_delete_pending_v1` | kv | 消す（全データの削除の印は一番最後） | 自分の印だけ消す |
-| 一時の写し | CSV・撮った写真・選んだ写真・表示の控え | `*.csv`・`Camera`・`ImagePicker`・`expo-image` | 一時の場所 | 消す | 触れない |
+| 一時の写し | CSV・撮った写真・選んだ写真・表示の控え・添付に選んだファイルの写し・共有に渡した添付の写し | `*.csv`・`Camera`・`ImagePicker`・`expo-image`・`DocumentPicker`・`AttachmentShare` | 一時の場所 | 消す | 触れない |
 | 開発の Build だけ | プランを装う設定（利用者のデータではない） | `dev_plan_override_v1` | kv | 残す | 触れない |
 
 - **AI へ相談した文・答え・会話・翻訳の結果は、端末に保存しない**（登録に無い。保存の仕組みを新しく使うと試験が落ちる）

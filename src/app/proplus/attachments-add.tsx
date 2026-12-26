@@ -222,6 +222,7 @@ function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd, edi
     });
   }
 
+  const withName = (name: string, rest: string) => (name === '' ? rest : t('proplus.ui.listJoin', { a: name, b: rest }));
   const counter = (remaining: number) => (remaining >= 0 ? t('proplus.notes.counter.left', { count: remaining }) : t('proplus.notes.counter.over', { count: -remaining }));
 
   return (
@@ -268,9 +269,10 @@ function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd, edi
         )}
         {editable && addMode === 'image' && <ThemedText style={pp.muted}>{t('proplus.attachments.image.hint', { maxMb: limit.imageMaxMb })}</ThemedText>}
         {editable && addMode === 'file' && <ThemedText style={pp.muted}>{t('proplus.attachments.file.hint', { maxMb: attachmentFileMaxMb() })}</ThemedText>}
+        {/* 選んだ物：元のファイル名（長い時は折り返す。読み上げにも入る）・種類・大きさ */}
         {picked !== null && (
           <ThemedText style={pp.muted}>
-            {t('proplus.ui.listJoin', { a: t(ATTACHMENT_KIND_KEYS[picked.kind]), b: t('proplus.attachments.row.size', { mb: formatDisplayNumberText(formatMegabytes(picked.byteSize)) }) })}
+            {withName(picked.name, t('proplus.ui.listJoin', { a: t(ATTACHMENT_KIND_KEYS[picked.kind]), b: t('proplus.attachments.row.size', { mb: formatDisplayNumberText(formatMegabytes(picked.byteSize)) }) }))}
           </ThemedText>
         )}
         {/* 追加に失敗した時は、入力を残したまま理由を出す */}
