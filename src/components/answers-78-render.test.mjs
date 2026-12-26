@@ -176,7 +176,7 @@ async function screen(file, s) {
   const data = { ...EMPTY_PROPLUS_STATE_V2, places: s.places ?? [PLACE], events: s.events ?? [EVENT], links: s.links ?? [{ placeId: 'p1', historyId: 1, tripId: 1 }] };
   const activeTrip = { id: 1, name: '旅', started_at: null, ended_at: null };
   const Screen = (await loadReal(`app/proplus/${file}.tsx`, {
-    'expo-router': { router: { push() {} }, useLocalSearchParams: () => (s.create ? {} : { id: file === 'event-edit' ? 'e1' : 'p1' }), useIsFocused: () => true },
+    'expo-router': { router: { push() {} }, useLocalSearchParams: () => (s.create ? (s.params ?? {}) : { id: file === 'event-edit' ? 'e1' : 'p1' }), useIsFocused: () => true },
     'react-native': rn,
     '@/components/themed-text': { ThemedText: host('text') },
     '@/components/proplus/attachment-entry': { AttachmentEntry: nothing },
@@ -190,7 +190,7 @@ async function screen(file, s) {
       '@/components/themed-text': { ThemedText: host('text') },
       '@/components/ui/SecondaryButton': { SecondaryButton: button },
       '@/hooks/use-announce': { useAnnounce() {}, useAnnounceTogether() {} },
-      '@/hooks/use-proplus': { useRightsState: () => 'settled', useProPlusRightsRefresh: () => () => {} },
+      '@/hooks/use-proplus': { useRightsState: () => s.rights ?? 'settled', useRightsSettled: () => (s.rights ?? 'settled') === 'settled', useRetryRights: () => ({ busy: false, retry() {} }), useProPlusRightsRefresh: () => () => {} },
       '@/i18n': { useT: () => t },
       '@/theme/tokens': tokens,
     }),
@@ -453,4 +453,67 @@ test('追加（場所）：「現在地を入れる」を押しただけでも�
 test('追加の途中の下書き：場所のリンクの貼り付けも入力に数える', () => {
   const src = readFileSync(new URL('../app/proplus/place-edit.tsx', import.meta.url), 'utf8');
   ok(/onPaste=\{\(text\) => \{ typed\(\);/.test(src));
+});
+
+// ─── fix2（まだ追加していない事の 1 文・場所と位置の欄の名前・経路の切り替え） ───
+
+const NOT_ADDED = 'proplus.edit.notAdded';
+for (const [file, field] of [['event-edit', 'proplus.event.title.label'], ['place-edit', 'proplus.place.name.label']]) {
+  const typedThen = async () => {
+    const v = await screen(file, { access: 'full', create: true });
+    await v.r.act(() => v.inputs.get(t(field)).onChangeText('書きかけ'));
+    return v;
+  };
+  const said = (v) => v.r.text().split('|').includes(t(NOT_ADDED));
+
+  test(`小-1（${file}）：残した下書きが文字だけの時だけ「まだ追加していません」を出す`, async () => {
+    const v = await typedThen();
+    ok(!said(v), '書ける間は出さない');
+    for (const access of ['read_only', 'upsell']) {
+      await v.set({ access, rights: 'settled' });
+      ok(said(v), `${access} ${v.r.text()}`);
+      for (const rights of ['checking', 'failed']) {
+        await v.set({ rights });
+        ok(!said(v), `${access} ${rights}`);
+      }
+    }
+    await v.r.unmount();
+    const edit = await screen(file, { access: 'read_only' });
+    ok(!said(edit), '編集の画面には出さない');
+    await edit.r.unmount();
+    for (const [lang, dict] of Object.entries(DICTIONARIES)) ok(typeof dict[NOT_ADDED] === 'string' && dict[NOT_ADDED] !== '', lang);
+  });
+
+  test(`小-4（${file}）：入力して切れた後に、経路が別の旅行へ替わったらフォームを出さない。戻っても出さない`, async () => {
+    const v = await typedThen();
+    await v.set({ access: 'read_only' });
+    ok(v.inputs.size > 0);
+    await v.set({ params: { tripId: '2' } });
+    equal(v.inputs.size, 0, [...v.inputs.keys()].join('|'));
+    await v.set({ params: {} });
+    equal(v.inputs.size, 0, `戻った時 ${[...v.inputs.keys()].join('|')}`);
+    await v.r.unmount();
+  });
+}
+
+test('小-4：保存を押しただけ（linkChecked だけの変更）は、入力に数えない', async () => {
+  const s = { access: 'full', create: true };
+  const v = await screen('place-edit', s);
+  await v.r.act(() => s.presses[t('proplus.ui.add')]());
+  equal(v.runs.length, 1);
+  await v.set({ access: 'read_only' });
+  equal(v.inputs.size, 0, [...v.inputs.keys()].join('|'));
+  await v.r.unmount();
+});
+
+test('小-2：読むだけの画面の場所・位置の見出しに「任意」を付けない。書ける時は今までの見出し', async () => {
+  for (const [file, name, heading] of [['event-edit', 'proplus.event.place.name', 'proplus.event.place.heading'], ['place-edit', 'proplus.place.coord.name', 'proplus.place.coord.heading']]) {
+    const v = await screen(file, { access: 'read_only' });
+    const words = () => v.r.text().split('|');
+    ok(words().includes(t(name)) && !words().includes(t(heading)), v.r.text());
+    await v.set({ access: 'full' });
+    ok(words().includes(t(heading)) && !words().includes(t(name)), v.r.text());
+    await v.r.unmount();
+    for (const [lang, dict] of Object.entries(DICTIONARIES)) ok(typeof dict[name] === 'string' && !/[(（]/.test(dict[name]), `${lang} ${name}`);
+  }
 });
