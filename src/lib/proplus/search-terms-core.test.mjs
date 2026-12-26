@@ -346,7 +346,8 @@ test('記号の有無は同じ。違う記号・2 字の語は別のまま', () 
   assert.equal(match('hotel', 'fr', 'Hôtel'), 'phrase');
   assert.equal(match('hôtel', 'fr', 'Hotel'), 'phrase');
   assert.equal(match('cafe', 'en', 'Café de Flore'), 'phrase');
-  assert.equal(match('dat phong', 'vi', 'Đặt phòng'), 'terms');
+  // ベトナム語の記号と đ も畳むので、語のままの一致になる
+  assert.equal(match('dat phong', 'vi', 'Đặt phòng'), 'phrase');
   // 打った語そのままも、記号の有無は同じ（H-X82 ④）
   assert.equal(match('museo', 'es', 'muséo'), 'phrase');
   assert.equal(match('Ladegerat', 'de', 'Ladegeraet'), null);

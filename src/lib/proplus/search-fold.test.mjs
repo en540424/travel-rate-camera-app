@@ -16,9 +16,9 @@ const H = await import('../../db/queries/history-search.ts');
 const hit = (q, text, lang = 'en') => T.matchSearchFields([text], Q.parseSearchQuery(q, lang)) !== null;
 
 test('片方に記号が無ければ同じ（前後どちらの向きも）。違う記号どうしは別のまま', () => {
-  const same = [['cafe', 'Café'], ['Café', 'cafe'], ['cafe', 'CAFE\u0301'], ['strasse', 'Straße'], ['Straße', 'STRASSE'], ['muller', 'Müller'], ['garcon', 'garçon'], ['ma', 'má'], ['má', 'ma']];
+  const same = [['cafe', 'Café'], ['Café', 'cafe'], ['cafe', 'CAFE\u0301'], ['strasse', 'Straße'], ['Straße', 'STRASSE'], ['muller', 'Müller'], ['garcon', 'garçon'], ['ma', 'má'], ['má', 'ma'], ['pho', 'phở'], ['ha noi', 'Hà Nội'], ['da nang', 'Đà Nẵng'], ['Đà Nẵng', 'da nang'], ['thu duc', 'Thủ Đức'], ['ha noi', 'HA\u0300 NO\u0323\u0302I']];
   for (const [q, text] of same) assert.equal(hit(q, text), true, `${q} ${text}`);
-  const different = [['má', 'mà'], ['bán', 'bàn'], ['pêche', 'péché'], ['がいど', 'かいと'], ['パン', 'ハン'], ['ハン', 'パン'], ['ป่า', 'ป้า'], ['까게', '가게'], ['ve', 'vx'], ['soren', 'søren'], ['pho', 'phở']];
+  const different = [['má', 'mà'], ['bán', 'bàn'], ['pêche', 'péché'], ['がいど', 'かいと'], ['パン', 'ハン'], ['ハン', 'パン'], ['ป่า', 'ป้า'], ['까게', '가게'], ['ve', 'vx'], ['soren', 'søren'], ['phổ', 'phở'], ['Đà', 'Dả'], ['е', 'ё'], ['и', 'й'], ['α', 'ά'], ['ا', 'أ']];
   for (const [q, text] of different) assert.equal(hit(q, text), false, `${q} ${text}`);
 });
 
@@ -94,4 +94,30 @@ test('畳んで当たるだけの行は、分けた語で当たる行より後�
   };
   const found = await H.searchHistoryMemo(db, 'vé', 50, 'vi');
   assert.deepEqual([found.rows.length, found.rows[0].memo, found.hasMore], [50, 'Ticket museum', true]);
+});
+
+test('ベトナム語など（ơ・ư・đ・U+1E00〜）：記録のメモ・Pro+ のデータ・抜粋の位置。ラテン文字でない字は畳まない', async () => {
+  const row = (id, memo) => ({ id, memo, trip_id: null, created_at: `2026-01-01 00:00:0${id}`, entry_date: null });
+  const rows = [row(1, 'Phở bò ở Đà Nẵng'), row(2, 'pho bo'), row(3, 'Hà Nội')];
+  assert.deepEqual(H.selectHistoryMemoHits(rows, Q.searchNeedle('pho'), 10, false).rows.map((r) => r.id), [2, 1]);
+  assert.deepEqual(H.selectHistoryMemoHits(rows, Q.searchNeedle('da nang'), 10, false, 'vi').rows.map((r) => r.id), [1]);
+  const likes = [];
+  await H.searchHistoryMemo({ getAllAsync: async (sql, ...p) => { if (sql === H.HISTORY_MEMO_LIKE_SQL) likes.push(p[0]); return []; } }, 'Đà Nẵng');
+  assert.deepEqual(likes, ['%da nang%']);
+  const s = { ...V.EMPTY_PROPLUS_STATE_V2, notes: [note('v', 'Hà Nội')] };
+  assert.equal(Q.searchProPlus(s, 'ha noi', { language: 'vi' }).notes.total, 1);
+  // 打ったとおりの語で抜き出した物と同じ（位置がずれない）
+  const long = `${'ở'.repeat(30)} Đà Nẵng ${'y'.repeat(40)}`;
+  const excerpt = S.buildExcerpt(long, Q.searchNeedle('da nang'));
+  assert.equal(excerpt, S.buildExcerpt(long, Q.searchNeedle('Đà Nẵng')));
+  assert.ok(excerpt.startsWith(`…${'ở'.repeat(11)} Đà Nẵng y`), excerpt);
+  const N = await import('./search-normalize-core.ts');
+  for (const x of ['がぎぐげごぱ', '한국어', 'ภาษาไทย', 'مرحبا أإآ', 'άέήίόύώϊ', 'ёйії', 'øłæ']) assert.equal(N.foldForSearch(x.normalize('NFC')), x.normalize('NFC'), x);
+});
+
+test('畳んで当たるだけの予定しか無い時は「種類だけの一致」と扱わない（「zurich」で当たる「Zürich」は後ろへ回さない）', () => {
+  const events = [event('a', 'other', 'Zürich HB'), event('b', 'meal', 'Zürich dinner')];
+  const found = Q.searchProPlus({ ...V.EMPTY_PROPLUS_STATE_V2, events }, 'zurich', { language: 'en', nowMs: NOW_MS }).events;
+  assert.equal(found.total, 2);
+  assert.equal(found.kindOnly, undefined);
 });

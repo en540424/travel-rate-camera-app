@@ -351,3 +351,55 @@ test('文章の翻訳：成功の応答なのに訳文が無い時は、本物�
     if (body?.quota) assert.deepEqual(seen.map((q) => [q.textRemaining, q.textLimit]), [[1, 2]]);
   }
 });
+
+const CONSENTED = [
+  ['translate', '/v1/text/translate', (g) => g.translateText({ text: 'hello', direction: 'from_ja', partnerLang: 'en' }, KEY)],
+  ['itinerary', '/v1/itinerary/extract', (g) => g.extractItinerary({ lines: ['x'], lang: 'ja' }, KEY)],
+  ['assistant', '/v1/assistant/ask', (g) => g.askAssistant(ASK, KEY)],
+];
+/** 飛んだ通信の道を控える。`onPath(path, n)`＝その道の n 回目を送る時 */
+function spy(ctx, onPath = () => {}) {
+  const w = world(ctx, 'ok');
+  const relay = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = (url, init) => {
+    const path = new URL(String(url)).pathname;
+    seen.push(path);
+    onPath(path, seen.filter((p) => p === path).length);
+    return relay(url, init);
+  };
+  return { w, seen };
+}
+
+test('H-X87：同意を取り消した後は、本人確認の交換も含めて 1 回も通信しない（3 つの道）', async (ctx) => {
+  ctx.after(() => { globalThis.__revoked = undefined; });
+  for (const [kind, , send] of CONSENTED) {
+    const { seen } = spy(ctx);
+    globalThis.__revoked = kind;
+    const r = await send(getAiGateway());
+    assert.deepEqual([r.ok, r.code, r.sent, seen], [false, 'consent_required', false, []], kind);
+  }
+});
+
+test('H-X87：403 の後の交換し直しの前にも同意を読む（本文の口の答えを待つ間の取り消し）', async (ctx) => {
+  ctx.after(() => { globalThis.__revoked = undefined; });
+  for (const [kind, path, send] of CONSENTED) {
+    globalThis.__revoked = undefined;
+    const { seen } = spy(ctx, (p) => { if (p === path) globalThis.__revoked = kind; });
+    const r = await send(getAiGateway());
+    assert.deepEqual([r.code, seen], ['consent_required', ['/v1/auth/session', path]], kind);
+  }
+});
+
+test('文章の翻訳：200 でない答えの本文が JSON でない時は「届いたか分からない」（相談・旅程と同じ。同じ鍵で送り直せる）', async (ctx) => {
+  const [, , translate] = CONSENTED[0];
+  for (const status of [500, 502, 504, 524]) {
+    world(ctx, 'ok');
+    const relay = globalThis.fetch;
+    globalThis.fetch = (url, init) => (String(url).endsWith('/v1/auth/session')
+      ? relay(url, init)
+      : Promise.resolve({ status, json: async () => { throw new Error('html'); } }));
+    const r = await translate(getAiGateway());
+    assert.deepEqual([r.ok, r.code, r.sent], [false, 'offline', undefined], String(status));
+  }
+});

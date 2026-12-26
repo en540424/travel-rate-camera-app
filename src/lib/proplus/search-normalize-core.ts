@@ -16,9 +16,9 @@ export function normalizeForSearch(s: string): string {
 
 /**
  * `cafe` と `Café`・`ß` と `ss` を同じ物として比べるための畳み（H-X82 ④）。**`normalizeForSearch` を通した後の文字に掛ける**。
- * U+00C0〜U+017F のうち「英字＋記号」に分けられる字を英字にし、`ß` を `ss` にする。1 字ずつの置き換え（前後の字に依らない）なので、抜粋の位置を数え直せる。
+ * ラテン文字（U+00C0〜U+017F・`ơ`・`ư`・U+1E00〜U+1EFF）のうち「英字＋記号」に分けられる字を英字にし、`đ` を `d`、`ß` を `ss` にする。1 字ずつの置き換え（前後の字に依らない）なので、抜粋の位置を数え直せる。
  * 比べ方は `foldTries`：記号は**片方に無い時だけ**同じにする（`cafe`＝`café`。`má` と `mà`・`pêche` と `péché` は別のまま）。
- * それ以外（`ø`・`ł`・`æ`・`đ`、ベトナム語だけの `ơ`・`ư`・`ế`、かなの濁点、タイ文字、ハングル）は変えない。
+ * それ以外（`ø`・`ł`・`æ`、かなの濁点、タイ文字、ハングル、アラビア文字、ギリシャ文字、キリル文字）は変えない。
  * 元の比べ方に**足して**使う（畳んだ比べ方だけにしない）ので、前に当たった物は必ず当たる
  */
 export function foldForSearch(s: string): string {
@@ -36,12 +36,15 @@ export function foldForSearch(s: string): string {
 const foldedCache = new Map<string, string>();
 const FOLDED_CACHE_MAX = 16;
 
-const FOLDABLE = /[\u00c0-\u017f]/;
-const FOLDABLE_ALL = /[\u00c0-\u017f]/g;
-/** U+00C0〜U+017F の置き換え先（1 回だけ作る。行ごとに分解し直さない） */
-const FOLDED: readonly string[] = Array.from({ length: 0x17f - 0xc0 + 1 }, (_, i) => {
+/** 畳む字：U+00C0〜U+017F・`ơ`・`ư`（大文字も）・U+1E00〜U+1EFF */
+const FOLD_RANGES = '\\u00c0-\\u017f\\u01a0\\u01a1\\u01af\\u01b0\\u1e00-\\u1eff';
+const FOLDABLE = new RegExp(`[${FOLD_RANGES}]`);
+const FOLDABLE_ALL = new RegExp(`[${FOLD_RANGES}]`, 'g');
+/** U+00C0〜U+1EFF の置き換え先（1 回だけ作る。行ごとに分解し直さない。引くのは `FOLDABLE` の字だけ） */
+const FOLDED: readonly string[] = Array.from({ length: 0x1eff - 0xc0 + 1 }, (_, i) => {
   const c = String.fromCharCode(0xc0 + i);
   if (c === '\u00df') return 'ss';
+  if (c === '\u0111') return 'd';
   const base = c.normalize('NFD').charAt(0);
   return base >= 'a' && base <= 'z' ? base : c;
 });

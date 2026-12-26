@@ -686,8 +686,8 @@ function apply(d: Draft, e: ConversationEvent): void {
       s.periodEnd = g.periodEnd;
       if (g.region === 'unavailable') return fail(d, 'region_unavailable');
       // 中継が「会話を提供できる」と答えた時だけ進む（分からない時も始めない）
-      // 停止・予算の理由は停止の文（「準備中」は公開前と知らない理由だけ）
-      if (g.service !== true) return fail(d, g.reason === 'kill_switch' || g.reason === 'budget' ? 'budget_stop' : 'unconfigured');
+      // 中継が理由を言った時は停止の文（停止・予算・予算の未設定・単価・知らない理由）。「準備中」は、理由が無い時と `unconfigured` だけ
+      if (g.service !== true) return fail(d, g.reason === undefined || g.reason === 'unconfigured' ? 'unconfigured' : 'budget_stop');
       // 接続の断りはアプリに「切断」としか届かないので、版はここで見る（中継も枠より先に版を見る）
       if (g.consentRefused) return finish(d, 'error', { code: 'consent_required', issue: 'update_required' });
       if (g.remainingMs === 0) return fail(d, 'quota_exceeded');

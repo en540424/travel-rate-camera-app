@@ -163,9 +163,12 @@ function AiTranslateScreen() {
     void stopSpeaking();
   }, [sendSpeech]);
 
-  useEffect(() => {
-    void hasAiConsent().then(setConsent);
-  }, []);
+  // 画面へ戻るたびに同意の記録を読み直す（別の画面の「AIの同意」で取り消した後は、同意のカードへ戻す。H-X87）
+  useFocusEffect(useCallback(() => {
+    let alive = true;
+    void hasAiConsent().then((ok) => { if (alive) setConsent(ok); });
+    return () => { alive = false; };
+  }, []));
 
   // 別の画面へ進む・戻る（画面がフォーカスを失う）・画面を閉じる時は読み上げを止める（2026-12-02 Human 依頼）
   useFocusEffect(useCallback(() => () => stopSpeech(), [stopSpeech]));
@@ -179,26 +182,31 @@ function AiTranslateScreen() {
     const lossRun = lossRunRef.current;
     if (lossRun !== null) lossAskedRef.current = lossRun;
     pendingRef.current += 1;
-    void gateway.getQuota().then((r) => {
-      // 照会も失敗したら、通信の失敗の文のまま
-      // 次の回を始めた後に届いた前の回の答えは使わない
-      if (lossRun !== null && lossRun === runRef.current) setLossCheck({ run: lossRun, refused: r.ok && r.region?.text === 'unavailable', outdated: r.ok && r.textConsentRefused === true });
-      // 版の印は、照会が失敗したら下ろす（分からない時は送り、中継の断りに任せる）
-      if (seq >= quotaSeqRef.current.applied && (r.ok || consentRefusedRef.current !== 'by_send')) consentRefusedRef.current = r.ok && r.textConsentRefused === true;
-      // 最後に反映した番号より新しい答えだけを使う（古い答えで上書きしない）
-      if (!r.ok || seq < quotaSeqRef.current.applied) return;
-      quotaSeqRef.current.applied = seq;
-      const knowsVoice = !live && started === conversationRef.current.started;
-      setQuota((q) => mergeQuota(q, knowsVoice ? r.quota : withoutVoice(r.quota)));
-      if (knowsVoice && r.quota.voiceRemainingMs !== undefined) setVoiceUnknown(false);
-      setTextService(r.services?.text);
-      const back = regionRef.current === 'unavailable' && r.region?.text !== 'unavailable';
-      regionRef.current = r.region?.text;
-      setTextRegion(r.region?.text);
-      if (!back) return;
-      setError((e) => (e === 'region_unavailable' || e === 'region_uncounted' ? null : e));
-      // 動いている会話には付けない（この後で断られて終わった時に、理由の文まで消える）
-      if (!conversationRef.current.live) setRegionBackRun(runRef.current);
+    // 照会は利用者の記号を送るので、直前に同意の記録を読み直す。無ければ照会せず、同意のカードへ戻す（H-X87）
+    void hasAiConsent().then((agreed) => {
+      if (!agreed) { setConsent(false); return undefined; }
+      if (!usableRef.current) return undefined;
+      return gateway.getQuota().then((r) => {
+        // 照会も失敗したら、通信の失敗の文のまま
+        // 次の回を始めた後に届いた前の回の答えは使わない
+        if (lossRun !== null && lossRun === runRef.current) setLossCheck({ run: lossRun, refused: r.ok && r.region?.text === 'unavailable', outdated: r.ok && r.textConsentRefused === true });
+        // 版の印は、照会が失敗したら下ろす（分からない時は送り、中継の断りに任せる）
+        if (seq >= quotaSeqRef.current.applied && (r.ok || consentRefusedRef.current !== 'by_send')) consentRefusedRef.current = r.ok && r.textConsentRefused === true;
+        // 最後に反映した番号より新しい答えだけを使う（古い答えで上書きしない）
+        if (!r.ok || seq < quotaSeqRef.current.applied) return;
+        quotaSeqRef.current.applied = seq;
+        const knowsVoice = !live && started === conversationRef.current.started;
+        setQuota((q) => mergeQuota(q, knowsVoice ? r.quota : withoutVoice(r.quota)));
+        if (knowsVoice && r.quota.voiceRemainingMs !== undefined) setVoiceUnknown(false);
+        setTextService(r.services?.text);
+        const back = regionRef.current === 'unavailable' && r.region?.text !== 'unavailable';
+        regionRef.current = r.region?.text;
+        setTextRegion(r.region?.text);
+        if (!back) return;
+        setError((e) => (e === 'region_unavailable' || e === 'region_uncounted' ? null : e));
+        // 動いている会話には付けない（この後で断られて終わった時に、理由の文まで消える）
+        if (!conversationRef.current.live) setRegionBackRun(runRef.current);
+      });
     }).finally(() => { pendingRef.current -= 1; });
   }, [consent, usable, gateway]);
   useEffect(() => {

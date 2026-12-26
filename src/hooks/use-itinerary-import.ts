@@ -187,6 +187,19 @@ export function useItineraryImport(args: {
     return () => sub.remove();
   }, []);
 
+  /**
+   * 利用者が「読み取る」を押していない所の照会（貼った後の 1 回・やり直し・答えの後の取り直し）。同意の記録を読み直し、
+   * 画面がある・書ける・同意が在る時だけ。`first`＝待つ間にほかの道が照会していたら足さない
+   */
+  async function requery(first = false) {
+    const agreed = await hasAiItineraryConsent();
+    if (!aliveRef.current || !openRef.current) return;
+    setConsented(agreed);
+    // 同意が無ければ、前の照会の失敗の知らせは残さない（「もう一度」を押しても何も起きない形にしない）
+    if (!agreed) updateQuota((q) => ({ ...q, failure: null }));
+    if (agreed && !(first && (quotaRef.current.loaded || quotaRef.current.failure !== null))) await refreshQuota();
+  }
+
   function handOver(next: { screen: ItineraryScreen; forward: ItineraryForward }) {
     update(() => next.screen);
     if (next.forward !== null) forward(next.forward);
@@ -200,8 +213,12 @@ export function useItineraryImport(args: {
   }, [candidate]);
   // 同意の後、対象の文がある時に 1 回だけ照会する（打つたびには呼ばない。失敗した後は、利用者の「もう一度」で）
   const wantsQuota = candidate && consented === true && !quota.loaded;
+  // この effect は描くたびに動くので、同意を読んでいる間は重ねない
+  const firstQueryRef = useRef(false);
   useEffect(() => {
-    if (wantsQuota && quotaRef.current.failure === null) void refreshQuota();
+    if (!wantsQuota || quotaRef.current.failure !== null || firstQueryRef.current) return;
+    firstQueryRef.current = true;
+    void requery(true).finally(() => { firstQueryRef.current = false; });
   });
 
   // 「追加」の素早い二度押しで、止めた理由を読まないまま保存しない
@@ -262,7 +279,7 @@ export function useItineraryImport(args: {
       }
       update((s) => receiveItineraryAnswer(s, { answer, sentText: text, lines: pre.lines, deviceTz }, ctxRef.current));
       // 結果を失った・届いたか分からない時は、残りを取り直す（§5-8）
-      if (!answer.ok && (answer.notice === 'offline' || answer.notice === 'result_lost')) void refreshQuota();
+      if (!answer.ok && (answer.notice === 'offline' || answer.notice === 'result_lost')) void requery();
     } finally {
       busyRef.current = false;
       if (aliveRef.current) setReading(false);
@@ -298,7 +315,7 @@ export function useItineraryImport(args: {
     quota: { remaining: quota.remaining, periodEnd: quota.periodEnd },
     /** 照会に失敗した知らせ（読み取りの対象の文がある時だけ） */
     quotaFailure: source !== null && !quota.loaded ? quota.failure : null,
-    retryQuota: () => { void refreshQuota(); },
+    retryQuota: () => { void requery(); },
     /** 中継へ照会している途中 */
     checking: source !== null && asking,
     /** 照会して、この中継では旅程を読めないと分かった（文は残す） */

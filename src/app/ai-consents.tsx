@@ -8,6 +8,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { useAiConsentEntrances } from '@/components/domain/AiConsentsRow';
 import { ThemedText } from '@/components/themed-text';
+import { useProPlusFeatures } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { AI_CONSENT_KINDS, readAiConsentStates, revokeAiConsent, type AiConsentKind, type AiConsentState, type AiConsentStates } from '@/lib/ai/ai-consents';
 import { color, radius } from '@/theme/tokens';
@@ -18,6 +19,9 @@ const STATE_KEYS = { given: 'aiConsents.state.given', none: 'aiConsents.state.no
 export default function AiConsentsScreen() {
   const t = useT();
   const open = useAiConsentEntrances();
+  // 翻訳の行の名前は、翻訳の画面の題と同じ分け方（`app/proplus/_layout.tsx`）
+  const { hasVoice } = useProPlusFeatures();
+  const nameKeys = { ...NAME_KEYS, translate: hasVoice ? NAME_KEYS.translate : 'proplus.feature.aiText.title' } as const;
   const [states, setStates] = useState<AiConsentStates | null>(null);
   // 開いてから 1 度でも記録が在った物。取り消した後も「同意していません」で並べたままにする（最後の 1 つを取り消した時に画面が空にならない）
   const [listed, setListed] = useState<readonly AiConsentKind[]>([]);
@@ -46,7 +50,7 @@ export default function AiConsentsScreen() {
   }
 
   function confirm(kind: AiConsentKind) {
-    Alert.alert(t('aiConsents.confirm.title'), t('aiConsents.confirm.body', { name: t(NAME_KEYS[kind]) }), [
+    Alert.alert(t('aiConsents.confirm.title'), t('aiConsents.confirm.body', { name: t(nameKeys[kind]) }), [
       { text: t('common.cancel'), style: 'cancel' },
       { text: t('fx.settings.revoke'), style: 'destructive', onPress: () => { void revoke(kind); } },
     ]);
@@ -57,14 +61,14 @@ export default function AiConsentsScreen() {
       <ScrollView contentContainerStyle={styles.scroll}>
         {states !== null && AI_CONSENT_KINDS.filter((kind) => listed.includes(kind) || states[kind] !== 'none' || open[kind]).map((kind) => (
           <View key={kind} style={styles.card}>
-            <ThemedText style={styles.name}>{t(NAME_KEYS[kind])}</ThemedText>
+            <ThemedText style={styles.name}>{t(nameKeys[kind])}</ThemedText>
             <ThemedText style={styles.line}>{t(STATE_KEYS[states[kind]])}</ThemedText>
             {states[kind] !== 'none' && (
               <Pressable
                 onPress={() => confirm(kind)}
                 disabled={busy}
                 accessibilityRole="button"
-                accessibilityLabel={t('common.actionFor', { action: t('fx.settings.revoke'), name: t(NAME_KEYS[kind]) })}
+                accessibilityLabel={t('common.actionFor', { action: t('fx.settings.revoke'), name: t(nameKeys[kind]) })}
                 style={[styles.button, busy && styles.disabled]}>
                 <ThemedText style={styles.buttonText}>{t('fx.settings.revoke')}</ThemedText>
               </Pressable>

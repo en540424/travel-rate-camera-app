@@ -35,7 +35,7 @@ export function itineraryEntrance(args: {
 
 /** 知らせの種類（文は画面が持つ。取り込み用の文で、翻訳の文は使い回さない） */
 export type ItineraryNotice =
-  | 'region' | 'consent' | 'offline' | 'busy' | 'rate_limited'
+  | 'region' | 'consent' | 'consent_missing' | 'offline' | 'busy' | 'rate_limited'
   /** 処理済みのキー・回数に数えた：「結果を受け取れませんでした。もう一度読み取ると、あらためて 2 回分を使います」 */
   | 'result_lost'
   /** 処理済みのキー・数えていない：「読み取れませんでした。枠は減っていません」 */
@@ -255,6 +255,8 @@ export type ItineraryAnswer =
  * 例外を投げない
  */
 export function readItineraryResult(result: ItineraryExtractResult, lineCount: number, sent: Pick<ItineraryReadState, 'lost'>): ItineraryAnswer {
+  // 端末が送る直前に同意の無さで止めた（中継の版の断りではない）：同意が要ると言う。「もう一度」は同意を読み直して同意の欄を開く
+  if (!result.ok && result.code === 'consent_required' && result.sent === false) return { ok: false, notice: 'consent_missing', retry: true, quota: 'unsaid' };
   if (!result.ok) return { ok: false, ...judgeItineraryFailure(result.code, result.counted, sent.lost) };
   const parsed = parseItineraryResponse(result.body, lineCount);
   if (parsed.ok) return { ok: true, response: parsed };
