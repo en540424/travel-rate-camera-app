@@ -76,9 +76,12 @@ export default function SettingsScreen() {
   return (
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        {/* 旅行とレート */}
+        {/* 現在のプラン（無料/Pro）。設定の一番上。無料/Proとも同じ場所・単一表示。 */}
+        {SHOW_PRO && <CurrentPlanCard />}
+
+        {/* 通貨 */}
         <View style={styles.group}>
-          <SettingSection title={t('settings.section.tripRate')}>
+          <SettingSection title={t('trip.form.currency.label')}>
             <SettingRow
               label={t('homeCurrency.label')}
               value={defaultHome == null ? undefined : (defaultHome.home ?? t('tripCreated.unset'))}
@@ -154,9 +157,6 @@ export default function SettingsScreen() {
 
         {/* DEV版のプランの切り替え（DEV旅レートの開発の Build だけ。それ以外では何も描かない・2026-12-02） */}
         <DevPlanSection />
-
-        {/* 現在のプラン（無料/Pro）。設定一覧の最下部＝従来のPro導線と同じ位置。無料/Proとも同じ場所・単一表示。 */}
-        {SHOW_PRO && <CurrentPlanCard />}
       </ScrollView>
     </View>
   );
