@@ -1,7 +1,7 @@
 import { router, useFocusEffect } from 'expo-router';
 import { Image } from 'expo-image';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, View, type ImageStyle, type StyleProp } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ImageStyle, type StyleProp } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PhotoModal } from '@/components/photo-modal';
@@ -77,6 +77,7 @@ function getDayFlagCount(rows: HistoryRow[]): number {
 // ─── メイン画面 ─────────────────────────────────────────────────
 
 export default function CalendarScreen() {
+  const { fontScale } = useWindowDimensions();
   const t = useT();
   const proPlusEntryVisible = useProPlusEntryVisible();
   // 予定の追加のボタンは Pro+ の時だけ（Free・Pro は「予定を見る」から案内・以前のデータは閲覧のみ）
@@ -556,7 +557,7 @@ export default function CalendarScreen() {
                                   )}
                                   <View style={styles.calCardRight}>
                                     <View style={styles.cardTop}>
-                                      <View style={[styles.cardFlagCol, isDomesticRecord(item) && styles.cardFlagColSingle]}>
+                                      <View style={[styles.cardFlagCol, { height: (isDomesticRecord(item) ? 24 : 49) * fontScale }]}>
                                         <View style={styles.cardFlagBadge}>
                                           <CurrencyFlagImage
                                             currency={item.currency as CurrencyCode}
@@ -1080,9 +1081,8 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: 8,
   },
-  // 旗は金額の 2 行（国内の記録は 1 行）の中ほど
-  cardFlagCol: { height: 49, justifyContent: 'center' },
-  cardFlagColSingle: { height: 24 },
+  // 旗は金額の 2 行（国内の記録は 1 行）の中ほど。高さは行の高さ×文字の大きさ（標準で 49 と 24）
+  cardFlagCol: { justifyContent: 'center' },
   cardLines: { flex: 1, gap: 1 },
   // 金額が入らない時は、右の物が下の段の右端へ回る（重ねない）
   cardLine: {
