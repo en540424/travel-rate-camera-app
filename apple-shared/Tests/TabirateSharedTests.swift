@@ -173,6 +173,50 @@ final class TabirateSharedTests: XCTestCase {
     }
 
     /// 次の予定が「無い」と言えるのは、これから始まる予定が落ちていない時だけ
+    /// 質問票 73-8 A：今日でない予定は日付だけ。古い版のデータ（先の日にも時刻の文が残っている）でも、時刻と残り時間を渡さない
+    func testNextTimeIsDateOnlyOnLaterDays() throws {
+        func event(_ startsAt: String, _ dateLocal: String, _ timeText: String, allDay: Bool = false, tz: String = "Europe/Paris") -> TabirateEvent {
+            TabirateEvent(id: "e", title: "t", startsAt: startsAt, endsAt: nil, allDay: allDay, timeText: timeText, dateLocal: dateLocal, tz: tz, link: "")
+        }
+        let now = try date("2026-12-20T07:00:00.000Z")
+        for text in ["19:00", ""] {
+            let later = try XCTUnwrap(TabirateDisplay.nextTime(event("2026-12-22T18:00:00.000Z", "2026-12-22", text), now: now, zone: zone))
+            XCTAssertNil(later.timeText, text)
+            XCTAssertFalse(later.showsRemaining, text)
+            XCTAssertTrue(later.showsDay, text)
+        }
+        let today = try XCTUnwrap(TabirateDisplay.nextTime(event("2026-12-20T18:00:00.000Z", "2026-12-20", "19:00"), now: now, zone: zone))
+        XCTAssertEqual(today.timeText, "19:00")
+        XCTAssertTrue(today.showsRemaining)
+        XCTAssertFalse(today.showsDay)
+        // 同じ予定でも、当日になれば時刻を出す。終日の予定に残り時間は出さない
+        let onTheDay = try date("2026-12-22T07:00:00.000Z")
+        XCTAssertEqual(TabirateDisplay.nextTime(event("2026-12-22T18:00:00.000Z", "2026-12-22", "19:00"), now: onTheDay, zone: zone)?.timeText, "19:00")
+        XCTAssertEqual(TabirateDisplay.nextTime(event("2026-12-20T18:00:00.000Z", "2026-12-20", "終日", allDay: true), now: now, zone: zone)?.showsRemaining, false)
+        // この端末では今日、予定の時刻帯では明日：時刻に日付を添える
+        let tokyo = try XCTUnwrap(TabirateDisplay.nextTime(event("2026-12-20T20:00:00.000Z", "2026-12-21", "05:00", tz: "Asia/Tokyo"), now: now, zone: zone))
+        XCTAssertEqual(tokyo.timeText, "05:00")
+        XCTAssertTrue(tokyo.showsDay)
+        // 時刻帯が読めない時は、今日と言えないので日付だけ
+        XCTAssertNil(TabirateDisplay.nextTime(event("2026-12-20T18:00:00.000Z", "2026-12-20", "19:00"), now: now, zone: nil)?.timeText)
+    }
+
+    /// 文字盤：期限の entry は必ず入り、件数で切った時は切った所で作り直す
+    func testFaceTimeline() throws {
+        let now = try date("2026-12-20T07:00:00.000Z")
+        let all = TabirateDisplay.timelineDates(try watch("watch-full-ja"), now: now, zone: zone, lead: 3600, max: 60)
+        XCTAssertEqual(all.dates.first, now)
+        XCTAssertEqual(all.dates, all.dates.sorted())
+        XCTAssertEqual(all.reload, all.dates.last)
+        XCTAssertTrue(all.dates.contains(try date("2026-12-20T17:00:00.000Z"))) // e2 の 1 時間前
+        XCTAssertTrue(all.dates.contains(try date("2026-12-20T18:00:00.000Z")))
+        let cut = TabirateDisplay.timelineDates(try watch("watch-full-ja"), now: now, zone: zone, lead: 3600, max: 2)
+        XCTAssertEqual(cut.dates.count, 4)
+        XCTAssertEqual(cut.dates.last, all.dates.last)
+        XCTAssertEqual(cut.reload, cut.dates[2])
+        XCTAssertNil(TabirateDisplay.timelineDates(try watch("watch-read-only-ja"), now: now, zone: zone, lead: 3600, max: 60).reload)
+    }
+
     func testNextEventOutdated() throws {
         let past: TabirateRead<TabirateWatchContext> = TabirateReader.read(try rewritten("watch-full-ja", "\"upcoming\":false", "\"upcoming\":true"))
         let now = try date("2026-12-21T12:00:00.000Z")

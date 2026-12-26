@@ -36,7 +36,23 @@ enum TabirateDayList<Element: Equatable>: Equatable {
     case outdated
 }
 
+/// 「次の予定」の、時刻の側だけ（題名を持たない。ロック画面はこれだけを受ける）
+struct TabirateNextTime: Equatable {
+    let start: Date
+    /// 予定の時刻帯の名前（日付を出す時に使う）
+    let tz: String
+    let showsDay: Bool
+    /// 今日の予定だけ。空の文字は、射影を作った時に先の日だったので JS が渡さなかった物
+    let timeText: String?
+    /// 終日の予定（Human 決定 23）と、今日でない予定には残り時間を出さない
+    let showsRemaining: Bool
+}
+
 enum TabirateDisplay {
+    /// ファイルが読めない時（`noSnapshot`）に、時間を置いて読み直すまでの長さ。端末の再起動の直後は、ロックを外すまで読めない。
+    /// ほかの状態は、アプリが読み直しを頼むまで変わらないので、作り直しを頼まない
+    static let missingRetry: TimeInterval = 1800
+
     /// 中身の入口。`full` の時だけ返す
     static func visible<T: TabirateProjection>(_ read: TabirateRead<T>, now: Date) -> TabirateVisible<T>? {
         guard case .ok(let p) = read, state(read, now: now) == .full else { return nil }
@@ -85,17 +101,46 @@ enum TabirateDisplay {
         for hint in v.value.timelineHints {
             if let d = time.parse(hint), d > now, d < until { dates.insert(d) }
         }
-        if let name = v.value.today?.tz, let zone = TimeZone(identifier: name) {
-            // 次の日の始まりは暦で求める（夏時間の日は 1 日が 23・25 時間）
-            var calendar = Calendar(identifier: .gregorian)
-            calendar.timeZone = zone
-            var day = calendar.startOfDay(for: now)
-            while let next = calendar.date(byAdding: .day, value: 1, to: day).map({ calendar.startOfDay(for: $0) }), next > day, next < until {
-                dates.insert(next)
-                day = next
-            }
-        }
+        if let name = v.value.today?.tz, let zone = TimeZone(identifier: name) { dates.formUnion(midnights(after: now, before: until, zone: zone)) }
         return dates.sorted()
+    }
+
+    /// 次の日の始まりは暦で求める（夏時間の日は 1 日が 23・25 時間）
+    private static func midnights(after now: Date, before until: Date, zone: TimeZone) -> [Date] {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        var found: [Date] = []
+        var day = calendar.startOfDay(for: now)
+        while let next = calendar.date(byAdding: .day, value: 1, to: day).map({ calendar.startOfDay(for: $0) }), next > day, next < until {
+            found.append(next)
+            day = next
+        }
+        return found
+    }
+
+    /// 文字盤が entry を置く時刻（context に `timelineHints` が無いので、予定の開始とリマインダーの時刻から作る）：今・開始の `lead` 前と開始・
+    /// リマインダーの時刻・端末の 0:00 の全部。`max` 件まで。`validUntil` は必ず入れ、件数で切った時は、切った所で作り直す（`reload`）
+    static func timelineDates(_ read: TabirateRead<TabirateWatchContext>, now: Date, zone: TimeZone, lead: TimeInterval, max: Int) -> (dates: [Date], reload: Date?) {
+        let time = TabirateTime()
+        guard let v = visible(read, now: now), let until = time.parse(v.value.validUntil) else { return ([now], nil) }
+        var dates = Set(midnights(after: now, before: until, zone: zone))
+        let starts = v.value.events.compactMap { time.parse($0.startsAt) }
+        for d in starts + starts.map({ $0.addingTimeInterval(-lead) }) + v.value.reminders.compactMap({ time.parse($0.fireAt) }) where d > now && d < until {
+            dates.insert(d)
+        }
+        let shown = [now] + dates.sorted().prefix(max)
+        return (shown + [until], shown.count <= dates.count ? shown.last : until)
+    }
+
+    /// 次のリマインダー（Watch・文字盤）：まだ終わっていない、これからの物の中で最も早い 1 件。1 件も無く、一覧が削られている時は `outdated`
+    static func nextReminder(_ v: TabirateVisible<TabirateWatchContext>) -> TabirateDayList<TabirateReminder> {
+        let time = TabirateTime()
+        let coming = v.value.reminders.compactMap { r -> (reminder: TabirateReminder, fire: Date)? in
+            guard !r.done, let fire = time.parse(r.fireAt), fire > v.now else { return nil }
+            return (reminder: r, fire: fire)
+        }
+        if let first = coming.min(by: { $0.fire < $1.fire }) { return .listed([first.reminder]) }
+        return v.value.trimmed.reminders || v.value.reminders.count < (v.value.totals?.reminders ?? 0) ? .outdated : .listed([])
     }
 
     /// 次の予定：開始がこれからの物の中で最も早い 1 件（始まった予定は出さない：§3-6）。終日の予定は開始が 0:00 なので、その日の前は出る。
@@ -120,9 +165,22 @@ enum TabirateDisplay {
         return missing ? .outdated : .listed([])
     }
 
+    /// 「次の予定」の時刻の側。今日は `zone` の日付で決める（ウィジェットは射影の `today.tz`、Watch と文字盤は端末）。
+    /// 今日でない予定は、射影に時刻の文が残っていても（古い版のデータ）時刻も残り時間も渡さない（質問票 73-8 A）。時刻帯が読めない時も同じ
+    static func nextTime<Event: TabirateStarting>(_ event: Event, now: Date, zone: TimeZone?) -> TabirateNextTime? {
+        guard let start = TabirateTime().parse(event.startsAt) else { return nil }
+        let today = zone.map { TabirateTime.localDate(now, in: $0) }
+        let isToday = today != nil && zone.map { TabirateTime.localDate(start, in: $0) } == today
+        return TabirateNextTime(
+            start: start, tz: event.tz, showsDay: !isToday || event.dateLocal != today,
+            timeText: isToday ? event.timeText : nil, showsRemaining: isToday && !event.allDay)
+    }
+
     /// ウィジェットの今日の予定：開始の日付が、射影の `today.tz`（JS が「今日」と日付の変わり目を決めた時刻帯）で今日の物。
-    /// 射影を作った日より後の日は、その日の予定が全部載っていると言える時だけ出す（削られていない、または、その日より後の日の予定が在る：
-    /// 予定は開始の順に載り、後ろから削られる）。作った日より前（時計が戻った）・`today` や時刻帯が読めない時も `outdated`
+    /// 射影を作った日より後の日は、その日の予定が全部載っていると言える時だけ出す（削られていない、または、その日より後の日の予定が在る）。
+    /// 予定は開始の順に先頭から上限まで載る。載せた物が全部始まっていれば、終わったいちばん古い 1 件（全部が進行中なら先頭）を落として、
+    /// まだ始まっていない、いちばん近い予定を 1 件足す（翌日より後の日でもよい）。足すのは最も近い 1 件なので、
+    /// その日より前の後の日に、載っていない予定は無い。作った日より前（時計が戻った）・`today` や時刻帯が読めない時も `outdated`
     static func todayEvents(_ v: TabirateVisible<TabirateWidgetSnapshot>) -> TabirateDayList<TabirateEvent> {
         guard let made = v.value.today, let zone = TimeZone(identifier: made.tz) else { return .outdated }
         let time = TabirateTime()
@@ -242,6 +300,11 @@ enum TabirateStringKey: String, CaseIterable {
     case uncheckedCount = "proplus.companion.uncheckedCount"
     case add = "proplus.ui.add"
     case showMore = "home.candidates.showMore"
+    case appName = "app.name"
+    case listsTitle = "proplus.lists.title"
+    case fieldTarget = "proplus.reminders.field.target"
+    case nextEvent = "proplus.companion.nextEvent"
+    case remindersTitle = "proplus.reminders.title"
 }
 
 struct TabirateText: Equatable {

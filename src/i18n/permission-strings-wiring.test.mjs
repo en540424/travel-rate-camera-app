@@ -61,7 +61,7 @@ function readTsFlag(source) {
 const TS_FLAG = readTsFlag(read(...FEATURE_FLAGS_TS));
 ok(!TS_FLAG.error, TS_FLAG.error);
 
-const CONTROLLED_ENV = ['TABIRATE_APP_VARIANT', 'TABIRATE_IOS_LANGUAGE_MENU', 'EXPO_PUBLIC_PRO_PLUS_QA', 'EXPO_PUBLIC_AI_GATEWAY_QA_URL', 'EAS_BUILD_PROFILE'];
+const CONTROLLED_ENV = ['TABIRATE_APP_VARIANT', 'TABIRATE_IOS_LANGUAGE_MENU', 'EXPO_PUBLIC_PRO_PLUS_QA', 'EXPO_PUBLIC_AI_GATEWAY_QA_URL', 'EAS_BUILD_PROFILE', 'TABIRATE_APPLE_COMPANION', 'TABIRATE_SHARE_EXTENSION'];
 /** 環境変数を指定の物だけにして fn を呼び、終わったら元へ戻す */
 function withEnv(vars, fn) {
   const saved = Object.fromEntries(CONTROLLED_ENV.map((k) => [k, process.env[k]]));
@@ -76,10 +76,14 @@ function withEnv(vars, fn) {
     }
   }
 }
+/** ウィジェット・Watch の印（AW-06）は外す：Expo 自身の読み取りが plugin（@bacons/apple-targets）を探すので、入れていない環境で落ちる。印の試験は src/config/apple-targets-config.test.mjs */
+const APPLE_MARKS = ['TABIRATE_APPLE_COMPANION', 'TABIRATE_SHARE_EXTENSION'];
 /** eas.json の profile の env（`extends` の先の env に重ねる） */
 function profileEnv(name) {
   const p = EAS[name];
-  return { ...(p.extends ? profileEnv(p.extends) : {}), ...(p.env ?? {}) };
+  const env = { ...(p.extends ? profileEnv(p.extends) : {}), ...(p.env ?? {}) };
+  for (const mark of APPLE_MARKS) delete env[mark];
+  return env;
 }
 /** EAS の Build と同じ env（profile の env と EAS_BUILD_PROFILE） */
 const buildEnv = (name) => ({ ...profileEnv(name), EAS_BUILD_PROFILE: name });

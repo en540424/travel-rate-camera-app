@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Swift は末尾（この target の分）を外して本体の App Group にする（variant ごとに値が変わる） -->
+	<key>TabirateAppGroup</key>
+	<string>group.$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>WKApplication</key>
+	<true/>
+</dict>
+</plist>

@@ -25,6 +25,8 @@ enum TabirateFiles {
     /// Watch の中（§5-6）
     static let watchContext = "context-v1.json"
     static let watchOutbox = "outbox-v1.json"
+    /// Watch の App Group。文字盤が読む要約（`TabirateWatchContext.complication()`）
+    static let complication = "complication-v1.json"
 }
 
 /// JS の時刻の文字（`2026-12-20T09:02:11.000Z`）の読み書き。formatter を作るのは重いので、1 回の処理で 1 つ作って使い回す

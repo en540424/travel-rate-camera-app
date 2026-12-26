@@ -2,7 +2,15 @@
   "name": "travel-rate-camera-app",
   "main": "expo-router/entry",
   "version": "1.0.0",
+  "expo": {
+    "autolinking": {
+      "exclude": [
+        "@bacons/apple-targets"
+      ]
+    }
+  },
   "dependencies": {
+    "@bacons/apple-targets": "5.0.0",
     "@expo/ui": "~56.0.14",
     "expo": "~56.0.5",
     "expo-calendar": "~56.0.10",

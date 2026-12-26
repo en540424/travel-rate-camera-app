@@ -3,6 +3,8 @@
 正は `design/pp09-import-and-map-link-design-2026-12.md` §6。コンパイルと実機は未確認。
 実物は `targets/share/`。**そのフォルダーに説明の文書を置かない**（plugin が target から除くのは Info.plist と設定ファイルだけなので、置くと拡張の中に入る見込み。試験で見ている）。
 
+**2026-12-26：下の手順 1〜3 の中身は AW-06 で入った**（plugin の登録はウィジェットと 1 つにまとめた。下のコードは使わない）。印 `TABIRATE_SHARE_EXTENSION` はまだどの profile にも入れていない。残りの手順は `design/build-prep-2026-12.md` §7。
+
 ## 有効にする Build の前に必須の手順
 
 ### 前提条件
