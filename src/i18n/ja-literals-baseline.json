@@ -8,6 +8,7 @@
   "lib/ai/ai-gateway-mock.ts": 1,
   "lib/live-text-core.ts": 1,
   "lib/menu-translation-core.ts": 10,
+  "lib/trip-regions-core.ts": 5,
   "utils/analytics-core.ts": 4,
   "utils/format.ts": 2,
   "utils/ocr-benchmark.ts": 4

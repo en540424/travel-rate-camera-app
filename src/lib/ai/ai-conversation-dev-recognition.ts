@@ -7,7 +7,7 @@ import { gateStrictRecognition, type StrictGateResult, type StrictStartResult } 
 
 export type ConversationRecognitionParts = {
   checkRecognition: (language: string) => Promise<StrictGateResult>;
-  requestMicPermission: () => Promise<'granted' | 'denied' | 'unavailable'>;
+  requestMicPermission: (stillWanted: () => boolean) => Promise<'granted' | 'denied' | 'unavailable'>;
   recognition: {
     start: (language: string, callbacks: StrictRecognitionCallbacks) => Promise<StrictStartResult>;
     stop: () => Promise<void>;

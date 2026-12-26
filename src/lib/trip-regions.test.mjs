@@ -179,3 +179,46 @@ test('検索：名前（表示言語と日本語）とコードで当たる。�
   deepEqual(by('  '), [...R.REGION_CODES]);
   deepEqual(by('zzzz'), []);
 });
+
+test('壊れた入れ物は「読めない」：保存でほかの旅行の行を消さない・完全削除は成功と答えない', async () => {
+  for (const broken of ['{"2":["KR"],"3":["JP"]', '[1]', 'null', `{"2":["KR"],"9":"${'x'.repeat(R.MAX_STORED_LENGTH)}"}`]) {
+    let value = broken;
+    const store = R.createTripRegionsStore({ get: async () => value, set: async (next) => { value = next; } });
+    await store.load();
+    equal(store.getSnapshot().status, 'failed');
+    equal(await store.remove(2), false);
+    equal(await store.save(1, ['FR']), false);
+    equal(value, broken);
+  }
+});
+
+test('読みが返らなければ、10 秒で「読めない」にする。後で返れば読めた物になる', async () => {
+  let release;
+  let stall;
+  let cancelled = 0;
+  const store = R.createTripRegionsStore(
+    { get: () => new Promise((resolve) => { release = resolve; }), set: async () => {} },
+    (callback, ms) => { equal(ms, 10_000); stall = callback; return () => { cancelled += 1; }; },
+  );
+  const loading = store.load();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  equal(store.getSnapshot().status, 'idle');
+  stall();
+  equal(store.getSnapshot().status, 'failed');
+  release('{"1":["FR"]}');
+  await loading;
+  equal(store.getSnapshot().status, 'ready');
+  equal(cancelled, 1);
+});
+
+test('検索：記号と全角の違いを当てる。別の呼び方で当たる。丸ごと一致した国は先頭', () => {
+  const names = (lang) => (code) => DICTIONARIES[lang][R.regionNameKey(code)];
+  const by = (lang, q) => R.searchRegions(q, [names(lang), names('ja')]);
+  for (const [lang, q, code] of [
+    ['es', 'mexico', 'MX'], ['es', 'japon', 'JP'], ['es', 'peru', 'PE'], ['fr', 'egypte', 'EG'], ['pt', 'japao', 'JP'], ['ja', 'ＫＨ', 'KH'], ['en', "cote d'ivoire", 'CI'],
+    ['ja', '英国', 'GB'], ['ja', '米国', 'US'], ['en', 'UK', 'GB'], ['en', 'USA', 'US'], ['en', 'UAE', 'AE'], ['ko', '한국', 'KR'], ['vi', 'Mỹ', 'US'], ['en', 'Herzegovina', 'BA'],
+  ]) ok(by(lang, q).includes(code), `${lang} ${q}`);
+  equal(by('en', 'UK')[0], 'GB');
+  ok(by('en', 'UK').includes('UA'));
+  equal(by('vi', 'Mỹ')[0], 'US');
+});

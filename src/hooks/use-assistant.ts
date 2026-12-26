@@ -247,24 +247,29 @@ export function useAssistant(args: AssistantArgs, recordStore?: AssistRecords) {
     if (o.quiet !== true) void prepare();
   }
 
-  /** 外した後の頼み。行き先の欄が国・地域の初めの値（`prefill`）のままなら、その文も一緒に外す */
-  function withoutRegionsOf(o: Parameters<typeof toConfirm>[1], prefill: string): Parameters<typeof toConfirm>[1] {
-    return { ...o, question: prefill !== '' && o.question === prefill ? '' : o.question, pressed: false, withoutRegions: true };
+  /** 外した後の頼み。行き先の欄の文からは、外す国・地域の名前だけを取り除く（ほかの文字は残す。前後に残った区切りは除く） */
+  function withoutRegionsOf(use: AssistUse, o: Parameters<typeof toConfirm>[1], names: readonly string[]): Parameters<typeof toConfirm>[1] {
+    let question = o.question;
+    if (use === 'packing_destination' && question !== undefined) {
+      const stripped = [...names].sort((a, b) => b.length - a.length).reduce((text, name) => text.split(name).join(''), question);
+      if (stripped !== question) question = stripped.replace(/^[\s,、，・·/／]+|[\s,、，・·/／]+$/g, '');
+    }
+    return { ...o, question, pressed: false, withoutRegions: true };
   }
 
   /** 送る内容に国・地域が在り、外しても送る物が残る時だけ */
-  function canDropRegions(prefill: string): boolean {
+  function canDropRegions(): boolean {
     const { stage } = flowRef.current;
     const asked = askedRef.current;
     if (stage.at !== 'confirm' || stage.plan.body.trip.regions.length === 0 || asked === null || asked.use !== stage.plan.use) return false;
-    return tripId !== null && args.trip !== null && contextOf(asked.use, tripId, { ...args.trip, regions: [] }, withoutRegionsOf(asked.o, prefill)).ok;
+    return tripId !== null && args.trip !== null && contextOf(asked.use, tripId, { ...args.trip, regions: [] }, withoutRegionsOf(asked.use, asked.o, args.trip.regions)).ok;
   }
 
   /** この送信だけ、行く国・地域を入れずに確認の段を作り直す（旅行に入れた物は変えない） */
-  function dropRegions(prefill: string) {
-    if (!ready() || !canDropRegions(prefill) || askedRef.current === null) return;
+  function dropRegions() {
+    if (!ready() || !canDropRegions() || askedRef.current === null || args.trip === null) return;
     const { use, o } = askedRef.current;
-    toConfirm(use, withoutRegionsOf(o, prefill));
+    toConfirm(use, withoutRegionsOf(use, o, args.trip.regions));
   }
 
   /** 自由な文を送った。端末で振り分けるだけで、通信しない */

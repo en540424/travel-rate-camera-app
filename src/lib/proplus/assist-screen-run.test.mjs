@@ -69,7 +69,7 @@ const TRIP_ROW = {
   auto_rate_home: null, auto_rate_date: null, auto_rate_provider: null, auto_rate_fetched_at: null,
 };
 
-async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 'ok' }, activeTripId = 7, data = DATA(), params = {}, consented = false, search = null, names = NAMES, saveUnknown = false, tripFails = false, tripGate = null, engine: useEngine = false, tripRow = {}, answer = null, records = null, rowFails = false, consentHold = null, regions = [], regionsPending = false } = {}) {
+async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 'ok' }, activeTripId = 7, data = DATA(), params = {}, consented = false, search = null, names = NAMES, saveUnknown = false, tripFails = false, tripGate = null, engine: useEngine = false, tripRow = {}, answer = null, records = null, rowFails = false, consentHold = null, regions = [], regionsPending = false, regionsFailed = false } = {}) {
   const log = { press: new Map(), inputs: new Map(), views: 0, pushes: [], redirects: [], reads: [], opened: 0, searches: [], sent: [], quota: 0, guard: null, alerts: [], writes: [], refused: [], appSubs: new Set(), spoken: [] };
   const { useAnnounce } = load('hooks/use-announce.ts', { 'react-native': { AccessibilityInfo: { announceForAccessibility: (s) => log.spoken.push(s) }, Platform: { OS: 'ios' } } });
   const env = { consented, rowFails, saveFails: false, ask: null, quota: null, expanded: new Map(), hold: null, outcome: 'ok', tripReadOnly: false, listFails: false, listHold: null };
@@ -305,8 +305,9 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
     '@/hooks/use-rate-labels': { useRateLabels: () => RATE_LABELS },
     '@/hooks/use-trip-hub': { useTripHub: (id, options) => shared.useTripHubFrom(readers, id, options) },
     // 行く国・地域（PP-01）：保存の置き場は代役。コードの一覧は描画の間で同じ物を返す
-    '@/hooks/use-trip-regions': { useTripRegions: () => ({ loaded: !regionsPending, failed: false, pending: regionsPending, codes: regions }) },
+    '@/hooks/use-trip-regions': { useTripRegions: () => ({ loaded: !regionsPending && !regionsFailed, failed: regionsFailed, pending: regionsPending, codes: regions }) },
     '@/lib/trip-regions-flag': { TRIP_REGIONS_ACTIVE: true },
+    '@/lib/proplus/assist-contract-core': await import('./assist-contract-core.ts'),
     '@/lib/trip-regions-core': await import('../trip-regions-core.ts'),
     '@/hooks/use-announce': { Announce: () => null },
     '@/i18n': i18n,
@@ -2346,4 +2347,27 @@ test('行く国・地域：外した後に同意の段を通っても、戻ら�
   await s.tap(t('proplus.assist.consent.agree'));
   if (s.log.sent.length === 0) await s.tap(t('proplus.assist.send'));
   assert.deepEqual(s.log.sent.map((x) => x.req.trip.regions), [[]]);
+});
+
+test('行く国・地域を読めない時は、確認の段でそう言う（国を使わない用途では言わない・読めていれば言わない）', async () => {
+  const failed = await mount({ regionsFailed: true, params: { tripId: '7', use: 'packing_missing' } });
+  assert.ok(failed.has(t('proplus.assist.confirm.heading')) && failed.has(t('tripRegions.loadFailed')), failed.text());
+  const ok = await mount({ params: { tripId: '7', use: 'packing_missing' } });
+  assert.ok(!ok.has(t('tripRegions.loadFailed')));
+});
+
+test('行く国・地域を外す：行き先の欄に書き足してあっても、国の名前だけを除く。画面と本文が一致する', async () => {
+  const [fr, it] = [t('region.name.FR'), t('region.name.IT')];
+  for (const [typed, want] of [[`${fr}、パリ`, 'パリ'], [`  ${fr} `, ''], [`${it}、${fr}の南`, 'の南'], ['パリ', 'パリ']]) {
+    const s = await mount({ regions: ['FR', 'IT'], consented: true });
+    await s.tap(t('proplus.assist.use.packing_destination'));
+    await s.type(t('proplus.assist.start.destinationLabel'), typed);
+    await s.tap(t('proplus.assist.start.destinationSend'));
+    await s.tap(t('proplus.assist.confirm.dropRegions'));
+    assert.ok(!s.has(fr) && !s.has(it), s.text());
+    if (want !== '') assert.ok(s.has(want), s.text());
+    if (s.canTap(t('proplus.assist.quota.check'))) await s.tap(t('proplus.assist.quota.check'));
+    await s.tap(t('proplus.assist.send'));
+    assert.deepEqual([s.log.sent[0].req.question, s.log.sent[0].req.trip.regions], [want, []], typed);
+  }
 });

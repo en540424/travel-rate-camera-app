@@ -1122,7 +1122,7 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.assist.field.today': 'วันที่วันนี้',
   'proplus.assist.field.tz': 'เขตเวลา',
   'proplus.assist.field.currency': 'สกุลเงิน',
-  'proplus.assist.field.regions': 'ภูมิภาค',
+  'proplus.assist.field.regions': 'ประเทศ/ภูมิภาค',
   'proplus.assist.field.title': 'ชื่อเรื่อง',
   'proplus.assist.field.kind': 'ประเภท',
   'proplus.assist.field.all_day': 'ทั้งวัน',

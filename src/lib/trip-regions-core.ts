@@ -3,10 +3,12 @@
  *
  * - 保存するのは **旅行の id → 国コードの一覧** だけ。置き場は `expo-sqlite/kv-store`（設計 §4-5 の c。SQLite の形・移行・Pro+ の JSON は変えない）
  * - 名前は辞書（`region.name.<コード>`）から引く。端末の Hermes に `Intl.DisplayNames` は無いので使わない
- * - 読めない時は何も書かない（ほかの旅行の行を消さない）。書けたかは読み直して確かめて返す
+ * - 読めない時は何も書かない（ほかの旅行の行を消さない）。入れ物が壊れている時も「読めない」で、空とは扱わない。書けたかは読み直して確かめて返す
  */
 import { CURRENCIES, type CurrencyCode } from '@/constants/currencies';
 import type { MessageKey } from '@/i18n/dict/index';
+
+import { foldTries, normalizeForSearch, searchNeedle } from './proplus/search-normalize-core';
 
 export const TRIP_REGIONS_STORAGE_KEY = 'trip_regions_v1';
 /** 1 つの旅行に入れられる数（相談の `regions_max` 以下） */
@@ -14,6 +16,8 @@ export const MAX_TRIP_REGIONS = 10;
 /** 覚える旅行の数（超えたら id の小さい物から捨てる） */
 export const MAX_STORED_TRIPS = 500;
 export const MAX_STORED_LENGTH = 100_000;
+/** 読みがこれだけ返らなければ「読めない」として先へ進める（現地の言語の読みと同じ 10 秒） */
+export const REGIONS_READ_STALL_MS = 10_000;
 
 /**
  * CLDR が名前を持つ 2 字の符号のうち、今の国と地域の全部（CLDR 48 で 244 件）。名前は `scripts/i18n/region-names.mjs` で辞書へ作る。
@@ -57,11 +61,46 @@ export function suggestedRegions(currency: string): RegionCode[] {
   return isRegionCode(region) ? [region] : [];
 }
 
-/** 名前（渡した言語のどれか）かコードに当たる国。空の検索は全部 */
-export function searchRegions(query: string, names: readonly ((code: RegionCode) => string)[]): RegionCode[] {
-  const q = query.trim().toLocaleLowerCase();
-  if (q === '') return [...REGION_CODES];
-  return REGION_CODES.filter((code) => code.toLowerCase() === q || names.some((name) => name(code).toLocaleLowerCase().includes(q)));
+/** よく打たれる別の呼び方（辞書の名前と違う物だけ。どの表示の言語でも当てる） */
+const ALIASES: Partial<Record<RegionCode, readonly string[]>> = {
+  AE: ['uae'],
+  BA: ['herzegovina', 'ヘルツェゴビナ'],
+  CI: ['ivory coast'],
+  CV: ['cabo verde'],
+  CZ: ['czech republic'],
+  GB: ['英国', 'uk', 'great britain', 'britain', 'england', 'イングランド', 'anh'],
+  KR: ['한국', '남한'],
+  MK: ['macedonia'],
+  MM: ['burma', 'ビルマ'],
+  MO: ['macau'],
+  NL: ['holland'],
+  SZ: ['swaziland'],
+  TL: ['east timor'],
+  TR: ['turkey', 'turkiye'],
+  US: ['米国', 'usa', 'u.s.a.', 'america', 'mỹ', 'eeuu', 'ee. uu.', 'eua'],
+};
+
+/** 比べる形（全角・大文字小文字は `normalizeForSearch`、アポストロフィの形はそろえる。アクセントは `foldTries`） */
+const plain = (text: string): string => normalizeForSearch(text).replace(/\u2019/g, "'");
+
+/**
+ * 名前（渡した言語のどれか）・別の呼び方・符号に当たる国。空の検索は全部。並びは `order` の順で、
+ * 符号か別の呼び方か名前が**丸ごと**一致した国は先頭に出す
+ */
+export function searchRegions(query: string, names: readonly ((code: RegionCode) => string)[], order: readonly RegionCode[] = REGION_CODES): RegionCode[] {
+  const needle = searchNeedle(query).replace(/\u2019/g, "'");
+  if (needle === '') return [...order];
+  const tries = foldTries(needle);
+  const same = (text: string) => text === needle || tries.some(([fold, word]) => fold(text) === word);
+  const part = (text: string) => text.includes(needle) || tries.some(([fold, word]) => fold(text).includes(word));
+  const exact: RegionCode[] = [];
+  const rest: RegionCode[] = [];
+  for (const code of order) {
+    const texts = [...names.map((name) => plain(name(code))), ...(ALIASES[code] ?? []).map(plain)];
+    if (code.toLowerCase() === needle || texts.some(same)) exact.push(code);
+    else if (texts.some(part)) rest.push(code);
+  }
+  return [...exact, ...rest];
 }
 
 /**
@@ -93,7 +132,19 @@ export function regionsOf(map: TripRegionsMap, tripId: number | null | undefined
   return (key == null ? undefined : map.get(key)) ?? NONE;
 }
 
-/** 壊れた物は何があっても空（例外を出さない） */
+/** 入れ物として読めるか（無い・空は読める。長すぎる・JSON でない・オブジェクトでない物は読めない＝中の旅行の行が分からない） */
+export function isReadableTripRegions(raw: unknown): boolean {
+  if (raw === null || raw === undefined || raw === '') return true;
+  if (typeof raw !== 'string' || raw.length > MAX_STORED_LENGTH) return false;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed);
+  } catch {
+    return false;
+  }
+}
+
+/** 壊れた物は何があっても空（例外を出さない）。置き場は `isReadableTripRegions` を先に見る */
 export function parseTripRegions(raw: unknown): Map<string, RegionCode[]> {
   const map = new Map<string, RegionCode[]>();
   if (typeof raw !== 'string' || raw.length === 0 || raw.length > MAX_STORED_LENGTH) return map;
@@ -121,6 +172,11 @@ function trimToLimit(map: Map<string, RegionCode[]>, keep: string | null = null)
   for (const key of oldest.slice(0, excess)) map.delete(key);
 }
 
+const timeoutScheduler = (callback: () => void, ms: number) => {
+  const id = setTimeout(callback, ms);
+  return () => clearTimeout(id);
+};
+
 /** 1 つのキーの読み書き */
 export type TripRegionsKv = { get(): Promise<string | null | undefined>; set(value: string): Promise<void> };
 
@@ -138,7 +194,7 @@ export type TripRegionsStore = {
   remove(tripId: number): Promise<boolean>;
 };
 
-export function createTripRegionsStore(kv: TripRegionsKv): TripRegionsStore {
+export function createTripRegionsStore(kv: TripRegionsKv, schedule: (callback: () => void, ms: number) => () => void = timeoutScheduler): TripRegionsStore {
   let snapshot: TripRegionsSnapshot = { status: 'idle', map: EMPTY_MAP };
   /** 読み書きは 1 つずつ（読んで書くまでの間に、ほかの書き込みを挟まない） */
   let queue: Promise<unknown> = Promise.resolve();
@@ -152,7 +208,11 @@ export function createTripRegionsStore(kv: TripRegionsKv): TripRegionsStore {
     queue = result.catch(() => undefined);
     return result;
   };
-  const read = async () => parseTripRegions(await kv.get());
+  const read = async () => {
+    const raw = await kv.get();
+    if (!isReadableTripRegions(raw)) throw new Error('broken trip regions');
+    return parseTripRegions(raw);
+  };
 
   const save = (tripId: number | null | undefined, codes: readonly string[]): Promise<boolean> => {
     const key = tripRegionsKey(tripId);
@@ -184,8 +244,14 @@ export function createTripRegionsStore(kv: TripRegionsKv): TripRegionsStore {
         listeners.delete(listener);
       };
     },
-    load: () =>
-      run(async () => publish({ status: 'ready', map: await read() })).catch(() => publish({ ...snapshot, status: 'failed' })),
+    load: () => {
+      const cancel = schedule(() => {
+        if (snapshot.status === 'idle') publish({ ...snapshot, status: 'failed' });
+      }, REGIONS_READ_STALL_MS);
+      return run(async () => publish({ status: 'ready', map: await read() }))
+        .catch(() => publish({ ...snapshot, status: 'failed' }))
+        .finally(cancel);
+    },
     save,
     remove: (tripId) => save(tripId, []),
   };

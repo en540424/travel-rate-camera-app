@@ -49,6 +49,7 @@ import {
   localView, noteChoices, noticeText, offerBlock, previewView, recordResultLines, remainingText, saveLabelKey, savedDestinations, sendView, startHead, startUseRows, undoneLines,
   writeBlockText, type AssistRouteEntry, type AssistStartUse, type AssistViewContext,
 } from '@/lib/proplus/assist-screen-core';
+import { ASSIST_USE_RULES } from '@/lib/proplus/assist-contract-core';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
 import { useTripRegions } from '@/hooks/use-trip-regions';
 import { regionNameKey } from '@/lib/trip-regions-core';
@@ -514,7 +515,8 @@ function AssistBody({ tripId, banner, onRetry, entry, onEntry }: BodyProps) {
             <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.assist.confirm.heading')}</ThemedText>
             <ThemedText style={pp.muted}>{t('proplus.assist.confirm.only')}</ThemedText>
             <AssistPreviewList view={previewView(stage.plan, t)} />
-            {assistant.canDropRegions(regionText) && <SecondaryButton title={t('proplus.assist.confirm.dropRegions')} onPress={() => assistant.dropRegions(regionText)} />}
+            {tripRegions.failed && ASSIST_USE_RULES[stage.plan.use].sections.includes('trip') && <ThemedText style={pp.muted}>{t('tripRegions.loadFailed')}</ThemedText>}
+            {assistant.canDropRegions() && <SecondaryButton title={t('proplus.assist.confirm.dropRegions')} onPress={assistant.dropRegions} />}
             <AssistSendBox view={send} onCancel={cancelSend} onSend={() => { void assistant.send(); }} onRetryQuota={() => { void assistant.retryQuota(); }} />
           </>
         );

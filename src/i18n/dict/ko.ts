@@ -1122,7 +1122,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.assist.field.today': '오늘 날짜',
   'proplus.assist.field.tz': '시간대',
   'proplus.assist.field.currency': '통화',
-  'proplus.assist.field.regions': '지역',
+  'proplus.assist.field.regions': '국가·지역',
   'proplus.assist.field.title': '제목',
   'proplus.assist.field.kind': '종류',
   'proplus.assist.field.all_day': '종일',

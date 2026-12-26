@@ -155,7 +155,7 @@ function mountField(props) {
     react: React,
     'react-native': { FlatList, ...comps('Modal', 'Pressable', 'TextInput', 'View'), StyleSheet: { create: (s) => s, hairlineWidth: 1 } },
     '@/components/themed-text': comps('ThemedText'),
-    '@/i18n': { useT: () => t, getSourceT: () => t, useAppLanguage: () => 'ja' },
+    '@/i18n': { useT: () => props.shown ?? t, getSourceT: () => t, useAppLanguage: () => 'ja' },
     '@/lib/trip-regions-core': R,
     '@/theme/tokens': { color: {}, radius: {} },
   }, React);
@@ -223,4 +223,28 @@ test('欄：全部の一覧と通貨の候補は、表示の言語の名前の�
   const near = R.suggestedRegions('EUR').map((code) => t(R.regionNameKey(code))).sort((a, b) => a.localeCompare(b, 'ja'));
   const at = shown.indexOf(near[0]);
   deepEqual(shown.slice(at, at + near.length), near);
+});
+
+test('欄：印の付け外しがすぐ出る・キーボードの分の余白', () => {
+  const codes = ['FR'];
+  const s = mountField({ codes });
+  s.press(t('tripRegions.choose'));
+  const list = find(s.rt.out, 'FlatList').props;
+  equal(list.extraData, codes);
+  equal(list.automaticallyAdjustKeyboardInsets, true);
+});
+
+test('欄：表示が別の言語でも、日本語の名前で当たる', () => {
+  const en = createTranslator(DICTIONARIES, 'en');
+  const s = mountField({ shown: en });
+  s.press(en('tripRegions.choose'));
+  s.ui().inputs[0].onChangeText('フランス');
+  s.rt.render();
+  ok(s.ui().pressables.some((p) => p.label === en('region.name.FR')));
+});
+
+test('編集：国・地域を読めない間は、選べない欄にする', async () => {
+  const { screen } = await edit({ regionsActive: true, regionsFailed: true });
+  const field = find(screen.render(), 'TripRegionsField').props;
+  deepEqual([field.loaded, field.failed], [false, true]);
 });

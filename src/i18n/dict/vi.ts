@@ -1124,7 +1124,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.assist.field.today': 'Ngày hôm nay',
   'proplus.assist.field.tz': 'Múi giờ',
   'proplus.assist.field.currency': 'Tiền tệ',
-  'proplus.assist.field.regions': 'Khu vực',
+  'proplus.assist.field.regions': 'Quốc gia/khu vực',
   'proplus.assist.field.title': 'Tiêu đề',
   'proplus.assist.field.kind': 'Loại',
   'proplus.assist.field.all_day': 'Cả ngày',

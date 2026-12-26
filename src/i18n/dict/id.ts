@@ -1122,7 +1122,7 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.assist.field.today': 'Tanggal hari ini',
   'proplus.assist.field.tz': 'Zona waktu',
   'proplus.assist.field.currency': 'Mata uang',
-  'proplus.assist.field.regions': 'Wilayah',
+  'proplus.assist.field.regions': 'Negara/wilayah',
   'proplus.assist.field.title': 'Judul',
   'proplus.assist.field.kind': 'Jenis',
   'proplus.assist.field.all_day': 'Seharian',

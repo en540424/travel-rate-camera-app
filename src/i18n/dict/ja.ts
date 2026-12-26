@@ -1125,7 +1125,7 @@ export const ja = {
   'proplus.assist.field.today': '今日の日付',
   'proplus.assist.field.tz': 'タイムゾーン',
   'proplus.assist.field.currency': '通貨',
-  'proplus.assist.field.regions': '地域',
+  'proplus.assist.field.regions': '国・地域',
   'proplus.assist.field.title': '題',
   'proplus.assist.field.kind': '種類',
   'proplus.assist.field.all_day': '終日',

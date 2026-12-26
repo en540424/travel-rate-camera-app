@@ -30,14 +30,17 @@ const TICK_MS = 250;
 
 /**
  * 「始める」の後にだけ呼ぶ。マイクの許可に続けて、音声認識の許可を求める（Human 決定 2026-12-25・75）。
- * 音声認識は、許可済みなら求めない。どちらか 1 つでも無ければ `denied`（中継は呼ばれない・回数は使わない）。制限が掛かっている時も同じ
+ * 音声認識は、許可済みなら求めない。どちらか 1 つでも無ければ `denied`。制限が掛かっている時も同じ。
+ * その時は会話の接続を開かず、回数も使わない（始める前の残りの読み取り `getQuota` だけは 1 回呼ぶ）。
+ * マイクの窓の間に要らなくなった（`stillWanted` が偽＝離れた・背面・終了・時間切れ）時は、2 つ目の窓を出さない
  */
-async function requestMicPermission(): Promise<'granted' | 'denied' | 'unavailable'> {
+async function requestMicPermission(stillWanted: () => boolean): Promise<'granted' | 'denied' | 'unavailable'> {
   try {
     const { ExpoSpeechRecognitionModule } = await import('expo-speech-recognition');
     const res = await ExpoSpeechRecognitionModule.requestMicrophonePermissionsAsync();
     if (!res.granted) return 'denied';
     if ((await ExpoSpeechRecognitionModule.getSpeechRecognizerPermissionsAsync()).granted) return 'granted';
+    if (!stillWanted()) return 'unavailable';
     return (await ExpoSpeechRecognitionModule.requestSpeechRecognizerPermissionsAsync()).granted ? 'granted' : 'denied';
   } catch {
     return 'unavailable';

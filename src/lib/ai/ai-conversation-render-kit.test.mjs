@@ -11,7 +11,7 @@ const SRC = new URL('../../', import.meta.url).href;
 const comp = (n) => `export const ${n} = Object.assign((p) => (typeof p.children === 'function' ? null : (p.children ?? null)), { displayName: '${n}' });`;
 const STUBS = {
   'expo-router': `import React from ${JSON.stringify(REACT)}; export const router = { push: (p) => ${G}.log.push('push ' + p) }; export const Redirect = () => null; export const useFocusEffect = (cb) => { const focused = React.useContext(${G}.Focus); React.useEffect(() => (focused ? cb() : undefined), [cb, focused]); };`,
-  'react-native': `export const AppState = { get currentState() { return ${G}.app; }, addEventListener: (_t, fn) => { ${G}.appSubs.add(fn); return { remove: () => ${G}.appSubs.delete(fn) }; } }; export const Platform = { OS: 'ios' }; export const Alert = { alert: () => {} }; export const Linking = { openSettings: async () => {} }; export const Keyboard = { dismiss() {} }; export const StyleSheet = { create: (x) => x }; ${['ScrollView', 'View', 'Pressable', 'Text'].map(comp).join(' ')}`,
+  'react-native': `export const AppState = { get currentState() { return ${G}.app; }, addEventListener: (_t, fn) => { ${G}.appSubs.add(fn); return { remove: () => ${G}.appSubs.delete(fn) }; } }; export const Platform = { OS: 'ios' }; export const Alert = { alert: () => {} }; export const Linking = { openSettings: async () => { ${G}.log.push('settings'); } }; export const Keyboard = { dismiss() {} }; export const StyleSheet = { create: (x) => x }; ${['ScrollView', 'View', 'Pressable', 'Text'].map(comp).join(' ')}`,
   '@/components/proplus/proplus-ui': `${['AccessNotice', 'Chip', 'Notice'].map(comp).join(' ')} export const pp = new Proxy({}, { get: (_t, k) => String(k) }); export const ProPlusError = Object.assign((p) => p.children ?? null, { displayName: 'ThemedText' });`,
   '@/components/themed-text': comp('ThemedText'),
   '@/components/ui/FormInput': comp('FormInput'),
@@ -31,7 +31,7 @@ const STUBS = {
   '@/lib/ai/ai-voice-recognition': `export const abortStrictRecognition = async () => {}; export const checkStrictRecognitionAvailability = async (l) => ${G}.check(l); export const startStrictRecognition = async (l, cb) => { ${G}.log.push('mic ' + l); ${G}.mic = cb; return { ok: true, locale: l }; }; export const stopStrictRecognition = async () => { ${G}.log.push('mic-stop'); ${G}.mic?.onEnd(); };`,
   '@/lib/speech-synthesis-service': "export const getSpeechSynthesisEnvironment = async () => ({ available: false, voices: [] }); export const speakText = async () => 'failed'; export const stopSpeaking = async () => {};",
   '@/lib/tts-voice-preferences': 'export const getVoicePreferences = async () => ({});',
-  'expo-speech-recognition': 'export const ExpoSpeechRecognitionModule = { requestMicrophonePermissionsAsync: async () => ({ granted: true }), getSpeechRecognizerPermissionsAsync: async () => ({ granted: true }), requestSpeechRecognizerPermissionsAsync: async () => ({ granted: true }) };',
+  'expo-speech-recognition': 'export const ExpoSpeechRecognitionModule = { requestMicrophonePermissionsAsync: async () => ({ granted: globalThis.__hook.micGranted !== false }), getSpeechRecognizerPermissionsAsync: async () => ({ granted: true }), requestSpeechRecognizerPermissionsAsync: async () => ({ granted: true }) };',
 };
 const COMPILED = ['app/proplus/ai-translate.tsx', 'components/proplus/conversation-panel.tsx', 'hooks/use-conversation-session.ts'];
 

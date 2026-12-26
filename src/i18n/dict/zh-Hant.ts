@@ -1122,7 +1122,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplus.assist.field.today': '今天日期',
   'proplus.assist.field.tz': '時區',
   'proplus.assist.field.currency': '幣別',
-  'proplus.assist.field.regions': '地區',
+  'proplus.assist.field.regions': '國家／地區',
   'proplus.assist.field.title': '標題',
   'proplus.assist.field.kind': '類型',
   'proplus.assist.field.all_day': '全天',

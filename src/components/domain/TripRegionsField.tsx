@@ -61,8 +61,7 @@ export function TripRegionsField({ codes, currency, loaded, failed, onChange }: 
   };
 
   const searching = query.trim() !== '';
-  const found = searching ? new Set(searchRegions(query, [name, (code) => source(regionNameKey(code))])) : null;
-  const listed = found ? sorted.filter((code) => found.has(code)) : sorted;
+  const listed = searching ? searchRegions(query, [name, (code) => source(regionNameKey(code))], sorted) : sorted;
   const near = new Set(suggestedRegions(currency));
   const suggested = searching ? [] : sorted.filter((code) => near.has(code));
 
@@ -117,6 +116,7 @@ export function TripRegionsField({ codes, currency, loaded, failed, onChange }: 
             initialNumToRender={20}
             contentContainerStyle={styles.scroll}
             keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets
             ListHeaderComponent={
               <View style={styles.head}>
                 {full && <ThemedText style={styles.hint}>{t('tripRegions.limit', { max: MAX_TRIP_REGIONS })}</ThemedText>}

@@ -823,3 +823,15 @@ test('H-X87：画面を開いた後で同意を取り消したら、次の翻訳
   await eventually(() => assert.ok(s.has(t('aiTranslate.consent.title'))));
   assert.equal(sent, 1);
 });
+
+test('75：許可を断られたら「設定を開く」が出て、押すと端末の設定を開く', async () => {
+  const s = await mount({ micGranted: false });
+  try {
+    await s.press(START);
+    await eventually(() => s.button(t('translation.openSettings')));
+    await s.press(t('translation.openSettings'));
+    assert.ok(h.log.includes('settings'), h.log.join());
+  } finally {
+    h.micGranted = true;
+  }
+});

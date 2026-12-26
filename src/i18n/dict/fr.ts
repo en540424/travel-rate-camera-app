@@ -1122,7 +1122,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'proplus.assist.field.today': 'Date du jour',
   'proplus.assist.field.tz': 'Fuseau horaire',
   'proplus.assist.field.currency': 'Devise',
-  'proplus.assist.field.regions': 'Région',
+  'proplus.assist.field.regions': 'Pays et régions',
   'proplus.assist.field.title': 'Titre',
   'proplus.assist.field.kind': 'Type',
   'proplus.assist.field.all_day': 'Toute la journée',
