@@ -178,7 +178,12 @@ const timeoutScheduler = (callback: () => void, ms: number) => {
 };
 
 /** 1 つのキーの読み書き */
-export type TripRegionsKv = { get(): Promise<string | null | undefined>; set(value: string): Promise<void> };
+export type TripRegionsKv = {
+  get(): Promise<string | null | undefined>;
+  set(value: string): Promise<void>;
+  /** キーごと消す（壊れた入れ物の時の、旅行の完全な削除だけが使う） */
+  remove(): Promise<void>;
+};
 
 /** `failed`＝最後の読みが失敗した（空とは扱わない） */
 export type TripRegionsSnapshot = { status: 'idle' | 'ready' | 'failed'; map: TripRegionsMap };
@@ -236,6 +241,28 @@ export function createTripRegionsStore(kv: TripRegionsKv, schedule: (callback: (
     }).catch(() => false);
   };
 
+  /**
+   * 旅行の完全な削除。入れ物の**中身が壊れている**時（もう誰も読めない）だけ、キーを丸ごと消す（消した旅行の国を端末に残さない）。
+   * kv が読めない（例外）時は何も消さず false。消せた事は読み直して確かめる
+   */
+  const remove = (tripId: number): Promise<boolean> => {
+    if (tripRegionsKey(tripId) == null) return Promise.resolve(false);
+    return run(async () => {
+      if (isReadableTripRegions(await kv.get())) return null;
+      try {
+        await kv.remove();
+      } catch {
+        // 効いたのに投げる事がある。下の読み直しで決める
+      }
+      const after = await kv.get();
+      if (after !== null && after !== undefined && after !== '') return false;
+      publish({ status: 'ready', map: new Map() });
+      return true;
+    })
+      .then((cleared) => cleared ?? save(tripId, []))
+      .catch(() => false);
+  };
+
   return {
     getSnapshot: () => snapshot,
     subscribe(listener) {
@@ -253,6 +280,6 @@ export function createTripRegionsStore(kv: TripRegionsKv, schedule: (callback: (
         .finally(cancel);
     },
     save,
-    remove: (tripId) => save(tripId, []),
+    remove,
   };
 }

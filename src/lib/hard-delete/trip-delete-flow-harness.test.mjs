@@ -280,8 +280,8 @@ export async function launch(dev, ctl = makeController(), { hooks = {}, engineHo
     io, kv, layout: LAYOUT, attachmentsEnabled: true, now: () => new Date('2026-12-23T00:00:00Z'), newId: () => 'new-id', getT: () => tJa,
     hooks: engineHooks ?? { cancelNotifications: async (c) => void dev.cancelled.push(...c) },
   });
-  const language = L10N.createTripLocalLanguageStore({ get: () => kv.get(LKEY), set: (v) => kv.set(LKEY, v) });
-  const regions = R.createTripRegionsStore({ get: () => kv.get(RKEY), set: (v) => kv.set(RKEY, v) });
+  const language = L10N.createTripLocalLanguageStore({ get: () => kv.get(LKEY), set: (v) => kv.set(LKEY, v), remove: () => kv.remove(LKEY) });
+  const regions = R.createTripRegionsStore({ get: () => kv.get(RKEY), set: (v) => kv.set(RKEY, v), remove: () => kv.remove(RKEY) });
   globalThis.__fake = {
     fs, kv, io, layout: LAYOUT, language, regions,
     proPlusState: () => ({ ...engine.getState(), load: () => engine.load(), purgeTrip: (id, read) => engine.purgeTrip(id, read) }),

@@ -5,7 +5,8 @@
  *   `translation_local_language_v1`（`travelrate.db`・schema・migration には触れない。実際の読み書きは `trip-local-language-preferences.ts`）
  * - **表示 ja × 今の7通貨（legacy）では、選択も案内も出さない・kv を読まない・書かない**。`SHOW_MULTILINGUAL_UI || DEV_MULTILINGUAL_PREVIEW`
  *   が偽の間も何もしない（`active` を引数で受け取る。フラグを見る所は `trip-local-language-flag.ts` の1か所）
- * - 読み込みは壊れた入れ物（壊れた JSON・配列・null・型の違う値・非常に大きい入れ物）で例外を出さず、空に戻る。
+ * - 読み込みは壊れた入れ物（壊れた JSON・配列・null・非常に大きい入れ物）で例外を出さず、画面は未選択に戻る。ただし**空とは扱わない**（読めない時と同じ：
+ *   保存は断って書き換えない。旅行の完全削除だけは、もう誰も読めないのでキーを丸ごと消す）。型の違う値の行は、その行だけを捨てる
  *   選んだ言語は、その旅行の現地の言語の表（`CURRENCY_LOCAL_LANGUAGES[L]`）にある時だけ使う（表に無い言語コードは未選択に戻る）
  * - 保存の失敗は例外にしない（選択は今の起動の間だけ効く）
  * - 旅行のアーカイブ・記録の全削除では選択を消さない（旅行は残る・アーカイブは元に戻せる。2026-12-04・検品の反映）。旅行の完全削除は `remove` で 1 行だけ消す
@@ -41,6 +42,18 @@ const LANGUAGE_CODE = /^[A-Za-z]{2,3}(?:-[A-Za-z]{2,4})?$/;
 export function tripKey(tripId: number | null | undefined): string | null {
   if (typeof tripId !== 'number' || !Number.isSafeInteger(tripId) || tripId < 0) return null;
   return String(tripId);
+}
+
+/** 入れ物として読めるか（無い・空は読める。長すぎる・JSON でない・オブジェクトでない物は読めない＝中の旅行の行が分からない） */
+export function isReadableLocalLanguage(raw: unknown): boolean {
+  if (raw === null || raw === undefined || raw === '') return true;
+  if (typeof raw !== 'string' || raw.length > MAX_STORED_LENGTH) return false;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed);
+  } catch {
+    return false;
+  }
 }
 
 /** 保存された文字列を読む。壊れた物は何があっても空（例外を出さない）。キーは数字だけ・値は言語コードの形だけ採る */
@@ -156,10 +169,12 @@ export function localLanguageChoice(plan: TranslationPlan | null, tripId: number
 
 // MARK: - 入れ物（読み書きの関数は引数）
 
-/** 1つのキーの読み書き（`expo-sqlite/kv-store` の `Storage` を包む。node の試験では偽物を渡す）。キーごと消す口は持たない（1 行の削除は書き直し） */
+/** 1つのキーの読み書き（`expo-sqlite/kv-store` の `Storage` を包む。node の試験では偽物を渡す）。1 行の削除は書き直し */
 export type LocalLanguageKv = {
   get(): Promise<string | null | undefined>;
   set(value: string): Promise<void>;
+  /** キーごと消す（壊れた入れ物の時の、旅行の完全な削除だけが使う） */
+  remove(): Promise<void>;
 };
 
 export type LocalLanguageSnapshot = {
@@ -182,7 +197,8 @@ export type TripLocalLanguageStore = {
   choose(tripId: number | null | undefined, code: string): Promise<void>;
   /**
    * その旅行の 1 行を消す（旅行の完全削除。H-X32）。今の起動の写しと kv の両方から外し、**kv を読み直して無い事を確かめられたら true**。
-   * kv を読めない時は何も書かず false（ほかの旅行の行を消さない）。例外は出さない
+   * kv を読めない（例外）時は何も書かず false（ほかの旅行の行を消さない）。**中身が壊れている**時は、キーを丸ごと消して true
+   * （消せなければ false）。例外は出さない
    */
   remove(tripId: number): Promise<boolean>;
 };
@@ -225,6 +241,7 @@ export function createTripLocalLanguageStore(kv: LocalLanguageKv | null, schedul
           } catch {
             return;
           }
+          if (!isReadableLocalLanguage(again)) return;
           let merged: LocalLanguageMap = parseLocalLanguageMap(again);
           for (const [tripId, code] of session) merged = withTripLanguage(merged, tripId, code);
           readFailed = false;
@@ -244,7 +261,9 @@ export function createTripLocalLanguageStore(kv: LocalLanguageKv | null, schedul
             if (!snapshot.loaded && !snapshot.stalled) publish({ ...snapshot, stalled: true });
           }, LOCAL_LANGUAGE_READ_STALL_MS);
           try {
-            map = parseLocalLanguageMap(await kv.get());
+            const raw = await kv.get();
+            map = parseLocalLanguageMap(raw);
+            readFailed = !isReadableLocalLanguage(raw);
           } catch {
             map = EMPTY_MAP;
             readFailed = true;
@@ -298,8 +317,20 @@ export function createTripLocalLanguageStore(kv: LocalLanguageKv | null, schedul
         await loading;
         forget(); // 読みの終わりで重ねた分も外す
         if (kv == null) return true;
-        // 入れ物が壊れている・上限超の時は空と読み、行が残っていても「無い」にする（このアプリはその形を書かない。中身は言語コードだけ）
-        const stored = parseLocalLanguageMap(await kv.get());
+        const raw = await kv.get();
+        if (!isReadableLocalLanguage(raw)) {
+          // もう誰も読めない中身。残すと消した旅行の行が端末に残るので、キーごと消す
+          try {
+            await kv.remove();
+          } catch {
+            // 効いたのに投げる事がある。下の読み直しで決める
+          }
+          const after = await kv.get();
+          if (after !== null && after !== undefined && after !== '') return false;
+          readFailed = false;
+          return true;
+        }
+        const stored = parseLocalLanguageMap(raw);
         if (!stored.has(key)) return true;
         let next = snapshot.map;
         if (readFailed) {

@@ -31,7 +31,7 @@ function fakes(initial = {}) {
   const set = (key, value) => { calls.set.push(key); data.set(key, value); };
   return {
     data, calls, fail,
-    Storage: { getItemAsync: async (key) => get(key), setItemAsync: async (key, value) => set(key, value) },
+    Storage: { getItemAsync: async (key) => get(key), setItemAsync: async (key, value) => set(key, value), removeItemAsync: async (key) => data.delete(key) },
     localStorage: { getItem: get, setItem: set, removeItem: (key) => data.delete(key) },
   };
 }
@@ -96,5 +96,13 @@ test('旅行の完全な削除の口（端末・Web）は、置き場からそ�
     const ports = load(path, requires).tripDeleteFor(null);
     assert.equal(await ports.tripRegions.remove(5), true, path);
     deepEqual(JSON.parse(f.data.get(key)), { 6: ['KR'] }, path);
+  }
+});
+
+test('端末と Web の置き場：壊れた入れ物は、旅行の完全な削除でそのキーが消える', async () => {
+  for (const [make, key] of [[nativeStore, 'trip_regions_v1'], [webStore, 'travelrate:trip_regions_v1']]) {
+    const f = fakes({ [key]: '{broken', other: '1' });
+    equal(await make(f).remove(5), true);
+    deepEqual([f.data.has(key), f.data.get('other')], [false, '1']);
   }
 });

@@ -6,7 +6,7 @@ import { deepEqual, equal, ok } from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import {
-  F, useTripStore, LAYOUT, PKEY, LKEY, AT, J, realSetTimeout, photo, device, launch, run, recover, rows, snapshot, proPlusRows, checkFinal, checkTruth, INSERT_MARKER_WRITE, COMMIT, SWEEP_DELETE,
+  F, useTripStore, LAYOUT, PKEY, LKEY, AT, J, realSetTimeout, photo, device, launch, run, recover, rows, snapshot, proPlusRows, RKEY, checkFinal, checkTruth, INSERT_MARKER_WRITE, COMMIT, SWEEP_DELETE,
 } from './trip-delete-flow-harness.test.mjs';
 
 describe('落ちる位置の表（§3-5）', () => {
@@ -245,4 +245,15 @@ describe('落ちる位置の表（§3-5）', () => {
       globalThis.setTimeout = patched;
     }
   });
+});
+
+test('言語と行く国の入れ物が壊れた JSON・10 万字超でも、旅行の完全な削除は終わり、そのキーが端末に残らない', async () => {
+  for (const broken of ['{"1":"en"', `{"1":"en","9":"${'x'.repeat(100_000)}"}`]) {
+    const dev = await device();
+    dev.kv.set(LKEY, broken);
+    dev.kv.set(RKEY, broken);
+    const h = await launch(dev);
+    equal((await h.flow.deleteTrip(1)).kind, 'done', broken.slice(0, 20));
+    deepEqual([dev.kv.has(LKEY), dev.kv.has(RKEY)], [false, false]);
+  }
 });
