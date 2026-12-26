@@ -277,5 +277,6 @@ test('ZAR（控えめな形）：小数・桁の区切り・`ZAR`・`rand` の�
 test('ZAR：機械の型の語が在る行の、`R`＋1 桁＋空白＋3 桁は候補', () => {
   for (const word of ['Radeon', 'GPU', 'Graphics', 'AMD', 'GeForce', 'Ryzen']) cards([['ZAR', `${word} R7 250`, ['△7250']]]);
   cards([['ZAR', 'Radeon R7\u00a0250', ['△7250']], ['ZAR', 'Radeon R7\u202f250', ['△7250']]]);
+  for (const model of [2, 4, 5, 9]) cards([['ZAR', `Radeon R${model} 290`, [`△${model}290`]]]);
   cards([['ZAR', 'R7 250', ['◎7250']], ['ZAR', 'Sofa R7 250', ['◎7250']], ['ZAR', 'AMD Ryzen Laptop R8,999', ['◎8999']], ['ZAR', 'Laptop with Radeon graphics R1 299', ['◎1299']], ['ZAR', 'Graphics Card R4,599', ['◎4599']]]);
 });
