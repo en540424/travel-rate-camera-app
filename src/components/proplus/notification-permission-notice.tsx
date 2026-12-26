@@ -11,12 +11,15 @@ import { useT } from '@/i18n';
 import { notificationBridge } from '@/lib/proplus/notification-bridge';
 import type { NotificationPermission, NotificationScheduler } from '@/lib/proplus/notification-scheduler';
 
-export function NotificationPermissionNotice() {
+/** `onPermission`：読めた許可を画面へ伝える（許可が無い間は、予約の上限の文と行の印を出さない） */
+type Props = { onPermission?: (permission: NotificationPermission) => void };
+
+export function NotificationPermissionNotice({ onPermission }: Props) {
   const bridge = notificationBridge();
-  return bridge ? <Asking bridge={bridge} /> : null;
+  return bridge ? <Asking bridge={bridge} onPermission={onPermission} /> : null;
 }
 
-function Asking({ bridge }: { bridge: NotificationScheduler }) {
+function Asking({ bridge, onPermission }: Props & { bridge: NotificationScheduler }) {
   const t = useT();
   const [permission, setPermission] = useState<NotificationPermission | null>(null);
 
@@ -35,6 +38,10 @@ function Asking({ bridge }: { bridge: NotificationScheduler }) {
       app.remove();
     };
   }, [bridge]);
+
+  useEffect(() => {
+    if (permission !== null) onPermission?.(permission);
+  }, [permission, onPermission]);
 
   if (permission === null || permission === 'granted') return null;
   const denied = permission === 'denied';

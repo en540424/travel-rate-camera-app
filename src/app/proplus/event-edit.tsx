@@ -41,7 +41,7 @@ import { editOtherTripNotice, EDIT_WRITE_NOTICE_KEYS, type EditWriteNotice } fro
 import { buildRemoveEventOp, buildSaveEventOp } from '@/lib/proplus/events-ops-core';
 import {
   applyEventDraftPatch, calendarAlertFor, duplicateParams, eventCalendarRequest, eventDuplicate, eventFormControls, eventFormTrip, eventLastTz, eventPlaceChoices,
-  eventFormTripRoute, eventLengthLine, eventNeedsZoneCheck, eventPreviousZones, eventSaveWarnings, eventTripRange, GOOGLE_CALENDAR_FAILED_KEY, liveEventById, openEventDraft, resolveEventEdit, showEndZone, todayLocalDate,
+  eventFormTripRoute, eventLengthLine, eventNeedsZoneCheck, eventPreviousZones, eventSaveWarnings, eventTripRange, eventZoneCheckAlert, GOOGLE_CALENDAR_FAILED_KEY, liveEventById, openEventDraft, resolveEventEdit, showEndZone, todayLocalDate,
   zoneCandidates,
   type EventDraft,
 } from '@/lib/proplus/events-screen-core';
@@ -170,9 +170,11 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
   // 使用中の旅行・経路の旅行の行がフォームの旅行と合わない時（終了した旅行の予定を id だけで開いた時）は、その予定自身の旅行の行を読む（読むだけ）
   const formTripLoad = useOpenedTrip(eventFormTripRoute({ formTripId: tripId, activeTrip, loaded: openedLoad }));
   const formTrip = eventFormTrip({ formTripId: tripId, activeTrip, loaded: openedLoad, also: formTripLoad });
+  // 開いた時の端末の時刻帯。入力の途中で端末の時刻帯が変わっても、初めに入れた値と比べて確かめる
+  const [openedDeviceTz] = useState(() => deviceTimeZone());
   // 開いた時の値。以後、予定の有無には依らない（削除の保存の間に一度「無い」になる）
   const [draft, setDraft] = useState<EventDraft>(() => openEventDraft({
-    event: liveEventById(data.events, eventId), dateParam, formTrip, lastTz: eventLastTz(data.events, tripId), deviceTz: deviceTimeZone(), today: todayLocalDate(new Date()),
+    event: liveEventById(data.events, eventId), dateParam, formTrip, lastTz: eventLastTz(data.events, tripId), deviceTz: openedDeviceTz, today: todayLocalDate(new Date()),
   }));
   const controls = eventFormControls({ mode, editable, busy: flow.busy, draft });
   // 契約が切れている間は、欄を文字だけにする（質問票 78-5）。下書きはこの部品が持つので、契約が戻れば同じ値のまま書ける
@@ -211,16 +213,18 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
 
   function confirmSave() {
     if (!controls.saveEnabled) return;
-    if (!eventNeedsZoneCheck({ deviceDefault: deviceZoneDefault, chosen: zoneChosen.current, draft, tripId, tripRange, deviceTz, t })) {
+    if (!eventNeedsZoneCheck({ deviceDefault: deviceZoneDefault, chosen: zoneChosen.current, draft, tripId, tripRange, deviceTz: openedDeviceTz, t })) {
       confirmDuplicate();
       return;
     }
     if (!zoneAskGate.current.tap()) return;
-    Alert.alert(t('proplus.event.tzCheck.title'), t('proplus.event.tzCheck.body', { tz: deviceTz }), [
+    const ask = eventZoneCheckAlert({
+      tz: openedDeviceTz, t,
       // 欄を空にして入力の位置を移す（地名を打てば候補の札が出る。選ばずに保存すると、時刻帯の入力の誤りになる）
-      { text: t('proplus.event.tzCheck.choose'), style: 'cancel', onPress: () => { set({ tz: '' }); tzInput.current?.focus(); } },
-      { text: t('proplus.event.tzCheck.keep'), onPress: () => { zoneChosen.current = true; confirmDuplicate(); } },
-    ]);
+      onChoose: () => { set({ tz: '' }); tzInput.current?.focus(); },
+      onKeep: () => { zoneChosen.current = true; confirmDuplicate(); },
+    });
+    Alert.alert(ask.title, ask.body, ask.buttons);
   }
 
   function confirmDuplicate() {
@@ -306,7 +310,7 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
       <FormInput plain={plain} label={t('proplus.event.endDate.label')} accessibilityLabel={t('proplus.event.endDate.label')} value={draft.endDate} onChangeText={(v) => set({ endDate: v })} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" placeholder="YYYY-MM-DD" inputAccessoryViewID={KEYBOARD_BAR_ID} />
       <FormInput plain={plain} label={t('proplus.event.tz.label')} value={draft.tz} onChangeText={(v) => set({ tz: v })} editable={controls.fieldsEditable} autoCapitalize="none" placeholder={t('proplus.event.tz.placeholderPlace')} inputAccessoryViewID={KEYBOARD_BAR_ID} inputRef={tzInput} />
       {!plain && <View style={pp.chips}>
-        {zoneCandidates(draft.tz).map((z) => <Chip key={`candidate:${z}`} label={z} selected={draft.tz === z} disabled={!controls.fieldsEditable} onPress={() => set({ tz: z })} />)}
+        {zoneCandidates(draft.tz).map((z) => <Chip key={`candidate:${z}`} label={t('proplus.event.tz.candidate', { place: draft.tz.trim(), tz: z })} selected={draft.tz === z} disabled={!controls.fieldsEditable} onPress={() => set({ tz: z })} />)}
         <Chip label={t('proplus.event.tz.device', { tz: deviceTz })} selected={draft.tz === deviceTz} disabled={!controls.fieldsEditable} onPress={() => set({ tz: deviceTz })} />
         {previousZones.map((z) => <Chip key={z} label={t('proplus.event.tz.previous', { tz: z })} selected={draft.tz === z} disabled={!controls.fieldsEditable} onPress={() => set({ tz: z })} />)}
       </View>}
@@ -315,7 +319,7 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
         <>
           <FormInput plain={plain} label={t('proplus.event.endTz.label')} accessibilityLabel={t('proplus.event.endTz.label')} value={draft.endsTz} onChangeText={(v) => set({ endsTz: v })} editable={controls.fieldsEditable} autoCapitalize="none" placeholder={t('proplus.event.tz.placeholderPlace')} inputAccessoryViewID={KEYBOARD_BAR_ID} />
           {!plain && <View style={pp.chips}>
-            {zoneCandidates(draft.endsTz).map((z) => <Chip key={`candidate:${z}`} label={z} accessibilityLabel={joinSubParts([t('proplus.event.endTz.label'), z], t)} selected={draft.endsTz === z} disabled={!controls.fieldsEditable} onPress={() => set({ endsTz: z })} />)}
+            {zoneCandidates(draft.endsTz).map((z) => <Chip key={`candidate:${z}`} label={t('proplus.event.tz.candidate', { place: draft.endsTz.trim(), tz: z })} accessibilityLabel={joinSubParts([t('proplus.event.endTz.label'), t('proplus.event.tz.candidate', { place: draft.endsTz.trim(), tz: z })], t)} selected={draft.endsTz === z} disabled={!controls.fieldsEditable} onPress={() => set({ endsTz: z })} />)}
             <Chip label={t('proplus.event.endTz.same')} selected={draft.endsTz === ''} disabled={!controls.fieldsEditable} onPress={() => set({ endsTz: '' })} />
             <Chip label={t('proplus.event.tz.device', { tz: deviceTz })} accessibilityLabel={joinSubParts([t('proplus.event.endTz.label'), t('proplus.event.tz.device', { tz: deviceTz })], t)} selected={draft.endsTz === deviceTz} disabled={!controls.fieldsEditable} onPress={() => set({ endsTz: deviceTz })} />
             {previousZones.map((z) => <Chip key={z} label={t('proplus.event.tz.previous', { tz: z })} accessibilityLabel={joinSubParts([t('proplus.event.endTz.label'), t('proplus.event.tz.previous', { tz: z })], t)} selected={draft.endsTz === z} disabled={!controls.fieldsEditable} onPress={() => set({ endsTz: z })} />)}

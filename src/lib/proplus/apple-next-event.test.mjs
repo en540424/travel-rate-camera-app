@@ -96,3 +96,17 @@ test('Watch：端末の日付だけが足した日に当たる予定も、日付
   const s = watch([ev('far', '2027-06-01T09:00', { memo: 'MEMO' }), ev('nz', '2027-06-02T08:00', { tz: 'Pacific/Auckland', memo: 'SECRET' })], LONG);
   assert.deepEqual(s.events.map((e) => [e.id, e.dateLocal, e.memo, e.timeText]).sort(), [['far', '2027-06-01', '', ''], ['nz', '2027-06-02', '', '']]);
 });
+
+test('ウィジェット：今日でない予定の時刻の文は空の文字で渡す（null・欄なしにしない）。終日の文は残す。「今日」は旅行先の時刻帯', () => {
+  const s = widget([
+    ev('today', '2026-12-20T18:00'),
+    // 予定の時刻帯では 12/21 だが、旅行先（パリ）では今日の 17:00
+    ev('tokyo', '2026-12-21T01:00', { tz: 'Asia/Tokyo' }),
+    // 予定の時刻帯では 12/20 だが、旅行先では明日の 7:00
+    ev('honolulu', '2026-12-20T20:00', { tz: 'Pacific/Honolulu' }),
+    ev('tomorrow', '2026-12-21T09:00'),
+    ev('allday', '2026-12-22', { allDay: true }),
+  ]);
+  assert.deepEqual(s.events.map((e) => [e.id, e.timeText]), [['tokyo', 'TIME'], ['today', 'TIME'], ['honolulu', ''], ['tomorrow', ''], ['allday', 'TIME']]);
+  assert.ok(s.events.every((e) => typeof e.timeText === 'string'));
+});

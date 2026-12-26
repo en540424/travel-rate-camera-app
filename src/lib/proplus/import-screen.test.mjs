@@ -593,6 +593,8 @@ function screen(o = {}) {
     input: (key) => view.one('FormInput', 'label', t(key)),
     chip: (label) => view.one('Chip', 'label', label),
     addButton: () => view.one('PrimaryButton', 'title', t('proplus.ui.add')),
+    // 引き継ぐ前の予定が無い時の、時刻帯の確かめ（H-X87）に「このまま保存」
+    keepZone: () => { const i = alerts.findIndex((a) => a[0] === t('proplus.event.tzCheck.title')); assert.ok(i >= 0, '時刻帯の確かめが出ていない'); alerts.splice(i, 1)[0][2][1].onPress(); },
     paste: (text) => { findAll(m.render(), 'MapLinkPasteButton')[0].props.onPaste(text); },
     texts: () => findAll(m.render(), 'ThemedText').map(textOf),
   };
@@ -622,6 +624,7 @@ test('画面：貼る → 名前を足す → 追加は 1 回・requireTripId �
   s.chip(t('proplus.mapLink.useAsName', { text: '寿司A' })).props.onPress();
   assert.equal(s.input('proplus.event.end.label'), undefined, '時刻が空の間は終わりを出さない');
   s.addButton().props.onPress();
+  s.keepZone();
   assert.equal(s.runs.length, 1);
   assert.deepEqual(s.runs[0].opts, { leaveOnSuccess: true, requireTripId: 1, sharedItemId: null, sharedLink: null });
   const r = s.runs[0].op(seeded().s, ctx());
@@ -739,7 +742,30 @@ test('画面：経路で開いた旅行へ追加する。from=map は予定を�
   assert.equal(s.input('proplus.event.date.label').props.value, '2026-01-05');
   s.input('proplus.place.name.label').props.onChangeText('店');
   s.addButton().props.onPress();
+  s.keepZone();
   assert.equal(s.runs[0].opts.requireTripId, 7);
+});
+
+test('画面：時刻帯の確かめの「このまま保存」は、重複の確かめを飛ばさない', () => {
+  const dup = { id: 'e', tripId: 1, kind: 'meal', title: '店', startsLocal: '2026-12-08', endsLocal: null, tz: 'Asia/Tokyo', allDay: true, placeId: null, memo: '', createdAt: '', updatedAt: '', deletedAt: null };
+  const s = screen();
+  s.paste(G);
+  s.input('proplus.place.name.label').props.onChangeText('店');
+  s.tree();
+  // 確認の欄を出した後に、同じ予定が入った
+  s.state.data = { events: [dup], places: [] };
+  s.addButton().props.onPress();
+  s.keepZone();
+  assert.equal(s.runs.length, 0);
+  assert.equal(s.alerts[0][0], t('proplus.event.duplicate.title'));
+});
+
+test('画面：時刻帯の案内は、見るだけの間は出さない', () => {
+  const s = screen();
+  s.paste(G);
+  assert.ok(s.texts().includes(t('proplus.event.tz.hint')));
+  s.state.access = 'read_only';
+  assert.equal(s.texts().includes(t('proplus.event.tz.hint')), false);
 });
 
 test('画面：同じ予定があれば聞く（押しただけでは保存しない）・期間の外は知らせる', () => {
@@ -757,6 +783,7 @@ test('画面：同じ予定があれば聞く（押しただけでは保存し�
   w.input('proplus.place.name.label').props.onChangeText('店');
   w.input('proplus.event.date.label').props.onChangeText('2027-01-01');
   w.addButton().props.onPress();
+  w.keepZone();
   assert.equal(w.runs.length, 1);
   assert.equal(w.alerts[0][0], t('proplus.event.warning.title'));
 });
@@ -883,4 +910,67 @@ test('辞書：足したキーは 13 言語すべてにあり、差し込みの�
     assert.ok(typeof v === 'string' && v !== '', `${lang}: ${key}`);
     assert.deepEqual((v.match(/\{\w+\}/g) ?? []).sort(), vars, `${lang}: ${key}`);
   }
+});
+
+// ─── 時刻帯の確かめと地名の札（H-X87。予定の画面と同じ決まり） ─────────────────────
+
+const CHECK = t('proplus.event.tzCheck.title');
+const named = (o) => { const s = screen(o); s.paste(G); s.input('proplus.place.name.label').props.onChangeText('店'); return s; };
+const titles = (s) => s.alerts.map((a) => a[0]);
+const tzValue = (s) => s.input('proplus.event.tz.label').props.value;
+const paris = t('proplus.event.tz.candidate', { place: 'パリ', tz: 'Europe/Paris' });
+const before = (o = {}) => ({ id: 'e', tripId: 1, kind: 'meal', title: '前', startsLocal: '2026-12-08T09:00', endsLocal: null, tz: 'Asia/Tokyo', allDay: false, placeId: null, memo: '', createdAt: '', updatedAt: '', deletedAt: null, ...o });
+
+test('画面：最初の 1 件は、端末の時刻帯のままなら保存の前に聞く。［このまま保存］で 1 回保存する。二重押しでも確かめは 1 枚', () => {
+  const s = named();
+  s.addButton().props.onPress();
+  s.addButton().props.onPress();
+  assert.deepEqual([titles(s), s.runs.length], [[CHECK], 0]);
+  assert.equal(s.alerts[0][1], t('proplus.event.tzCheck.body', { tz: 'Asia/Tokyo' }));
+  s.alerts[0][2][1].onPress();
+  assert.equal(s.runs.length, 1);
+});
+
+test('画面：［場所を選ぶ］は保存せず、欄を空にする。地名の札（開始と終了）を押して入り、聞かずに保存する', () => {
+  const s = named();
+  s.addButton().props.onPress();
+  const focused = [];
+  s.input('proplus.event.tz.label').props.inputRef.current = { focus: () => focused.push('tz') };
+  s.alerts[0][2][0].onPress();
+  assert.deepEqual([s.runs.length, tzValue(s), focused], [0, '', ['tz']]);
+  s.input('proplus.event.tz.label').props.onChangeText('パリ');
+  s.chip(paris).props.onPress();
+  assert.equal(tzValue(s), 'Europe/Paris');
+  s.input('proplus.event.start.label').props.onChangeText('10:00');
+  s.input('proplus.event.end.label').props.onChangeText('23:00');
+  s.input('proplus.event.endTz.label').props.onChangeText('ソウル');
+  s.chip(t('proplus.event.tz.candidate', { place: 'ソウル', tz: 'Asia/Seoul' })).props.onPress();
+  assert.equal(s.input('proplus.event.endTz.label').props.value, 'Asia/Seoul');
+  assert.ok(s.texts().includes(t('proplus.event.tz.hint')));
+  s.addButton().props.onPress();
+  assert.deepEqual([titles(s).filter((x) => x === CHECK).length, s.runs.length], [1, 1]);
+});
+
+test('画面：時刻帯を聞かない時（引き継ぎ・自分で選んだ・予定に入れない）。聞かない時も重複は確かめる', () => {
+  for (const [name, o, act] of [
+    ['引き継ぎ', { data: { events: [before()], places: [] } }, null],
+    ['札', {}, (s) => s.chip(t('proplus.event.tz.device', { tz: 'Asia/Tokyo' })).props.onPress()],
+    ['予定に入れない', { params: { from: 'map' } }, null],
+  ]) {
+    const s = named(o);
+    act?.(s);
+    s.addButton().props.onPress();
+    assert.deepEqual([titles(s).includes(CHECK), s.runs.length], [false, 1], name);
+  }
+  const d = named({ data: { events: [before({ title: '店', startsLocal: '2026-12-08', allDay: true })], places: [] } });
+  d.addButton().props.onPress();
+  assert.deepEqual([titles(d), d.runs.length], [[t('proplus.event.duplicate.title')], 0]);
+});
+
+test('画面：確かめた後に重複を聞く。途中で端末の時刻帯が変わっても、入れた時刻帯と比べて聞く', () => {
+  const s = named();
+  s.state.deviceTz = 'Europe/Paris';
+  assert.equal(tzValue(s), 'Asia/Tokyo');
+  s.addButton().props.onPress();
+  assert.deepEqual([titles(s), s.alerts[0][1], s.runs.length], [[CHECK], t('proplus.event.tzCheck.body', { tz: 'Asia/Tokyo' }), 0]);
 });

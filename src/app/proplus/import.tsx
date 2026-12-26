@@ -32,7 +32,7 @@ import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
 import { EDIT_WRITE_NOTICE_KEYS } from '@/lib/proplus/edit-screen-common-core';
-import { eventFormTrip, eventLastTz, eventLengthLine, eventPreviousZones, eventTripRange, openEventDraft, showEndZone, todayLocalDate } from '@/lib/proplus/events-screen-core';
+import { eventFormTrip, eventLastTz, eventLengthLine, eventNeedsZoneCheck, eventPreviousZones, eventTripRange, eventZoneCheckAlert, openEventDraft, showEndZone, todayLocalDate, zoneCandidates } from '@/lib/proplus/events-screen-core';
 import { buildImportOp, importDraftProblems, linkFormAllDay, linkFormHasMemo, linkFormTimes, linkFormTitle, type ImportEntry } from '@/lib/proplus/import-core';
 import {
   applyImportPatch, EMPTY_IMPORT_DRAFT, importActiveForm, importControls, importHasInput, importLeaveNeedsConfirm, importNameCandidate, importPlaceView, importScreenView, importSubmit, importTextIssues,
@@ -148,6 +148,12 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
     tripId,
     places: data.places,
   };
+  // 時刻帯の確かめ（予定の画面と同じ決まり。H-X87）。リンクの確認の欄ができた時に、引き継ぐ前の予定が無ければ、そこに入った端末の時刻帯を控える（null＝引き継ぎ）
+  const [zoneBase, setZoneBase] = useState<string | null>();
+  if (zoneBase === undefined && draft.form !== null) setZoneBase(lastTz === undefined ? draft.form.tz : null);
+  const zoneChosen = useRef(false);
+  const zoneAskGate = useRef(createTapGate(Date.now));
+  const tzInput = useRef<{ focus(): void } | null>(null);
   const writable = state.kind === 'form' && state.editable;
   const itinerary = useItineraryImport({
     writable, saving: flow.busy, tripId, activeTrip, openedLoad, draft, forward, events: data.events, places: data.places, today, deviceTz, check: importDraftProblems,
@@ -220,6 +226,7 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
   const controls = importControls({ editable: view.editable, busy: flow.busy, hasWork: submit?.hasWork === true, blocked: placeView !== null && placeView.issue !== null });
   const change = (patch: ImportPatch) => {
     if (patch.kind !== 'commit') setEdited(true);
+    if (patch.kind === 'form' && patch.patch.tz !== undefined) zoneChosen.current = true;
     setDraft((d) => applyImportPatch(d, patch, controls.fieldsEditable));
   };
   const choices = linkChoices(draft.pasted);
@@ -248,6 +255,22 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
     if (!controls.saveEnabled || submit === null) return;
     setChecked(true);
     if (submit.errors.length > 0) return;
+    const event = submit.drafts[0].event;
+    if (event === null || tripId === null || !zoneBase || !eventNeedsZoneCheck({ deviceDefault: true, chosen: zoneChosen.current, draft: event, tripId, tripRange, deviceTz: zoneBase, t })) {
+      confirmDuplicate();
+      return;
+    }
+    if (!zoneAskGate.current.tap()) return;
+    const ask = eventZoneCheckAlert({
+      tz: zoneBase, t,
+      onChoose: () => { change({ kind: 'form', patch: { tz: '' } }); tzInput.current?.focus(); },
+      onKeep: () => { zoneChosen.current = true; confirmDuplicate(); },
+    });
+    Alert.alert(ask.title, ask.body, ask.buttons);
+  }
+
+  function confirmDuplicate() {
+    if (submit === null) return;
     if (submit.duplicate === null) {
       commit();
       return;
@@ -387,16 +410,19 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
               <FormInput label={t('proplus.event.endDate.label')} accessibilityLabel={t('proplus.event.endDate.label')} value={form.endDate} onChangeText={(v) => change({ kind: 'form', patch: { endDate: v } })} editable={controls.fieldsEditable}
                 keyboardType="numbers-and-punctuation" placeholder="YYYY-MM-DD" inputAccessoryViewID={KEYBOARD_BAR_ID} />
               <FormInput label={t('proplus.event.tz.label')} accessibilityLabel={t('proplus.event.tz.label')} value={form.tz} onChangeText={(v) => change({ kind: 'form', patch: { tz: v } })} editable={controls.fieldsEditable}
-                autoCapitalize="none" placeholder={t('proplus.event.tz.placeholder')} inputAccessoryViewID={KEYBOARD_BAR_ID} />
+                autoCapitalize="none" placeholder={t('proplus.event.tz.placeholderPlace')} inputAccessoryViewID={KEYBOARD_BAR_ID} inputRef={tzInput} />
               <View style={pp.chips}>
+                {zoneCandidates(form.tz).map((z) => <Chip key={`candidate:${z}`} label={t('proplus.event.tz.candidate', { place: form.tz.trim(), tz: z })} selected={form.tz === z} onPress={() => change({ kind: 'form', patch: { tz: z } })} />)}
                 <Chip label={t('proplus.event.tz.device', { tz: deviceTz })} selected={form.tz === deviceTz} onPress={() => change({ kind: 'form', patch: { tz: deviceTz } })} />
                 {previousZones.map((z) => <Chip key={z} label={t('proplus.event.tz.previous', { tz: z })} selected={form.tz === z} onPress={() => change({ kind: 'form', patch: { tz: z } })} />)}
               </View>
+              {controls.fieldsEditable && <ThemedText style={pp.muted}>{t('proplus.event.tz.hint')}</ThemedText>}
               {times !== null && showEndZone(times) && (
                 <>
                   <FormInput label={t('proplus.event.endTz.label')} accessibilityLabel={t('proplus.event.endTz.label')} value={form.endsTz} onChangeText={(v) => change({ kind: 'form', patch: { endsTz: v } })} editable={controls.fieldsEditable}
-                    autoCapitalize="none" placeholder={t('proplus.event.tz.placeholder')} inputAccessoryViewID={KEYBOARD_BAR_ID} />
+                    autoCapitalize="none" placeholder={t('proplus.event.tz.placeholderPlace')} inputAccessoryViewID={KEYBOARD_BAR_ID} />
                   <View style={pp.chips}>
+                    {zoneCandidates(form.endsTz).map((z) => <Chip key={`candidate:${z}`} label={t('proplus.event.tz.candidate', { place: form.endsTz.trim(), tz: z })} accessibilityLabel={joinSubParts([t('proplus.event.endTz.label'), t('proplus.event.tz.candidate', { place: form.endsTz.trim(), tz: z })], t)} selected={form.endsTz === z} onPress={() => change({ kind: 'form', patch: { endsTz: z } })} />)}
                     <Chip label={t('proplus.event.endTz.same')} selected={form.endsTz === ''} onPress={() => change({ kind: 'form', patch: { endsTz: '' } })} />
                     <Chip label={t('proplus.event.tz.device', { tz: deviceTz })} accessibilityLabel={joinSubParts([t('proplus.event.endTz.label'), t('proplus.event.tz.device', { tz: deviceTz })], t)} selected={form.endsTz === deviceTz} onPress={() => change({ kind: 'form', patch: { endsTz: deviceTz } })} />
                     {previousZones.map((z) => <Chip key={z} label={t('proplus.event.tz.previous', { tz: z })} accessibilityLabel={joinSubParts([t('proplus.event.endTz.label'), t('proplus.event.tz.previous', { tz: z })], t)} selected={form.endsTz === z} onPress={() => change({ kind: 'form', patch: { endsTz: z } })} />)}

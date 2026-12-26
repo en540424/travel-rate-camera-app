@@ -141,7 +141,7 @@ test('操作のエラーの文：ja は置き換え前と同じ文、en は日�
     deletePlace: ['場所が見つかりません'],
     setRecordPlace: ['場所が見つかりません'],
     addEventInvalid: ['予定のタイトルを入力してください'],
-    updateEventInvalid: ['予定のタイトルを入力してください', 'タイムゾーンが不正です'],
+    updateEventInvalid: ['予定のタイトルを入力してください', 'タイムゾーンが不正です（例：Europe/Paris）'],
     addEventWarning: ['旅行の開始日より前の予定です'],
     addEventPlace: ['予定の場所が見つかりません'],
     updateEventPlace: ['予定の場所が見つかりません'],

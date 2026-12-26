@@ -280,8 +280,9 @@ async function notice({ permission = 'undetermined', present = true, after = 'gr
     '@/i18n': { useT: () => (k) => k },
     '@/lib/proplus/notification-bridge': { notificationBridge: () => (present ? bridge : null) },
   });
-  const view = await render(h(NotificationPermissionNotice));
-  return { view, calls, state, appListeners, press: () => view.act(() => buttons.at(-1).onPress()) };
+  const seen = [];
+  const view = await render(h(NotificationPermissionNotice, { onPermission: (p) => seen.push(p) }));
+  return { view, calls, state, appListeners, seen, press: () => view.act(() => buttons.at(-1).onPress()) };
 }
 
 test('許可の案内：部品が無ければ何も描かず、口を1回も呼ばない', async () => {
@@ -297,6 +298,8 @@ test('許可がまだ：案内とボタン。押すまで許可を求めない�
   await w.press();
   assert.equal(w.calls.request, 1);
   assert.equal(w.view.text(), '');
+  // 画面へも、読めた許可と変わった許可を伝える（上限の文と行の印の出し分け）
+  assert.deepEqual(w.seen, ['undetermined', 'granted']);
 });
 
 test('断られている：設定を開くボタン（許可は求めない）。設定から戻ったら読み直す', async () => {
@@ -311,7 +314,7 @@ test('断られている：設定を開くボタン（許可は求めない）�
 
 test('画面の条件：鳴る側の状態で、リマインダーが1つ以上の時だけ案内を出す。旅行の終了・再開は合図を出す', () => {
   const screen = readFileSync('src/app/proplus/reminders.tsx', 'utf8');
-  assert.match(screen, /\{\(rings\.kind === 'next' \|\| rings\.kind === 'none'\) && view\.items\.length > 0 && <NotificationPermissionNotice \/>\}/);
+  assert.match(screen, /\{\(rings\.kind === 'next' \|\| rings\.kind === 'none'\) && view\.items\.length > 0 && <NotificationPermissionNotice onPermission=\{setPermission\} \/>\}/);
   const trips = readFileSync('src/hooks/use-trips.native.ts', 'utf8').replace(/\r\n/g, '\n');
   assert.match(trips, /await archiveTrip\(db, id\);\n\s*requestNotificationSync\(\);/);
   assert.match(trips, /await restoreTripInDb\(db, id\);\n\s*requestNotificationSync\(\);/);

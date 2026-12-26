@@ -98,7 +98,7 @@ export type ProjEvent = {
   startsAt: string;
   endsAt: string | null;
   allDay: boolean;
-  /** 旅行先の時刻帯での表示（`formatEventTime` の結果） */
+  /** 旅行先の時刻帯での表示（`formatEventTime` の結果）。ウィジェットでは、今日でない予定は空の文字（終日を除く。`null`・欄なしは不可：Swift が全体を読めなくなる） */
   timeText: string;
   dateLocal: string;
   tz: string;
@@ -701,7 +701,9 @@ function widgetContent(input: AppleProjectionInput, access: ProPlusAccess, mode:
     if (!src || !validId(pe.id)) continue;
     events.push({
       id: pe.id, title: clipChars(pe.title, APPLE_COMPANION.projTitleMaxChars), startsAt: pe.startsAt, endsAt: pe.endsAt, allDay: pe.allDay,
-      timeText: textOr(() => input.formatEventTime({ startsLocal: src.startsLocal, endsLocal: src.endsLocal, allDay: src.allDay, tz: src.tz, endsTz: src.endsTz }), '', APPLE_COMPANION.labelMaxChars),
+      // 今日（旅行先の時刻帯）でない予定は日付だけ＝時刻の文は空（質問票 73-8 A）。当日は Swift が開始の時刻から作る。欄は必ず文字で渡す。終日の文は残す
+      timeText: !pe.allDay && localDateIn(Date.parse(pe.startsAt), tz) !== base.today?.dateLocal ? ''
+        : textOr(() => input.formatEventTime({ startsLocal: src.startsLocal, endsLocal: src.endsLocal, allDay: src.allDay, tz: src.tz, endsTz: src.endsTz }), '', APPLE_COMPANION.labelMaxChars),
       dateLocal: pe.dateLocal, tz: pe.tz, link: buildEventLink(variant, pe.dateLocal, pe.id),
     });
   }

@@ -383,15 +383,15 @@ export type NextRings =
   | { kind: 'hidden'; ringsOff: boolean }
   /**
    * `sync` で、この旅行に予約の集合（早い順に `notificationMaxScheduled` 件まで。全部の旅行で分け合う）の中のものが無い。
-   * `unscheduled`：この旅行の、これから鳴るのに件数の上限で集合に入らない件数（1 件以上の時だけ持つ。H-X87）
+   * `unscheduled`：この旅行の、これから鳴るのに件数の上限で集合に入らない件数（1 件以上の時だけ持つ。H-X87）。`unscheduledIds`：その id（一覧の行の印）
    */
-  | { kind: 'none'; unscheduled?: number }
+  | { kind: 'none'; unscheduled?: number; unscheduledIds?: readonly string[] }
   /**
    * `sync` で、この旅行が終了している（H-X25 5-B B3a・D7：終了した旅行のリマインダーは見て・足して・直せるが、**鳴らない**）。
-   * 「N日以内に鳴るリマインダーはありません」（`none`）と言うと、鳴る予定が無いだけに読めるので、「終了しているので鳴りません」の案内を出す
+   * 「通知の予約に入っているリマインダーはありません」（`none`）と言うと、鳴る予定が無いだけに読めるので、「終了しているので鳴りません」の案内を出す
    */
   | { kind: 'ended' }
-  | { kind: 'next'; next: NextRing; more: number; unscheduled?: number };
+  | { kind: 'next'; next: NextRing; more: number; unscheduled?: number; unscheduledIds?: readonly string[] };
 
 export function buildNextRingsView(i: {
   state: ProPlusStateV2; tripId: number; access: ProPlusAccess; loadStatus: ProPlusLoadStatus; deleteIncomplete: boolean; saveUnknown: boolean; now: Date;
@@ -418,8 +418,9 @@ export function buildNextRingsView(i: {
     const fire = r ? reminderFireView(i.state, r) : null;
     if (r && fire) items.push({ reminderId: r.id, title: r.title, fire });
   }
-  const unscheduled = upcomingNotifications(i.state, i.now, i.endedTripIds).filter((d) => mine.has(d.reminderId)).length - items.length;
-  const over = unscheduled > 0 ? { unscheduled } : {};
+  const planned = new Set(plan.desired.map((d) => d.reminderId));
+  const unscheduledIds = upcomingNotifications(i.state, i.now, i.endedTripIds).flatMap((d) => (mine.has(d.reminderId) && !planned.has(d.reminderId) ? [d.reminderId] : []));
+  const over = unscheduledIds.length > 0 ? { unscheduled: unscheduledIds.length, unscheduledIds } : {};
   return items.length === 0 ? { kind: 'none', ...over } : { kind: 'next', next: items[0], more: items.length - 1, ...over };
 }
 

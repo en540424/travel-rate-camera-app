@@ -4,6 +4,7 @@
  */
 import { fold } from './itinerary-line-core';
 import { localToDate } from './trip-events-core';
+import { CHIP_PLACES } from './zone-chip-places-core';
 
 /** 根拠の語の長さの上限 */
 export const ZONE_TEXT_MAX = 60;
@@ -41,14 +42,14 @@ const GENERIC = /lunch|dinner|breakfast|brunch|hotel|flight|museum|palace|mornin
 const SYMBOLS = /[\s\d!-/:-@[-`{-~\u2010-\u2027\u3000-\u303f・]+/g;
 
 /**
- * 予定の時刻帯の欄に打った地名の候補（上の表を使う。H-X87）。欄の今の値と同じ時刻帯は出さない。
+ * 予定の時刻帯の欄に打った地名の候補（上の表と、札だけの表 `CHIP_PLACES` を使う。H-X87）。欄の今の値と同じ時刻帯は出さない。
  * **打った字の全部が表の語と一致した時だけ**出る（打ちかけの「Par」、語を含むだけの「タイペイ」「中国地方」は出ない。取り込みの照合は今までどおり含むかで見る）。候補は札で出すだけで、押すまで欄は変えない
  */
 export function zoneCandidates(input: string): string[] {
   const value = input.trim();
   if (value === '' || value.length > ZONE_TEXT_MAX) return [];
   const s = fold(value);
-  return [...new Set(PLACES.filter(([re]) => new RegExp(`^(?:${re.source})$`, re.flags).test(s)).map(([, z]) => z))].filter((z) => z !== value);
+  return [...new Set([...PLACES, ...CHIP_PLACES].filter(([re]) => new RegExp(`^(?:${re.source})$`, re.flags).test(s)).map(([, z]) => z))].filter((z) => z !== value);
 }
 
 /** その日の正午の、UTC との差（分） */

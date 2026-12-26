@@ -289,3 +289,12 @@ test('H-X25：ウィジェットと通知の予約は同じ除外（同じ状態
     }
   }
 });
+
+test('ちょうど今始まる予定は「次」ではない：先頭の上限に入っていても、後の予定を足す', () => {
+  const base = seeded().s.events[0];
+  const at = (id, hhmm) => ({ ...base, id, title: id, startsLocal: '2026-12-20T' + hhmm, endsLocal: null, tz: 'UTC', allDay: false });
+  const done = Array.from({ length: APPLE_COMPANION.widgetMaxEvents - 1 }, (_, i) => at('done' + i, '0' + i + ':00'));
+  const s = { ...seeded().s, events: [...done, at('now', '12:00'), at('later', '15:00')] };
+  const ids = build({ state: s, tz: 'UTC' }).snapshot.events.map((e) => e.id);
+  assert.ok(ids.includes('later') && ids.includes('now'), ids.join());
+});

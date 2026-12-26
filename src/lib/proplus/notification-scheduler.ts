@@ -46,6 +46,9 @@ export type NotificationFacts = {
   gone?: (reminderId: string) => boolean;
 };
 
+/** iOS が 1 つのアプリに持てる予約の数。計画は `notificationMaxScheduled` 件までで、差は取り消せない予約が残った時の余り */
+const OS_PENDING_LIMIT = 64;
+
 export const NOTIFICATION_ID_PREFIX = 'proplus-reminder:';
 export const notificationId = (reminderId: string): string => `${NOTIFICATION_ID_PREFIX}${reminderId}`;
 
@@ -92,6 +95,8 @@ export function createNotificationScheduler(port: NotificationPort) {
   /** 終わったと分かっていない全部の取り消しの数 */
   let cancellingAll = 0;
   let purged: ProPlusStateV2 | null = null;
+  /** 消す呼び出しが返らなかった通知の番号。次からは最後に回す（先頭の 1 件のせいで、ほかが消えないままにならない） */
+  const slowDismiss = new Set<string>();
 
   function enqueue<T>(job: () => Promise<T>): Promise<T> {
     const run = tail.then(job, job);
@@ -169,30 +174,83 @@ export function createNotificationScheduler(port: NotificationPort) {
       const replaced = new Set(toSchedule.map((d) => notificationId(d.reminderId)));
       targets = targets.filter((id) => !replaced.has(id));
     }
+    /** 取り消せなかった番号 */
+    const stuck = new Set<string>();
     for (const osId of targets) {
       if (yielded()) return false;
       if (await attempt(() => cancelOne(osId))) drop(osId);
-      else complete = false;
+      else {
+        stuck.add(osId);
+        complete = false;
+      }
     }
     // 出ている通知（題名が残る）は、予約の一覧にも対応表にも無い。出ている一覧から、消した物の分だけを消す
     if (f.gone) {
       const shown = await limit(() => port.listPresented()).catch(() => null);
       if (shown === null) complete = false;
-      for (const { id } of shown ?? []) {
+      const slowLast = [...(shown ?? [])].sort((a, b) => Number(slowDismiss.has(a.id)) - Number(slowDismiss.has(b.id)));
+      for (const { id } of slowLast) {
         if (yielded()) return false;
         if (!id.startsWith(NOTIFICATION_ID_PREFIX) || !f.gone(id.slice(NOTIFICATION_ID_PREFIX.length))) continue;
-        if (!(await attempt(() => limit(() => port.dismiss(id))))) complete = false;
+        try {
+          await limit(() => port.dismiss(id));
+          slowDismiss.delete(id);
+        } catch (e) {
+          complete = false;
+          // 返らない時は、残りは次の同期へ回す（1 件ずつ時間切れを待つと、新しい予約が遅れる）
+          if (e instanceof ProPlusHookTimeoutError) {
+            slowDismiss.add(id);
+            break;
+          }
+        }
       }
     }
+    // 枠：鳴るべき早い物（計画の 50 件）を全部入れるのが先。50 件を超えるのは、取り消せない予約が残っている時だけ。
+    // OS の上限に達した時は、今入れる物より後に鳴る予約を、取り消せる物から遠い順に 1 つ外してから入れる
+    let held = Object.keys(next).length;
+    let cancelHangs = false;
+    const firesLater = (e: ScheduledEntry, than: string) => Date.parse(e.fireAt ?? '') > Date.parse(than);
+    const makeRoom = async (than: string): Promise<void> => {
+      const far = Object.entries(next)
+        .filter(([, e]) => !stuck.has(e.osId) && firesLater(e, than))
+        .sort(([, a], [, b]) => Date.parse(b.fireAt ?? '') - Date.parse(a.fireAt ?? ''));
+      for (const [id, e] of far) {
+        if (cancelHangs || yielded()) return;
+        try {
+          await cancelOne(e.osId);
+          delete next[id];
+          held--;
+          complete = false;
+          return;
+        } catch (err) {
+          stuck.add(e.osId);
+          // 返らない時は、ほかの相手を 1 件ずつ待たない
+          if (err instanceof ProPlusHookTimeoutError) cancelHangs = true;
+        }
+      }
+    };
     for (const d of toSchedule) {
       if (yielded()) return false;
       const osId = notificationId(d.reminderId);
+      const added = !next[d.reminderId];
+      if (added && held >= OS_PENDING_LIMIT) {
+        await makeRoom(d.fireAt);
+        if (yielded()) return false;
+        if (held >= OS_PENDING_LIMIT) {
+          complete = false;
+          continue;
+        }
+      }
       if (await reserve(d)) {
+        if (added) held++;
         next[d.reminderId] = { osId, fireAt: d.fireAt, sig: d.sig };
       } else {
         complete = false;
         // 時刻・文が変わった物を置き換えられない：古い予約は鳴らさない
-        if (next[d.reminderId] && !yielded() && (await attempt(() => cancelOne(osId)))) delete next[d.reminderId];
+        if (next[d.reminderId] && !yielded() && (await attempt(() => cancelOne(osId)))) {
+          delete next[d.reminderId];
+          held--;
+        }
       }
     }
     if (yielded()) return false;

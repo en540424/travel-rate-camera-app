@@ -76,8 +76,10 @@ type FactBody =
   | { kind: 'totals'; purchased: number; candidate: number; byCategory: CategoryPart; currency: string }
   /** 予定の登録はあるが、この後の予定が無い */
   | { kind: 'none_upcoming' }
-  /** リマインダーの登録はあるが、通知を予約する範囲（`days` 日）に鳴る物が無い */
+  /** リマインダーの登録はあるが、これから鳴る物が無い */
   | { kind: 'no_reminder_soon' }
+  /** これから鳴る物はあるが、この旅行の分は通知の予約に入っていない（件数の上限） */
+  | { kind: 'reminder_unscheduled'; count: number }
   | { kind: 'not_registered' };
 export type AskFact = FactBody & OfTrip;
 
@@ -975,12 +977,17 @@ function plusFacts(
     case 'next_reminder': {
       const next = s.nextReminder;
       switch (next.state) {
-        case 'ready': return [{ kind: 'reminder', id: next.value.id, fireAt: next.value.fireAt }];
+        case 'ready': {
+          const fact: FactBody = { kind: 'reminder', id: next.value.id, fireAt: next.value.fireAt };
+          return next.unscheduled === undefined ? [fact] : [fact, { kind: 'reminder_unscheduled', count: next.unscheduled }];
+        }
         case 'loading':
         case 'failed': return unreadable(next.state);
         case 'ringsOff':
         case 'ended': return s.reminders === 0 ? NOT_REGISTERED : [{ kind: 'rings_off' }];
-        case 'none': return s.reminders === 0 ? NOT_REGISTERED : [{ kind: 'no_reminder_soon' }];
+        case 'none':
+          if (next.unscheduled !== undefined) return [{ kind: 'reminder_unscheduled', count: next.unscheduled }];
+          return s.reminders === 0 ? NOT_REGISTERED : [{ kind: 'no_reminder_soon' }];
       }
       break;
     }
@@ -1149,7 +1156,6 @@ export function askFactKey(fact: AskFact): MessageKey | null {
   switch (fact.kind) {
     case 'not_registered': return 'proplus.ask.notRegistered';
     case 'none_upcoming': return 'proplus.ask.noneUpcoming';
-    /** `{days}` を渡す */
     case 'no_reminder_soon': return 'proplus.reminders.next.none';
     case 'rate_not_fetched': return 'fx.settings.status.none';
     case 'rings_off': return 'proplus.ask.ringsOff';
