@@ -46,6 +46,9 @@
     ]
   },
   "state": {
+    "components/domain/RecordsHeader.tsx": [
+      "TouchableOpacity accessibilityState={{ selected: active }}"
+    ],
     "app/(tabs)/index.tsx": [
       "TouchableOpacity accessibilityState={{ selected: captureMode === 'ocr' }}",
       "TouchableOpacity accessibilityState={{ selected: captureMode === 'photo' }}",

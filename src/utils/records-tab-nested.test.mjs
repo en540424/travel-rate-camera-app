@@ -304,6 +304,13 @@ test('U5：下タブは 5 つ（カメラ・翻訳・換算・記録・設定）
   );
 });
 
+test('U5：「記録」を開いた後も、下タブは 1 本で 5 つ（中の Tabs は下のバーを描かない）', async () => {
+  await start(currentRoutes());
+  await app.press('tabs.records');
+  for (const face of ['calendar', 'analytics']) await app.act(() => navigations.get(app.focused()).dispatch(TabActions.jumpTo(face)));
+  equal(device.pressables.filter((p) => p['aria-label']?.includes(', tab,')).length, 5);
+});
+
 /** 面ごとの先頭戻しを数える */
 function countResets() {
   const reset = [];

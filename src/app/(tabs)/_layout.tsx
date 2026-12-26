@@ -17,8 +17,8 @@ function TabIcon({ name, color }: { name: IconName; color: ColorValue }) {
 }
 
 /**
- * 下タブの字（iPhone だけ）。ライブラリの字と同じ形（10pt・medium・中央・1 行・拡大しない）で、入らない語だけ 0.8 まで縮める
- * （幅 320 の独 Umrechnen・伊 Fotocamera・尼 Terjemahan）
+ * 下タブの字（iPhone だけ）。ライブラリの字と同じ形（10pt・medium・中央・1 行・拡大しない）で、入らない語だけ、入るまで縮む
+ * （幅 320 の独 Umrechnen・伊 Fotocamera・尼 Terjemahan）。iPhone の React Native は `minimumFontScale` を見ないので、0.8 の下限は効かない
  */
 function TabLabel({ color, children }: { color: ColorValue; children: string }) {
   return (

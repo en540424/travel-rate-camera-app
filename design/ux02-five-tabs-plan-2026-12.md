@@ -298,6 +298,8 @@ if (route.name === RECORDS_ROUTE) {
 **壊して確かめる守り**：①`target: popKey` を外す ②`isFocused()` を外す（別のタブから戻った時に詳細が閉じてしまう）③`preventDefault` を記録だけ外す ④`backBehavior` を既定に ⑤`jumpTo` を `router.navigate` に、の 5 つが試験で落ちる
 
 ### U6 「旅行」タブの画面を作る（まだ見せない）と、為替の行の守りの引き継ぎ
+**U6 以降の注意**：`anchor` は `router.push` には効かない。未訪問の面の詳細を、ほかの画面から push で開くと下に一覧が無い。新しい入口は一覧を先に置くか、リンクの形で開く
+
 **変える所**
 - `src/app/(tabs)/trip.tsx`（新）。上から：①題 `tabs.trip` ②現在の旅行のカード（U3 の部品。見出し `settings.currentTrip.label`・注記 `settings.hero.caption`）③節 `settings.section.tripRate`「旅行とレート」
   | 行 | 語 | 行き先 | 出す時 |

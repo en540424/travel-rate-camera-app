@@ -25,11 +25,17 @@ function TouchableOpacity(props) {
   list.set(props.children.props.children, props);
   return h('v', null, props.children);
 }
+/** 描いた文字の部品（文ごとに、最後に描いた物） */
+const texts = new Map();
+function ThemedText(props) {
+  texts.set(props.children, props);
+  return h('v', null, props.children);
+}
 const { RecordsHeader } = load('components/domain/RecordsHeader.tsx', {
   'expo-router': expoRouter,
   'expo-router/react-navigation': reactNavigation,
   'react-native': { StyleSheet: rn.StyleSheet, TouchableOpacity, View: Host },
-  '@/components/themed-text': { ThemedText: Host },
+  '@/components/themed-text': { ThemedText },
   '@/i18n': { useT: () => (key) => translate(DICTIONARIES, language.current, key) },
   '@/theme/tokens': load('theme/tokens.ts'),
   '@/utils/tab-scroll-reset': scrollReset,
@@ -126,4 +132,21 @@ test('本物の面の置き場所：履歴は 2 か所（一覧の見出し・�
   deepEqual(faces('calendar/index.tsx'), ['calendar']);
   deepEqual(faces('analytics.tsx'), ['analytics']);
   for (const path of ['history/item-detail.tsx', 'history/item-edit.tsx', 'calendar/item-detail.tsx', 'calendar/item-edit.tsx']) deepEqual(faces(path), [], path);
+});
+
+test('見え方と読み上げ：題は header・区切りは tab で高さを足す・1 行に縮める・選んでいる面だけ見た目が違う', async () => {
+  const { color, shadow } = load('theme/tokens.ts');
+  const flat = (style) => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+  await start();
+  equal(texts.get(translate(DICTIONARIES, 'ja', 'tabs.records')).accessibilityRole, 'header');
+  for (const [i, part] of segments('history').entries()) {
+    const active = i === 0;
+    equal(part.accessibilityRole, 'tab');
+    deepEqual(part.hitSlop, { top: 3, bottom: 3 });
+    const box = flat(part.style);
+    deepEqual([box.backgroundColor, box.shadowColor], active ? [color.card, shadow.card.shadowColor] : [undefined, undefined]);
+    const text = texts.get(word(part));
+    deepEqual([text.numberOfLines, text.adjustsFontSizeToFit, text.minimumFontScale], [1, true, 0.8]);
+    deepEqual([flat(text.style).color, flat(text.style).fontWeight], active ? [color.text, '700'] : [color.muted, '600']);
+  }
 });
