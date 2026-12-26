@@ -417,32 +417,132 @@ test('U9a：翻訳タブの打ちかけの文と言語の選択は、AI 翻訳�
   equal(mounted.get('(tabs)/translation'), 1);
 });
 
-test('U9a：下に未保存の確認を持つ画面（相談の答えの画面など）が在る時は、黙って閉じない（本物の `useDiscardGuard`）', async () => {
-  const asked = [];
+/** 本物の名前の置き場（`record-name-handoff`） */
+const nameStore = () =>
+  load('stores/record-name-handoff.ts', {
+    '@/utils/record-name-handoff-core': load('utils/record-name-handoff-core.ts', { './memo-text': load('utils/memo-text.ts') }),
+  });
+
+/**
+ * 相談の答えの画面の代わりに、本物の `useDiscardGuard` を持つ画面を `proplus/assist` に置いて起こす。
+ * 確認と名前の置き場は本物。`asked` を渡すと、確認の代わりに「破棄」の関数を残す（番号の守りが無い形で、hook の守りだけを見る）
+ */
+async function guardedAssist({ asked } = {}) {
+  const routes = currentRoutes();
+  const names = nameStore();
   const { useDiscardGuard } = load('hooks/use-discard-guard.ts', {
     'expo-router': expoRouter,
     'expo-router/react-navigation': reactNavigation,
     '@/hooks/use-unsaved-screen': { useUnsavedScreen: () => {} },
     '@/i18n': { useT: () => (key) => key },
-    '@/lib/discard-confirm': { confirmDiscard: (_, run) => asked.push(run) },
+    '@/lib/discard-confirm': asked ? { confirmDiscard: (_, run) => asked.push(run) } : shared.confirm,
+    '@/stores/record-name-handoff': names,
   });
   const Draft = () => {
     useDiscardGuard(true, { title: 'a', body: 'b' });
     return null;
   };
-  const routes = currentRoutes();
   routes['proplus/assist'] = page('proplus/assist', Draft);
   await start(routes);
+  return names;
+}
+const answer = (style) => app.act(() => device.alerts.at(-1).buttons.find((b) => b.style === style).onPress());
+/** `proplus` の Stack の画面の名前の並び */
+const proPlus = () => app.route('proplus')?.state?.routes.map((r) => r.name) ?? [];
+/** 相談の答え → リストの画面 →「記録として保存」（リストの画面の `openSave` と同じ 2 手） */
+async function saveFromLists(names) {
+  await app.router('push', '/proplus/assist');
+  await app.router('push', '/proplus/lists');
+  await app.act(() => {
+    names.putRecordName('m');
+    openTab(handoff);
+  });
+}
+
+test('U9a：下に未保存の確認を持つ画面（相談の答えの画面など）が在る時は、黙って閉じない。「破棄」で保存の画面へ移り、名前は 1 回だけ届く', async () => {
+  const names = await guardedAssist();
+  await saveFromLists(names);
+  equal(device.alerts.length, 1, '確認を出す');
+  deepEqual(app.stack(), ['(tabs)', 'proplus'], '確認の前は何も閉じない');
+  equal(app.focused(), 'proplus/lists');
+  await answer('destructive');
+  deepEqual([app.stack(), app.focused()], [['(tabs)'], '(tabs)/index']);
+  equal(mounted.get('proplus/assist') ?? 0, 0, '相談の答えの画面は外れる');
+  equal(device.alerts.length, 1, '確認は 1 回だけ');
+  equal(names.takeRecordName(), 'm');
+  equal(names.takeRecordName(), null);
+});
+
+test('U9a：「続ける」（と、答えずに閉じた）なら買い物の画面のまま。渡した名前は残さない（後でカメラへ行っても、押していない名前が入らない）', async () => {
+  for (const close of [() => answer('cancel'), () => app.act(() => device.alerts.at(-1).options.onDismiss())]) {
+    const names = await guardedAssist();
+    await saveFromLists(names);
+    await close();
+    deepEqual([proPlus(), app.focused()], [['assist', 'lists'], 'proplus/lists']);
+    equal(names.takeRecordName(), null);
+    await app.close();
+  }
+  app = undefined;
+});
+
+test('戻る時の確認：戻る・`router.replace`・スワイプの形の `POP` は、「破棄」で 1 画面だけ', async () => {
+  const swipe = () => {
+    const stack = app.route('proplus').state;
+    return app.act(() => navigations.get('proplus/assist').dispatch({ type: 'POP', payload: { count: 1 }, source: stack.routes.at(-1).key, target: stack.key }));
+  };
+  for (const [leave, after] of [
+    [() => app.router('back'), ['trip-hub', 'lists']],
+    [() => app.router('replace', '/proplus/schedule'), ['trip-hub', 'lists', 'schedule']],
+    [swipe, ['trip-hub', 'lists']],
+  ]) {
+    await guardedAssist();
+    for (const name of ['trip-hub', 'lists', 'assist']) await app.router('push', `/proplus/${name}`);
+    await leave();
+    equal(device.alerts.length, 1);
+    deepEqual(proPlus(), ['trip-hub', 'lists', 'assist']);
+    await answer('destructive');
+    deepEqual(proPlus(), after);
+    await app.close();
+  }
+  app = undefined;
+});
+
+test('戻る時の確認：2 つ重なって両方で破棄しても、2 画面戻らない', async () => {
+  const asked = [];
+  await guardedAssist({ asked });
+  for (const name of ['trip-hub', 'lists', 'assist']) await app.router('push', `/proplus/${name}`);
+  await app.router('back');
+  await app.router('back');
+  equal(asked.length, 2);
+  await app.act(() => asked[0]());
+  await app.act(() => asked[1]());
+  deepEqual(proPlus(), ['trip-hub', 'lists']);
+});
+
+test('戻る時の確認：聞いている間に別の画面が上に載ったら、古い「戻る」は流さない（載った画面を閉じない）', async () => {
+  await guardedAssist();
+  await app.router('push', '/proplus/assist');
+  await app.router('back');
+  await app.router('push', '/proplus/lists');
+  await answer('destructive');
+  deepEqual([proPlus(), app.focused()], [['assist', 'lists'], 'proplus/lists']);
+});
+
+test('戻る時の確認：画面が `proplus` の Stack ごと外れた後の古い「破棄」は、何も閉じない', async () => {
+  const asked = [];
+  await guardedAssist({ asked });
   await app.router('push', '/proplus/assist');
   await app.router('push', '/proplus/lists');
   await app.act(() => openTab(handoff));
-  equal(asked.length, 1, '確認を出す');
-  deepEqual(app.stack(), ['(tabs)', 'proplus'], '確認の前は何も閉じない');
-  equal(app.focused(), 'proplus/lists');
-  // 今の動きの記録（U9a の後に残る事）：「破棄」を押しても移らない。本物の hook は、前面でない画面（下の相談）の時は action を流さない
-  // （`use-discard-guard.ts` の `navigation.isFocused()`）。直したら、この 2 行を `(tabs)` 1 枚へ書き替える
+  await app.router('back');
+  await app.router('back');
+  equal(asked.length, 2, '[0] は下タブへの移り（前面でない時）、[1] は戻る');
   await app.act(() => asked[0]());
-  deepEqual([app.stack(), app.focused()], [['(tabs)', 'proplus'], 'proplus/lists']);
+  deepEqual(app.stack(), ['(tabs)']);
+  await app.router('push', '/settings');
+  await app.act(() => asked[0]());
+  await app.act(() => asked[1]());
+  deepEqual([app.stack(), app.focused()], [['(tabs)', 'settings'], 'settings']);
 });
 
 // ─── UX-02 U2・U5：今の製品の形（`currentRoutes`。`(tabs)` と `(records)` の `_layout` は本物） ───

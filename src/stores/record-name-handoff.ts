@@ -3,6 +3,7 @@
  *
  * - `putRecordName`：**Pro+ のリストの画面だけ**が呼ぶ（静的な試験で、これを import するファイルを固定している）。Pro+ の公開フラグが偽の間は、その画面に入れない
  * - `takeRecordName`：カメラのタブが前面に来た時に1回呼ぶ（時刻は省くと今。試験では渡す）。**取り出すと置き場は空になる**（読み捨て）。置いていない・古い時は null
+ * - `dropRecordName`：置いた名前を取り消す。移る前の確認で「続ける」を選んだ時に `use-discard-guard` が呼ぶ
  * zustand の store にしない（購読して描き直す相手がいない。取り出す時に1回読むだけ）
  */
 import { freshRecordName, makePendingRecordName, type PendingRecordName } from '@/utils/record-name-handoff-core';
@@ -13,6 +14,11 @@ let pending: PendingRecordName | null = null;
 export function putRecordName(raw: unknown, now: number = Date.now()): void {
   const next = makePendingRecordName(raw, now);
   pending = next;
+}
+
+/** 移らなかった時に取り消す */
+export function dropRecordName(): void {
+  pending = null;
 }
 
 /** 取り出して、置き場を空にする。入れてよい名前（置いていない・古い時は null） */

@@ -330,7 +330,9 @@ test('静的：受け口へ値を入れる入口（putRecordName）を import �
   assert.deepEqual(putters, ['../app/proplus/lists.tsx'], '入れられるのは Pro+ の画面だけ（公開フラグが偽の間は、その画面に入れない）');
   assert.deepEqual(takers, ['../app/(tabs)/index.tsx']);
   // 送り側の核（lists-screen-core）は、受け口と同じ整え方（sanitizeHandoffName）を使う：置く・取り出す入口は import しない
-  assert.deepEqual(mentions.sort(), ['../app/(tabs)/index.tsx', '../app/proplus/lists.tsx', '../lib/proplus/lists-screen-core.ts', '../stores/record-name-handoff.ts', '../utils/record-name-handoff-core.ts'].sort());
+ // `use-discard-guard` は、移らなかった時の取り消し（`dropRecordName`）だけ
+  assert.deepEqual(mentions.sort(), ['../app/(tabs)/index.tsx', '../app/proplus/lists.tsx', '../hooks/use-discard-guard.ts', '../lib/proplus/lists-screen-core.ts', '../stores/record-name-handoff.ts', '../utils/record-name-handoff-core.ts'].sort());
+  assert.deepEqual(importedBindings(read('../hooks/use-discard-guard.ts'), 'use-discard-guard.ts').filter((b) => /record-name-handoff/.test(b.module)).map((b) => b.names), [['dropRecordName']]);
   const sender = importedBindings(read('../lib/proplus/lists-screen-core.ts'), 'lists-screen-core.ts').filter((b) => /record-name-handoff/.test(b.module));
   assert.deepEqual(sender.map((b) => [b.module, b.names]), [['@/utils/record-name-handoff-core', ['sanitizeHandoffName']]]);
   // Pro+ の画面は src/app/proplus の下だけ（レイアウトが公開フラグで入口を閉じる）
@@ -355,7 +357,7 @@ test('静的：核と置き場はメモリだけ（kv・DB・ファイル・通�
   assert.equal((storeSrc.replace(/\/\*[\s\S]*?\*\//g, '').match(/Date\.now\(\)/g) ?? []).length, 2);
   assert.equal(/Date\.now/.test(read('../utils/record-name-handoff-core.ts').replace(/\/\*[\s\S]*?\*\//g, '')), false);
   assert.equal((storeSrc.match(/^let pending/gm) ?? []).length, 1);
-  assert.equal((storeSrc.match(/^export /gm) ?? []).length, 2);
+  assert.equal((storeSrc.match(/^export /gm) ?? []).length, 3, '置く・取り出す・取り消す（値を読まない）');
 });
 
 test('送る側の核（lists-screen-core）は今のまま：名前だけを作る（買い物のチェック済み・題名あり）。価格・数量・場所は渡さない', async () => {

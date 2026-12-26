@@ -4,23 +4,40 @@
  * 「破棄」は受け取った action を流す。止めるかの判断は呼ぶ側の純粋関数。
  * - `source: undefined` を先に置く：画面の `dispatch` は、`source` の無い action にこの画面の key を足す。直接開いた時の `router.replace` は外側の Stack が対象で、
  *   この key が付くと「見つからない＝何も変わらない」になり出られない。元の action に `source` があればそれが残る
- * - 前面でない時は流さない（確認が 2 つ重なって両方で破棄しても、2 画面戻らない）
+ * - 「破棄」は、この画面が並びに残り（unmount で見る。`getState()` は Stack ごと外れた後も始めの並びを返す）、前面で聞いたなら今も前面の時だけ流す（古い「破棄」で別の画面を閉じない）
+ * - 「続ける」なら移らなかったので、「記録として保存」で渡す途中の名前を捨てる（後でカメラへ行った時に入らないように）
  * 外からのリンクは上を通らないので、`useUnsavedScreen` にも登録する。`discard` は、リンクの「破棄」で画面が残る時に入力を始めの形へ戻す。
  * 確認は `confirmDiscard` を通す（リンクの確認と 2 枚にしない）。
  * この hook の本文は `hook-frozen-bodies.mjs` と文ごとに比べて固定している。
  */
 import { useNavigation } from 'expo-router';
 import { usePreventRemove } from 'expo-router/react-navigation';
+import { useEffect, useRef } from 'react';
 import { useUnsavedScreen } from '@/hooks/use-unsaved-screen';
 import { useT, type MessageKey } from '@/i18n';
 import { confirmDiscard } from '@/lib/discard-confirm';
+import { dropRecordName } from '@/stores/record-name-handoff';
 
 export function useDiscardGuard(active: boolean, keys: { title: MessageKey; body: MessageKey; keep?: MessageKey; leave?: MessageKey }, discard?: () => void): void {
   const t = useT();
   const navigation = useNavigation();
+  const inStack = useRef(true);
+  useEffect(() => {
+    inStack.current = true;
+    return () => {
+      inStack.current = false;
+    };
+  }, []);
   useUnsavedScreen(active, { discard });
   usePreventRemove(active, ({ data }) => {
     // 戻る時は画面が外れるので、入力は戻さない
-    confirmDiscard(t, () => { if (navigation.isFocused()) navigation.dispatch({ source: undefined, ...data.action }); }, { discard: () => {}, keys });
+    const front = navigation.isFocused();
+    confirmDiscard(
+      t,
+      () => {
+        if (inStack.current && (!front || navigation.isFocused())) navigation.dispatch({ source: undefined, ...data.action });
+      },
+      { discard: () => {}, keys, stay: dropRecordName },
+    );
   });
 }
