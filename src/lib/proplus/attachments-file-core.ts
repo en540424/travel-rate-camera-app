@@ -6,8 +6,8 @@
  *   頭が読めない時は `file` にせず断る。`file` の中身はアプリの中で描かない（描くのは種類が画像の添付だけ）。
  * ■ 部品が `cache` に作る写しは、ここの `createCopyKeeper` だけが消す。消してよいのは `<cache>DocumentPicker/` の直下の 1 つだけ
  *   （`documentCopyPath`。人の元のファイルは、どの道でも消さない）。
- * ■ 共有の窓へ渡すのは、題名の名前を付けた写し `<cache>AttachmentShare/<添付の id>/<名前>.<拡張子>`。前の写しは次に開く時と全データの削除が消す
- *   （窓が閉じた直後は、受け取る側がまだ読んでいる事があるので消さない）。開く時に消すのは `<cache>AttachmentShare` の下だけ。
+ * ■ 共有の窓へ渡すのは、題名の名前を付けた写し `<cache>AttachmentShare/<添付の id>/<名前>.<拡張子>`。前の写しは、同じ添付を次に開く時と全データの削除が消す（両方のフォルダーは「Pro+ のデータを削除」の後と起動の 1 回でも消す）
+ *   （窓が閉じた直後は、受け取る側がまだ読んでいる事があるので消さない）。開く時に消すのは、その添付の `<cache>AttachmentShare/<id>` だけ。
  * ■ 大きさ：部品の申告が上限を超える・写しの実際の大きさが上限を超える物は選んだ時に断る。保存する前後の判定は engine（`addAttachmentFile`）が行う。
  * 題名・URI・中身をログへ出さない。
  */
@@ -310,8 +310,12 @@ export type ShareTarget = {
 
 // 相手に届く名前に入れない字（`TITLE_STRIP` の制御文字と向きの制御文字に加えて）
 const NAME_FORBIDDEN = /[/\\:*?"<>|]/g;
-const EDGE_DOTS = /^[.\s]+|[.\s]+$/g;
-const TAIL_DOTS = /[.\s]+$/;
+// 名前の端から除く字：点・空白・見えない字（幅の無い空白と結合子・ソフトハイフン等）。中の結合子（絵文字の ZWJ）は残す
+const EDGE_TRIM = /^[.\s\u00AD\u180E\u200B-\u200D\u2060-\u2064]+|[.\s\u00AD\u180E\u200B-\u200D\u2060-\u2064]+$/g;
+const TAIL_TRIM = /[.\s\u00AD\u180E\u200B-\u200D\u2060-\u2064]+$/;
+
+// 単独では何も見えない字だけの名前か（異体字の指定などは字の後ろでは意味があるので、端からは除かない）
+const NOTHING_VISIBLE = /^[.\s\u00AD\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u200B-\u200D\u2060-\u2064\u3164\uFE00-\uFE0F\uFFA0]*$/;
 
 function utf8Bytes(char: string): number {
   const code = char.codePointAt(0) as number;
@@ -319,45 +323,75 @@ function utf8Bytes(char: string): number {
 }
 
 function cleanBaseName(value: string, suffix: string): string {
-  let base = value.normalize('NFC').replace(TITLE_STRIP, '').replace(NAME_FORBIDDEN, '').replace(TAIL_DOTS, '');
+  let base = value.normalize('NFC').replace(TITLE_STRIP, '').replace(NAME_FORBIDDEN, '').replace(TAIL_TRIM, '');
   // 題名が同じ拡張子で終わる時は、重ねない
-  while (suffix !== '' && base.toLowerCase().endsWith(suffix.toLowerCase())) base = base.slice(0, -suffix.length).replace(TAIL_DOTS, '');
-  base = base.replace(EDGE_DOTS, '');
+  while (suffix !== '' && base.toLowerCase().endsWith(suffix.toLowerCase())) base = base.slice(0, -suffix.length).replace(TAIL_TRIM, '');
+  base = base.replace(EDGE_TRIM, '');
   let out = '';
   let size = suffix.length;
   for (const char of base) {
-    size += utf8Bytes(char);
+    // 端末のファイルの仕組みは NFD（字を分けた形）で数える事があるので、その長さで測る。渡す名前は NFC のまま
+    for (const part of char.normalize('NFD')) size += utf8Bytes(part);
     if (size > SHARE_NAME_MAX_BYTES) break;
     out += char;
   }
-  return out.replace(TAIL_DOTS, '');
+  return out.replace(TAIL_TRIM, '');
 }
 
 /** 共有の窓の相手に届くファイル名：題名から作り、拡張子は保存してある物 */
 export function shareFileName(title: string, relPath: unknown, fallbackName: string): string {
   const ext = typeof relPath === 'string' ? /\.[A-Za-z0-9]{1,8}$/.exec(relPath)?.[0] ?? '' : '';
-  return `${cleanBaseName(title, ext) || cleanBaseName(fallbackName, ext) || 'file'}${ext}`;
+  const visible = (value: string): string => {
+    const name = cleanBaseName(value, ext);
+    return NOTHING_VISIBLE.test(name) ? '' : name;
+  };
+  return `${visible(title) || visible(fallbackName) || 'file'}${ext}`;
 }
 
 /** 題名の名前を付けた写しを作る。作れない時は元の URI（開けないより、内部の名前で届く方がよい） */
 async function shareCopy(deps: ShareFileDeps, uri: string, target: ShareTarget): Promise<string> {
+  let dir: string | null = null;
   try {
     const root = await deps.cacheRoot();
     // id はフォルダー名にするので、1 段の安全な形だけ
     if (!isCacheRoot(root) || !/^[A-Za-z0-9_-]+$/.test(target.id)) return uri;
-    const base = `${root}${SHARE_COPY_DIR}`;
-    await deps.remove(base);
-    const dir = `${base}/${target.id}`;
+    // 消すのはこの添付のフォルダーだけ。ほかの添付の写しは、受け取る側がまだ読んでいる事がある
+    dir = `${root}${SHARE_COPY_DIR}/${target.id}`;
+    await deps.remove(dir);
     await deps.makeDirectory(dir);
     const to = `${dir}/${encodeURIComponent(shareFileName(target.title, target.relPath, target.fallbackName))}`;
     await deps.copy(uri, to);
     return to;
   } catch {
+    // 書きかけを残さない
+    if (dir !== null) await deps.remove(dir).catch(() => undefined);
     return uri;
   }
 }
 
 export type ShareFileOutcome = 'shared' | 'missing' | 'failed';
+
+/**
+ * `cache` の添付の写しのフォルダー 2 つ（`DocumentPicker`・`AttachmentShare`）を中身ごと消す。ほかは消さない。投げない（残った物は次の片付けで消える）。
+ * 呼ぶ所は「Pro+ のデータを削除」の後（`stores/proplus-store.ts`）と起動の 1 回（`ProPlusBoot`）。engine の削除の手順には入れない
+ */
+export async function removeAttachmentCacheCopies(deps: Pick<ShareFileDeps, 'cacheRoot' | 'remove'>): Promise<void> {
+  let root: string | null;
+  try {
+    root = await deps.cacheRoot();
+  } catch {
+    return;
+  }
+  // Web は `cache` の場所が無いので何もしない
+  if (!isCacheRoot(root)) return;
+  for (const dir of [DOCUMENT_COPY_DIR, SHARE_COPY_DIR]) {
+    try {
+      await deps.remove(`${root}${dir}`);
+    } catch {
+      // 片方が消せなくても、もう片方は試す
+    }
+  }
+}
 
 /** 保存してあるファイルを共有の窓へ渡す（窓を閉じただけでも `shared`）。投げない */
 export async function shareAttachmentFile(deps: ShareFileDeps, uri: string, target: ShareTarget): Promise<ShareFileOutcome> {

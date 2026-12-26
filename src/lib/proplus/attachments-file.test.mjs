@@ -274,11 +274,11 @@ const TARGET = { id: 'ab-12_c', relPath: 'attachments/ab-12_c.pdf', title: '予�
 const SRC_URI = 'file:///doc/proplus/attachments/ab-12_c.pdf';
 const SHARE = `${CACHE}AttachmentShare`;
 
-test('開く：前の写しを消し、題名の名前へ写してから共有の窓へ。無い・使えない・失敗は結果で返し、投げない', async () => {
+test('開く：同じ添付の前の写しを消し、題名の名前へ写してから共有の窓へ。無い・使えない・失敗は結果で返し、投げない', async () => {
   const ok = shareDeps();
   assert.equal(await F.shareAttachmentFile(ok.deps, SRC_URI, TARGET), 'shared');
   const to = `${SHARE}/ab-12_c/${encodeURIComponent('予約.pdf')}`;
-  assert.deepEqual(ok.ops, [['remove', SHARE], ['makeDirectory', `${SHARE}/ab-12_c`], ['copy', SRC_URI, to], ['share', to, '予約']]);
+  assert.deepEqual(ok.ops, [['remove', `${SHARE}/ab-12_c`], ['makeDirectory', `${SHARE}/ab-12_c`], ['copy', SRC_URI, to], ['share', to, '予約']]);
   for (const [o, want] of [[{ exists: async () => false }, 'missing'], [{ isAvailable: async () => false }, 'failed']]) {
     const d = shareDeps(o);
     assert.equal(await F.shareAttachmentFile(d.deps, SRC_URI, TARGET), want);
@@ -290,18 +290,63 @@ test('開く：前の写しを消し、題名の名前へ写してから共有�
   assert.equal(shares, 1, '共有の失敗で、元の物をもう一度渡さない');
 });
 
-test('開く：写しを作れない時は、元の物をそのまま渡す。消すのは AttachmentShare だけ', async () => {
+test('開く：写しを作れない時は、書きかけを消してから元の物を渡す。消すのはその添付のフォルダーだけ', async () => {
   const fail = async () => { throw new Error('EIO'); };
   for (const o of [{ remove: fail }, { makeDirectory: fail }, { copy: fail }, { cacheRoot: fail }, { cacheRoot: async () => null }, { cacheRoot: async () => 'file:///cache' }]) {
     const d = shareDeps(o);
     assert.equal(await F.shareAttachmentFile(d.deps, SRC_URI, TARGET), 'shared');
     assert.deepEqual(d.ops.filter((x) => x[0] === 'share'), [['share', SRC_URI, '予約']], Object.keys(o)[0]);
-    assert.deepEqual(d.ops.filter((x) => x[0] === 'remove' && x[1] !== SHARE), []);
+    assert.deepEqual(d.ops.filter((x) => x[0] === 'remove' && x[1] !== `${SHARE}/ab-12_c`), []);
   }
+  // 写しの途中で失敗：書きかけの在るフォルダーを消してから、元の物を渡す
+  for (const name of ['makeDirectory', 'copy']) {
+    const ops = [];
+    const d = shareDeps({
+      remove: async (u) => { ops.push(['remove', u]); },
+      [name]: async () => { ops.push([name]); throw new Error('ENOSPC'); },
+      share: async (u) => { ops.push(['share', u]); },
+    });
+    await F.shareAttachmentFile(d.deps, SRC_URI, TARGET);
+    assert.deepEqual(ops.slice(-3), [[name], ['remove', `${SHARE}/ab-12_c`], ['share', SRC_URI]], name);
+  }
+  // 後の消し方も失敗する時は、そのまま元の物を渡す
+  const both = shareDeps({ copy: fail, remove: fail });
+  assert.equal(await F.shareAttachmentFile(both.deps, SRC_URI, TARGET), 'shared');
   for (const id of ['..', '.', 'a/b', 'a%2Fb', '', '予約']) {
     const d = shareDeps();
     await F.shareAttachmentFile(d.deps, SRC_URI, { ...TARGET, id });
     assert.deepEqual(d.ops, [['share', SRC_URI, '予約']], `id=${id}`);
+  }
+});
+
+test('開く：別の添付を続けて開いても、前の相手へ渡した写しは残る', async () => {
+  const files = new Set();
+  const d = shareDeps({
+    remove: async (u) => { for (const k of [...files]) if (k === u || k.startsWith(`${u}/`)) files.delete(k); },
+    copy: async (_from, to) => { files.add(to); },
+  });
+  await F.shareAttachmentFile(d.deps, SRC_URI, TARGET);
+  await F.shareAttachmentFile(d.deps, SRC_URI, { ...TARGET, id: 'ab-12' });
+  await F.shareAttachmentFile(d.deps, SRC_URI, { ...TARGET, title: '別の名前' });
+  assert.deepEqual([...files].sort(), [`${SHARE}/ab-12/${encodeURIComponent('予約.pdf')}`, `${SHARE}/ab-12_c/${encodeURIComponent('別の名前.pdf')}`]);
+});
+
+test('相手に届く名前：端の見えない字は除き、中の結合は残す。長さは NFD にした時のバイト数', () => {
+  const name = (title) => F.shareFileName(title, 'attachments/x.pdf', '種類');
+  const family = '👨‍👩‍👧';
+  for (const [title, want] of [
+    ['\u200B予約\u2060', '予約.pdf'], ['\u200D\u200C予約\u00AD \u200B', '予約.pdf'], ['予約.pdf\u200B', '予約.pdf'],
+    [`${family}旅`, `${family}旅.pdf`], ['a\u200Bb', 'a\u200Bb.pdf'],
+    ['\u200B\u200C\u200D\u2060', '種類.pdf'], ['\u200B.\u200B', '種類.pdf'],
+    // 異体字の指定などだけの題も種類の名前。字に付いた指定は残す
+    ['\uFE0F', '種類.pdf'], ['\u034F\u3164', '種類.pdf'], ['\u2764\uFE0F', '\u2764\uFE0F.pdf'],
+    [`${'a'.repeat(193)}\u200Db`, `${'a'.repeat(193)}.pdf`],
+  ]) assert.equal(name(title), want, JSON.stringify(title));
+  for (const unit of ['が', '한', 'é']) {
+    const got = name(unit.repeat(300));
+    const size = Buffer.byteLength(got.normalize('NFD'));
+    assert.ok(size <= 200 && size + Buffer.byteLength(unit.normalize('NFD')) > 200, `${unit} ${size}`);
+    assert.equal(got, got.normalize('NFC'), '渡す名前は NFC');
   }
 });
 
@@ -319,8 +364,8 @@ test('相手に届く名前：使えない字と前後の点・空白を除く�
   assert.equal(name('', 'attachments/x.bin', '...'), 'file.bin');
   for (const [title, unit] of [['a'.repeat(300), 'a'], ['é'.repeat(300), 'é'], ['予'.repeat(300), '予'], ['😀'.repeat(300), '😀']]) {
     const got = name(title);
-    const size = Buffer.byteLength(got);
-    assert.ok(got.endsWith('.pdf') && size <= 200 && size + Buffer.byteLength(unit) > 200, `${unit} ${size}`);
+    const size = Buffer.byteLength(got.normalize('NFD'));
+    assert.ok(got.endsWith('.pdf') && size <= 200 && size + Buffer.byteLength(unit.normalize('NFD')) > 200, `${unit} ${size}`);
     assert.equal(got, `${unit.repeat((got.length - 4) / unit.length)}.pdf`, '字の途中で切らない');
   }
   assert.equal(name(`${'a'.repeat(195)} b`), `${'a'.repeat(195)}.pdf`, '切った後の末尾の空白も除く');
@@ -434,6 +479,7 @@ test('共有の部品へ渡す引数と返り値', async () => {
   const shares = [];
   let available = false;
   const { attachmentShareDeps: d } = load('lib/proplus/attachment-share.ts', {
+    './attachments-file-core': F,
     'expo-file-system/legacy': fs,
     'expo-sharing': { isAvailableAsync: async () => available, shareAsync: async (...a) => { shares.push(a); } },
   });

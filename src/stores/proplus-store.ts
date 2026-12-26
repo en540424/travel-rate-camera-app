@@ -105,11 +105,22 @@ function view(s: ProPlusEngineState) {
   };
 }
 
+/**
+ * PX-06 の後は、`cache` の添付の写しも消す（削除の結果がどれでも。確認つきの操作）。engine の手順には入れず、片付けは待たない（結果と失敗は削除のまま）
+ */
+function thenRemoveAttachmentCopies<A, R>(action: (arg: A) => Promise<R>): (arg: A) => Promise<R> {
+  return (arg) => action(arg).finally(() => {
+    void import('@/lib/proplus/attachment-share').then((m) => m.removeAttachmentCopies()).catch(() => undefined);
+  });
+}
+
 export const useProPlusStore = create<ProPlusStore>((set) => {
   engine.subscribe(() => set(view(engine.getState())));
   return {
     ...view(engine.getState()),
     ...makeProPlusActions(engine),
+    // 削除の配線はそのまま（引数も結果も触らない）。後ろに写しの片付けを足すだけ
+    deleteAllData: thenRemoveAttachmentCopies(makeProPlusActions(engine).deleteAllData),
   };
 });
 

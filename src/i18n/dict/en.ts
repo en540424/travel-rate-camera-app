@@ -2028,7 +2028,7 @@ export const en: Record<MessageKey, DictValue> = {
   'proplus.attachments.error.fileUnreadable': 'We couldn’t read the file. Please choose it again',
   'proplus.attachments.error.fileGone': 'The file you chose can’t be found. Please choose it again',
   'proplus.attachments.error.fileEmpty': 'Empty files can’t be added',
-  'proplus.attachments.error.fileFolder': 'Files in this format can’t be added. Export it as a PDF and try again',
+  'proplus.attachments.error.fileFolder': 'This file format can’t be added. Export it as a PDF and try again',
   'proplus.attachments.error.fileMissing': 'The saved file can’t be found',
   'proplus.attachments.error.openFileFailed': 'We couldn’t open the file',
 

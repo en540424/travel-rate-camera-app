@@ -50,11 +50,15 @@ export function useProPlusAccess(): ProPlusAccess {
   });
 }
 
+/** 起動の片付け（`cache` の添付の写し）を済ませたか。部品が作り直されても、選んでいる途中・共有している途中の写しを消さないため */
+let bootCopiesRemoved = false;
+
 /**
  * ルートの layout に1つだけ置く（`<ProPlusBoot />`・何も描かない）。
  * ① `useProPlusAccess()` の値を store の `access` に入れる（書き込みの入口の検査が使う。入れるまでは `hidden`：設計書 §6-3 の 1）
  * ② 公開フラグが有効な Build だけ（`shouldLoadProPlusOnBoot`）、起動の時に Pro+ のデータを読み込む（PX-06 の途中の印があれば、読み込みの前に続きを流す）。
  *    読み込みが `ok` で出所が版 2 の本体の時だけ、添付の掃除を1回流す（`shouldRunCleanupOnBoot`。移行・復旧した起動では流れない：M-2）。
+ * ③ 同じ条件で起動の 1 回だけ、`cache` の添付の写し（1 件ずつ消した添付の写し・落ちた後の残り）を片付ける。画面の操作より前に流れる
  *    **どれも失敗しても、アプリの起動・ほかの機能は止めない**。公開フラグが無効の本番では何もしない（ファイルを読まない・作らない・フォルダーを作らない）
  */
 export function ProPlusBoot(): null {
@@ -70,6 +74,11 @@ export function ProPlusBoot(): null {
   useEffect(() => {
     if (shouldLoadProPlusOnBoot({ flagEnabled: FLAGS.flagEnabled })) void load().catch(() => undefined);
   }, [load]);
+  useEffect(() => {
+    if (bootCopiesRemoved || !shouldLoadProPlusOnBoot({ flagEnabled: FLAGS.flagEnabled })) return;
+    bootCopiesRemoved = true;
+    void import('@/lib/proplus/attachment-share').then((m) => m.removeAttachmentCopies()).catch(() => undefined);
+  }, []);
   useEffect(() => {
     if (shouldRunCleanupOnBoot({ loadStatus: loadState, source })) void runCleanup().catch(() => undefined);
   }, [loadState, source, runCleanup]);

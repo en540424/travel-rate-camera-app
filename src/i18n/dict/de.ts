@@ -1976,7 +1976,7 @@ export const de: Record<MessageKey, DictValue> = {
   'proplus.attachments.detail.otherTripUnknown': 'Dieser Anhang gehört zu einer anderen als der aktuell verwendeten Reise.',
   'proplus.attachments.detail.imageUnavailable': 'Dieses Bild kann nicht angezeigt werden.',
   'proplus.attachments.empty.title': 'Noch keine Anhänge',
-  'proplus.attachments.empty.body': 'Speichere Bilder deiner Reise, Dateien wie PDFs und URLs, etwa von Buchungsseiten.',
+  'proplus.attachments.empty.body': 'Speichere Bilder deiner Reise, URLs (etwa von Buchungsseiten) und Dateien wie PDFs.',
   'proplus.attachments.empty.readOnly': 'Für diese Reise gibt es keine Anhänge.',
   'proplus.attachments.empty.readOnlyOwner': 'Für diesen Eintrag gibt es keine Anhänge.',
   'proplus.attachments.restored': 'Aus einer früheren Kopie wiederhergestellt. Änderungen und Anhänge, die nach dieser Kopie entstanden sind, fehlen möglicherweise.',

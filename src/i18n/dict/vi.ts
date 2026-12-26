@@ -1978,7 +1978,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.attachments.detail.otherTripUnknown': 'Tệp đính kèm này thuộc một chuyến đi khác với chuyến đi đang dùng.',
   'proplus.attachments.detail.imageUnavailable': 'Không thể hiển thị ảnh.',
   'proplus.attachments.empty.title': 'Chưa có tệp đính kèm',
-  'proplus.attachments.empty.body': 'Lưu ảnh của chuyến đi, các tệp như PDF và URL như trang đặt chỗ.',
+  'proplus.attachments.empty.body': 'Lưu ảnh của chuyến đi, URL (như trang đặt chỗ) và các tệp như PDF.',
   'proplus.attachments.empty.readOnly': 'Chuyến đi này không có tệp đính kèm.',
   'proplus.attachments.empty.readOnlyOwner': 'Mục này không có tệp đính kèm.',
   'proplus.attachments.restored': 'Đã khôi phục từ bản sao trước đó. Các thay đổi và tệp đính kèm sau bản sao đó có thể bị thiếu.',

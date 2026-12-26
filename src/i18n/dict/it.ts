@@ -1979,7 +1979,7 @@ export const it: Record<MessageKey, DictValue> = {
   'proplus.attachments.detail.otherTripUnknown': 'Questo allegato appartiene a un viaggio diverso da quello in uso.',
   'proplus.attachments.detail.imageUnavailable': 'Impossibile mostrare questa immagine.',
   'proplus.attachments.empty.title': 'Nessun allegato',
-  'proplus.attachments.empty.body': 'Salva le immagini del viaggio, file come i PDF e gli URL, come le pagine di prenotazione.',
+  'proplus.attachments.empty.body': 'Salva immagini del viaggio, URL (come le pagine di prenotazione) e file come i PDF.',
   'proplus.attachments.empty.readOnly': 'Questo viaggio non ha allegati.',
   'proplus.attachments.empty.readOnlyOwner': 'Questa voce non ha allegati.',
   'proplus.attachments.restored': 'Recuperato da una copia precedente. Le modifiche e gli allegati successivi a quella copia potrebbero mancare.',
@@ -2028,7 +2028,7 @@ export const it: Record<MessageKey, DictValue> = {
   'proplus.attachments.error.fileUnreadable': 'Impossibile leggere il file. Sceglilo di nuovo',
   'proplus.attachments.error.fileGone': 'Il file scelto non è stato trovato. Sceglilo di nuovo',
   'proplus.attachments.error.fileEmpty': 'Non è possibile aggiungere file vuoti',
-  'proplus.attachments.error.fileFolder': 'Non è possibile aggiungere file in questo formato. Esportalo in PDF e riprova',
+  'proplus.attachments.error.fileFolder': 'Non è possibile aggiungere un file in questo formato. Esportalo in PDF e riprova',
   'proplus.attachments.error.fileMissing': 'Il file salvato non è stato trovato',
   'proplus.attachments.error.openFileFailed': 'Impossibile aprire il file',
 

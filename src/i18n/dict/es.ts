@@ -1979,7 +1979,7 @@ export const es: Record<MessageKey, DictValue> = {
   'proplus.attachments.detail.otherTripUnknown': 'Este archivo adjunto es de un viaje distinto al que estás usando.',
   'proplus.attachments.detail.imageUnavailable': 'No se puede mostrar esta imagen.',
   'proplus.attachments.empty.title': 'Aún no hay archivos adjuntos',
-  'proplus.attachments.empty.body': 'Guarda imágenes de tu viaje, archivos como PDF y URL, como páginas de reserva.',
+  'proplus.attachments.empty.body': 'Guarda imágenes de tu viaje, URL (como páginas de reserva) y archivos como PDF.',
   'proplus.attachments.empty.readOnly': 'Este viaje no tiene archivos adjuntos.',
   'proplus.attachments.empty.readOnlyOwner': 'Este elemento no tiene archivos adjuntos.',
   'proplus.attachments.restored': 'Se ha recuperado de una copia anterior. Puede que falten los cambios y archivos adjuntos posteriores a esa copia.',

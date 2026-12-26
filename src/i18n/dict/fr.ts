@@ -1976,7 +1976,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'proplus.attachments.detail.otherTripUnknown': 'Cette pièce jointe appartient à un autre voyage que celui en cours.',
   'proplus.attachments.detail.imageUnavailable': 'Impossible d’afficher cette image.',
   'proplus.attachments.empty.title': 'Aucune pièce jointe pour l’instant',
-  'proplus.attachments.empty.body': 'Enregistrez des images de votre voyage, des fichiers comme des PDF et des URL, comme des pages de réservation.',
+  'proplus.attachments.empty.body': 'Enregistrez des images de votre voyage, des URL (comme des pages de réservation) et des fichiers comme des PDF.',
   'proplus.attachments.empty.readOnly': 'Ce voyage n’a aucune pièce jointe.',
   'proplus.attachments.empty.readOnlyOwner': 'Cet élément n’a aucune pièce jointe.',
   'proplus.attachments.restored': 'Rétabli à partir d’une copie antérieure. Les modifications et pièces jointes postérieures à cette copie peuvent manquer.',

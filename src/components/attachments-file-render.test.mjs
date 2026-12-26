@@ -346,4 +346,6 @@ test('ファイルの部品が在る時、一覧の 3 つのボタンは初め�
   deepEqual([t('proplus.attachments.add.image'), t('proplus.attachments.add.url'), ADD_FILE].map((x) => list.buttons.get(x).style), [undefined, undefined, undefined]);
   const without = await screen(await device({ native: false }), 'attachments');
   deepEqual(without.buttons.get(t('proplus.attachments.add.url')).style, { flex: 1 });
+  // 2 つの時の行は、測って決める形のまま（初めは横並び）
+  deepEqual(without.styles.map((s) => s[1]).filter((s) => s?.flexDirection !== undefined || s?.alignItems !== undefined), [{ alignItems: 'flex-start' }]);
 });

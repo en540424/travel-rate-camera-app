@@ -142,7 +142,7 @@
 | 書き出した CSV の一時ファイル（`Paths.cache` の直下の `.csv`） | 消す | 消す | 削除の直前に作った CSV が残る。共有が終わった後の写しなので、X 以外の分も消してよい。消せなくても失敗にしない |
 | 画像の表示のキャッシュ（`expo-image`） | 消す（全体） | 消す | 写真の写しが残る。元の写真から作り直せる。消せなくても失敗にしない |
 | `Caches/Camera`・`Caches/ImagePicker` | 残す | 消す | 撮影・選択の写し。PX-07 で消すと、保存の途中のほかの写真を壊すので、OS に任せる |
-| `Caches/DocumentPicker`・`Caches/AttachmentShare` | 残す | 消す | 添付に選んだファイルの写し・共有の窓へ渡した添付の写し（PP-07）。共有の写しは、次に開く時にも消える |
+| `Caches/DocumentPicker`・`Caches/AttachmentShare` | 残す | 消す | 添付に選んだファイルの写し・共有の窓へ渡した添付の写し（PP-07）。共有の写しは、同じ添付を次に開く時にも消える。「Pro+ のデータを削除」の後と、公開フラグが有効な起動の 1 回でも消える（PX-06 の手順の外） |
 | 予約済みの通知（OS） | X のリマインダー | 全部 | 口は `cancelNotifications`（W-16b がつなぐ） |
 | App Group の射影・`ops/`・Watch の控え | 保存の後の書き直しで X が消える | 消す | 口は `replaceProjection`・`clearWatchData`（W-19・AW-04 がつなぐ） |
 
