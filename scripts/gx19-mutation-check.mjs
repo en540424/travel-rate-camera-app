@@ -549,7 +549,7 @@ const MUTANTS = [
   { id: "GX19-F1-8 番号の語だけの行を見ない", file: STRICT, find: "if (NUMBER_HEAD_LINE.test(filled[i])) {", replace: "if (false) {" },
   { id: "GX19-F1-9 小文字のコードを見ない", file: STRICT, find: "!PLAIN_WORD_CODES.includes(c)).join('|')})(?![A-Za-z])`, 'i')", replace: "!PLAIN_WORD_CODES.includes(c)).join('|')})(?![A-Za-z])`)" },
   { id: "GX19-F1-10 普通の語でもあるコードを、どこに在っても見る", file: STRICT, find: "const PLAIN_WORD_CODES = ['TRY', 'CUP',", replace: "const PLAIN_WORD_CODES = ['CUPX'," },
-  { id: "GX19-F1-11 Europreis・`9,50 e`・Tax free を見ない", file: STRICT, find: "/(?:^|[^A-Za-z])euro|\\d[.,]\\d{2}[^\\S\\r\\n]?e(?![A-Za-z])|tax[^\\S\\r\\n]?-?[^\\S\\r\\n]?free/i", replace: "/(?!)/" },
+  { id: "GX19-F1-11 Europreis・`9,50 e` を見ない", file: STRICT, find: "/(?:^|[^A-Za-z])euro|\\d[.,]\\d{2}[^\\S\\r\\n]?e(?![A-Za-z])/i", replace: "/(?!)/" },
   { id: "GX19-F1-12 kn・KM・DH を見ない", file: STRICT, find: "|DH|Fr\\\\.?|kn|Kn|KN|KM|[Dd]in\\\\.?", replace: "|Fr\\\\.?" },
   { id: "GX19-F1-13 道路の番号を見ない", file: STRICT, find: "if (s.road && ", replace: "if (false && s.road && " },
   { id: "GX19-F1-14 値札だけの行の式で横線を 2 通りに読む", file: SPEC, find: "!t.includes(' ') && !DASH_MARKS.includes(t))", replace: "!t.includes(' '))" },
