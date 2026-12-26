@@ -47,6 +47,10 @@ const ALL_PROFILES = Object.keys(EAS);
 const DEV_PROFILES = ['development', 'development-isolated'];
 const RELEASE_PROFILES = ['production', 'preview', 'testflight-proplus-qa'];
 const EXPECTED_LOCALES = Object.fromEntries(LANGS.map((l) => [l, `./locales/ios/${l}.json`]));
+/** 開発専用のアプリは、言語別の名前を開発の版の名前にするので、ファイルの参照でなく中身を直に持つ（H-W7） */
+const DEV_ISOLATED_LOCALES = Object.fromEntries(
+  LANGS.map((l) => [l, { ios: { ...JSON.parse(read('locales', 'ios', `${l}.json`)).ios, CFBundleDisplayName: 'DEV旅レート' } }]),
+);
 const FLAG_COPY_PATH = ['src', 'config', 'multilingual-ui-flag.json'];
 const FEATURE_FLAGS_TS = ['src', 'config', 'feature-flags.ts'];
 
@@ -157,7 +161,9 @@ test('(W3) Expo 自身の読み取り（getConfig）で eas.json の各 profile 
   deepEqual([...ALL_PROFILES].sort(), [...DEV_PROFILES, ...RELEASE_PROFILES].sort());
   for (const name of ALL_PROFILES) {
     const exp = expoResolved(buildEnv(name));
-    if (TS_FLAG.value || DEV_PROFILES.includes(name)) {
+    if (name === 'development-isolated') {
+      deepEqual(exp.locales, DEV_ISOLATED_LOCALES, name);
+    } else if (TS_FLAG.value || DEV_PROFILES.includes(name)) {
       deepEqual(exp.locales, EXPECTED_LOCALES, name);
       deepEqual(checkLocalesWiring({ appJson: exp, langs: LANGS, fileExists }), [], name);
     } else {
@@ -184,11 +190,14 @@ test('(W4) 公開フラグが真の時（写しを差し替えて、本物の ap
   for (const name of ALL_PROFILES) {
     const base = clone(APP.expo);
     const out = withEnv(buildEnv(name), () => on({ config: base }));
-    deepEqual(out.locales, EXPECTED_LOCALES, `フラグが真：${name}`);
-    deepEqual(checkLocalesWiring({ appJson: out, langs: LANGS, fileExists }), [], name);
+    if (name === 'development-isolated') deepEqual(out.locales, DEV_ISOLATED_LOCALES, `フラグが真：${name}`);
+    else {
+      deepEqual(out.locales, EXPECTED_LOCALES, `フラグが真：${name}`);
+      deepEqual(checkLocalesWiring({ appJson: out, langs: LANGS, fileExists }), [], name);
+    }
     deepEqual(base, APP.expo, `${name}：元の設定を書き換えない`);
     const offOut = withEnv(buildEnv(name), () => off({ config: clone(APP.expo) }));
-    if (DEV_PROFILES.includes(name)) deepEqual(offOut.locales, EXPECTED_LOCALES, `フラグが偽・開発の版：${name}`);
+    if (DEV_PROFILES.includes(name)) deepEqual(offOut.locales, name === 'development-isolated' ? DEV_ISOLATED_LOCALES : EXPECTED_LOCALES, `フラグが偽・開発の版：${name}`);
     else equal(offOut.locales, undefined, `フラグが偽・本番相当：${name}`);
   }
   // 印も profile も無い時も、フラグが真なら入る・偽なら入らない
@@ -203,7 +212,7 @@ test('(W4) 公開フラグが真の時（写しを差し替えて、本物の ap
   }
 });
 
-test('(W5) Expo 自身の読み取り（@expo/config-plugins の getResolvedLocalesAsync）：iOS に7キー・Android には何も出ない（権限の文が Android の strings.xml に漏れない）', async () => {
+test('(W5) Expo 自身の読み取り（@expo/config-plugins の getResolvedLocalesAsync）：iOS に権限の文の7キーとアプリの名前・Android には何も出ない（権限の文が Android の strings.xml に漏れない）', async () => {
   const { getResolvedLocalesAsync } = require('@expo/config-plugins/build/utils/locales.js');
   const { strings } = deriveExpectedStrings(APP);
   equal(Object.keys(strings).length, 7);
@@ -219,9 +228,9 @@ test('(W5) Expo 自身の読み取り（@expo/config-plugins の getResolvedLoca
     deepEqual(Object.keys(ios.localesMap), LANGS, label);
     deepEqual(Object.keys(ios.localizableStringsIOS), [], `${label}：Localizable.strings は作らない`);
     for (const l of LANGS) {
-      deepEqual(Object.keys(ios.localesMap[l]).sort(), Object.keys(strings).sort(), `${label} ${l}: iOS のキー`);
-      const file = JSON.parse(read('locales', 'ios', `${l}.json`));
-      deepEqual(ios.localesMap[l], file.ios, `${label} ${l}: iOS の中身はファイルの ios と同じ`);
+      deepEqual(Object.keys(ios.localesMap[l]).sort(), ['CFBundleDisplayName', ...Object.keys(strings)].sort(), `${label} ${l}: iOS のキー`);
+      const file = label === 'development-isolated' ? DEV_ISOLATED_LOCALES[l] : JSON.parse(read('locales', 'ios', `${l}.json`));
+      deepEqual(ios.localesMap[l], file.ios, `${label} ${l}: iOS の中身`);
       deepEqual(android.localesMap[l], {}, `${label} ${l}: Android には何も出ない`);
       // InfoPlist.strings の1行（@expo/config-plugins の Locales.js の writeStringsFile と同じ形・エスケープなし）が、1行で、引用符の中に収まる
       for (const [k, v] of Object.entries(ios.localesMap[l])) {
@@ -231,7 +240,8 @@ test('(W5) Expo 自身の読み取り（@expo/config-plugins の getResolvedLoca
       }
     }
     // ja の iOS の文は app.json の日本語の文と同じ（今の利用者に見える文）
-    deepEqual(ios.localesMap.ja, strings, `${label}：ja の文は app.json の日本語の文と同じ`);
+    const { CFBundleDisplayName: _name, ...permissions } = ios.localesMap.ja;
+    deepEqual(permissions, strings, `${label}：ja の文は app.json の日本語の文と同じ`);
   }
 });
 
@@ -246,7 +256,7 @@ test('(W6) 足すのは locales だけ：Bundle ID・版・権限の plugin の�
   ];
   for (const [label, run, bundleId] of cases) {
     const out = run();
-    deepEqual(out.locales, EXPECTED_LOCALES, label);
+    deepEqual(out.locales, label === 'development-isolated' ? DEV_ISOLATED_LOCALES : EXPECTED_LOCALES, label);
     equal(out.ios.bundleIdentifier, bundleId, `${label}：Bundle ID`);
     equal(out.version, APP.expo.version, `${label}：版`);
     equal(out.version, '1.0.0');

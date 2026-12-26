@@ -120,7 +120,8 @@ test('(A) 13 言語・7 キー：実際の文のファイルと app.json とア�
     'NSSpeechRecognitionUsageDescription',
   ]);
   for (const l of LANGS) deepEqual(Object.keys(FILES[l].json), ['ios'], `${l}: 最上位は ios だけ`);
-  for (const l of LANGS) deepEqual(Object.keys(FILES[l].json.ios).sort(), Object.keys(strings).sort(), l);
+  // 権限の文のほかは、言語別のアプリの名前（H-W7）だけ
+  for (const l of LANGS) deepEqual(Object.keys(FILES[l].json.ios).sort(), ['CFBundleDisplayName', ...Object.keys(strings)].sort(), l);
   t.diagnostic(`言語 ${LANGS.length}・キー ${Object.keys(strings).length}・文 ${LANGS.length * Object.keys(strings).length}・用語表 ${Object.keys(GLOSSARIES).length}言語・コード ${Object.keys(SOURCES).length}ファイル`);
   ok(Object.keys(SOURCES).length > 300, `コードの走査が空に近い：${Object.keys(SOURCES).length}`);
 });
@@ -270,11 +271,19 @@ test('(B)⑦ 長さ・1文：長すぎる・短すぎる・2文', () => {
   ok(p('ko', '마이크를 사용합니다! 번역에 씁니다 여러 문장입니다').some((x) => x.code === '⑦' && /1 文でない/.test(x.message)));
   ok(p('zh-Hans', '使用麦克风。用于翻译您所说的内容').some((x) => x.code === '⑦' && /1 文でない/.test(x.message)));
   // 上限は実際の最長より大きく、2 倍未満（案）
-  const longest = (l) => Math.max(...Object.values(FILES[l].json.ios).map((s) => [...s].length));
+  const longest = (l) => Math.max(...Object.entries(FILES[l].json.ios).filter(([k]) => k !== 'CFBundleDisplayName').map(([, s]) => [...s].length));
   for (const l of LANGS) {
     const max = LENGTH_LIMITS[l] ?? LENGTH_LIMITS.default;
     ok(longest(l) <= max && max < longest(l) * 2.5, `${l}: 最長 ${longest(l)}・上限 ${max}`);
   }
+});
+
+test('(B) アプリの名前：無い・空・前後の空白・引用符は落ちる。ほかの知らないキーは今までどおり落ちる', () => {
+  const name = (value) => withFile('de', (f) => { if (value === undefined) delete f.json.ios.CFBundleDisplayName; else f.json.ios.CFBundleDisplayName = value; });
+  ok(name(undefined).some((x) => x.code === '①' && x.lang === 'de' && /CFBundleDisplayName/.test(x.message)));
+  for (const bad of ['', ' Travel', 'Travel "Rate"', 'Travel\\Rate', 'Travel\nRate', 5]) ok(name(bad).some((x) => x.code === '③' && x.lang === 'de'), JSON.stringify(bad));
+  const other = withFile('de', (f) => { f.json.ios.CFBundleName = 'Travel Rate Camera'; });
+  ok(other.some((x) => x.code === '②' && x.key === 'CFBundleName'), JSON.stringify(other));
 });
 
 test('(B)⑧ 用語表：de の「値札」の訳（Preisschild）を外す・pt の「換算」の訳を外す', () => {

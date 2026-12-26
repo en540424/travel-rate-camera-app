@@ -1,5 +1,6 @@
 {
   "ios": {
+    "CFBundleDisplayName": "旅遊匯率相機",
     "NSCameraUsageDescription": "使用相機掃描價格標籤與菜單，換算成您自己的貨幣並進行翻譯，也可拍攝商品照片。",
     "NSPhotoLibraryUsageDescription": "使用從相簿選取的圖片，新增為記錄的照片或旅行的附件，並翻譯照片中的文字。",
     "NSMicrophoneUsageDescription": "使用麥克風進行語音輸入，以便翻譯您所說的內容。",

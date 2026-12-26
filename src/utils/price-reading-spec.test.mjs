@@ -453,6 +453,9 @@ test('スマートカメラの配線：開いた通貨は換算の行を出す',
   const screen = { decided: true, translate: false, plan: null, targetLanguage: null, unsupportedTarget: null, target: null };
   for (const code of OPEN) equal(P.resolveSmartCameraWiring(screen, 'show', code).showConversion, true, code);
   equal(P.resolveSmartCameraWiring(screen, 'show', 'HKD').showConversion, false);
+  // 人民元は認識の言語だけ足した（H-X70）。値札の読み取りの門は閉じたまま
+  equal(S.OPEN_SPEC_CURRENCIES.includes('CNY'), false);
+  equal(P.resolveSmartCameraWiring(screen, 'show', 'CNY').showConversion, false);
   equal(P.resolveSmartCameraWiring(screen, 'show', 'TRY').showConversion, false);
 });
 

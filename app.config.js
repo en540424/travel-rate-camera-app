@@ -23,6 +23,8 @@
  *    expo.dev の環境変数の誤設定などで、本番相当の profile（production・preview・testflight-proplus-qa）に上の開発の印（TABIRATE_IOS_LANGUAGE_MENU=1・
  *    TABIRATE_APP_VARIANT）が入っていたら、言語のメニューも locales も黙って本番へ入ってしまうので、Build を止める（assertNoDevelopmentMarkInReleaseProfile。
  *    3 の QA の env の守りと同じ形）。EAS の Build でない時（EAS_BUILD_PROFILE が無い・空。手元の expo start など）は止めない。
+ *    言語のファイルには、言語別のアプリの名前（CFBundleDisplayName・H-W7）も入る。InfoPlist.strings の値は Info.plist の値より優先されるので、
+ *    開発専用のアプリ（上の 2）では、どの言語でも開発の版の名前に置き換える（withVariantDisplayName。置き換えないと正式版と見分けが付かない）。
  *    実機で確かめる事（`CFBundleAllowMixedLocalizations` は今は足さず、Build で要るかを確かめる）は RELEASE_PREP.md の §9・TEST_CHECKLIST.md の #149。
  */
 const IOS_APP_LANGUAGES = ['ja', 'en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'es', 'fr', 'de', 'pt', 'id', 'vi', 'it']; // src/i18n/i18n-core.ts の APP_LANGUAGES と同じ並び（src/i18n/gx02-prep.test.mjs が一致を検査）
@@ -105,6 +107,15 @@ function withPermissionLocales(config) {
   return { ...config, locales };
 }
 
+/** 開発専用のアプリ：言語別の名前を、開発の版の名前に置き換える。ファイルの参照の代わりに中身を直に持たせる（文のファイルは書き換えない） */
+function withVariantDisplayName(config, name) {
+  const named = {};
+  for (const [lang, file] of Object.entries(config.locales)) {
+    named[lang] = { ios: { ...require(file).ios, CFBundleDisplayName: VARIANTS[name].displayName } };
+  }
+  return { ...config, locales: named };
+}
+
 const QA_PROFILE = 'testflight-proplus-qa';
 
 /**
@@ -155,6 +166,7 @@ module.exports = ({ config }) => {
   if (variant !== undefined && variant !== '') out = withVariant(out, variant);
   // 権限の文の locales は最後に足す（前の段が `...config` を取りこぼしても、足した物が消えない）
   if (shouldAddPermissionLocales({ env: process.env, showMultilingualUi: MULTILINGUAL_UI_FLAG })) out = withPermissionLocales(out);
+  if (variant !== undefined && variant !== '' && out.locales !== undefined) out = withVariantDisplayName(out, variant);
   return out;
 };
 module.exports.assertQaEnvOnlyInQaProfile = assertQaEnvOnlyInQaProfile;

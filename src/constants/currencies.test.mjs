@@ -178,14 +178,15 @@ test('書式の格子：formatAxisLabelsForHome・axisMaxForHome が前と同じ
 });
 
 // ─── Partial 化した表の代わりの表示（§2-4） ───────────────────────────────────────────────────────
-test('OCR の言語：今の7通貨の値は変わらず、香港ドルは繁体字＋en-US（H-X68）、表に無い通貨は en-US だけ', () => {
+test('OCR の言語：今の7通貨の値は変わらず、香港ドルは繁体字＋en-US（H-X68）、人民元は簡体字＋en-US（H-X70）、表に無い通貨は en-US だけ', () => {
   const expected = {
     USD: ['en-US'], GBP: ['en-US'], EUR: ['en-US'],
     JPY: ['ja-JP', 'en-US'], KRW: ['ko-KR', 'en-US'], TWD: ['zh-Hant', 'en-US'], THB: ['th-TH', 'en-US'],
   };
   for (const c of SEVEN) deepEqual(OCR.getOcrLanguagesForCurrency(c), expected[c], c);
   deepEqual(OCR.getOcrLanguagesForCurrency('HKD'), ['zh-Hant', 'en-US']);
-  for (const c of C.CURRENCY_CODES.filter((code) => !SEVEN.includes(code) && code !== 'HKD')) deepEqual(OCR.getOcrLanguagesForCurrency(c), ['en-US'], c);
+  deepEqual(OCR.getOcrLanguagesForCurrency('CNY'), ['zh-Hans', 'en-US']);
+  for (const c of C.CURRENCY_CODES.filter((code) => !SEVEN.includes(code) && code !== 'HKD' && code !== 'CNY')) deepEqual(OCR.getOcrLanguagesForCurrency(c), ['en-US'], c);
   deepEqual(OCR.getOcrLanguagesForCurrency('XXX'), ['en-US']);
 });
 

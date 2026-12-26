@@ -574,9 +574,9 @@ test('表示 ja の7通貨以外（26通貨）で、表示 ja の旅行が変わ
     }
   }
   t.diagnostic(`表示 ja × 26通貨：翻訳が始まる ${translates.length} 通貨（${translates.join(' ')}）・現地の言語が2つ以上 ${multiLanguage.length} 通貨（${multiLanguage.join(' ')}）・うち推定で訳す ${estimated.length} 通貨（${estimated.join(' ')}）`);
-  deepEqual(translates.sort(), ['AED', 'AUD', 'BRL', 'CAD', 'CHF', 'CZK', 'DKK', 'HKD', 'HUF', 'IDR', 'INR', 'MXN', 'MYR', 'NOK', 'NZD', 'PHP', 'PLN', 'SEK', 'SGD', 'TRY', 'VND', 'ZAR'].sort());
-  // OCR が読めない文字（漢字・アラビア文字・ヘブライ文字）だけの現地の言語の通貨は、表示 ja でも要否が偽（翻訳しない）
-  for (const local of ['CNY', 'EGP', 'ILS', 'SAR']) equal(screenState(local, 'ja', null, false).screen.translate, false, local);
+  deepEqual(translates.sort(), ['AED', 'AUD', 'BRL', 'CAD', 'CHF', 'CNY', 'CZK', 'DKK', 'HKD', 'HUF', 'IDR', 'INR', 'MXN', 'MYR', 'NOK', 'NZD', 'PHP', 'PLN', 'SEK', 'SGD', 'TRY', 'VND', 'ZAR'].sort());
+  // OCR が読めない文字（アラビア文字・ヘブライ文字）だけの現地の言語の通貨は、表示 ja でも要否が偽（翻訳しない）
+  for (const local of ['EGP', 'ILS', 'SAR']) equal(screenState(local, 'ja', null, false).screen.translate, false, local);
   deepEqual(multiLanguage.sort(), ['AED', 'CAD', 'CHF', 'HKD', 'INR', 'MYR', 'PHP', 'SGD', 'ZAR']);
   // 推定は同じ文字種の言語が2つ以上ある6通貨だけ。AED・HKD・INR はラテン文字の現地の言語が en だけなので推定ではない
   deepEqual(estimated.sort(), ['CAD', 'CHF', 'MYR', 'PHP', 'SGD', 'ZAR']);

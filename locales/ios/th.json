@@ -1,5 +1,6 @@
 {
   "ios": {
+    "CFBundleDisplayName": "Travel Rate Camera",
     "NSCameraUsageDescription": "ใช้กล้องสแกนป้ายราคาและเมนู แปลงราคาเป็นสกุลเงินของคุณ แปลข้อความ และถ่ายรูปสินค้า",
     "NSPhotoLibraryUsageDescription": "ใช้รูปภาพที่เลือกจากคลังรูปภาพเพื่อเพิ่มเป็นรูปภาพของรายการหรือไฟล์แนบของทริป และแปลข้อความในรูปภาพ",
     "NSMicrophoneUsageDescription": "ใช้ไมโครโฟนสำหรับป้อนด้วยเสียง เพื่อแปลสิ่งที่คุณพูด",

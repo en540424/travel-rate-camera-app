@@ -9,6 +9,8 @@
  *   - Build の時、`ios` の中身が `<言語コード>.lproj/InfoPlist.strings` になる（`build/ios/Locales.js` の `writeStringsFile`）。
  *     その書き込みは `${キー} = "${値}";` を**エスケープなしで**並べるだけなので、値に `"`・`\`・改行を入れない（③で止める）
  *
+ * 言語別のアプリの名前（`ios.CFBundleDisplayName`・H-W7）は権限の文ではないので、①で取り分けて「在る・値の形」だけを見る（②〜⑨は見ない）。
+ * 辞書の `app.name` との一致は `src/config/app-display-name.test.mjs`。
  * 検査の項目（番号は納品の指示書の①〜⑦。⑧⑨は足した物）：
  *   ① 13 言語のファイルが在る（読める JSON・最上位は `ios` だけ・`locales/ios` に13言語以外のファイルが無い）
  *   ② キーの集合が、`app.json` の権限の引数（文字列の物）から導いた集合と一致（引数が増えた・false になった・文が変わらず別のキーへ移った時に落ちる）
@@ -32,6 +34,7 @@
 import { checkPermissionUses } from './permission-uses-core.mjs';
 
 export const IOS_LOCALE_DIR = 'locales/ios';
+const DISPLAY_NAME_KEY = 'CFBundleDisplayName';
 
 /** `app.json` の `expo.locales` に書く、言語の文のファイルのパス（`getLocales` が projectRoot に結ぶ。先頭の `./` つき） */
 export const localeFilePath = (lang) => `./${IOS_LOCALE_DIR}/${lang}.json`;
@@ -219,7 +222,12 @@ export function checkPermissionStrings({ langs, files, appJson, extraFiles = [],
       pushProblem(problems, '①', lang, null, '"ios" がオブジェクトでない');
       continue;
     }
-    strings[lang] = json.ios;
+    const { [DISPLAY_NAME_KEY]: displayName, ...permissions } = json.ios;
+    if (displayName === undefined) pushProblem(problems, '①', lang, DISPLAY_NAME_KEY, `言語別のアプリの名前（${DISPLAY_NAME_KEY}）が無い`);
+    else if (typeof displayName !== 'string' || displayName === '' || displayName !== displayName.trim() || /["\\\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(displayName)) {
+      pushProblem(problems, '③', lang, DISPLAY_NAME_KEY, 'アプリの名前の形が違う（空でない文字列・前後の空白なし・" と \\ と制御文字なし）');
+    }
+    strings[lang] = permissions;
   }
   for (const name of extraFiles) {
     pushProblem(problems, '①', null, null, `${IOS_LOCALE_DIR} に13言語以外のファイルがある：${name}（参照されず、言語の取り違えの元になる）`);

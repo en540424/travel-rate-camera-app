@@ -69,7 +69,9 @@ test('DEV（development-isolated）：Bundle ID・ホーム画面の名前・sch
   equal(out.extra.appVariant, 'dev-isolated');
   equal(dev.extra.appVariant, undefined, 'development（正式の Bundle ID）には印を付けない');
   const { appVariant: _variant, ...restExtra } = out.extra;
-  deepEqual({ ...out, scheme: dev.scheme, extra: restExtra, ios: { ...out.ios, bundleIdentifier: dev.ios.bundleIdentifier, infoPlist: restPlist } }, dev);
+  // locales は、言語別の名前を開発の版の名前にするので中身が違う（app-display-name.test.mjs で固定）
+  deepEqual({ ...out, scheme: dev.scheme, extra: restExtra, locales: dev.locales, ios: { ...out.ios, bundleIdentifier: dev.ios.bundleIdentifier, infoPlist: restPlist } }, dev);
+  deepEqual(Object.keys(out.locales), Object.keys(dev.locales));
   equal(out.extra.eas.projectId, appJson.extra.eas.projectId);
   // 元の設定を書き換えない
   equal(base.ios.bundleIdentifier, 'com.estep.travelratecamera');

@@ -154,8 +154,8 @@ test('scriptOfLocalLanguage：§4-3 の対応（ja は kana・zh-* は han・表
   for (const [code, script] of Object.entries(EXPECTED)) equal(scriptOfLocalLanguage(code), script, code);
 });
 
-test('OCR が読む文字種：7通貨と香港ドル（H-X68）は専用の言語＋en-US・ほかの25通貨は en-US（ラテン文字）だけ。表に無い OCR の言語は言語の部分から引く', () => {
-  const EXPECTED = { USD: ['latin'], GBP: ['latin'], EUR: ['latin'], JPY: ['han', 'kana', 'latin'], KRW: ['hangul', 'latin'], TWD: ['han', 'latin'], THB: ['latin', 'thai'], HKD: ['han', 'latin'] };
+test('OCR が読む文字種：7通貨と香港ドル（H-X68）・人民元（H-X70）は専用の言語＋en-US・ほかの24通貨は en-US（ラテン文字）だけ。表に無い OCR の言語は言語の部分から引く', () => {
+  const EXPECTED = { USD: ['latin'], GBP: ['latin'], EUR: ['latin'], JPY: ['han', 'kana', 'latin'], KRW: ['hangul', 'latin'], TWD: ['han', 'latin'], THB: ['latin', 'thai'], HKD: ['han', 'latin'], CNY: ['han', 'latin'] };
   for (const [code, scripts] of Object.entries(EXPECTED)) deepEqual([...ocrReadableScripts(code)].sort(), scripts, code);
   for (const code of CURRENCY_CODES.filter((c) => !(c in EXPECTED))) deepEqual([...ocrReadableScripts(code)], ['latin'], code);
   deepEqual(Object.keys(OCR_LANGUAGE_SCRIPTS).sort(), ['en-US', 'ja-JP', 'ko-KR', 'th-TH', 'zh-Hans', 'zh-Hant']);
@@ -324,7 +324,7 @@ test('resolveTranslationPlan・needsTranslation・primarySource・offersLocalLan
     ['EUR', 'ja', 'legacy', null, true, 'en', false],
     ['TWD', 'ja', 'legacy', null, true, 'zh-Hant', false],
     ['CHF', 'ja', 'general', ['de', 'fr', 'it'], true, 'de', false],
-    ['CNY', 'ja', 'general', ['zh-Hans'], false, 'zh-Hans', false],
+    ['CNY', 'ja', 'general', ['zh-Hans'], true, 'zh-Hans', false],
     ['JPY', 'en', 'general', ['ja'], true, 'ja', false],
     ['USD', 'en', 'general', ['en'], false, null, false],
     ['GBP', 'en', 'general', ['en'], false, null, false],
@@ -380,7 +380,7 @@ test('§2-3 の表（#1〜#29）の翻訳に関する列：表示言語 × L →
     [23, 'pt', 'EUR', false, null, true],
     [24, 'ja', 'USD', true, 'en', false],
     [25, 'ja', 'JPY', false, null, false],
-    [26, 'ja', 'CNY', false, 'zh-Hans', false],
+    [26, 'ja', 'CNY', true, 'zh-Hans', false],
     [27, 'en', 'INR', false, 'hi', false],
     [28, 'es', 'EUR', false, null, true],
     [29, 'fr', 'CAD', false, null, true],
@@ -1057,7 +1057,7 @@ test('主な訳元は OCR が読む文字種を先に見る：ja×HKD は zh-Han
 
 const SCRIPT_KEYS = Object.keys(SAMPLE_BY_SCRIPT).filter((script) => script !== 'none');
 
-test('設計上の限界：訳先と同じ文字種の別の現地の言語を訳元にする組は、文字からは区別できない（general・chosen なし）。OCR が読む文字種で 236 件・読まない文字種も入れて 242 件', () => {
+test('設計上の限界：訳先と同じ文字種の別の現地の言語を訳元にする組は、文字からは区別できない（general・chosen なし）。OCR が読む文字種で 238 件・読まない文字種も入れて 242 件', () => {
   // 数え方：general の計画（表示言語 × 通貨）ごと・文字種ごとに、訳先がその文字種を使い（訳先は現地の言語に入らないので④で止まらない）、その文字種の行の訳元が null でない組
   let readable = 0;
   let all = 0;
@@ -1071,7 +1071,7 @@ test('設計上の限界：訳先と同じ文字種の別の現地の言語を�
       ok(!plan.languages.includes(plan.target));
     }
   }
-  equal(readable, 236);
+  equal(readable, 238);
   equal(all, 242);
   // 現地の言語を選べば（U8）、選んだ言語の文字種の行は選んだ言語として決まる（区別はできないが、利用者が決める）
 });
