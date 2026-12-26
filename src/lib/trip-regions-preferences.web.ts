@@ -8,4 +8,5 @@ const WEB_KEY = `travelrate:${TRIP_REGIONS_STORAGE_KEY}`;
 export const tripRegionsStore = createTripRegionsStore({
   get: async () => localStorage.getItem(WEB_KEY),
   set: async (value) => localStorage.setItem(WEB_KEY, value),
+  remove: async () => localStorage.removeItem(WEB_KEY),
 });

@@ -214,3 +214,51 @@ describe('静的な守り', () => {
     ok(CODE.get('src/lib/hard-delete/trip-delete-flow-core.ts').includes('await activateNextTrip('));
   });
 });
+
+/** キーごと消せる偽の kv。`fail` に入れた口は投げる */
+function removableLanguage(initial) {
+  const box = { value: initial, removed: 0, fail: new Set() };
+  const must = (name) => { if (box.fail.has(name)) throw new Error(name); };
+  box.kv = {
+    get: async () => { must('get'); return box.value; },
+    set: async (next) => { must('set'); box.value = next; },
+    remove: async () => { must('remove'); box.removed += 1; box.value = null; },
+  };
+  return box;
+}
+const BROKEN_LANGUAGE = ['{"1":"ko","2":"th"', '[1]', 'null', `{"1":"ko","9":"${'x'.repeat(L.MAX_STORED_LENGTH)}"}`];
+
+test('現地の言語：壊れた入れ物は空と読まない。画面は未選択・保存は断って書き換えない', async () => {
+  for (const broken of BROKEN_LANGUAGE) {
+    const box = removableLanguage(broken);
+    const store = L.createTripLocalLanguageStore(box.kv);
+    const snapshot = await store.load();
+    deepEqual([snapshot.loaded, snapshot.map.size], [true, 0]);
+    await store.choose(3, 'ko');
+    deepEqual([box.value, box.removed], [broken, 0], broken.slice(0, 20));
+    equal(store.getSnapshot().map.get('3'), 'ko', '今の起動の間は効く');
+  }
+});
+
+test('現地の言語：旅行の完全な削除は、中身が壊れていればキーを丸ごと消して成功。後は保存できる', async () => {
+  for (const broken of BROKEN_LANGUAGE) {
+    const box = removableLanguage(broken);
+    const store = L.createTripLocalLanguageStore(box.kv);
+    equal(await store.remove(1), true, broken.slice(0, 20));
+    deepEqual([box.value, box.removed], [null, 1]);
+    await store.choose(3, 'ko');
+    deepEqual(JSON.parse(box.value), { 3: 'ko' });
+  }
+});
+
+test('現地の言語：kv の例外では消さずに失敗。消せなければ失敗。壊れていなければ、ほかの旅行の行が残る', async () => {
+  for (const [initial, fail] of [['{"1":"ko"}', 'get'], ['{broken', 'get'], ['{broken', 'remove']]) {
+    const box = removableLanguage(initial);
+    box.fail.add(fail);
+    equal(await L.createTripLocalLanguageStore(box.kv).remove(1), false, `${initial} ${fail}`);
+    deepEqual([box.value, box.removed], [initial, 0]);
+  }
+  const box = removableLanguage('{"1":"ko","2":"th"}');
+  equal(await L.createTripLocalLanguageStore(box.kv).remove(1), true);
+  deepEqual([JSON.parse(box.value), box.removed], [{ 2: 'th' }, 0]);
+});

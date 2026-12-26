@@ -1051,7 +1051,7 @@ test('配線：画面の hook は、選択を読むか・行を出すかをフ�
   equal(literals.length, 0);
 });
 
-test('旅行のアーカイブ・記録の全削除は、選択（translation_local_language_v1）に触れない。1 行を消すのは旅行の完全削除（lib/hard-delete）だけ・キーごとは消さない', () => {
+test('旅行のアーカイブ・記録の全削除は、選択（translation_local_language_v1）に触れない。1 行を消すのは旅行の完全削除（lib/hard-delete）だけ・キーごと消すのは壊れた入れ物の完全削除だけ', () => {
   for (const rel of ['../app/trip-edit.tsx', '../app/data-management.tsx']) {
     const code = read(rel);
     equal(/trip-local-language|tripLocalLanguage|forget|LocalLanguage|translation_local_language/.test(code), false, rel);
@@ -1061,7 +1061,8 @@ test('旅行のアーカイブ・記録の全削除は、選択（translation_lo
   equal(/withoutTrip|localLanguageForgetAllowed|localLanguageFeatureActive|removeItem/.test(core), false);
   for (const rel of ['../hooks/use-trips.ts', '../hooks/use-trips.native.ts']) equal(/LocalLanguage/.test(read(rel)), false, rel);
   const prefs = read('./trip-local-language-preferences.ts');
-  equal(/removeItemAsync|remove:/.test(prefs), false);
+  equal(prefs.split('removeItemAsync').length - 1, 1, 'キーごと消す口は remove の 1 つだけ');
+  equal(core.split('kv.remove()').length - 1, 1, '使うのは、壊れた入れ物の完全削除の 1 か所だけ');
 });
 
 test('配線：読みの時間切れの予約は入れ物（core）の1か所。画面の hook・入れ物の hook は時計を持たない', () => {
