@@ -2,12 +2,12 @@
  * 旅行の作成・編集の「行く国・地域（なくてもよい）」の欄と、複数を選ぶ画面（PP-01・H-PP02）。見た目は通貨の選択の画面に合わせる。
  * 通貨からの推測は「候補」として上に出すだけで、勝手には入れない。ここは何も保存しない（呼ぶ側が旅行の保存の後に書く）。
  */
-import { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { FlatList, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { getSourceT, useT } from '@/i18n';
-import { MAX_TRIP_REGIONS, REGION_CODES, regionNameKey, searchRegions, suggestedRegions, type RegionCode } from '@/lib/trip-regions-core';
+import { getSourceT, useAppLanguage, useT } from '@/i18n';
+import { MAX_TRIP_REGIONS, REGION_CODES, regionNameKey, searchRegions, sortRegionsByName, suggestedRegions, type RegionCode } from '@/lib/trip-regions-core';
 import { color, radius } from '@/theme/tokens';
 
 export function TripRegionsField({ codes, currency, loaded, failed, onChange }: {
@@ -19,11 +19,17 @@ export function TripRegionsField({ codes, currency, loaded, failed, onChange }: 
   onChange: (codes: RegionCode[]) => void;
 }) {
   const t = useT();
+  const language = useAppLanguage();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const source = getSourceT();
   const name = (code: RegionCode) => t(regionNameKey(code));
   const full = codes.length >= MAX_TRIP_REGIONS;
+  // 表示の言語の名前の順。開いた時に 1 回だけ並べる
+  const sorted = useMemo(
+    () => (open ? sortRegionsByName(REGION_CODES, (code) => t(regionNameKey(code)), language) : []),
+    [open, language, t],
+  );
 
   const toggle = (code: RegionCode) => {
     if (codes.includes(code)) onChange(codes.filter((c) => c !== code));
@@ -34,12 +40,13 @@ export function TripRegionsField({ codes, currency, loaded, failed, onChange }: 
     setQuery('');
   };
 
-  const rows = (list: readonly RegionCode[]) => list.map((code, i) => {
+  /** 1 行。`first`・`last` は、まとまりの角と線 */
+  const row = (code: RegionCode, first: boolean, last: boolean) => {
     const selected = codes.includes(code);
     const disabled = !selected && full;
     return (
-      <View key={code}>
-        {i > 0 && <View style={styles.sep} />}
+      <View key={code} style={[styles.item, first && styles.first, last && styles.last]}>
+        {!first && <View style={styles.sep} />}
         <Pressable
           onPress={() => toggle(code)}
           disabled={disabled}
@@ -51,17 +58,13 @@ export function TripRegionsField({ codes, currency, loaded, failed, onChange }: 
         </Pressable>
       </View>
     );
-  });
-  const section = (label: string, list: readonly RegionCode[]) => (
-    <>
-      <ThemedText style={styles.sectionLabel}>{label}</ThemedText>
-      <View style={styles.card}>{rows(list)}</View>
-    </>
-  );
+  };
 
   const searching = query.trim() !== '';
-  const results = searching ? searchRegions(query, [name, (code) => source(regionNameKey(code))]) : [];
-  const suggested = suggestedRegions(currency);
+  const found = searching ? new Set(searchRegions(query, [name, (code) => source(regionNameKey(code))])) : null;
+  const listed = found ? sorted.filter((code) => found.has(code)) : sorted;
+  const near = new Set(suggestedRegions(currency));
+  const suggested = searching ? [] : sorted.filter((code) => near.has(code));
 
   return (
     <View style={styles.field}>
@@ -105,20 +108,29 @@ export function TripRegionsField({ codes, currency, loaded, failed, onChange }: 
               autoCorrect={false}
             />
           </View>
-          <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-            {full && <ThemedText style={styles.hint}>{t('tripRegions.limit', { max: MAX_TRIP_REGIONS })}</ThemedText>}
-            {searching ? (
-              <>
-                {section(t('tripRegions.results'), results)}
-                {results.length === 0 && <ThemedText style={styles.hint}>{t('tripRegions.noResult')}</ThemedText>}
-              </>
-            ) : (
-              <>
-                {suggested.length > 0 && section(t('tripRegions.suggested'), suggested)}
-                {section(t('tripRegions.all'), REGION_CODES)}
-              </>
-            )}
-          </ScrollView>
+          {/* 約 250 行あるので、見える所から描く */}
+          <FlatList
+            data={listed}
+            extraData={codes}
+            keyExtractor={(code) => code}
+            renderItem={({ item, index }) => row(item, index === 0, index === listed.length - 1)}
+            initialNumToRender={20}
+            contentContainerStyle={styles.scroll}
+            keyboardShouldPersistTaps="handled"
+            ListHeaderComponent={
+              <View style={styles.head}>
+                {full && <ThemedText style={styles.hint}>{t('tripRegions.limit', { max: MAX_TRIP_REGIONS })}</ThemedText>}
+                {suggested.length > 0 && (
+                  <>
+                    <ThemedText style={styles.sectionLabel}>{t('tripRegions.suggested')}</ThemedText>
+                    <View>{suggested.map((code, i) => row(code, i === 0, i === suggested.length - 1))}</View>
+                  </>
+                )}
+                <ThemedText style={styles.sectionLabel}>{t(searching ? 'tripRegions.results' : 'tripRegions.all')}</ThemedText>
+              </View>
+            }
+            ListEmptyComponent={searching ? <ThemedText style={styles.hint}>{t('tripRegions.noResult')}</ThemedText> : null}
+          />
         </View>
       </Modal>
     </View>
@@ -155,9 +167,12 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: color.text,
   },
-  scroll: { paddingHorizontal: 18, paddingBottom: 60, gap: 8, maxWidth: 480, width: '100%', alignSelf: 'center' },
+  scroll: { paddingHorizontal: 18, paddingBottom: 60, maxWidth: 480, width: '100%', alignSelf: 'center' },
+  head: { gap: 8, paddingBottom: 8 },
   sectionLabel: { fontSize: 12, fontWeight: '700', color: color.muted, paddingHorizontal: 4 },
-  card: { backgroundColor: color.card, borderRadius: radius.card, borderWidth: 1, borderColor: color.line, overflow: 'hidden' },
+  item: { backgroundColor: color.card, borderLeftWidth: 1, borderRightWidth: 1, borderColor: color.line, overflow: 'hidden' },
+  first: { borderTopWidth: 1, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card },
+  last: { borderBottomWidth: 1, borderBottomLeftRadius: radius.card, borderBottomRightRadius: radius.card },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13, paddingHorizontal: 14 },
   pressed: { backgroundColor: color.line3 },
   name: { flex: 1, fontSize: 15, fontWeight: '600', color: color.text },

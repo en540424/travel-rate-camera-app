@@ -2,8 +2,7 @@
  * 旅行の「行く国・地域」（PP-01・H-PP02・Human 決定 2026-12-25：任意・複数）。純粋な部分と、保存の入れ物（読み書きの関数は引数）。
  *
  * - 保存するのは **旅行の id → 国コードの一覧** だけ。置き場は `expo-sqlite/kv-store`（設計 §4-5 の c。SQLite の形・移行・Pro+ の JSON は変えない）
- * - 名前は辞書（`region.name.<コード>`）から引く。端末の Hermes に `Intl.DisplayNames` は無いので使わない。そのため、一覧は
- *   通貨の表の国とユーロ圏の国だけ（増やす時は、ここと 13 言語の辞書に足す）
+ * - 名前は辞書（`region.name.<コード>`）から引く。端末の Hermes に `Intl.DisplayNames` は無いので使わない
  * - 読めない時は何も書かない（ほかの旅行の行を消さない）。書けたかは読み直して確かめて返す
  */
 import { CURRENCIES, type CurrencyCode } from '@/constants/currencies';
@@ -16,9 +15,24 @@ export const MAX_TRIP_REGIONS = 10;
 export const MAX_STORED_TRIPS = 500;
 export const MAX_STORED_LENGTH = 100_000;
 
+/**
+ * CLDR が名前を持つ 2 字の符号のうち、今の国と地域の全部（CLDR 48 で 244 件）。名前は `scripts/i18n/region-names.mjs` で辞書へ作る。
+ * 除いた符号：まとまり（EU・EZ・UN・QO）／試験用（XA・XB・ZZ）／もう使わない古い符号と別名（AN・BU・CS・DD・DY・FX・HV・NH・RH・SU・TP・UK・VD・YD・YU・ZR）／
+ * 定住する人のいない所・本国や親の符号の一部の予備の符号（BV・HM・AC・CP・CQ・DG・TA・UM・GS・TF・IO）／本国の符号で足りる物（EA・IC）。
+ * XK（コソボ）は入れる。南極（AQ）は旅の行き先になるので入れる
+ */
 export const REGION_CODES = [
-  'AE', 'AT', 'AU', 'BE', 'BG', 'BR', 'CA', 'CH', 'CN', 'CY', 'CZ', 'DE', 'DK', 'EE', 'EG', 'ES', 'FI', 'FR', 'GB', 'GR', 'HK', 'HR', 'HU', 'ID', 'IE', 'IL', 'IN',
-  'IT', 'JP', 'KR', 'LT', 'LU', 'LV', 'MT', 'MX', 'MY', 'NL', 'NO', 'NZ', 'PH', 'PL', 'PT', 'SA', 'SE', 'SG', 'SI', 'SK', 'TH', 'TR', 'TW', 'US', 'VN', 'ZA',
+  'AD', 'AE', 'AF', 'AG', 'AI', 'AL', 'AM', 'AO', 'AQ', 'AR', 'AS', 'AT', 'AU', 'AW', 'AX', 'AZ', 'BA', 'BB', 'BD', 'BE', 'BF', 'BG', 'BH', 'BI',
+  'BJ', 'BL', 'BM', 'BN', 'BO', 'BQ', 'BR', 'BS', 'BT', 'BW', 'BY', 'BZ', 'CA', 'CC', 'CD', 'CF', 'CG', 'CH', 'CI', 'CK', 'CL', 'CM', 'CN', 'CO',
+  'CR', 'CU', 'CV', 'CW', 'CX', 'CY', 'CZ', 'DE', 'DJ', 'DK', 'DM', 'DO', 'DZ', 'EC', 'EE', 'EG', 'EH', 'ER', 'ES', 'ET', 'FI', 'FJ', 'FK', 'FM',
+  'FO', 'FR', 'GA', 'GB', 'GD', 'GE', 'GF', 'GG', 'GH', 'GI', 'GL', 'GM', 'GN', 'GP', 'GQ', 'GR', 'GT', 'GU', 'GW', 'GY', 'HK', 'HN', 'HR', 'HT',
+  'HU', 'ID', 'IE', 'IL', 'IM', 'IN', 'IQ', 'IR', 'IS', 'IT', 'JE', 'JM', 'JO', 'JP', 'KE', 'KG', 'KH', 'KI', 'KM', 'KN', 'KP', 'KR', 'KW', 'KY',
+  'KZ', 'LA', 'LB', 'LC', 'LI', 'LK', 'LR', 'LS', 'LT', 'LU', 'LV', 'LY', 'MA', 'MC', 'MD', 'ME', 'MF', 'MG', 'MH', 'MK', 'ML', 'MM', 'MN', 'MO',
+  'MP', 'MQ', 'MR', 'MS', 'MT', 'MU', 'MV', 'MW', 'MX', 'MY', 'MZ', 'NA', 'NC', 'NE', 'NF', 'NG', 'NI', 'NL', 'NO', 'NP', 'NR', 'NU', 'NZ', 'OM',
+  'PA', 'PE', 'PF', 'PG', 'PH', 'PK', 'PL', 'PM', 'PN', 'PR', 'PS', 'PT', 'PW', 'PY', 'QA', 'RE', 'RO', 'RS', 'RU', 'RW', 'SA', 'SB', 'SC', 'SD',
+  'SE', 'SG', 'SH', 'SI', 'SJ', 'SK', 'SL', 'SM', 'SN', 'SO', 'SR', 'SS', 'ST', 'SV', 'SX', 'SY', 'SZ', 'TC', 'TD', 'TG', 'TH', 'TJ', 'TK', 'TL',
+  'TM', 'TN', 'TO', 'TR', 'TT', 'TV', 'TW', 'TZ', 'UA', 'UG', 'US', 'UY', 'UZ', 'VA', 'VC', 'VE', 'VG', 'VI', 'VN', 'VU', 'WF', 'WS', 'XK', 'YE',
+  'YT', 'ZA', 'ZM', 'ZW',
 ] as const;
 export type RegionCode = (typeof REGION_CODES)[number];
 
@@ -48,6 +62,20 @@ export function searchRegions(query: string, names: readonly ((code: RegionCode)
   const q = query.trim().toLocaleLowerCase();
   if (q === '') return [...REGION_CODES];
   return REGION_CODES.filter((code) => code.toLowerCase() === q || names.some((name) => name(code).toLocaleLowerCase().includes(q)));
+}
+
+/**
+ * 名前の順に並べる。名前は 1 回だけ引き、比べる道具（`Intl.Collator`。Hermes の Intl の一覧に在る）は 1 つだけ作る。
+ * 作れない端末では文字の順にする
+ */
+export function sortRegionsByName(codes: readonly RegionCode[], name: (code: RegionCode) => string, language: string): RegionCode[] {
+  let compare: (a: string, b: string) => number = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  try {
+    compare = new Intl.Collator(language).compare;
+  } catch {
+    // 文字の順のまま
+  }
+  return codes.map((code) => [code, name(code)] as const).sort((a, b) => compare(a[1], b[1])).map(([code]) => code);
 }
 
 export type TripRegionsMap = ReadonlyMap<string, readonly RegionCode[]>;

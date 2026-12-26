@@ -142,13 +142,20 @@ test('作成：保存の失敗は、選んでいた時だけ知らせ、旅行�
 
 function mountField(props) {
   const rt = makeRuntime();
-  const React = { createElement, ...rt.R };
+  // FlatList は、頭の部分と各行をその場で木にする
+  const FlatList = component('FlatList');
+  const React = {
+    ...rt.R,
+    createElement: (type, p, ...children) => (type === FlatList
+      ? createElement(FlatList, p, p.ListHeaderComponent, ...(p.data.length > 0 ? p.data.map((item, index) => p.renderItem({ item, index })) : [p.ListEmptyComponent]))
+      : createElement(type, p, ...children)),
+  };
   const comps = (...names) => Object.fromEntries(names.map((n) => [n, component(n)]));
   const mod = loadModuleText(readSrc('components/domain/TripRegionsField.tsx'), 'TripRegionsField.tsx', {
     react: React,
-    'react-native': { ...comps('Modal', 'Pressable', 'ScrollView', 'TextInput', 'View'), StyleSheet: { create: (s) => s, hairlineWidth: 1 } },
+    'react-native': { FlatList, ...comps('Modal', 'Pressable', 'TextInput', 'View'), StyleSheet: { create: (s) => s, hairlineWidth: 1 } },
     '@/components/themed-text': comps('ThemedText'),
-    '@/i18n': { useT: () => t, getSourceT: () => t },
+    '@/i18n': { useT: () => t, getSourceT: () => t, useAppLanguage: () => 'ja' },
     '@/lib/trip-regions-core': R,
     '@/theme/tokens': { color: {}, radius: {} },
   }, React);
@@ -202,4 +209,18 @@ test('欄：検索は名前とコードで当たり、当たらなければ短�
   s.ui().inputs[0].onChangeText('zzz');
   s.rt.render();
   ok(s.ui().texts.includes(t('tripRegions.noResult')));
+});
+
+test('欄：全部の一覧と通貨の候補は、表示の言語の名前の順。約 250 行は FlatList で描く', () => {
+  const s = mountField({ currency: 'EUR' });
+  s.press(t('tripRegions.choose'));
+  const list = find(s.rt.out, 'FlatList').props;
+  const names = list.data.map((code) => t(R.regionNameKey(code)));
+  equal(names.length, R.REGION_CODES.length);
+  deepEqual(names, [...names].sort((a, b) => a.localeCompare(b, 'ja')));
+  ok(list.initialNumToRender < 50);
+  const shown = s.ui().pressables.map((p) => p.label);
+  const near = R.suggestedRegions('EUR').map((code) => t(R.regionNameKey(code))).sort((a, b) => a.localeCompare(b, 'ja'));
+  const at = shown.indexOf(near[0]);
+  deepEqual(shown.slice(at, at + near.length), near);
 });

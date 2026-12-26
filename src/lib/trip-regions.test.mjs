@@ -11,6 +11,7 @@ import { test } from 'node:test';
 globalThis.__DEV__ = false;
 register('./proplus/ts-resolve-hook.mjs', import.meta.url);
 const R = await import('./trip-regions-core.ts');
+const { assistHasUrl, assistHasVisible, assistStripInvisible } = await import('./proplus/assist-contract-core.ts');
 const { CURRENCIES, CURRENCY_CODES } = await import('../constants/currencies.ts');
 const { DICTIONARIES } = await import('../i18n/dict/index.ts');
 const { ASSIST_LIMITS } = await import('./proplus/assist-contract-core.ts');
@@ -110,10 +111,48 @@ test('使い回した id：新しい旅行を空で確定すると、前の旅�
   equal(R.TRIP_REGIONS_STORAGE_KEY, 'trip_regions_v1');
 });
 
-test('一覧は、通貨の表の国（EU を除く）とユーロ圏の国。重複なし', () => {
+test('一覧は CLDR の今の国と地域。通貨の表の国とユーロ圏の国を含み、まとまり・試験用・古い符号は無い。重複なし', () => {
   const fromCurrencies = CURRENCY_CODES.map((c) => CURRENCIES[c].region).filter((r) => r !== 'EU');
-  deepEqual([...R.REGION_CODES].sort(), [...new Set([...fromCurrencies, ...R.EUROZONE_REGIONS])].sort());
+  for (const code of [...fromCurrencies, ...R.EUROZONE_REGIONS, 'KH', 'MO', 'GU', 'PE', 'XK']) ok(R.isRegionCode(code), code);
+  for (const code of ['EU', 'EZ', 'UN', 'QO', 'XA', 'XB', 'ZZ', 'AN', 'BU', 'CS', 'DD', 'SU', 'UK', 'YU', 'ZR', 'BV', 'HM', 'AC', 'CP', 'CQ', 'DG', 'TA', 'UM', 'EA', 'IC']) ok(!R.isRegionCode(code), code);
+  equal(R.REGION_CODES.length, 244);
   equal(new Set(R.REGION_CODES).size, R.REGION_CODES.length);
+});
+
+test('全部の符号の名前（13 言語）が、相談の本文の決まり（中継と同じ判定）を通る', () => {
+  for (const [lang, dict] of Object.entries(DICTIONARIES)) {
+    for (const code of R.REGION_CODES) {
+      const name = dict[R.regionNameKey(code)];
+      ok(name.isWellFormed() && assistStripInvisible(name) === name && assistHasVisible(name) && !assistHasUrl(name) && !/\p{Cc}|[\u2028\u2029]/u.test(name), `${lang} ${code} ${name}`);
+    }
+  }
+});
+
+test('初めの 53 件の時に保存した物は、そのまま読める。知らない符号は捨てる', () => {
+  const old = 'AE AT AU BE BG BR CA CH CN CY CZ DE DK EE EG ES FI FR GB GR HK HR HU ID IE IL IN IT JP KR LT LU LV MT MX MY NL NO NZ PH PL PT SA SE SG SI SK TH TR TW US VN ZA'.split(' ');
+  equal(old.length, 53);
+  for (const code of old) deepEqual([...R.parseTripRegions(JSON.stringify({ 1: [code] }))], [['1', [code]]]);
+  deepEqual([...R.parseTripRegions('{"2":["XX","KH"]}')], [['2', ['KH']]]);
+});
+
+test('同じ言語の中で、名前が重なる符号は無い', () => {
+  for (const [lang, dict] of Object.entries(DICTIONARIES)) {
+    const names = R.REGION_CODES.map((code) => dict[R.regionNameKey(code)]);
+    deepEqual(names.filter((n, i) => names.indexOf(n) !== i), [], lang);
+  }
+});
+
+test('名前の順：比べる道具が作れない端末では文字の順で、全部が返る', () => {
+  const name = (code) => DICTIONARIES.ja[R.regionNameKey(code)];
+  const real = Intl.Collator;
+  try {
+    Intl.Collator = function () { throw new Error('x'); };
+    const out = R.sortRegionsByName(R.REGION_CODES, name, 'ja');
+    equal(out.length, R.REGION_CODES.length);
+    deepEqual(out.map(name), R.REGION_CODES.map(name).sort());
+  } finally {
+    Intl.Collator = real;
+  }
 });
 
 test('名前は 13 言語の辞書に全部ある（Intl.DisplayNames を使わない）', () => {
