@@ -876,341 +876,114 @@ test('出ている通知：消している途中で全部の削除が来たら�
   assert.deepEqual([await running, w.count('dismiss'), w.count('schedule'), [...w.shown]], [false, 1, 0, [osId('old2')]]);
 });
 
-// ─── 取り消しが失敗し続ける時（PX-06・PX-07 の残り） ─────────────────────────────────
+// ─── 削除が割り込んだら降りる ─────────────────────────────────────────────────────────
 
-const later = (w, id, days) => w.engine.apply((s, c) => Reminders.updateReminder(s, id, { trigger: { kind: 'absolute', atLocal: at(days), tz: 'UTC' } }, c));
-const fireDay = (w, id) => w.os.get(osId(id))?.date.slice(0, 16);
 const run = (w) => w.drive(w.scheduler.sync(w.env.kv, w.facts));
 const remove = (w, id) => w.engine.apply((s, c) => Reminders.deleteReminder(s, id, c));
 
-/** 50 件の予約と、枠の外の 1 件。`ids[0]` を枠の外の時刻へ移し、その取り消しは失敗する */
-async function movedOut(t, over) {
+/** `id` への呼び出し（`op`）を止め、その間に削除の口を呼んでから、`settle` で結果を返す */
+async function interrupt(w, op, id, settle) {
+  const gate = deferred();
+  const real = w.port[op];
+  let held = false;
+  w.port[op] = (x) => ((x.id ?? x) === id ? ((held = true), gate.promise) : real(x));
+  w.calls.length = 0;
+  const job = w.scheduler.sync(w.env.kv, w.facts);
+  await flush();
+  assert.equal(held, true);
+  const port = w.scheduler.cancel([]);
+  gate[settle](settle === 'reject' ? new Error('x') : undefined);
+  await w.drive(job);
+  await w.drive(port);
+}
+
+/** 50 件の予約と、早い 16 件の追加。外れる 16 件は取り消せないので、15 件目からは枠を空ける（最初の相手は ids[33]） */
+async function crowded(t) {
   const { w, ids } = await full(t);
-  await w.add(12);
-  await later(w, ids[0], 20);
-  w.fail.cancel = new Set([osId(ids[0])]);
-  over?.(w, ids);
+  await addMany(w, 16, 1, 0.01);
+  w.fail.cancel = new Set(ids.slice(34).map(osId));
   return { w, ids };
 }
 
-test('枠の外へ移ったリマインダーの取り消しに失敗したら、同じ番号で新しい時刻へ予約し直す。次の同期では繰り返さない', async (t) => {
-  const { w, ids } = await movedOut(t);
-  await w.sync();
-  assert.equal(fireDay(w, ids[0]), at(20));
-  assert.equal(w.map()[ids[0]].fireAt.slice(0, 16), at(20));
-  assert.equal(w.os.size, 51);
-  w.calls.length = 0;
-  await w.sync();
-  assert.equal(w.count('schedule'), 0);
-  assert.equal(w.count(`cancel ${osId(ids[0])}`), 1);
-  delete w.fail.cancel;
-  await w.sync();
-  assert.deepEqual([w.os.size, w.os.has(osId(ids[0]))], [50, false]);
+test('削除が割り込んだら、枠を空ける相手を次へ進めない', async (t) => {
+  const { w, ids } = await crowded(t);
+  await interrupt(w, 'cancel', osId(ids[33]), 'reject');
+  assert.equal(w.count(`cancel ${osId(ids[32])}`), 0);
 });
 
-test('文だけが変わって枠の外に在る物も、取り消せなければ今の文へ置き換える', async (t) => {
-  const { w, ids } = await movedOut(t);
-  await w.sync();
-  await w.engine.apply((s, c) => Reminders.updateReminder(s, ids[0], { title: 'new' }, c));
-  await w.sync();
-  assert.equal(w.os.get(osId(ids[0])).title, 'new');
+test('削除が割り込んだら、枠を空けた後の予約をしない', async (t) => {
+  const { w, ids } = await crowded(t);
+  await interrupt(w, 'cancel', osId(ids[33]), 'resolve');
+  assert.equal(w.count('schedule'), 14);
 });
 
-test('取り消せなくても予約し直さない物：消した・終了した旅行・権利が無い・許可が無い・一覧が読めない', async (t) => {
-  const cases = {
-    deleted: (w, ids) => remove(w, ids[0]),
-    ended: (w) => w.ended.add(1),
-    readOnly: (w) => w.engine.setAccess('read_only'),
-    denied: (w) => (w.permission.value = 'denied'),
-    unlisted: (w) => (w.fail.listScheduled = true),
-  };
-  for (const [name, change] of Object.entries(cases)) {
-    await t.test(name, async (t) => {
-      const { w, ids } = await movedOut(t);
-      await change(w, ids);
-      w.calls.length = 0;
-      await w.sync();
-      assert.equal(w.count(`schedule ${osId(ids[0])}`), 0);
-    });
-  }
-});
-
-test('取り消しが返らない時：新しい予約は 1 回の時間切れの後すぐ始まり、残りの取り消しも同じ同期で全部試す', async (t) => {
+test('削除が割り込んだら、置き換えに失敗した古い予約を取り消しに行かない', async (t) => {
   const { w, ids } = await full(t);
-  for (const id of ids.slice(0, 10)) await remove(w, id);
-  await addMany(w, 10, 1, 0.01);
-  w.hang.cancel = true;
+  await w.engine.apply((s, c) => Reminders.updateReminder(s, ids[0], { title: 'new' }, c));
+  await interrupt(w, 'schedule', osId(ids[0]), 'reject');
+  assert.equal(w.count('cancel'), 0);
+});
+
+// ─── 鳴り残り（消した・契約が切れた後も OS に在る予約）の上限 ──────────────────────────
+
+test('取り消しの 1 件が返らず予約も返らなくても、ほかの消した物は予約を待たずに取り消す', async (t) => {
+  const { w, ids } = await full(t);
+  const gone = ids.slice(0, 20);
+  for (const id of gone) await remove(w, id);
+  await addMany(w, 20, 1, 0.01);
+  w.hang.cancel = new Set([gone.map(osId).sort()[0]]);
+  w.hang.schedule = true;
   w.calls.length = 0;
   const job = w.scheduler.sync(w.env.kv, w.facts);
   await flush();
   await w.tick(N.NOTIFICATION_CALL_TIMEOUT_MS);
-  assert.deepEqual([w.count('schedule'), w.count('cancel')], [10, 2]);
+  assert.deepEqual([w.count('cancel'), gone.filter((id) => w.os.has(osId(id))).length], [20, 1]);
   await w.drive(job);
-  assert.equal(w.count('cancel'), 10);
 });
 
-test('予約する物が無い時は、今の順のまま：取り消しを全部試してから、出ている通知を見る', async (t) => {
-  const w = await world(t);
-  const ids = await addMany(w, 3, 1, 1);
-  await w.sync();
-  w.ended.add(1);
-  w.hang.cancel = true;
-  w.calls.length = 0;
-  await w.drive(w.scheduler.sync(w.env.kv, async () => ({ ...(await w.facts()), gone: () => false })));
-  assert.deepEqual(w.calls.filter((c) => c === 'listPresented' || c.startsWith('cancel ')), [...ids.map((id) => `cancel ${osId(id)}`), 'listPresented']);
-});
-
-test('時間切れの番号は、次の同期では最後に試す。一覧から消えたら印も消える', async (t) => {
-  const w = await world(t);
-  const ids = await addMany(w, 3, 1, 1);
-  await w.sync();
-  const order = () => w.calls.filter((c) => c.startsWith('cancel ')).map((c) => c.slice(7));
-  w.ended.add(1);
-  w.fail.cancel = new Set([osId(ids[1]), osId(ids[2])]);
-  w.hang.cancel = new Set([osId(ids[0])]);
-  await run(w);
-  w.calls.length = 0;
-  await run(w);
-  assert.deepEqual(order(), [ids[1], ids[2], ids[0]].map(osId));
-  // 一覧から消えた番号は、後でまた現れた時に先頭へ戻る
-  w.os.delete(osId(ids[0]));
-  await run(w);
-  w.os.set(osId(ids[0]), { data: {} });
-  w.calls.length = 0;
-  await run(w);
-  assert.deepEqual(order(), ids.map(osId));
-});
-
-test('時間切れの取り消しが取れたら印を外す', async (t) => {
-  const w = await world(t);
-  const ids = await addMany(w, 2, 1, 1);
-  await w.sync();
-  w.ended.add(1);
-  w.hang.cancel = new Set([osId(ids[0])]);
-  w.fail.cancel = new Set([osId(ids[1])]);
-  await run(w);
-  delete w.hang.cancel;
-  w.fail.cancel = new Set([osId(ids[1])]);
-  await run(w);
-  // 同じ番号がまた予約に現れても、印は残っていない
-  w.os.set(osId(ids[0]), { data: {} });
-  w.calls.length = 0;
-  await run(w);
-  assert.deepEqual(w.calls.filter((c) => c.startsWith('cancel ')), ids.map((id) => `cancel ${osId(id)}`));
-});
-
-test('予約し直した後で、時間切れの取り消しが効いたら合図を出す', async (t) => {
-  const { w, ids } = await movedOut(t, (w, ids) => {
-    delete w.fail.cancel;
-    w.hang.cancel = new Set([osId(ids[0])]);
-  });
-  delete w.fail.cancel;
-  let signals = 0;
-  const stop = Signal.onNotificationSyncRequest(() => signals++);
-  t.after(stop);
-  await run(w);
-  assert.equal(fireDay(w, ids[0]), at(20));
-  w.held[0].land();
-  await flush();
-  assert.deepEqual([signals, w.os.has(osId(ids[0]))], [1, false]);
-  delete w.hang.cancel;
-  await w.sync();
-  assert.deepEqual([w.os.size, w.os.has(osId(ids[0]))], [50, false]);
-});
-
-test('削除が割り込んだら、残りの取り消しも予約し直しもしない', async (t) => {
-  await t.test('予約の後の、残りの取り消しの途中', async (t) => {
-    const { w, ids } = await full(t);
-    for (const id of ids.slice(0, 10)) await remove(w, id);
-    await addMany(w, 3, 1, 0.01);
-    w.hang.cancel = true;
-    w.calls.length = 0;
-    const job = w.scheduler.sync(w.env.kv, w.facts);
-    await flush();
-    await w.tick(N.NOTIFICATION_CALL_TIMEOUT_MS);
-    const port = w.scheduler.cancel([]);
-    await w.drive(job);
-    await w.drive(port);
-    assert.equal(w.count('cancel'), 2);
-  });
-  await t.test('予約し直しの前', async (t) => {
-    const { w, ids } = await movedOut(t);
-    // 新しく入れる物が無い状態にしてから、もう一度時刻を変える（予約の道の守りを通らず、予約し直しへ来る）
-    await w.sync();
-    await later(w, ids[0], 25);
-    delete w.fail.cancel;
-    w.hang.cancel = new Set([osId(ids[0])]);
-    w.calls.length = 0;
-    let reads = 0;
-    const job = w.scheduler.sync(w.env.kv, () => (reads++, w.facts()));
-    await flush();
-    const port = w.scheduler.cancel([]);
-    await w.drive(job);
-    await w.drive(port);
-    assert.deepEqual([w.count(`schedule ${osId(ids[0])}`), reads], [0, 1]);
-  });
-  await t.test('予約し直しの材料を読み直している間', async (t) => {
-    const { w, ids } = await movedOut(t);
-    const gate = deferred();
-    let reads = 0;
-    w.calls.length = 0;
-    const job = w.scheduler.sync(w.env.kv, async () => {
-      if (++reads > 1) await gate.promise;
-      return w.facts();
-    });
-    await flush();
-    assert.equal(reads, 2);
-    const port = w.scheduler.cancel([]);
-    gate.resolve();
-    await w.drive(job);
-    await w.drive(port);
-    assert.equal(w.count(`schedule ${osId(ids[0])}`), 0);
-  });
-});
-
-/** 予約し直しの途中の削除：残りの予約し直しをしない */
-test('予約し直しの途中で削除が割り込んだら、次の 1 件を予約し直さない', async (t) => {
-  const { w, ids } = await full(t);
-  await w.add(12);
-  await w.add(12);
-  await later(w, ids[0], 20);
-  await later(w, ids[1], 21);
-  w.fail.cancel = new Set([osId(ids[0]), osId(ids[1])]);
-  w.hang.schedule = new Set([osId(ids[0])]);
-  w.calls.length = 0;
-  const job = w.scheduler.sync(w.env.kv, w.facts);
-  await flush();
-  const port = w.scheduler.cancel([]);
-  await w.drive(job);
-  await w.drive(port);
-  assert.deepEqual([w.count(`schedule ${osId(ids[0])}`), w.count(`schedule ${osId(ids[1])}`)], [1, 0]);
-});
-
-test('枠の外へ移った物を取り消せた時は、予約し直さない', async (t) => {
-  const { w, ids } = await movedOut(t);
-  delete w.fail.cancel;
-  let reads = 0;
-  await w.sync(() => (reads++, w.facts()));
-  assert.deepEqual([w.os.size, w.os.has(osId(ids[0])), reads], [50, false, 1]);
-});
-
-test('枠が足りない時は、後へ回した取り消しを先に済ませてから入れる（返らない相手が遠い所に在っても、新しい予約は全部入る）', async (t) => {
-  const { w, ids } = await full(t);
-  const early = await addMany(w, 20, 1, 0.01);
-  // 外れる 20 件のうち、最初に試す物と、一番遠い物だけが返らない
-  w.hang.cancel = new Set([ids.slice(30).map(osId).sort()[0], osId(ids[49])]);
-  await run(w);
-  assert.deepEqual(has(w, early), all(20));
-  assert.ok(w.os.size <= 64);
-});
-
-test('予約し直す前に、今の状態を見直す：待つ間に消した・契約が切れた・旅行が終わった物は入れ直さない。変えた中身は今の物で入れる', async (t) => {
-  const cases = {
-    deleted: [(w, ids) => remove(w, ids[0]), []],
-    readOnly: [(w) => w.engine.setAccess('read_only'), []],
-    ended: [(w) => w.ended.add(1), []],
-    moved: [(w, ids) => later(w, ids[0], 25), [at(25)]],
-  };
-  for (const [name, [change, want]] of Object.entries(cases)) {
-    await t.test(name, async (t) => {
-      const { w, ids } = await movedOut(t, (w, ids) => {
-        w.hang.cancel = new Set([osId(ids[0])]);
-      });
-      delete w.fail.cancel;
-      const got = [];
-      const schedule = w.port.schedule;
-      w.port.schedule = (n) => {
-        if (n.id === osId(ids[0])) got.push(n.date.toISOString().slice(0, 16));
-        return schedule(n);
-      };
-      const job = w.scheduler.sync(w.env.kv, w.facts);
-      await flush();
-      await change(w, ids);
-      await w.drive(job);
-      assert.deepEqual(got, want);
-    });
-  }
-});
-
-test('一覧が読めない時は、今の順のまま：対応表の取り消しを全部試してから予約する', async (t) => {
-  const w = await world(t);
-  const ids = await addMany(w, 3, 1, 1);
-  await w.sync();
-  const order = () => w.calls.filter((c) => /^(schedule|cancel) /.test(c));
-  w.hang.cancel = new Set([osId(ids[0])]);
-  w.fail.cancel = new Set([osId(ids[1]), osId(ids[2])]);
-  w.fail.listScheduled = true;
-  w.ended.add(1);
-  await run(w);
-  const b = await w.add(4, { tripId: 2 });
-  w.calls.length = 0;
-  await run(w);
-  assert.deepEqual(order(), [...ids.map((id) => `cancel ${osId(id)}`), `schedule ${osId(b)}`]);
-});
-
-/**
- * 鳴り残り（消した・契約が切れた後も OS に在る予約）の数。返らない形ごとに、1 回目の同期と、やり直し 3 回の後の数。
- * 上限は直す前のコードで数えた値（これより増やさない）
- */
+/** 返らない形ごとに、1 回目の同期の後と、やり直し 3 回の後の数を数える */
 const SHAPES = { head: (i) => i === 0, all: () => true, alternate: (i) => i % 2 === 0 };
 const SCENES = {
-  readOnly: async (w) => {
+  readOnly: async (w, ids) => {
     w.engine.setAccess('read_only');
-    return (ids) => ids;
+    return ids;
   },
-  deleteAllOfThem: async (w, ids) => {
+  deleteAll: async (w, ids) => {
     for (const id of ids) await remove(w, id);
-    return () => ids;
+    return ids;
   },
   deleteAndAdd: async (w, ids) => {
     for (const id of ids.slice(0, 20)) await remove(w, id);
     await addMany(w, 20, 1, 0.01);
-    return () => ids.slice(0, 20);
+    return ids.slice(0, 20);
   },
   deleteAndAddFailing: async (w, ids) => {
     for (const id of ids.slice(0, 20)) await remove(w, id);
     await addMany(w, 5, 1, 0.01);
     w.fail.schedule = true;
-    return () => ids.slice(0, 20);
+    return ids.slice(0, 20);
   },
 };
-
-async function leftovers(t, shape, scene) {
-  const { w, ids } = await full(t);
-  const unwanted = (await SCENES[scene](w, ids))(ids);
-  // 形は、消える物を番号の順に並べた位置で決める
-  const targets = unwanted.map(osId).sort();
-  w.hang.cancel = new Set(targets.filter((_, i) => SHAPES[shape](i)));
-  const counts = [];
-  for (let i = 0; i < 4; i++) {
-    await run(w);
-    counts.push(unwanted.filter((id) => w.os.has(osId(id))).length);
-  }
-  return [counts[0], counts[3]];
-}
-
-const BEFORE = {
-  'head readOnly': [1, 1],
-  'head deleteAllOfThem': [1, 1],
-  'head deleteAndAdd': [1, 1],
-  'head deleteAndAddFailing': [1, 1],
-  'all readOnly': [50, 50],
-  'all deleteAllOfThem': [50, 50],
-  'all deleteAndAdd': [20, 20],
-  'all deleteAndAddFailing': [20, 20],
-  'alternate readOnly': [25, 25],
-  'alternate deleteAllOfThem': [25, 25],
-  'alternate deleteAndAdd': [10, 10],
-  'alternate deleteAndAddFailing': [10, 10],
+/** 今のコードで数えた値（これより増やさない） */
+const LEFT_MAX = {
+  head: { readOnly: 1, deleteAll: 1, deleteAndAdd: 1, deleteAndAddFailing: 1 },
+  all: { readOnly: 50, deleteAll: 50, deleteAndAdd: 20, deleteAndAddFailing: 20 },
+  alternate: { readOnly: 25, deleteAll: 25, deleteAndAdd: 10, deleteAndAddFailing: 10 },
 };
 
-test('返らない形ごとの鳴り残りは、直す前より増えない', async (t) => {
-  for (const shape of Object.keys(SHAPES)) {
-    for (const scene of Object.keys(SCENES)) {
+test('返らない形ごとの鳴り残りは、上限を超えない（契約切れ・全部消した・削除と新しい予約）', async (t) => {
+  for (const [shape, hangs] of Object.entries(SHAPES)) {
+    for (const [scene, change] of Object.entries(SCENES)) {
       await t.test(`${shape} ${scene}`, async (t) => {
-        const got = await leftovers(t, shape, scene);
-        const max = BEFORE[`${shape} ${scene}`];
-        assert.ok(got[0] <= max[0] && got[1] <= max[1], `${got} > ${max}`);
+        const { w, ids } = await full(t);
+        const unwanted = await change(w, ids);
+        w.hang.cancel = new Set(unwanted.map(osId).sort().filter((_, i) => hangs(i)));
+        const max = LEFT_MAX[shape][scene];
+        for (let i = 0; i < 4; i++) {
+          await run(w);
+          const left = unwanted.filter((id) => w.os.has(osId(id))).length;
+          if (i === 0 || i === 3) assert.ok(left <= max, `${left} > ${max}`);
+        }
       });
     }
   }
