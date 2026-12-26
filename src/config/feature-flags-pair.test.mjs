@@ -148,7 +148,7 @@ function gatewayProblems(flagsSource, gatewaySource) {
   return found;
 }
 
-const PORT_METHODS = ['schedule', 'cancel', 'cancelAll', 'listScheduled', 'getPermission', 'requestPermission', 'addTapListener'];
+const PORT_METHODS = ['schedule', 'cancel', 'cancelAll', 'listScheduled', 'listPresented', 'dismiss', 'getPermission', 'requestPermission', 'addTapListener'];
 
 /** 通知の口を、代役の部品で実際に作る（作れない・欠けていれば false） */
 function makesPort(adapterSource) {
@@ -169,7 +169,7 @@ function notificationProblems(flagsSource, pkg, adapterSource) {
     makesPort(adapterSource) ? null : 'createNotificationPort() の実体（口が返らない。口の中で expo-notifications と react-native の Platform 以外を import しても、代役が無くてここで落ちる）',
   ].filter(Boolean);
   if (missing.length === 0) return [];
-  return [`SHOW_PRO_PLUS を開ける前に、リマインダーの通知の予約（W-16b・H-X04）を入れる。足りない物：${missing.join('・')}。design/t05-release-switches-2026-12.md の段 2（Pro+）の「開ける前に要る事」・書く形は design/world-data-architecture-2026-12.md §5-4 の追記`];
+  return [`SHOW_PRO_PLUS を開ける前に、リマインダーの通知の予約（W-16b・H-X04）を入れる。足りない物：${missing.join('・')}。design/t05-release-switches-2026-12.md の段 2（Pro+）の「開ける前に要る事」・口の実体は src/lib/proplus/notification-adapter.ts（決めは design/world-data-architecture-2026-12.md §5-4 の追記）`];
 }
 
 const pkgJson = () => JSON.parse(readFileSync(join(SRC, '..', 'package.json'), 'utf8'));

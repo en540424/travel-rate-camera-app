@@ -54,11 +54,10 @@ test('橋：web・module が無い時は null で、口の実体も本体も読�
   }
 });
 
-test('今の口の実体は null。expo-notifications を依存に足したら、実体を置き換える', () => {
-  assert.equal(load('lib/proplus/notification-adapter.ts', {}).createNotificationPort(), null);
+test('expo-notifications は依存に在り、口の実体はそれを読む（中身の試験は `notification-adapter.test.mjs`）', () => {
   const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
   const adapter = readFileSync('src/lib/proplus/notification-adapter.ts', 'utf8');
-  assert.equal('expo-notifications' in pkg.dependencies, /from 'expo-notifications'/.test(adapter));
+  assert.deepEqual(['expo-notifications' in pkg.dependencies, /from 'expo-notifications'/.test(adapter)], [true, true]);
 });
 
 // ─── 契機 ─────────────────────────────────────────────────────────────────────────────

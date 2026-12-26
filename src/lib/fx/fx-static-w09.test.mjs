@@ -788,7 +788,9 @@ test('use-resolved-trip-rate（条件①）：hook の中で fx-store・staleCon
 
 test('取得を背景で動かす部品を入れていない：package.json の依存・Info の背景モードに background-fetch 系が無い。FX_RELAY_URL は空', () => {
   const pkg = readFileSync(join(ROOT, 'package.json'), 'utf8');
-  ok(!/background-fetch|background-task|task-manager|expo-notifications/.test(pkg));
+  // 通知の部品（expo-notifications・H-X04）は端末の中の予約だけなので在ってよい。背景で取得を動かす部品は断る
+  ok(!/background-fetch|background-task|task-manager|background-actions|background-geolocation/.test(pkg));
+  for (const file of ['app.json', 'app.config.js']) ok(!/UIBackgroundModes|enableBackgroundRemoteNotifications/.test(readFileSync(join(ROOT, file), 'utf8')), file);
   const cfg = readFileSync(join(SRC, 'config', 'fx.ts'), 'utf8');
   ok(/export const FX_RELAY_URL = '';/.test(cfg), '中継の URL は空のまま（Human が決める）');
   for (const [file, code] of SOURCES) {

@@ -30,6 +30,8 @@
  *    （Human 決定 2026-12-25：1 回目は、いつものアプリと並ぶ別のアプリ＝development-isolated だけ）。印の無い時は、設定を読んだ結果が 1 文字も変わらない。
  *    開発専用アプリの印（TABIRATE_APP_VARIANT=dev-isolated）が無い時・EAS の Build で profile が development-isolated でない時は、Build を止める。
  *    公開用に入れる日は、Human の決定のうえで withAppleTargets の守りを直す（手順は design/build-prep-2026-12.md）。
+ * 6. 通知の部品（expo-notifications・H-X04）は端末の中の通知だけに使う。部品の plugin が自動で足すプッシュ通知の印（aps-environment）は、
+ *    全部の Build で外す（modules/local-notifications）。
  */
 const IOS_APP_LANGUAGES = ['ja', 'en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'es', 'fr', 'de', 'pt', 'id', 'vi', 'it']; // src/i18n/i18n-core.ts の APP_LANGUAGES と同じ並び（src/i18n/gx02-prep.test.mjs が一致を検査）
 
@@ -212,6 +214,11 @@ function withAppleTargets(config, dirs, env) {
   };
 }
 
+/** プッシュ通知の印を外す plugin を足す（上の 6）。元の設定は書き換えない */
+function withLocalNotificationsOnly(config) {
+  return { ...config, plugins: [...(config.plugins ?? []), './modules/local-notifications/with-local-notifications-only.js'] };
+}
+
 module.exports = ({ config }) => {
   assertQaEnvOnlyInQaProfile(process.env);
   assertNoDevelopmentMarkInReleaseProfile(process.env);
@@ -221,6 +228,7 @@ module.exports = ({ config }) => {
   if (process.env.TABIRATE_IOS_LANGUAGE_MENU === '1') out = withLanguageMenu(out);
   const variant = process.env.TABIRATE_APP_VARIANT;
   if (variant !== undefined && variant !== '') out = withVariant(out, variant);
+  out = withLocalNotificationsOnly(out);
   if (appleDirs.length > 0) out = withAppleTargets(out, appleDirs, process.env);
   // 権限の文の locales は最後に足す（前の段が `...config` を取りこぼしても、足した物が消えない）
   if (shouldAddPermissionLocales({ env: process.env, showMultilingualUi: MULTILINGUAL_UI_FLAG })) out = withPermissionLocales(out);
