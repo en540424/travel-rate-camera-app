@@ -153,7 +153,7 @@ export function fiveTabRoutes(override = {}) {
     _layout: rootLayout(),
     '(tabs)/_layout': fiveTabs,
     '(tabs)/(records)/_layout': recordsLayout(),
-    '(tabs)/(records)/history/_layout': faceStack,
+    '(tabs)/(records)/history/_layout': { default: faceStack, unstable_settings: { anchor: 'index' } },
     '(tabs)/(records)/calendar/_layout': { default: faceStack, unstable_settings: { anchor: 'index' } },
     'proplus/_layout': proPlusLayout(),
     'proplus/index': page('proplus/index', ForwardToTrip),

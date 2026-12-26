@@ -17,6 +17,11 @@ test('まだ開いていない時は履歴', () => {
   deepEqual(recordsFront(tabs(faces('history')), 'other'), history);
 });
 
+test('アプリ丸ごとの state でも、記録の route を入れ子の中から探す', () => {
+  const root = { type: 'stack', index: 0, routes: [{ key: 'root', name: '__root', state: { index: 0, routes: [{ key: 't', name: '(tabs)', state: tabs(faces('calendar', stack(['index', 'item-detail'], 'cal'))) }] } }] };
+  deepEqual(recordsFront(root, KEY), { face: 'calendar', popKey: 'cal' });
+});
+
 test('面の一覧にいる時は、戻す Stack は無い', () => {
   for (const face of ['history', 'calendar']) deepEqual(recordsFront(tabs(faces(face, stack(['index']))), KEY), { face, popKey: null });
   deepEqual(recordsFront(tabs(faces('analytics')), KEY), { face: 'analytics', popKey: null });

@@ -19,7 +19,7 @@ Tabs.Screen = function Screen() {
 };
 const unsaved = { hasUnsavedChanges: false, discardHandler: null, setHasUnsavedChanges: (v) => (unsaved.hasUnsavedChanges = v) };
 const TabsLayout = load('app/(tabs)/_layout.tsx', {
-  'expo-router': { Tabs },
+  'expo-router': { Tabs, useNavigationContainerRef: () => ({ getRootState: () => ({ routes: [{ key: 'root', name: '(tabs)', state }] }) }) },
   'expo-router/react-navigation': { Label: () => null, StackActions: { popToTop: () => ({ ...POP }) } },
   'expo-symbols': { SymbolView: () => null },
   'react-native': { Alert: { alert: (title, body, buttons) => log.alerts.push({ title, buttons }) }, Platform: { OS: 'ios' }, StyleSheet: { create: (o) => o, hairlineWidth: 1 } },
@@ -42,7 +42,7 @@ async function press({ name = '(records)', focused }) {
   Object.assign(log, { alerts: [], resets: [] });
   const sent = { dispatched: [], navigated: [], prevented: 0 };
   const view = await render(h(TabsLayout));
-  const navigation = { getState: () => state, isFocused: () => focused, dispatch: (a) => sent.dispatched.push(a), navigate: (to) => sent.navigated.push(to) };
+  const navigation = { isFocused: () => focused, dispatch: (a) => sent.dispatched.push(a), navigate: (to) => sent.navigated.push(to) };
   listeners({ navigation, route: { key: name === '(records)' ? 'r' : name, name } }).tabPress({ preventDefault: () => (sent.prevented += 1) });
   await view.unmount();
   return sent;

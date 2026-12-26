@@ -393,3 +393,75 @@ test('U5（本物の下タブ）：未保存の確認。「続ける」は動か
     await app.router('navigate', `/${face}`);
   }
 });
+
+// ─── UX-02 U5 の直し：直接のリンクで記録の詳細・編集を開いても、「記録」の中で行き止まりにしない ───
+
+/** `face` の Stack の画面（`名前#記録の番号`） */
+const faceScreens = (face) => app.route('(tabs)', '(records)', face).state.routes.map((r) => (r.params?.id ? `${r.name}#${r.params.id}` : r.name));
+/** いま前に在る画面から面を替える */
+const jumpFromHere = (to) => app.act(() => navigations.get(app.focused()).dispatch(TabActions.jumpTo(to)));
+
+/** 始め方。`link` を開くまで */
+const STARTS = [
+  ['アプリを閉じた状態', async (face, url) => void (await start(currentRoutes(), { url }))],
+  ['カメラが前', async (face, url) => {
+    await start(currentRoutes());
+    await app.open(url);
+  }],
+  ['記録の別の面（分析）が前', async (face, url) => {
+    await start(currentRoutes());
+    await app.press('tabs.records');
+    await jumpFromHere('analytics');
+    await app.open(url);
+  }],
+  ['記録の別の面（分析）が前・行き先の面は未訪問', async (face, url) => {
+    await start(currentRoutes(), { url: 'travelratecameraapp:///analytics' });
+    equal(app.focused(), '(tabs)/(records)/analytics');
+    const target = app.tabs()[0].state.routes.find((r) => r.name === '(records)').state.routes.find((r) => r.name === face);
+    equal(target?.state, undefined, '行き先の面の Stack はまだ無い（在ると、この組は anchor を試さない）');
+    await app.open(url);
+  }],
+  ['同じ面で別の記録の詳細が前', async (face, url) => {
+    await start(currentRoutes());
+    await app.router('navigate', `/${face}`);
+    await app.router('push', `/${face}/item-detail?id=2`);
+    await app.open(url);
+  }],
+];
+
+for (const [label, open] of STARTS) {
+  for (const face of ['history', 'calendar']) {
+    for (const screenName of ['item-detail', 'item-edit']) {
+      const url = `travelratecameraapp:///${face}/${screenName}?id=1`;
+      /** 「同じ面で別の詳細」の上に編集を開く時だけ、もとの詳細（2 番）が下に残る */
+      const under = label === '同じ面で別の記録の詳細が前' && screenName === 'item-edit' ? ['item-detail#2'] : [];
+      const opened = async () => {
+        await open(face, url);
+        equal(app.focused(), front(face, screenName), 'リンクの画面');
+        deepEqual(faceScreens(face), ['index', ...under, `${screenName}#1`], '下に一覧が在り、詳細は 2 枚重ならない');
+        equal(app.tabs().length, 1);
+      };
+
+      test(`直接のリンク（${label}・${face}/${screenName}）：戻るで一覧（か、もとの画面）へ戻る`, async () => {
+        await opened();
+        for (const beneath of [...under].reverse()) {
+          await app.router('back');
+          equal(app.focused(), front(face, beneath.split('#')[0]));
+        }
+        await app.router('back');
+        equal(app.focused(), front(face));
+      });
+
+      test(`直接のリンク（${label}・${face}/${screenName}）：「記録」で一覧へ戻り、3 つの面へ行ける`, async () => {
+        await opened();
+        await app.press('tabs.records');
+        equal(app.focused(), front(face));
+        deepEqual(faceScreens(face), ['index']);
+        for (const to of ['history', 'calendar', 'analytics']) {
+          await jumpFromHere(to);
+          equal(app.focused(), to === 'analytics' ? '(tabs)/(records)/analytics' : front(to), to);
+        }
+      });
+    }
+  }
+}

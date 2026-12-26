@@ -1,4 +1,4 @@
-import { Tabs } from 'expo-router';
+import { Tabs, useNavigationContainerRef } from 'expo-router';
 import { Label, StackActions } from 'expo-router/react-navigation';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { Alert, Platform, StyleSheet, type ColorValue } from 'react-native';
@@ -41,6 +41,7 @@ function tabName(title: string, position: number) {
 
 export default function TabsLayout() {
   const t = useT();
+  const container = useNavigationContainerRef();
   return (
     <Tabs
       screenOptions={{
@@ -67,7 +68,8 @@ export default function TabsLayout() {
         tabPress: (e) => {
           if (!useUnsavedChangesStore.getState().hasUnsavedChanges) {
             if (route.name === RECORDS_ROUTE) {
-              const { face, popKey } = recordsFront(navigation.getState(), route.key);
+              // `navigation.getState()` の中の state は、リンクで開いた直後は key の無い途中の物のまま。丸ごとの state から読む
+              const { face, popKey } = recordsFront(container.getRootState(), route.key);
               // 中の Stack は、すぐ上の親（中の Tabs）の tabPress しか聞かない。選んでいる時だけ、一覧へ戻す
               if (navigation.isFocused() && popKey) navigation.dispatch({ ...StackActions.popToTop(), target: popKey });
               triggerTabScrollReset(face);
