@@ -367,6 +367,18 @@ test('Pro+ のデータが読み込み中・読めない・削除の途中・保
   assert.deepEqual([unknown.notice, unknown.editable], ['saveUnknown', false]);
 });
 
+test('読み込みの状態だけが変わっても（データは同じ物のまま）、Pro+ の部分と日の要約が作り直される', async () => {
+  const s = await seeded();
+  const h = mount({ db: s.db, env: { data: stateFor(s.a), loadStatus: { status: 'loading' } } });
+  const loading = await settle(h, s.a, undefined);
+  assert.deepEqual([loading.plus.kind, loading.dayDigest('2026-12-23').kind], ['loading', 'loading']);
+  for (const [loadStatus, kind] of [[{ status: 'blocked', reason: 'read_error' }, 'blocked'], [{ status: 'ok' }, 'ready'], [{ status: 'loading' }, 'loading']]) {
+    h.env.loadStatus = loadStatus;
+    const hub = h.render();
+    assert.deepEqual([hub.plus.kind, hub.dayDigest('2026-12-23').kind], [kind, kind], loadStatus.status);
+  }
+});
+
 test('旅行の一覧が読めない時、次のリマインダーは failed（無いとは言わない）', async () => {
   const s = await seeded();
   const hub = await settle(mount({ db: s.db, env: { data: stateFor(s.a), tripListFails: true } }), s.a, undefined);
