@@ -54,7 +54,7 @@ export default function PurchaseConfirmScreen() {
 
   // SHOW_PRO が false の間は、ルート直接アクセスでも購入画面へ進めないようガードする（P0-02）
   if (!SHOW_PRO) {
-    return <Redirect href="/(tabs)/settings" />;
+    return <Redirect href="/settings" />;
   }
 
   const packagesByPlan: Record<PlanKey, PurchasesPackage | null> = {

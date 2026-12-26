@@ -735,9 +735,10 @@ const withoutHx86 = (path, code) => (path === 'app/(tabs)/(records)/history/inde
   ? HX86_HISTORY.reduce((out, [after, before]) => out.replace(`\n${after.join('\n')}\n`, () => `\n${before.join('\n')}\n`), code)
   : code);
 
-// UX-02 U5：記録タブの上の段（`RecordsHeader`）を足した分。比べる前に、直す前の行へ戻す
+// UX-02 U5：記録タブの上の段（`RecordsHeader`）を足した分と、U7a：旅行が無い時の行き先（`/trip`）を替えた分。比べる前に、直す前の行へ戻す
 const UX02_U5 = {
   'app/(tabs)/(records)/history/index.tsx': [
+    ["router.push('/trip')", "router.push('/settings')"],
     ["import { RecordsHeader } from '@/components/domain/RecordsHeader';\n", ''],
     ['      <RecordsHeader face="history" />\n', ''],
     ['            <RecordsHeader face="history" />\n', "            <ThemedText style={styles.title}>{t('history.title')}</ThemedText>\n"],

@@ -45,6 +45,8 @@ export default function RootLayout() {
           <AnimatedSplashOverlay />
           <Stack screenOptions={{ headerShown: false, headerBackButtonDisplayMode: 'minimal' }}>
             <Stack.Screen name="(tabs)" options={{ title: '' }} />
+            {/* 設定（UX-02 U7a で下タブの外へ）。記録・旅行の右上の歯車から開く */}
+            <Stack.Screen name="settings" options={{ headerShown: true, title: t('settings.title') }} />
             <Stack.Screen
               name="rate-setup"
               options={{

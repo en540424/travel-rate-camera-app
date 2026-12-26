@@ -1,5 +1,5 @@
 /**
- * UX-02 U6：「旅行」の画面は在るが、下タブには出ない（U7a まで）。**本物の expo-router** の下タブの部品で、iPhone と Web の形を見る。
+ * UX-02 U7a：「旅行」は下タブの最後に出て、設定は下タブに無い。**本物の expo-router** の下タブの部品で、iPhone・Android・Web の形を見る。
  * Web・Android の形は `(tabs)/_layout.tsx` が読む `Platform.OS` だけを替える（expo-router の中は iPhone の版のまま）。
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
@@ -39,15 +39,19 @@ function routesFor(os) {
 const buttons = () => device.pressables.length;
 
 for (const [os, count] of [['ios', 5], ['android', 4], ['web', 4]]) {
-  test(`下タブは ${os} の形で ${count} 個。「旅行」は出ない・ふつうに起こすと画面も作らない`, async () => {
+  test(`下タブは ${os} の形で ${count} 個。最後は「旅行」・ふつうに起こすと旅行の画面は作らない`, async () => {
     app = await startApp(routesFor(os));
     equal(buttons(), count, device.pressables.map((p) => p['aria-label']).join(' / '));
-    ok(!app.text().includes('tabs.trip'), app.text());
+    ok(app.text().includes('tabs.trip'), app.text());
+    ok(!app.text().includes('tabs.settings'), app.text());
     equal(mounted.get('(tabs)/trip') ?? 0, 0, '起動で旅行の画面を作らない（DB の読みを増やさない）');
   });
 
-  test(`${os} の形：アプリの中から /trip へ移れる。下タブはそのまま`, async () => {
+  test(`${os} の形：最後のボタンを押すと旅行タブ。アプリの中から /trip へも移れる`, async () => {
     app = await startApp(routesFor(os));
+    await app.act(() => device.pressables.at(-1).onPress({ preventDefault() {}, defaultPrevented: false }));
+    equal(app.focused(), '(tabs)/trip');
+    await app.router('navigate', '/converter');
     await app.router('navigate', '/trip');
     equal(app.focused(), '(tabs)/trip');
     deepEqual(app.stack(), ['(tabs)']);

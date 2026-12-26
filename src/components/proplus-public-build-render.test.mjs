@@ -17,6 +17,7 @@ register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
 const { DICTIONARIES } = await import('../i18n/dict/index.ts');
 const { createTranslator } = await import('../i18n/i18n-core.ts');
 const { makeSettingsEnv, loadSettingsTab } = await import('../../tools/test-helpers/settings-tab-env-w10c.mjs');
+const { flatten } = await import('../../tools/test-helpers/screen-harness-w10b.mjs');
 const t = createTranslator(DICTIONARIES, 'ja');
 const accessCore = await import('../lib/proplus/proplus-access-core.ts');
 const rightsCore = await import('../lib/rights-settled-core.ts');
@@ -172,20 +173,32 @@ const screens = async (w) => ({
 });
 
 /** 設定タブの見える物と、AI翻訳の行 */
-async function settings(w, old = false) {
+async function settings(w, old = false, { proPlusOnly = false } = {}) {
   const { env, extra } = await makeSettingsEnv({ proPlusAccess: 'shown' });
   extra['@/i18n'] = { ...env.modules['@/i18n'], useT: () => w.t };
   extra['@/hooks/use-proplus'] = { ...extra['@/hooks/use-proplus'], useProPlusFeatures: () => w.hook.useProPlusFeatures() };
   extra['@/components/proplus/plan-compare'] = w.compare;
-  const text = (old ? before('app/(tabs)/settings.tsx') : (await import('node:fs')).readFileSync(new URL('../app/(tabs)/settings.tsx', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  const text = (old ? before('app/(tabs)/settings.tsx') : (await import('node:fs')).readFileSync(new URL('../app/settings.tsx', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   const s = await loadSettingsTab(text, env, extra);
   try {
     s.render();
     await s.settle();
-    return s.snapshot();
+    if (!proPlusOnly) return s.snapshot();
+    const section = proPlusSectionOf(s.tree);
+    ok(section, 'Pro+ の節が在る');
+    return flatten(section);
   } finally {
     s.unmount();
   }
+}
+function proPlusSectionOf(node) {
+  if (node === null || typeof node !== 'object') return null;
+  if (!Array.isArray(node) && node.type?.displayName === 'SettingSection' && node.props.title === 'Pro+') return node;
+  for (const child of Array.isArray(node) ? node : node.children) {
+    const found = proPlusSectionOf(child);
+    if (found) return found;
+  }
+  return null;
 }
 const aiRow = (view) => view.filter((x) => x.t === 'SettingRow' && x.label === t('proplus.compare.aiTranslate'));
 /** 設定タブの本文（行の名前・値と、地の文） */
@@ -437,7 +450,10 @@ test(`開発用と検証用の Build：直す前（${BEFORE}）と同じ。違�
       equal(expected.home.text.split(counted).length, 2, '直す前の版の件数の並び');
       expected.home.text = expected.home.text.replace(counted, `|${rows.map((label) => t(label)).join('|')}|`);
       deepEqual(withoutAddedTools(await screens(newWorld)), expected, `${build}/${gateway}`);
-      deepEqual(await settings(newWorld), await settings(oldWorld, true), `${build}/${gateway} 設定`);
+      // UX-02 U7a で設定から旅行の行が移ったので、比べるのは Pro+ の節の行だけ
+      const proPlus = await settings(newWorld, false, { proPlusOnly: true });
+      ok(proPlus.filter((x) => x.t === 'SettingRow').length >= 4, `${build}/${gateway}: 空どうしを比べていない`);
+      deepEqual(proPlus, await settings(oldWorld, true, { proPlusOnly: true }), `${build}/${gateway} 設定`);
     }
   }
 });

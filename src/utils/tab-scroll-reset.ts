@@ -1,5 +1,5 @@
 // 下タブ切替時のスクロール先頭リセット用の小さな登録簿。
-// 各主要タブ画面（index/history/calendar/analytics/settings）が自身のscrollToTop関数を
+// 各主要タブ画面（index/history/calendar/analytics/trip）が自身のscrollToTop関数を
 // registerTabScrollResetで登録し、(tabs)/_layout.tsxのtabPress（タブバー押下）イベントから
 // triggerTabScrollResetで該当タブの関数だけを呼び出す。
 // タブ内の詳細/編集画面から戻る操作ではtabPressが発火しないため、この仕組みはスクロール位置の

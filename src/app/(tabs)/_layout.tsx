@@ -134,16 +134,14 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="settings"
+        name="trip"
         options={{
-          ...tabName(t('tabs.settings'), 5),
+          ...tabName(t('tabs.trip'), 5),
           tabBarIcon: ({ color }) => (
-            <TabIcon color={color} name={{ ios: 'gearshape', android: 'settings', web: 'settings' }} />
+            <TabIcon color={color} name={{ ios: 'suitcase', android: 'luggage', web: 'luggage' }} />
           ),
         }}
       />
-      {/* 旅行の画面（UX-02 U6）。U7a で出すまで下タブに出さない。この指定が無いと 6 つ目のタブとして出る */}
-      <Tabs.Screen name="trip" options={{ href: null, title: t('tabs.trip') }} />
     </Tabs>
   );
 }

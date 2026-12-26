@@ -1120,7 +1120,7 @@ export default function CameraScreen() {
                 </ThemedText>
                 <TouchableOpacity
                   style={[styles.rateChip, styles.rateChipRow]}
-                  onPress={() => router.push('/settings')}
+                  onPress={() => router.push('/trip')}
                   activeOpacity={0.75}
                   hitSlop={8}
                   accessibilityRole="button"

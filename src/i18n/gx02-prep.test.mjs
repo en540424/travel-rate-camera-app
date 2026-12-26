@@ -54,7 +54,7 @@ test('画面の配線：Web だけマウントの後に端末の言語へ・設�
   ok(/export function applyDeviceLanguage\(\): void \{\s*if \(!MULTILINGUAL\) return;/.test(index), '多言語が無効なら何もしない');
   const section = readFileSync('src/components/domain/LanguagePreviewSection.tsx', 'utf8');
   ok(/if \(!canSwitchLanguageInApp\(\)\) return null;/.test(section), '条件を満たさなければ出さない');
-  ok(readFileSync('src/app/(tabs)/settings.tsx', 'utf8').includes('<LanguagePreviewSection />'));
+  ok(readFileSync('src/app/settings.tsx', 'utf8').includes('<LanguagePreviewSection />'));
   // 各言語の名前（その言語の辞書の自分の名前）が揃っていて、別の言語の文字で書かれていない（13言語）
   const endonyms = Object.fromEntries(C.APP_LANGUAGES.map((l) => [l, DICTIONARIES[l][`language.name.${l}`]]));
   deepEqual(Object.keys(endonyms), [...C.APP_LANGUAGES]);

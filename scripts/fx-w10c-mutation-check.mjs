@@ -34,6 +34,9 @@ const TESTS = [
   'src/lib/fx/fx-consent-approval-core.test.mjs',
   'src/lib/fx/fx-static-w10c.test.mjs',
   'src/hooks/settings-tab-equivalence-w10c.test.mjs',
+  // UX-02 U7a：為替の行は旅行タブに在る（G01〜G03・G07 を見張る）
+  'src/hooks/trip-tab-equivalence-ux02.test.mjs',
+  'src/components/trip-tab-render.test.mjs',
   'src/hooks/use-fx-trip-screen-w10b.test.mjs',
   'src/hooks/use-fx-trip-screen-w10b2.test.mjs',
   'src/lib/fx/fx-static-w10b.test.mjs',
@@ -57,7 +60,7 @@ const CORE = 'src/lib/fx/fx-settings-screen-core.ts';
 const TCORE = 'src/lib/fx/fx-trip-screen-core.ts';
 const HOOK = 'src/hooks/use-fx-trip-screen.ts';
 const RS = 'src/app/rate-setup.tsx';
-const TAB = 'src/app/(tabs)/settings.tsx';
+const TAB = 'src/app/(tabs)/trip.tsx';
 const LAYOUT = 'src/app/_layout.tsx';
 const KIT = 'src/lib/fx/fx-static-kit.test.mjs';
 const FXTEXT = 'src/i18n/fx-text.ts';
@@ -178,9 +181,9 @@ const M = [
   ['T16 戻った時の読み直しが入口の門を見ない（出せない組でも置き場を読む）', HOOK, [[J('    try {', '      if (!actionsRef.current.canShowFxUi()) return;', '      const view = await actionsRef.current.readView();', '      if (aliveRef.current) setStored(storedFrom(view));'), J('    try {', '      const view = await actionsRef.current.readView();', '      if (aliveRef.current) setStored(storedFrom(view));')]], { eq: true }],
 
   // ── 設定タブ・画面の登録・静的な守り ──
-  ['G01 設定タブが為替の行を常に出す（無料版・出所なしにも出す）', TAB, [['{fxEntryVisible && <SettingRow', '{true && <SettingRow']]],
-  ['G02 設定タブの為替の行が設定の画面でなく同意の画面へ進む', TAB, [["router.push('/fx-settings')", "router.push('/fx-consent')"]]],
-  ['G03 設定タブの入口の門が常に真', TAB, [['  const fxEntryVisible = useFxEntryVisible();', '  const fxEntryVisible = true;']]],
+  ['G01 旅行タブが為替の行を常に出す（無料版・出所なしにも出す）', TAB, [['{fxEntryVisible && <SettingRow', '{true && <SettingRow']]],
+  ['G02 旅行タブの為替の行が設定の画面でなく同意の画面へ進む', TAB, [["router.push('/fx-settings')", "router.push('/fx-consent')"]]],
+  ['G03 旅行タブの入口の門が常に真', TAB, [['  const fxEntryVisible = useFxEntryVisible();', '  const fxEntryVisible = true;']]],
   ['G04 同意の画面が modal でなくなる', LAYOUT, [["<Stack.Screen name=\"fx-consent\" options={{ presentation: 'modal', headerShown: true,", '<Stack.Screen name="fx-consent" options={{ headerShown: true,']]],
   ['G05 静的な守り：同意の画面の hook を旅行の画面も取り込める', KIT, [["  'hooks/use-fx-consent-screen': ['app/fx-consent'],", "  'hooks/use-fx-consent-screen': ['app/fx-consent', 'app/trip-edit'],"]]],
   ['G06 静的な守り：設定の画面の hook をカメラの部品も取り込める（守りの一覧に入っていない）', KIT, [["  'hooks/use-fx-settings-screen': ['app/fx-settings'],\n", '']]],
@@ -245,7 +248,7 @@ const M = [
   ['S14 設定の hook：「定期更新を設定する」の門が、出しているかを見ない（中-6 H-2）', SH, [["    if (busyRef.current || !actionsRef.current.canShowFxUi() || v === null || !v.available || !v.periodic.setup.shown) return 'blocked';", "    if (busyRef.current || !actionsRef.current.canShowFxUi() || v === null || !v.available) return 'blocked';"]]],
   ['K39 設定の画面の核が、定期更新が off・未設定でも「次の自動更新」を出す（小-6）', CORE, [['    if (known && input.periodicUpdate === true && input.state !== null && activeTripAuto) {', '    if (input.state !== null && activeTripAuto) {']]],
   ['K40 同意の画面の核が、同意済みで未設定の Pro+ にも「同意済み」の説明を渡す（中-6 H-2）', CORE, [["describeConsentPrompt(input.plan, periodicSetup ? 'none' : input.consent, input.device);", 'describeConsentPrompt(input.plan, input.consent, input.device);']]],
-  ['G07 設定タブが useFxActions() の形で入口を見る（useTrips() が増える。小-1）', TAB, [["import { useFxEntryVisible } from '@/hooks/use-fx-actions';", "import { useFxActions } from '@/hooks/use-fx-actions';"], ['  const fxEntryVisible = useFxEntryVisible();', '  const fxEntryVisible = useFxActions().canShowFxUi();']]],
+  ['G07 旅行タブが useFxActions() の形で入口を見る（useTrips() が増える。小-1）', TAB, [["import { useFxEntryVisible } from '@/hooks/use-fx-actions';", "import { useFxActions } from '@/hooks/use-fx-actions';"], ['  const fxEntryVisible = useFxEntryVisible();', '  const fxEntryVisible = useFxActions().canShowFxUi();']]],
   ['G08 useFxEntryVisible が出所を見ない（出所が無い Build にも行を出す。小-1）', ACT, [[J('    tier,', '    sourceReady: () => deps.source.configured === undefined || deps.source.configured(),', '  });'), J('    tier,', '    sourceReady: () => true,', '  });')]]],
   ['D09 ja の ECB の出典の文を、GX-14 §3 案1 の前の短い形に戻す（中-5 b）', dict('ja'), [["  'fx.attribution.ecb': '為替レート：欧州中央銀行（ECB）の参照レートをもとに、本アプリが計算した参考レートです。ECB の参照レートは ECB のウェブサイトで無料で入手できます。',", "  'fx.attribution.ecb': '為替データ：欧州中央銀行（ECB）の参照レート',"]]],
   ['D10 ja の同意の本文から IP アドレスが届く事を落とす（中-5 c）', dict('ja'), [['ただし、通信の性質上、あなたの IP アドレスは接続先に届きます。', '']]],

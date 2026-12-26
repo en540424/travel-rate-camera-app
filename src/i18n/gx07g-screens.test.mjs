@@ -18,7 +18,7 @@ const en = (key, params) => translate(DICTIONARIES, 'en', key, params);
 
 // ─── 下タブ：ラベルだけをキーにする（数・順・name・表示条件は不変）──────────────
 
-test('下タブ：5 つの name と順（UX-02 U5）。ラベルと読み上げの順は tabs.* のキー', () => {
+test('下タブ：5 つの name と順（UX-02 U7a）。ラベルと読み上げの順は tabs.* のキー', () => {
   const tabs = src('../app/(tabs)/_layout.tsx');
   const screens = [...tabs.matchAll(/<Tabs\.Screen\s+name="([^"]+)"\s+options=\{\{\s+\.\.\.tabName\(t\('([^']+)'\), (\d)\)/g)].map((m) => [m[1], m[2], Number(m[3])]);
   deepEqual(screens, [
@@ -26,9 +26,9 @@ test('下タブ：5 つの name と順（UX-02 U5）。ラベルと読み上げ�
     ['translation', 'tabs.translation', 2],
     ['converter', 'tabs.converter', 3],
     ['(records)', 'tabs.records', 4],
-    ['settings', 'tabs.settings', 5],
+    ['trip', 'tabs.trip', 5],
   ]);
-  deepEqual(screens.map(([, k]) => ja(k)), ['カメラ', '翻訳', '換算', '記録', '設定']);
+  deepEqual(screens.map(([, k]) => ja(k)), ['カメラ', '翻訳', '換算', '記録', '旅行']);
   // 翻訳タブは iOS 以外では出さない条件が残っている
   ok(tabs.includes("...(Platform.OS !== 'ios' ? { href: null } : {})"));
   ok(tabs.includes('const t = useT();'));
@@ -90,6 +90,7 @@ test('ルートの Stack：画面の題のキーと、ja が従来の題と同�
     'trip-record-add': ['記録を追加'],
     'currency-select': ['通貨を選ぶ'],
     'translation-language-select': ['言語を選ぶ'],
+    settings: ['設定'],
     'purchase-restore': ['購入を復元'],
   };
   for (const [name, [title]] of Object.entries(expected)) {
@@ -398,14 +399,13 @@ test('データ管理の配線：全削除の確認の題・削除ボタン・�
   equal(ja('dataManagement.note.backup.title'), "バックアップについて");
 });
 
-test('下タブの表示条件：href の指定は翻訳タブと、まだ出さない旅行タブ（UX-02 U6）の2か所だけで、各タブのアイコンは従来どおり（Fable 5.2 の監査 should-fix 2）', () => {
+test('下タブの表示条件：href の指定は翻訳タブの1か所だけで、各タブのアイコンは従来どおり（Fable 5.2 の監査 should-fix 2）', () => {
   const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/^\s*\/\/.*$/gm, '');
   const code = strip(src('../app/(tabs)/_layout.tsx').replace(/\r\n/g, '\n'));
-  equal((code.match(/href:/g) ?? []).length, 2);
-  ok(code.includes(`<Tabs.Screen name="trip" options={{ href: null, title: t('tabs.trip') }} />`));
+  equal((code.match(/href:/g) ?? []).length, 1);
   ok(code.includes("...(Platform.OS !== 'ios' ? { href: null } : {}),"));
   const icons = [...code.matchAll(/name="([a-z()/]+)"[\s\S]*?<TabIcon[\s\S]*?name=\{\{ ios: '([^']+)'/g)].map((m) => [m[1], m[2]]);
-  deepEqual(icons, [["index","camera"],["translation","character.bubble"],["converter","arrow.left.arrow.right"],["(records)","clock"],["settings","gearshape"]]);
+  deepEqual(icons, [["index","camera"],["translation","character.bubble"],["converter","arrow.left.arrow.right"],["(records)","clock"],["trip","suitcase"]]);
 });
 
 // ─── G3：Pro+ の予定（schedule・event-edit）─────────────────────────────────
@@ -631,4 +631,49 @@ test('CSV の共有の題：データ管理の CSV の共有（trip-csv-export�
   ok(dm.includes("csv, t('dataManagement.export.dialogTitle'));"));
   equal(ja('dataManagement.export.dialogTitle'), 'CSVを書き出す');
   ok(src('../lib/csv-export-service.ts').includes('dialogTitle: string'));
+});
+
+// ─── UX-02 U7a：場所を言う文 ─────────────────────────────────────────
+
+/** ja で「設定」と言うキーの全部（UX-02 U7a の時点）。増えた時は、場所（下タブ・歯車・iPhone の設定）が合っているかを見てから足す */
+const JA_SAYS_SETTINGS = [
+  'converter.editLink.rate', 'converter.editLink.trip', 'converter.rateUnset', 'converter.result.needRate',
+  'settings.language.followsSystem', 'settings.language.openSystemSettings', 'rateSetup.domesticNote', 'tripCreated.rateHintWarn',
+  'home.alert.cameraDenied.body', 'home.alert.cameraDenied.openSettings', 'home.noTrip.chip', 'home.saveSettings.title',
+  'home.web.rateUnset', 'home.web.summary.unset', 'camera.permission.openSettings', 'history.summary.unset',
+  'itemEdit.rateHint.unset', 'trip.form.endDate.clear', 'trip.form.alert.startRequired.body', 'tripCreate.hint.endDate',
+  'tripEdit.hint.endDate', 'rateSetup.domesticNote.jpy', 'tripCreated.unset', 'tripCreated.rateHintWarn.jpy',
+  'tripCreated.button.setRate', 'trip.budgetUnset', 'settings.title', 'settings.row.rateSetup',
+  'translation.speechError.permissionDenied', 'translation.alert.cameraDenied.body', 'translation.tripBadge', 'translation.openSettings',
+  'translation.voiceSettings', 'voiceSelect.title', 'photoTranslation.price.noRate', 'purchaseConfirm.autoRenew.note',
+  'purchaseComplete.toSettings', 'tripRecordAdd.rate.hint.last', 'tripRecordAdd.rate.hint.none', 'tabs.settings',
+  'dataManagement.back', 'proplus.map.locationDenied.body', 'proplus.event.calendar.denied.body', 'aiTranslate.conv.language.dictationHint',
+  'aiTranslation.voiceIssue.micDenied', 'proplus.notificationPermission.denied', 'proplus.notificationPermission.openSettings', 'proplus.reminders.field.amount.hint',
+  'proplus.reminders.edit.noEvents', 'proplus.reminders.edit.allDayExisting', 'fx.edit.toRateSetup', 'fx.consent.periodicTitle',
+  'fx.consent.periodicSaveFailed', 'fx.consent.mayApplyLater', 'fx.settings.periodicUnset', 'fx.settings.periodicSetup',
+  'hardDelete.all.gate.failedAfterOpen', 'hardDelete.all.gate.askAfter', 'hardDelete.trip.failed.invalid', 'hardDelete.all.first.body',
+  'hardDelete.all.failed.unreadable',
+];
+
+/** 旅行タブの行き先へ直した 7 つ */
+const MOVED = ['converter.empty.body', 'converter.empty.action', 'home.noTrip.body', 'home.noTrip.action', 'home.web.noTrip.link', 'history.noTrip.action', 'tripCreated.rateHint'];
+
+test('UX-02 U7a：ja の辞書で「設定」を含むキーの全部', () => {
+  const texts = (v) => (typeof v === 'string' ? [v] : Object.values(v));
+  deepEqual(Object.entries(DICTIONARIES.ja).filter(([, v]) => texts(v).some((s) => s.includes('設定'))).map(([k]) => k).sort(), JA_SAYS_SETTINGS.slice().sort());
+});
+
+test('UX-02 U7a：直した 7 つの文は、13 言語とも旅行タブの名前を言い、「設定」の語が残らない（案の文のとおり）', () => {
+  const draft = JSON.parse(src('../../design/ux02-u7a-texts-draft.json'));
+  deepEqual(Object.keys(draft).sort(), MOVED.slice().sort());
+  for (const [lang, dict] of Object.entries(DICTIONARIES)) {
+    for (const key of MOVED) {
+      equal(dict[key], draft[key][lang], `${lang} ${key}`);
+      const text = dict[key].toLowerCase();
+      ok(text.includes(dict['tabs.trip'].toLowerCase()), `${lang} ${key}: ${dict[key]}`);
+      ok(!text.includes(dict['settings.title'].toLowerCase()), `${lang} ${key}: ${dict[key]}`);
+    }
+    ok(!('settings.tripRate.caption' in dict), lang);
+    ok(dict['settings.currency.caption'], lang);
+  }
 });

@@ -50,7 +50,7 @@ test('作成のボタンを押せる条件は canCreateTrip を通り、基準�
 });
 
 test('設定の画面：基準通貨の保存の結果（成功・失敗）は defaultHomeAfterSave を通り、失敗を成功に見せない', () => {
-  const settings = readFileSync(new URL('../app/(tabs)/settings.tsx', import.meta.url), 'utf8')
+  const settings = readFileSync(new URL('../app/settings.tsx', import.meta.url), 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/^\s*\/\/.*$/gm, '')
     .replace(/\s\/\/.*$/gm, '');

@@ -5,7 +5,7 @@
  *  2 スナップショットの値で換算しない：新しい画面・hook・核は `.rates`・`pairFromSnapshot` を使わない
  *  3 `periodic_write_failed` の枝を src に持たない（コメントと「知らない理由」の試験だけ）
  *  4 新しい画面・hook・核の import は決めた一覧の中だけ（hook は画面の2つだけが取り込む。画面は為替の核・DB・置き場を取り込まない）。核は `fx-storage-core` を型だけで取り込む
- *  5 設定タブ（`(tabs)/settings.tsx`）は為替から `useFxEntryVisible` だけを取る（`useFxActions` を取らない＝`useTrips()` を持ち込まない。W-10c 検品・小-1）。読み書きしない
+ *  5 旅行タブ（`(tabs)/trip.tsx`。UX-02 U7a で設定から移った）は為替から `useFxEntryVisible` だけを取る（`useFxActions` を取らない＝`useTrips()` を持ち込まない。W-10c 検品・小-1）。読み書きしない
  *  6 `_layout.tsx` に2つの画面を足し、同意の画面は modal
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
@@ -88,8 +88,13 @@ test('4 import の一覧：画面は hook・i18n・部品・表の値だけ（�
   for (const rel of NEW_SCREENS) for (const { spec } of importsOf(strip(read(rel)))) ok(!/^@\/(lib\/fx|db|stores)\//.test(spec) && !/use-fx(-actions)?$/.test(spec), `${rel} が ${spec} を取り込む`);
 });
 
-test('5 設定タブ：為替から取り込むのは useFxEntryVisible だけ（useFxActions は取らない）。読み書きの関数を呼ばない。行を出すのは入口の門が真の時だけ', () => {
-  const code = strip(read('app/(tabs)/settings.tsx'));
+test('5 旅行タブ：為替から取り込むのは useFxEntryVisible だけ（useFxActions は取らない）。読み書きの関数を呼ばない。行を出すのは入口の門が真の時だけ', () => {
+  const code = strip(read('app/(tabs)/trip.tsx'));
+  // 行を移した後の設定の画面は、為替を取り込まない
+  const settings = strip(read('app/settings.tsx'));
+  ok(settings.length > 500);
+  deepEqual(importsOf(settings).filter(({ spec }) => /fx/.test(spec)), []);
+  ok(!/\/fx-|useFx|fx\.settings/.test(settings), '設定の画面が為替に触れている');
   const fxImports = importsOf(code).filter(({ spec }) => /fx/.test(spec));
   deepEqual(fxImports.map((i) => i.spec), ['@/hooks/use-fx-actions']);
   ok(/import \{ useFxEntryVisible \} from '@\/hooks\/use-fx-actions';/.test(code), 'useFxEntryVisible だけを取り込む');
@@ -139,7 +144,7 @@ test('8 静的な守り：use-fx-consent-screen は app/fx-consent だけ・use-
   for (const [mod, name, owner] of cases) {
     const IMPORT = `import { ${name} } from '@/${mod}';`;
     deepEqual(KIT.analyze(new Map([...base, [owner, IMPORT]])), [], `${owner} は取り込める`);
-    for (const file of ['app/trip-edit.tsx', 'app/rate-setup.tsx', 'app/fx-settings.tsx', 'app/fx-consent.tsx', 'app/(tabs)/settings.tsx', 'components/camera/x.tsx', 'components/live-text/x.tsx', 'utils/x.ts', 'lib/x.ts'].filter((f) => f !== owner)) {
+    for (const file of ['app/trip-edit.tsx', 'app/rate-setup.tsx', 'app/fx-settings.tsx', 'app/fx-consent.tsx', 'app/(tabs)/trip.tsx', 'app/settings.tsx', 'components/camera/x.tsx', 'components/live-text/x.tsx', 'utils/x.ts', 'lib/x.ts'].filter((f) => f !== owner)) {
       const out = KIT.analyze(new Map([...base, [file, IMPORT]]));
       ok(out.some((l) => l.startsWith('守り：') && l.includes(file) && l.includes(mod)), `${file} が ${mod} を取り込むと守りが出る：${JSON.stringify(out)}`);
     }
@@ -153,6 +158,6 @@ test('8 静的な守り：use-fx-consent-screen は app/fx-consent だけ・use-
   // 2つの hook は取得・保存の核を型でも取り込めない（画面と同じ扱い）
   const bad = KIT.analyze(new Map([['lib/fx/fx-actions-core.ts', 'export const x = 1;'], ...base.filter(([f]) => f !== 'hooks/use-fx-consent-screen.ts'), ['hooks/use-fx-consent-screen.ts', "import { x } from '@/lib/fx/fx-actions-core';\nexport const useFxConsentScreen = 1;"]]));
   ok(bad.some((l) => l.startsWith('画面：') && l.includes('fx-actions-core')), JSON.stringify(bad));
-  // 設定タブは useFxActions だけ取り込める（use-fx は取り込めない＝値で取るのは画面のうち use-fx の守りの範囲）
-  deepEqual(KIT.analyze(new Map([...base, ['app/(tabs)/settings.tsx', "import { useFxActions } from '@/hooks/use-fx-actions';"]])), []);
+  // 旅行タブは useFxActions だけ取り込める（use-fx は取り込めない＝値で取るのは画面のうち use-fx の守りの範囲）
+  deepEqual(KIT.analyze(new Map([...base, ['app/(tabs)/trip.tsx', "import { useFxActions } from '@/hooks/use-fx-actions';"]])), []);
 });

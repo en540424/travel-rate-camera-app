@@ -211,7 +211,7 @@ test('設定の行を出すか：同意が残っていれば契約が切れた�
 
 test('設定の画面：行は出す時だけ子にする（区切り線が余らない）', async () => {
   const { readFileSync } = await import('node:fs');
-  const screen = readFileSync(new URL('../../app/(tabs)/settings.tsx', import.meta.url), 'utf8');
+  const screen = readFileSync(new URL('../../app/settings.tsx', import.meta.url), 'utf8');
   assert.match(screen, /const showAiConsents = useAiConsentsRowVisible\(\);/);
   assert.match(screen, /\{showAiConsents && <AiConsentsRow \/>\}/);
   assert.equal(screen.split('<AiConsentsRow').length - 1, 1);

@@ -13,14 +13,6 @@ import { fileURLToPath } from 'node:url';
 const ts = createRequire(import.meta.url)('typescript');
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-/** 括弧のフォルダーを書いた道（今の版に残っている分）。U7a で `/settings` へ直して、この一覧を空にする。増やさない */
-const GROUP_PATHS_UNTIL_U7A = [
-  'app/pro-features.tsx /(tabs)/settings',
-  'app/pro.tsx /(tabs)/settings',
-  'app/purchase-complete.tsx /(tabs)/settings',
-  'app/purchase-confirm.tsx /(tabs)/settings',
-  'app/purchase-restore.tsx /(tabs)/settings',
-];
 /** 画面の道でない文字列（通信の窓口・地図の URL の中身・外の道の頭・添付・写真の置き場のフォルダー、道の頭を比べる文字列） */
 const NOT_SCREENS = new Set(['/v1/conversation', '/v1/text/translate', '/v1/itinerary/extract', '/v1/assistant/ask', '/v1/quota', '/maps', '/maps/', '/x/', '/proplus/attachments/', '/calendar/', '/proplus/', '/Documents/']);
 /**
@@ -117,10 +109,10 @@ const scanned = ['app', 'components', 'hooks', 'lib', 'utils'].flatMap((dir) => 
 /** `lib/deep-link-core.ts` の `EXTERNAL_ROUTES`（外の道の名前と行き先） */
 const EXTERNAL = [...readFileSync(join(SRC, 'lib/deep-link-core.ts'), 'utf8').matchAll(/\{ path: '([^']+)', to: '([^']+)'/g)].map(([, path, to]) => ({ path, to }));
 
-test('アプリの中の道は、全部 `src/app` に画面がある（`(tabs)/` を書いた道は、残りの一覧の 5 つだけ）', () => {
+test('アプリの中の道は、全部 `src/app` に画面がある（`(tabs)` などの括弧のフォルダーを書いた道は 0）', () => {
   const external = EXTERNAL.map((r) => r.path);
   const bad = scanned.flatMap(({ file, paths }) => paths.filter((p) => missing(p, external)).map((p) => `${file} ${p}`));
-  deepEqual(bad.sort(), GROUP_PATHS_UNTIL_U7A);
+  deepEqual(bad.sort(), []);
   // 何も集めずに通る事を防ぐ
   ok(scanned.reduce((n, s) => n + s.calls, 0) >= 90, 'router の呼び出しが集まっていない');
   ok(scanned.reduce((n, s) => n + s.paths.length, 0) >= 120, '道の文字列が集まっていない');

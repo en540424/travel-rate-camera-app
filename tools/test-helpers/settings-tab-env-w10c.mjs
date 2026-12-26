@@ -1,5 +1,5 @@
 /**
- * 試験の道具（W-10c）：設定タブ（`src/app/(tabs)/settings.tsx`）を、W-10b の道具（`screen-env-w10b.mjs`）の偽の物の上に、タブが取り込む残りの物の偽を足して動かす。
+ * 試験の道具（W-10c）：設定の画面（`src/app/settings.tsx`）と旅行タブ（`src/app/(tabs)/trip.tsx`・UX-02 U6／U7a）を、W-10b の道具（`screen-env-w10b.mjs`）の偽の物の上に、タブが取り込む残りの物の偽を足して動かす。
  * 為替の入口は **本物の `hooks/use-fx-actions.ts`（`useFxEntryVisible`・`useFxActions`）＋本物の核＋数える置き場** のまま（読み書きの数を数える）。
  * `useTrips()` は呼ばれた数を数える（`counts.useTrips`）：設定タブの為替の門が `useTrips()` を持ち込む（本番の DB の読みが増える）かを、呼び出しの数で見られる（W-10c 検品・小-1）。
  * ほかの部品は、木に印を残すだけの偽。ただし、設定タブから分けた旅行のカードと切り替え（`SPLIT`）は**本物のソース**を読み、描画の場所で展開する（木は、分ける前と同じ形になる）。
@@ -32,6 +32,10 @@ export async function makeSettingsEnv(scn = {}, options = {}) {
   const extra = {
     'react-native': { ...modules['react-native'], ...comps('TouchableOpacity') },
     'react-native-safe-area-context': comps('SafeAreaView'),
+    // 設定の画面は下タブの外（UX-02 U7a）：戻る先が在る形（無い形は `settings-screen-render.test.mjs` が差し替える）。歯車は印だけ
+    'expo-router': { ...modules['expo-router'], router: { ...modules['expo-router'].router, canGoBack: () => true }, Stack: { Screen: component('Stack.Screen') } },
+    'expo-router/react-navigation': comps('HeaderBackButton'),
+    '@/components/domain/SettingsGearButton': comps('SettingsGearButton'),
     '@/components/ui': comps('SettingRow', 'SettingSection'),
     '@/components/domain/ActiveTripSwitchSheet': comps('ActiveTripSwitchSheet'),
     // 「AIの同意」の行（H-X87）は為替の比べの外（行の出し分けは hx87-ai-consents.test.mjs）。何も描かない

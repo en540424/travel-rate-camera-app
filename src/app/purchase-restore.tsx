@@ -19,7 +19,7 @@ export default function PurchaseRestoreScreen() {
 
   // SHOW_PRO が false の間は、ルート直接アクセスでも購入復元画面へ進めないようガードする（P0-02）
   if (!SHOW_PRO) {
-    return <Redirect href="/(tabs)/settings" />;
+    return <Redirect href="/settings" />;
   }
 
   async function handleRestore() {

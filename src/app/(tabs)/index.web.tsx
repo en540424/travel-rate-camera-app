@@ -373,7 +373,7 @@ export default function CameraScreen() {
             ) : (
               <TouchableOpacity
                 style={styles.noTripBanner}
-                onPress={() => router.push('/settings')}
+                onPress={() => router.push('/trip')}
                 activeOpacity={0.75}>
                 <ThemedText style={styles.noTripBannerText}>
                   {t('home.web.noTrip.title')}

@@ -1,6 +1,5 @@
 /**
- * 「旅行」タブ（UX-02 U6）。今は下タブに出さない（`_layout.tsx` の `href: null`。出すのは U7a）。
- * 中身は設定の画面の「現在の旅行」と「旅行とレート」と同じ部品・同じ値。U7a まで両方に在る。
+ * 「旅行」タブ（UX-02 U6・U7a）。現在の旅行のカード・切り替えと、旅行とレートの行。右上の歯車で設定（下タブの外）を開く。
  */
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef } from 'react';
@@ -11,6 +10,7 @@ import { ThemedText } from '@/components/themed-text';
 import { SettingRow, SettingSection } from '@/components/ui';
 import { ActiveTripSwitchSheets } from '@/components/domain/ActiveTripSwitchSheets';
 import { CurrentTripCard } from '@/components/domain/CurrentTripCard';
+import { SettingsGearButton } from '@/components/domain/SettingsGearButton';
 import { useActiveTripSwitch } from '@/hooks/use-active-trip-switch';
 import { useActiveTripRate } from '@/hooks/use-active-trip-rate';
 import { useFxEntryVisible } from '@/hooks/use-fx-actions';
@@ -32,7 +32,8 @@ export default function TripScreen() {
     });
   }, []);
 
-  // 為替の入口は設定と同じ（`useFxActions()` は中で `useTrips()` を呼ぶので使わない）
+  // 為替の自動取得の入口（W-10c）：偽の間（無料版・出所が無い Build・Web の本番）は行を出さず、読み書きもしない
+  // （`useFxActions()` は中で `useTrips()` を呼ぶので使わない：入口が出ない時の DB の読みを W-10b 以前と同じにする）
   const fxEntryVisible = useFxEntryVisible();
   const { activeTrip, loadTrips, switchTrip, endCurrentAndSwitchTrip, isReadOnlyTrip } = useTrips();
   const t = useT();
@@ -59,7 +60,10 @@ export default function TripScreen() {
     <View style={styles.screen}>
       <SafeAreaView style={styles.safe} edges={['top']}>
         <ScrollView ref={scrollRef} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-          <ThemedText style={styles.title}>{t('tabs.trip')}</ThemedText>
+          <View style={styles.titleRow}>
+            <ThemedText style={styles.title}>{t('tabs.trip')}</ThemedText>
+            <SettingsGearButton />
+          </View>
 
           <CurrentTripCard activeTrip={activeTrip} budgetTotals={budgetTotals} resolvedRate={resolvedRate} onSwitch={() => setShowSwitch(true)} />
 
@@ -105,7 +109,9 @@ const styles = StyleSheet.create({
     width: '100%',
     alignSelf: 'center',
   },
+  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   title: {
+    flexShrink: 1,
     fontSize: 26,
     fontWeight: '700',
     color: color.text,
