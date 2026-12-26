@@ -476,7 +476,7 @@ for (const [label, open] of STARTS) {
 
 // ─── UX-02 U7a：設定は下タブの外の画面（今の製品の形） ───
 
-/** 本物の `app/settings.tsx`（戻る先が無い時のボタンを見る。中身の部品は空に） */
+/** 本物の `app/settings.tsx`（上の帯は root の `_layout` が出す。中身の部品は空に） */
 function realSettings() {
   const none = () => null;
   const stubs = {
@@ -501,10 +501,25 @@ function realSettings() {
     '@/stores/settings-store': { useSettingsStore: () => ({ selectedCurrency: 'USD' }) },
     '@/theme/tokens': load('theme/tokens.ts'),
     '@/i18n': { useT: () => (key) => key },
+    '@/utils/budget-core': load('utils/budget-core.ts'),
   };
   return page('settings', load('app/settings.tsx', stubs).default);
 }
-const headerBack = () => store.navigationRef.current.getCurrentOptions().headerLeft;
+/** 前に在る画面の、評価された後の上の帯の指定（expo-router の本物の値） */
+const header = () => store.navigationRef.current.getCurrentOptions();
+const headerBack = () => header().headerLeft;
+/** 独自の戻るを押す（`headerLeft` が返す本物の `HeaderBackButton` の `onPress`） */
+async function pressHeaderBack() {
+  const button = headerBack()({});
+  equal(button.type, reactNavigation.HeaderBackButton);
+  equal(button.props.accessibilityLabel, 'common.back');
+  await app.act(() => button.props.onPress());
+}
+const withSettings = () => {
+  const routes = currentRoutes();
+  routes.settings = realSettings();
+  return routes;
+};
 
 test('U7a：歯車を 2 回でも設定は 1 枚。設定から別の画面 → 戻る → 戻るで、元の下タブ', async () => {
   await start(currentRoutes());
@@ -522,39 +537,77 @@ test('U7a：歯車を 2 回でも設定は 1 枚。設定から別の画面 → 
 });
 
 test('U7a：`/settings` だけで起動すると戻るボタンが出て、`/trip` へ（`(tabs)` は 1 枚）。上に画面を載せて戻っても残る', async () => {
-  const routes = currentRoutes();
-  routes.settings = realSettings();
-  await start(routes, { url: 'travelratecameraapp:///settings' });
+  await start(withSettings(), { url: 'travelratecameraapp:///settings' });
   deepEqual(app.stack(), ['settings']);
   ok(headerBack(), '戻るボタン');
   await app.router('push', '/help');
   await app.router('back');
-  const button = headerBack()({});
-  equal(button.props.accessibilityLabel, 'common.back');
-  await app.act(() => button.props.onPress());
+  await pressHeaderBack();
   deepEqual(app.stack(), ['(tabs)']);
   expect('(tabs)/trip');
 });
 
-test('U7a：歯車（下タブの上）から開いた設定には、独自の戻るボタンを足さない', async () => {
-  const routes = currentRoutes();
-  routes.settings = realSettings();
-  await start(routes);
+test('U7a：起動中の `/settings` のリンク（カメラ・換算・記録・旅行から）は、独自の戻るを足さない。戻ると元のタブで、`(tabs)` は 1 枚', async () => {
+  for (const [tab, at] of [['tabs.camera', '(tabs)/index'], ['tabs.converter', '(tabs)/converter'], ['tabs.records', front('history')], ['tabs.trip', '(tabs)/trip']]) {
+    await start(withSettings());
+    const key = app.tabs()[0].key;
+    await app.press(tab);
+    await app.open('travelratecameraapp:///settings');
+    deepEqual(app.stack(), ['(tabs)', 'settings'], tab);
+    equal(headerBack(), undefined, tab);
+    await app.router('back');
+    deepEqual(app.stack(), ['(tabs)'], tab);
+    expect(at, key, tab);
+    await app.close();
+    app = undefined;
+  }
+});
+
+test('U7a：歯車（下タブの上）から開いた設定は、上の帯つきの普通の画面で、独自の戻るボタンを足さない', async () => {
+  await start(withSettings());
   await app.router('navigate', '/settings');
   await app.router('push', '/help');
   await app.router('back');
   equal(headerBack(), undefined);
+  equal(header().headerShown, true);
+  equal(header().title, 'settings.title');
+  equal(header().presentation, undefined, 'modal にしない');
+});
+
+test('U7a：`/pro` だけで起動 → 購入の完了の「設定へ」は `pro > settings`。独自の戻るで下タブ（`(tabs)` は 1 枚）へ出られる', async () => {
+  await start(withSettings(), { url: 'travelratecameraapp:///pro' });
+  deepEqual(app.stack(), ['pro']);
+  for (const href of ['/purchase-confirm', '/purchase-complete']) await app.router('push', href);
+  await app.act(() => (expoRouter.router.dismissAll(), expoRouter.router.navigate('/settings')));
+  deepEqual(app.stack(), ['pro', 'settings']);
+  await pressHeaderBack();
+  deepEqual(app.stack(), ['pro', '(tabs)']);
+  expect('(tabs)/trip');
 });
 
 test('U7a：購入の完了の「設定へ」（`dismissAll` → `navigate(/settings)`）は、`(tabs)` の上に設定が 1 枚。戻ると下タブ', async () => {
   ok(source('app/purchase-complete.tsx').includes("router.dismissAll(); router.navigate('/settings');"), 'purchase-complete の呼び方が変わった');
-  await start(currentRoutes());
+  await start(withSettings());
   const key = app.tabs()[0].key;
   for (const href of ['/settings', '/pro', '/purchase-confirm', '/purchase-complete']) await app.router('push', href);
   await app.act(() => (expoRouter.router.dismissAll(), expoRouter.router.navigate('/settings')));
   deepEqual(app.stack(), ['(tabs)', 'settings']);
+  equal(headerBack(), undefined);
   await app.router('back');
   expect('(tabs)/index', key);
+});
+
+test('U7a：未保存の編集がある時に下の「旅行」を押すと、確認を出して移らない', async () => {
+  await start(currentRoutes());
+  const { useUnsavedChangesStore } = shared.unsaved;
+  await app.press('tabs.records');
+  await app.router('push', '/history/item-detail');
+  await app.router('push', '/history/item-edit');
+  useUnsavedChangesStore.getState().setHasUnsavedChanges(true);
+  await app.press('tabs.trip');
+  equal(device.alerts.length, 1);
+  equal(app.focused(), front('history', 'item-edit'));
+  useUnsavedChangesStore.getState().setHasUnsavedChanges(false);
 });
 
 test('U7a：下タブの中に未保存の編集がある時に、設定へ行って戻っても、編集の画面と未保存の旗が残る', async () => {

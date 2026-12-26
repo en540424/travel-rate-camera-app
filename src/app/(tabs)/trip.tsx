@@ -61,7 +61,7 @@ export default function TripScreen() {
       <SafeAreaView style={styles.safe} edges={['top']}>
         <ScrollView ref={scrollRef} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <View style={styles.titleRow}>
-            <ThemedText style={styles.title}>{t('tabs.trip')}</ThemedText>
+            <ThemedText style={styles.title} accessibilityRole="header">{t('tabs.trip')}</ThemedText>
             <SettingsGearButton />
           </View>
 

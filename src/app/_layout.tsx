@@ -1,8 +1,9 @@
 // 地域の書式（GX-18 G3）：最初の描画の前に1回だけ決める（モジュールの読み込みの時。`SHOW_REGIONAL_FORMATS || DEV_MULTILINGUAL_PREVIEW` が偽の間は端末の値を読まない）。
 import '@/i18n/region-format';
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, router, Stack, ThemeProvider } from 'expo-router';
+import { HeaderBackButton } from 'expo-router/react-navigation';
 import { useEffect } from 'react';
-import { Platform, useColorScheme } from 'react-native';
+import { Platform, useColorScheme, type ColorValue } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
@@ -15,6 +16,17 @@ import { ProPlusBoot } from '@/hooks/use-proplus';
 import { usePurchasesInit } from '@/hooks/use-purchases';
 import { ShareInboxBoot } from '@/hooks/use-share-inbox';
 import { applyDeviceLanguage, useT } from '@/i18n';
+
+/**
+ * 設定の上の帯の左。下タブが並びに無い時（リンクで直接開いた等）は行き止まりにならないよう、旅行タブへの戻るを出す。
+ * 下タブが在る時は指定しない（標準の戻る）
+ */
+function settingsHeaderLeft(routes: { name: string }[], label: string) {
+  if (routes.some((r) => r.name === '(tabs)')) return undefined;
+  return function SettingsBackToTrip({ tintColor }: { tintColor?: ColorValue }) {
+    return <HeaderBackButton displayMode="minimal" tintColor={tintColor} accessibilityLabel={label} onPress={() => router.replace('/trip')} />;
+  };
+}
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
@@ -46,7 +58,11 @@ export default function RootLayout() {
           <Stack screenOptions={{ headerShown: false, headerBackButtonDisplayMode: 'minimal' }}>
             <Stack.Screen name="(tabs)" options={{ title: '' }} />
             {/* 設定（UX-02 U7a で下タブの外へ）。記録・旅行の右上の歯車から開く */}
-            <Stack.Screen name="settings" options={{ headerShown: true, title: t('settings.title') }} />
+            {/* 下タブが並びに無い時（リンクで直接開いた等）は行き止まりにならないよう、旅行タブへの戻るを出す */}
+            <Stack.Screen
+              name="settings"
+              options={({ navigation }) => ({ headerShown: true, title: t('settings.title'), headerLeft: settingsHeaderLeft(navigation.getState().routes, t('common.back')) })}
+            />
             <Stack.Screen
               name="rate-setup"
               options={{

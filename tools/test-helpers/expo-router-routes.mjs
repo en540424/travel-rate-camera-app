@@ -32,6 +32,7 @@ const rootLayout = () =>
   load('app/_layout.tsx', {
     '@/i18n/region-format': {},
     'expo-router': expoRouter,
+    'expo-router/react-navigation': reactNavigation,
     'react-native': rn(),
     'react-native-gesture-handler': { GestureHandlerRootView: pass },
     '@/components/animated-icon': { AnimatedSplashOverlay: empty },

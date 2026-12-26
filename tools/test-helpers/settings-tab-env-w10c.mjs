@@ -10,7 +10,7 @@ import { component, createElement, Fragment, loadModuleText, readSrc, real } fro
 import { CORES, loadScreen, makeEnv, tripRow } from './screen-env-w10b.mjs';
 
 const RELOAD = async () => {};
-const [PERIOD, PLAN] = await Promise.all([real('utils/trip-period-core.ts'), real('lib/plan-tier-core.ts')]);
+const [PERIOD, PLAN, BUDGET] = await Promise.all([real('utils/trip-period-core.ts'), real('lib/plan-tier-core.ts'), real('utils/budget-core.ts')]);
 
 /**
  * 設定タブの環境。`scn.proPlusAccess`（'hidden'｜'shown'）・`scn.trip`（使用中の旅行。null＝無い）を足せる
@@ -32,9 +32,7 @@ export async function makeSettingsEnv(scn = {}, options = {}) {
   const extra = {
     'react-native': { ...modules['react-native'], ...comps('TouchableOpacity') },
     'react-native-safe-area-context': comps('SafeAreaView'),
-    // 設定の画面は下タブの外（UX-02 U7a）：戻る先が在る形（無い形は `settings-screen-render.test.mjs` が差し替える）。歯車は印だけ
-    'expo-router': { ...modules['expo-router'], router: { ...modules['expo-router'].router, canGoBack: () => true }, Stack: { Screen: component('Stack.Screen') } },
-    'expo-router/react-navigation': comps('HeaderBackButton'),
+    // 旅行タブの右上の歯車は印だけ
     '@/components/domain/SettingsGearButton': comps('SettingsGearButton'),
     '@/components/ui': comps('SettingRow', 'SettingSection'),
     '@/components/domain/ActiveTripSwitchSheet': comps('ActiveTripSwitchSheet'),
@@ -62,6 +60,7 @@ export async function makeSettingsEnv(scn = {}, options = {}) {
     '@/stores/settings-store': { useSettingsStore: () => ({ selectedCurrency: 'USD' }) },
     '@/utils/format': { ...modules['@/utils/format'], formatShortRate: (rate, local, home) => `short:${rate}:${local}:${home}` },
     '@/utils/trip-period-core': PERIOD,
+    '@/utils/budget-core': BUDGET,
     '@/utils/tab-scroll-reset': { registerTabScrollReset: () => () => {} },
     '@/utils/trip-stats': { getTripStatsForDisplay: () => ({ remainingBudget: 12345 }) },
   };
