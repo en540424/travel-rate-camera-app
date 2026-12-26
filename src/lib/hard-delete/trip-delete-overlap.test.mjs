@@ -151,6 +151,7 @@ async function combo(initial, seed, late = false) {
     },
     files: null,
     localLanguage: { remove: () => call(() => true) },
+    tripRegions: { remove: () => call(() => true) },
   }, F.createTripDeleteQueue());
 
   /** 起動の読み込み（`use-trips` の最初の effect）と同じ */

@@ -8,7 +8,7 @@
  */
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Keyboard, ScrollView, View } from 'react-native';
+import { Alert, Keyboard, Linking, ScrollView, View } from 'react-native';
 
 import { ConversationPanel } from '@/components/proplus/conversation-panel';
 import { AccessNotice, Chip, Notice, pp, ProPlusError } from '@/components/proplus/proplus-ui';
@@ -496,7 +496,8 @@ function AiTranslateScreen() {
         onDoneTalking={conversation.doneTalking}
         onStopSpeech={conversation.stopSpeech}
         onRecovery={(kind) => {
-          if (kind === 'translation') router.push('/translation');
+          if (kind === 'settings') void Linking.openSettings();
+          else if (kind === 'translation') router.push('/translation');
           else if (kind === 'restore') router.push('/purchase-restore');
           // 「もう一度」は始めるのと同じ（同じ門。始められない時はボタンを出さない）
           else if (conversationView.start && !conversationView.start.disabled) startVoice();

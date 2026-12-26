@@ -69,7 +69,7 @@ const TRIP_ROW = {
   auto_rate_home: null, auto_rate_date: null, auto_rate_provider: null, auto_rate_fetched_at: null,
 };
 
-async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 'ok' }, activeTripId = 7, data = DATA(), params = {}, consented = false, search = null, names = NAMES, saveUnknown = false, tripFails = false, tripGate = null, engine: useEngine = false, tripRow = {}, answer = null, records = null, rowFails = false, consentHold = null } = {}) {
+async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 'ok' }, activeTripId = 7, data = DATA(), params = {}, consented = false, search = null, names = NAMES, saveUnknown = false, tripFails = false, tripGate = null, engine: useEngine = false, tripRow = {}, answer = null, records = null, rowFails = false, consentHold = null, regions = [], regionsPending = false } = {}) {
   const log = { press: new Map(), inputs: new Map(), views: 0, pushes: [], redirects: [], reads: [], opened: 0, searches: [], sent: [], quota: 0, guard: null, alerts: [], writes: [], refused: [], appSubs: new Set(), spoken: [] };
   const { useAnnounce } = load('hooks/use-announce.ts', { 'react-native': { AccessibilityInfo: { announceForAccessibility: (s) => log.spoken.push(s) }, Platform: { OS: 'ios' } } });
   const env = { consented, rowFails, saveFails: false, ask: null, quota: null, expanded: new Map(), hold: null, outcome: 'ok', tripReadOnly: false, listFails: false, listHold: null };
@@ -304,6 +304,10 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
     // 本物はメモ化している（同じ物を返す）
     '@/hooks/use-rate-labels': { useRateLabels: () => RATE_LABELS },
     '@/hooks/use-trip-hub': { useTripHub: (id, options) => shared.useTripHubFrom(readers, id, options) },
+    // 行く国・地域（PP-01）：保存の置き場は代役。コードの一覧は描画の間で同じ物を返す
+    '@/hooks/use-trip-regions': { useTripRegions: () => ({ loaded: !regionsPending, failed: false, pending: regionsPending, codes: regions }) },
+    '@/lib/trip-regions-flag': { TRIP_REGIONS_ACTIVE: true },
+    '@/lib/trip-regions-core': await import('../trip-regions-core.ts'),
     '@/hooks/use-announce': { Announce: () => null },
     '@/i18n': i18n,
     '@/i18n/region-format': { REGION_FORMAT: { clock: '24h' } },
@@ -2276,4 +2280,70 @@ test('T48 中1：使える時は戻っても照会を増やさない。同意し
   await before.back();
   await before.foreground();
   assert.equal(before.log.quota, 0);
+});
+
+// ─── 行く国・地域（PP-01） ───────────────────────────────────────────────────
+
+test('行く国・地域：送る内容の確認に出て、そのまま中継へ渡る', async () => {
+  const s = await mount({ regions: ['FR'], consented: true, params: { tripId: '7', use: 'packing_missing' } });
+  assert.ok(s.has(t('proplus.assist.confirm.heading')), s.text());
+  assert.ok(s.has(t('region.name.FR')), s.text());
+  await s.tap(t('proplus.assist.quota.check'));
+  await s.tap(t('proplus.assist.send'));
+  assert.deepEqual(s.log.sent.map((x) => x.req.trip.regions), [[t('region.name.FR')]]);
+});
+
+test('行く国・地域：この送信だけ外せる（確認の内容からも本文からも消える）', async () => {
+  const s = await mount({ regions: ['FR'], consented: true, params: { tripId: '7', use: 'packing_missing' } });
+  await s.tap(t('proplus.assist.confirm.dropRegions'));
+  assert.ok(s.has(t('proplus.assist.confirm.heading')), s.text());
+  assert.ok(!s.has(t('region.name.FR')), s.text());
+  assert.ok(!s.canTap(t('proplus.assist.confirm.dropRegions')));
+  await s.tap(t('proplus.assist.quota.check'));
+  await s.tap(t('proplus.assist.send'));
+  assert.deepEqual(s.log.sent.map((x) => x.req.trip.regions), [[]]);
+});
+
+test('行く国・地域が無ければ、外すボタンは無い。読み終えるまでは、経路からでも送る内容を組まない', async () => {
+  const none = await mount({ consented: true, params: { tripId: '7', use: 'packing_missing' } });
+  assert.ok(none.has(t('proplus.assist.confirm.heading')));
+  assert.ok(!none.canTap(t('proplus.assist.confirm.dropRegions')));
+  const pending = await mount({ regionsPending: true, params: { tripId: '7', use: 'packing_missing' } });
+  assert.ok(!pending.has(t('proplus.assist.confirm.heading')), pending.text());
+});
+
+test('行き先に合う持ち物：国・地域が在れば、行き先の欄の初めの値にする', async () => {
+  const s = await mount({ regions: ['FR', 'IT'] });
+  await s.tap(t('proplus.assist.use.packing_destination'));
+  const label = t('proplus.assist.start.destinationLabel');
+  assert.ok(s.has(`[${label}:${t('proplus.ui.listJoin', { a: t('region.name.FR'), b: t('region.name.IT') })}]`), s.text());
+});
+
+test('入口の説明：アプリの中の情報で答える（ネットの検索はしない）・一から作る相談は短い案だけ', async () => {
+  const s = await mount();
+  assert.ok(s.has(t('proplus.assist.intro.scope')), s.text());
+  assert.ok(s.has(t('proplus.assist.intro.newTrip')), s.text());
+});
+
+test('行く国・地域：行き先の欄の初めの値のまま外すと、本文のどこにも国名が残らない', async () => {
+  const s = await mount({ regions: ['FR'], consented: true });
+  await s.tap(t('proplus.assist.use.packing_destination'));
+  await s.tap(t('proplus.assist.start.destinationSend'));
+  assert.ok(s.has(t('region.name.FR')), s.text());
+  await s.tap(t('proplus.assist.confirm.dropRegions'));
+  assert.ok(!s.has(t('region.name.FR')), s.text());
+  if (s.canTap(t('proplus.assist.quota.check'))) await s.tap(t('proplus.assist.quota.check'));
+  await s.tap(t('proplus.assist.send'));
+  assert.equal(s.log.sent.length, 1);
+  assert.ok(!JSON.stringify(s.log.sent[0].req).includes(t('region.name.FR')), JSON.stringify(s.log.sent[0].req));
+});
+
+test('行く国・地域：外した後に同意の段を通っても、戻らない', async () => {
+  const s = await mount({ regions: ['FR'], params: { tripId: '7', use: 'packing_missing' } });
+  await s.tap(t('proplus.assist.confirm.dropRegions'));
+  if (s.canTap(t('proplus.assist.quota.check'))) await s.tap(t('proplus.assist.quota.check'));
+  await s.tap(t('proplus.assist.send'));
+  await s.tap(t('proplus.assist.consent.agree'));
+  if (s.log.sent.length === 0) await s.tap(t('proplus.assist.send'));
+  assert.deepEqual(s.log.sent.map((x) => x.req.trip.regions), [[]]);
 });

@@ -28,12 +28,17 @@ import { getVoicePreferences } from '@/lib/tts-voice-preferences';
 
 const TICK_MS = 250;
 
-/** マイクの許可だけを求める（端末内の認識の指定では、音声認識の許可は使わない） */
+/**
+ * 「始める」の後にだけ呼ぶ。マイクの許可に続けて、音声認識の許可を求める（Human 決定 2026-12-25・75）。
+ * 音声認識は、許可済みなら求めない。どちらか 1 つでも無ければ `denied`（中継は呼ばれない・回数は使わない）。制限が掛かっている時も同じ
+ */
 async function requestMicPermission(): Promise<'granted' | 'denied' | 'unavailable'> {
   try {
     const { ExpoSpeechRecognitionModule } = await import('expo-speech-recognition');
     const res = await ExpoSpeechRecognitionModule.requestMicrophonePermissionsAsync();
-    return res.granted ? 'granted' : 'denied';
+    if (!res.granted) return 'denied';
+    if ((await ExpoSpeechRecognitionModule.getSpeechRecognizerPermissionsAsync()).granted) return 'granted';
+    return (await ExpoSpeechRecognitionModule.requestSpeechRecognizerPermissionsAsync()).granted ? 'granted' : 'denied';
   } catch {
     return 'unavailable';
   }

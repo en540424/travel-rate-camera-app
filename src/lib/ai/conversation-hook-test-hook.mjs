@@ -10,7 +10,7 @@ const STUBS = {
   '@/lib/ai/ai-voice-recognition': `export const abortStrictRecognition = async () => { ${G}.log.push('abort'); }; export const checkStrictRecognitionAvailability = async (l) => ${G}.check ? ${G}.check(l) : ({ ok: true, locale: l, options: {} }); export const startStrictRecognition = async (l, cb) => { ${G}.log.push('mic ' + l); ${G}.mic = cb; return { ok: true, locale: l }; }; export const stopStrictRecognition = async () => { ${G}.log.push('mic-stop'); ${G}.mic?.onEnd(); };`,
   '@/lib/speech-synthesis-service': `export const getSpeechSynthesisEnvironment = async () => ({ available: true, voices: [{ identifier: 'v', name: 'v', language: 'en-US', quality: 'Default' }] }); export const speakText = async (p) => { ${G}.log.push('speak ' + p.language); return 'started'; }; export const stopSpeaking = async () => { ${G}.log.push('speech-stop'); };`,
   '@/lib/tts-voice-preferences': 'export const getVoicePreferences = async () => ({});',
-  'expo-speech-recognition': 'export const ExpoSpeechRecognitionModule = { requestMicrophonePermissionsAsync: async () => ({ granted: true }) };',
+  'expo-speech-recognition': `const ask = (name) => async () => { ${G}.asked?.push(name); await ${G}.hold?.[name]; return { granted: ${G}.perm?.[name] ?? true }; }; export const ExpoSpeechRecognitionModule = { requestMicrophonePermissionsAsync: ask('mic'), getSpeechRecognizerPermissionsAsync: ask('speechState'), requestSpeechRecognizerPermissionsAsync: ask('speech') };`,
 };
 
 export async function resolve(specifier, context, next) {

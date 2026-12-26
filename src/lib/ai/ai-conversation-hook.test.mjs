@@ -226,3 +226,64 @@ test('H-4 開発の Build の模擬の中継：見本の認識で始まり、端
     globalThis.__DEV__ = false;
   }
 });
+
+// ─── 75：始める時の許可（マイクの後に音声認識） ──────────────────────────────
+
+/** 「始める」まで進めて、許可の答え（`perm`）ごとの、聞いた順と中継の呼び出しを返す */
+async function startWith(perm) {
+  Object.assign(h, { app: 'active', log: [], consent: true, mic: null, asked: [], perm });
+  const gateway = createMockGateway();
+  const relay = [];
+  const open = gateway.openConversation.bind(gateway);
+  gateway.openConversation = (...a) => { relay.push('open'); return open(...a); };
+  const view = {};
+  const Screen = () => { view.cur = useConversationSession({ gateway, self: 'ja', partner: 'en' }); return null; };
+  const root = createRoot(doc.createElement('div'));
+  await act(() => root.render(React.createElement(h.Focus.Provider, { value: true }, React.createElement(Screen))));
+  const before = [...h.asked];
+  await act(() => view.cur.start('ja', 'en'));
+  await eventually(() => assert.ok(['active', 'ended'].includes(view.cur.state.link), view.cur.state.link));
+  const out = { before, asked: h.asked, relay: relay.length, link: view.cur.state.link, issue: view.cur.state.end?.issue };
+  await act(() => root.unmount());
+  Object.assign(h, { asked: undefined, perm: undefined });
+  return out;
+}
+
+test('75：始める前は聞かない。押すと、マイク → 音声認識の順に聞いて、つなぐ', async () => {
+  assert.deepEqual(await startWith({ speechState: false }), { before: [], asked: ['mic', 'speechState', 'speech'], relay: 1, link: 'active', issue: undefined });
+});
+
+test('75：音声認識が許可済みなら、重ねて求めない', async () => {
+  assert.deepEqual((await startWith({})).asked, ['mic', 'speechState']);
+});
+
+test('75：どちらか 1 つを断られたら（設定で切った・制限も同じ答え）、中継を呼ばずに終える', async () => {
+  const mic = await startWith({ mic: false });
+  assert.deepEqual([mic.asked, mic.relay, mic.link, mic.issue], [['mic'], 0, 'ended', 'mic_denied']);
+  const speech = await startWith({ speechState: false, speech: false });
+  assert.deepEqual([speech.asked, speech.relay, speech.link, speech.issue], [['mic', 'speechState', 'speech'], 0, 'ended', 'mic_denied']);
+});
+
+test('75：許可を待つ間に画面を離れたら、後で答えが出ても中継を呼ばない', async () => {
+  for (const waiting of ['mic', 'speech']) {
+    let release;
+    Object.assign(h, { app: 'active', log: [], consent: true, mic: null, asked: [], perm: { speechState: false }, hold: { [waiting]: new Promise((r) => { release = r; }) } });
+    const gateway = createMockGateway();
+    let relay = 0;
+    const open = gateway.openConversation.bind(gateway);
+    gateway.openConversation = (...a) => { relay += 1; return open(...a); };
+    const view = {};
+    const Screen = () => { view.cur = useConversationSession({ gateway, self: 'ja', partner: 'en' }); return null; };
+    const root = createRoot(doc.createElement('div'));
+    const render = (focused) => act(() => root.render(React.createElement(h.Focus.Provider, { value: focused }, React.createElement(Screen))));
+    await render(true);
+    await act(() => view.cur.start('ja', 'en'));
+    await eventually(() => assert.ok(h.asked.includes(waiting), h.asked.join()));
+    await render(false);
+    await act(() => { release(); });
+    await act(() => pause(10));
+    assert.deepEqual([view.cur.state.link, relay], ['ended', 0], waiting);
+    await act(() => root.unmount());
+    Object.assign(h, { asked: undefined, perm: undefined, hold: undefined });
+  }
+});

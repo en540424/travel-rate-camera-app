@@ -19,7 +19,7 @@ export function ConversationPanel({ view, onStart, onEnd, onTalk, onDoneTalking,
   onTalk: (side: ConversationSide) => void;
   onDoneTalking: () => void;
   onStopSpeech: () => void;
-  onRecovery: (kind: 'translation' | 'restore' | 'retry') => void;
+  onRecovery: (kind: 'translation' | 'restore' | 'retry' | 'settings') => void;
 }) {
   const { recovery } = view;
   return (

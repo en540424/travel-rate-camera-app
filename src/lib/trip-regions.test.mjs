@@ -1,0 +1,142 @@
+/**
+ * 旅行の「行く国・地域」（PP-01・H-PP02・Human 決定 2026-12-25）の保存の部分。旅行 id → 国コードの一覧を kv に置く（SQLite の形は変えない）。
+ * 守ること：壊れた値・知らないコード・重複・多すぎる数は捨てる／読めない時はほかの旅行の行を上書きしない／書けたかを返す／
+ * 表示の名前は辞書だけから引く（端末の Hermes に `Intl.DisplayNames` は無い）。
+ */
+import { deepEqual, equal, ok } from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { register } from 'node:module';
+import { test } from 'node:test';
+
+globalThis.__DEV__ = false;
+register('./proplus/ts-resolve-hook.mjs', import.meta.url);
+const R = await import('./trip-regions-core.ts');
+const { CURRENCIES, CURRENCY_CODES } = await import('../constants/currencies.ts');
+const { DICTIONARIES } = await import('../i18n/dict/index.ts');
+const { ASSIST_LIMITS } = await import('./proplus/assist-contract-core.ts');
+
+function fakeKv(initial) {
+  const data = { value: initial, writes: 0, failGet: false, failSet: false };
+  return {
+    data,
+    kv: {
+      async get() {
+        if (data.failGet) throw new Error('get');
+        return data.value;
+      },
+      async set(v) {
+        if (data.failSet) throw new Error('set');
+        data.writes += 1;
+        data.value = v;
+      },
+    },
+  };
+}
+
+test('壊れた入れ物は空・知らないコード・重複・型違い・キー違いは捨てる', () => {
+  for (const raw of [null, undefined, '', '{', '[]', 'null', '1', 'x'.repeat(R.MAX_STORED_LENGTH + 1)]) equal(R.parseTripRegions(raw).size, 0, String(raw).slice(0, 10));
+  const map = R.parseTripRegions(JSON.stringify({ 1: ['FR', 'FR', 'XX', 3, null, 'fr', 'IT'], 2: 'FR', 3: [], '-1': ['JP'], a: ['JP'], 4: ['ZZ'] }));
+  deepEqual([...map], [['1', ['FR', 'IT']]]);
+});
+
+test('件数の上限：読む時も書く時も同じ。上限は相談の regions_max 以下', () => {
+  const many = R.REGION_CODES.slice(0, R.MAX_TRIP_REGIONS + 5);
+  deepEqual(R.normalizeRegions(many), many.slice(0, R.MAX_TRIP_REGIONS));
+  const used = Object.values(ASSIST_LIMITS).map((l) => l.regions_max).filter((n) => n > 0);
+  ok(used.length > 0 && used.every((n) => R.MAX_TRIP_REGIONS <= n), `${used}`);
+});
+
+test('旅行の数の上限：古い id から捨て、今書いた旅行は残す', async () => {
+  const stored = {};
+  for (let i = 10; i < 10 + R.MAX_STORED_TRIPS; i += 1) stored[i] = ['FR'];
+  const { kv, data } = fakeKv(JSON.stringify(stored));
+  equal(await R.createTripRegionsStore(kv).save(1, ['JP']), true);
+  const after = JSON.parse(data.value);
+  equal(Object.keys(after).length, R.MAX_STORED_TRIPS);
+  deepEqual([after[1], after[10], after[11]], [['JP'], undefined, ['FR']]);
+});
+
+test('保存：書けたら true・読み直して反映。空の一覧はその旅行の行を消し、ほかの旅行は残す', async () => {
+  const { kv, data } = fakeKv(JSON.stringify({ 2: ['KR'] }));
+  const store = R.createTripRegionsStore(kv);
+  equal(store.getSnapshot().status, 'idle');
+  equal(await store.save(1, ['FR', 'IT']), true);
+  deepEqual(JSON.parse(data.value), { 1: ['FR', 'IT'], 2: ['KR'] });
+  deepEqual(R.regionsOf(store.getSnapshot().map, 1), ['FR', 'IT']);
+  equal(await store.save(1, []), true);
+  deepEqual(JSON.parse(data.value), { 2: ['KR'] });
+  const writes = data.writes;
+  equal(await store.remove(1), true, '行が無ければ書かずに true');
+  equal(data.writes, writes);
+});
+
+test('読めない時は何も書かない（ほかの旅行の行を消さない）・書けない時は false', async () => {
+  const { kv, data } = fakeKv(JSON.stringify({ 2: ['KR'] }));
+  const store = R.createTripRegionsStore(kv);
+  data.failGet = true;
+  equal(await store.save(1, ['FR']), false);
+  equal(await store.remove(2), false);
+  equal(data.writes, 0);
+  await store.load();
+  equal(store.getSnapshot().status, 'failed');
+  data.failGet = false;
+  data.failSet = true;
+  equal(await store.save(1, ['FR']), false);
+  equal(await store.remove(2), false);
+  data.failSet = false;
+  await store.load();
+  equal(store.getSnapshot().status, 'ready');
+  deepEqual(R.regionsOf(store.getSnapshot().map, 2), ['KR']);
+});
+
+test('重なった保存は順に流れ、後の選択が残る', async () => {
+  const { kv, data } = fakeKv(undefined);
+  const store = R.createTripRegionsStore(kv);
+  await Promise.all([store.save(1, ['FR']), store.save(2, ['KR']), store.save(1, ['IT'])]);
+  deepEqual(JSON.parse(data.value), { 1: ['IT'], 2: ['KR'] });
+});
+
+test('不正な旅行 id は書かない', async () => {
+  const { kv, data } = fakeKv(undefined);
+  const store = R.createTripRegionsStore(kv);
+  for (const id of [null, undefined, -1, 1.5, NaN]) equal(await store.save(id, ['FR']), false);
+  equal(data.writes, 0);
+});
+
+test('使い回した id：新しい旅行を空で確定すると、前の旅行の国は出ない', async () => {
+  const { kv, data } = fakeKv(JSON.stringify({ 5: ['FR'] }));
+  equal(await R.createTripRegionsStore(kv).save(5, []), true);
+  deepEqual(JSON.parse(data.value), {});
+  equal(R.TRIP_REGIONS_STORAGE_KEY, 'trip_regions_v1');
+});
+
+test('一覧は、通貨の表の国（EU を除く）とユーロ圏の国。重複なし', () => {
+  const fromCurrencies = CURRENCY_CODES.map((c) => CURRENCIES[c].region).filter((r) => r !== 'EU');
+  deepEqual([...R.REGION_CODES].sort(), [...new Set([...fromCurrencies, ...R.EUROZONE_REGIONS])].sort());
+  equal(new Set(R.REGION_CODES).size, R.REGION_CODES.length);
+});
+
+test('名前は 13 言語の辞書に全部ある（Intl.DisplayNames を使わない）', () => {
+  for (const [lang, dict] of Object.entries(DICTIONARIES)) {
+    for (const code of R.REGION_CODES) ok(typeof dict[R.regionNameKey(code)] === 'string' && dict[R.regionNameKey(code)] !== '', `${lang} ${code}`);
+  }
+  equal(DICTIONARIES.ja['region.name.FR'], 'フランス');
+  const code = readFileSync(new URL('./trip-regions-core.ts', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  ok(!/DisplayNames/.test(code));
+});
+
+test('通貨からの候補：その国。ユーロはユーロ圏。知らない通貨は無し', () => {
+  deepEqual(R.suggestedRegions('KRW'), ['KR']);
+  deepEqual(R.suggestedRegions('EUR'), [...R.EUROZONE_REGIONS]);
+  deepEqual(R.suggestedRegions('XXX'), []);
+});
+
+test('検索：名前（表示言語と日本語）とコードで当たる。大文字小文字を見ない', () => {
+  const names = (lang) => (code) => DICTIONARIES[lang][R.regionNameKey(code)];
+  const by = (q) => R.searchRegions(q, [names('en'), names('ja')]);
+  deepEqual(by('fran'), ['FR']);
+  deepEqual(by('フランス'), ['FR']);
+  ok(by('kr').includes('KR'));
+  deepEqual(by('  '), [...R.REGION_CODES]);
+  deepEqual(by('zzzz'), []);
+});

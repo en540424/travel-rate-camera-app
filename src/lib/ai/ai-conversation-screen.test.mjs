@@ -185,7 +185,7 @@ test('S-6 上限の文は「使い切った」と書かない（原価の上限�
   assert.equal(view(ended({ reason: 'error', code: 'region_unavailable' })).error, t('aiTranslation.error.regionUnavailable'));
   assert.equal(view(ended({ reason: 'error', code: 'not_entitled' })).recovery.kind, 'restore');
   assert.equal(view(ended({ reason: 'error', code: 'provider_error' })).recovery.kind, 'retry');
-  assert.equal(view(ended({ reason: 'unavailable', issue: 'mic_denied' })).recovery, null);
+  assert.equal(view(ended({ reason: 'unavailable', issue: 'mic_denied' })).recovery.kind, 'settings');
   assert.ok(view(ended({ reason: 'unavailable', issue: 'mic_denied' })).error.includes('マイク'));
 });
 

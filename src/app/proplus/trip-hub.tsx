@@ -19,12 +19,14 @@ import { canConsult } from '@/config/assist-gate';
 import { useProPlusData, useRightsSettled } from '@/hooks/use-proplus';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { useTripHub } from '@/hooks/use-trip-hub';
+import { useTripRegions } from '@/hooks/use-trip-regions';
 import { useAppLanguage, useT } from '@/i18n';
 import { REGION_FORMAT } from '@/i18n/region-format';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
 import { parseRouteTripId, screenTripId, type RouteTripId } from '@/lib/proplus/opened-trip-core';
 import { internalHref } from '@/lib/proplus/screen-flow-core';
 import { buildTripHubScreen, type HubHero, type HubHref, type HubNavRow, type HubSection } from '@/lib/proplus/trip-hub-screen-core';
+import { TRIP_REGIONS_ACTIVE } from '@/lib/trip-regions-flag';
 import { useTripStore } from '@/stores/trip-store';
 import { color, radius, spacing } from '@/theme/tokens';
 import { continuingUntil, formatEventTimeLocal } from '@/utils/locale-date-core';
@@ -70,15 +72,16 @@ function TripHubBody({ route, activeTripId, introHidden, onHideIntro, onRetry, o
   // 予定の題などを引く。Pro+ の保存を読み込んでいなければ、ここで読み込む
   const { data, loadStatus, deleteIncomplete } = useProPlusData();
   const consult = canConsult(hub.access, loadStatus, deleteIncomplete);
+  const regions = useTripRegions(hub.base.kind === 'trip' ? hub.base.trip.id : null, TRIP_REGIONS_ACTIVE).codes;
   // 端末の時刻帯はこの中で読む（引数の無い呼び出しを描画の直下に置くと、React Compiler が最初の 1 回だけの計算にする）
   const screen = useMemo(
     () => buildTripHubScreen({
-      route, base: hub.base, plus: hub.plus, access: hub.access, activeTripId, data, introHidden, consult,
+      route, base: hub.base, plus: hub.plus, access: hub.access, activeTripId, data, introHidden, consult, regions,
       deviceTz: deviceTimeZone(), t, rateLabels,
       eventTime: (e) => formatEventTimeLocal(e, t, REGION_FORMAT.clock, language),
       untilText: (e, date) => continuingUntil(e, date, t, REGION_FORMAT.clock, language),
     }),
-    [route, hub.base, hub.plus, hub.access, activeTripId, data, introHidden, consult, t, language, rateLabels],
+    [route, hub.base, hub.plus, hub.access, activeTripId, data, introHidden, consult, regions, t, language, rateLabels],
   );
 
   const navRow = (row: HubNavRow) => (

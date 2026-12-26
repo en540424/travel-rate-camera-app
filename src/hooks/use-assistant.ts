@@ -226,21 +226,45 @@ export function useAssistant(args: AssistantArgs, recordStore?: AssistRecords) {
     });
   }
 
-  function toConfirm(use: AssistUse, o: { question?: string; note?: AssistContextInput['note']; entry: 'consult' | 'button'; layer: 3 | 4; pressed: boolean; quiet?: boolean }) {
+  /** 確認の段を作った時の頼み（「行く国・地域を外す」で作り直す） */
+  const askedRef = useRef<{ use: AssistUse; o: Parameters<typeof toConfirm>[1] } | null>(null);
+
+  function toConfirm(use: AssistUse, o: { question?: string; note?: AssistContextInput['note']; entry: 'consult' | 'button'; layer: 3 | 4; pressed: boolean; quiet?: boolean; withoutRegions?: boolean }) {
     if (tripId === null || args.trip === null) return;
-    const built = contextOf(use, tripId, args.trip, o);
+    const built = contextOf(use, tripId, o.withoutRegions === true ? { ...args.trip, regions: [] } : args.trip, o);
     if (!built.ok) {
       update((s) => contextFailed(s, built.reason));
       return;
     }
     const { body, refs, preview, dropped } = built.value;
     const plan: AssistPlan = { use, tripId, entry: o.entry, layer: o.layer, body, refs, preview, dropped };
+    askedRef.current = { use, o };
     const next = showConfirm(flowRef.current, plan, o.pressed);
     update(() => next.state);
     count(next.count);
     setQuiet(o.quiet === true);
     // 開いただけでは照会しない。同意の記録（端末の中）は `started` の effect が読む
     if (o.quiet !== true) void prepare();
+  }
+
+  /** 外した後の頼み。行き先の欄が国・地域の初めの値（`prefill`）のままなら、その文も一緒に外す */
+  function withoutRegionsOf(o: Parameters<typeof toConfirm>[1], prefill: string): Parameters<typeof toConfirm>[1] {
+    return { ...o, question: prefill !== '' && o.question === prefill ? '' : o.question, pressed: false, withoutRegions: true };
+  }
+
+  /** 送る内容に国・地域が在り、外しても送る物が残る時だけ */
+  function canDropRegions(prefill: string): boolean {
+    const { stage } = flowRef.current;
+    const asked = askedRef.current;
+    if (stage.at !== 'confirm' || stage.plan.body.trip.regions.length === 0 || asked === null || asked.use !== stage.plan.use) return false;
+    return tripId !== null && args.trip !== null && contextOf(asked.use, tripId, { ...args.trip, regions: [] }, withoutRegionsOf(asked.o, prefill)).ok;
+  }
+
+  /** この送信だけ、行く国・地域を入れずに確認の段を作り直す（旅行に入れた物は変えない） */
+  function dropRegions(prefill: string) {
+    if (!ready() || !canDropRegions(prefill) || askedRef.current === null) return;
+    const { use, o } = askedRef.current;
+    toConfirm(use, withoutRegionsOf(o, prefill));
   }
 
   /** 自由な文を送った。端末で振り分けるだけで、通信しない */
@@ -579,6 +603,8 @@ export function useAssistant(args: AssistantArgs, recordStore?: AssistRecords) {
     /** 画面が見せるデータ（書いている間は、押した時の物） */
     data,
     restReady,
+    canDropRegions,
+    dropRegions,
     undoing,
     /** 件数を言う保存 1 回分 */
     listed: listedApplied(current, data),

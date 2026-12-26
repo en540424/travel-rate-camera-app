@@ -29,7 +29,7 @@ const tripRow = (id, over = {}) => ({
   auto_rate_date: null, auto_rate_provider: null, auto_rate_fetched_at: null, ...over,
 });
 
-async function mount({ gate = null, params = {}, access = 'full', activeTripId = 7, data = EMPTY_PROPLUS_STATE_V2, fail = false, over = {}, loadStatus = { status: 'ok' }, saveUnknown = false, readOnlyTrip = false, settled = true } = {}) {
+async function mount({ gate = null, params = {}, access = 'full', activeTripId = 7, data = EMPTY_PROPLUS_STATE_V2, fail = false, over = {}, loadStatus = { status: 'ok' }, saveUnknown = false, readOnlyTrip = false, settled = true, regions = [] } = {}) {
   const world = { params, access, activeTripId, data, fail, deleted: new Set() };
   const log = { pushes: [], press: new Map(), reads: [], switches: [], notices: [] };
   const trips = new Map([[7, tripRow(7, over)], [9, tripRow(9, { archived_at: '2026-01-01' })]]);
@@ -93,6 +93,8 @@ async function mount({ gate = null, params = {}, access = 'full', activeTripId =
     '@/hooks/use-proplus': { useRightsSettled: () => settled, useRightsState: () => (settled ? 'settled' : 'checking'), useProPlusData: () => ({ data: world.data, loadStatus, deleteIncomplete: false }) },
     '@/hooks/use-rate-labels': { useRateLabels: () => labels },
     '@/hooks/use-trip-hub': { useTripHub: (id) => shared.useTripHubFrom(readers, id) },
+    '@/hooks/use-trip-regions': { useTripRegions: () => ({ codes: regions }) },
+    '@/lib/trip-regions-flag': { TRIP_REGIONS_ACTIVE: true },
     '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' },
     '@/i18n/region-format': { REGION_FORMAT: { clock: '24h' } },
     '@/lib/proplus/device-services': { deviceTimeZone: () => 'Asia/Tokyo' },
@@ -425,4 +427,10 @@ test('確認が済んでいない間：Pro+ の紹介の場所は黙って消さ
   assert.ok(!before.text().includes(t('proplus.hub.upsell')), before.text());
   const after = await mount({ access: 'upsell' });
   assert.ok(after.text().includes(t('proplus.hub.upsell')) && !after.text().includes('(blocked:'), after.text());
+});
+
+test('行く国・地域：名前と期間の行に、表示言語の名前で出す。無ければ何も足さない', async () => {
+  const s = await mount({ regions: ['FR', 'IT'] });
+  assert.ok(s.text().includes(t('region.name.FR')) && s.text().includes(t('region.name.IT')), s.text());
+  assert.ok(!(await mount()).text().includes(t('region.name.FR')));
 });

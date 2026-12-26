@@ -58,6 +58,7 @@ async function mount({ trips = [A(), B()], id = 2, moves = true, deletedBefore =
     proPlus: { load: async () => {}, view: () => proPlus, scan: async () => 'clear', purge: async () => ({ status: 'done' }) },
     files: null,
     localLanguage: { remove: async () => true },
+    tripRegions: { remove: async () => true },
   };
   let state = { key: 'root', index: 2, routes: [{ name: '(tabs)' }, { name: 'trip-list' }, { name: 'trip-edit' }] };
   const navigation = {
