@@ -249,6 +249,19 @@ export function eventNeedsZoneCheck(args: {
   return validateEventInput(eventFormInput(args.draft, args.tripId), args.t, args.tripRange).ok;
 }
 
+/** 時刻帯の確かめの 1 枚（予定の画面と「貼り付けて追加」で同じ） */
+export function eventZoneCheckAlert(args: { tz: string; t: TypedTranslator; onChoose: () => void; onKeep: () => void }): { title: string; body: string; buttons: { text: string; style?: 'cancel'; onPress: () => void }[] } {
+  const { tz, t } = args;
+  return {
+    title: t('proplus.event.tzCheck.title'),
+    body: t('proplus.event.tzCheck.body', { tz }),
+    buttons: [
+      { text: t('proplus.event.tzCheck.choose'), style: 'cancel', onPress: args.onChoose },
+      { text: t('proplus.event.tzCheck.keep'), onPress: args.onKeep },
+    ],
+  };
+}
+
 // ─── 終わりの欄（H-X56） ──────────────────────────────────────────────────────────────
 
 /** 終了のタイムゾーンの欄を出すか：時刻ありで、終了の時刻か終了のタイムゾーンに値がある時 */

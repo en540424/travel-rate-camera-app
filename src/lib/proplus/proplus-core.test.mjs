@@ -178,14 +178,14 @@ test('予定：検証エラー・警告の文は ja が置き換え前と同じ�
     [{ ...base, title: 'a'.repeat(81) }, ['タイトルは80文字までです']],
     [{ ...base, memo: 'm'.repeat(1001) }, ['メモは1000文字までです']],
     [{ ...base, kind: 'bogus' }, ['予定の種類が不正です']],
-    [{ ...base, tz: 'Mars/Base' }, ['タイムゾーンが不正です']],
+    [{ ...base, tz: 'Mars/Base' }, ['タイムゾーンが不正です（例：Europe/Paris）']],
     [{ ...base, startsLocal: '2026-11-21' }, ['開始を YYYY-MM-DD HH:mm で入力してください']],
     [{ ...base, startsLocal: '2026-11-21T10:00', allDay: true }, ['日付を YYYY-MM-DD で入力してください']],
     [{ ...base, endsLocal: 'x' }, ['終了の形式が不正です']],
     // H-X56：時刻ありで終了のタイムゾーンが空の時は、終了日・タイムゾーンの案内を出す（わざと直した）
     [{ ...base, endsLocal: '2026-11-21T09:00' }, ['終了が開始より前です。翌日以降に終わる時は終了日を、到着地の時刻が違う時は終了のタイムゾーンを入れてください']],
     [{ ...base, title: '', kind: 'bogus', tz: 'Mars/Base', startsLocal: 'x', endsLocal: 'y' },
-      ['予定のタイトルを入力してください', '予定の種類が不正です', 'タイムゾーンが不正です', '開始を YYYY-MM-DD HH:mm で入力してください', '終了の形式が不正です']],
+      ['予定のタイトルを入力してください', '予定の種類が不正です', 'タイムゾーンが不正です（例：Europe/Paris）', '開始を YYYY-MM-DD HH:mm で入力してください', '終了の形式が不正です']],
   ];
   for (const [input, jaErrors] of cases) {
     const j = validateEventInput(input, tJa);

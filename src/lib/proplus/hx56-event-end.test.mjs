@@ -285,9 +285,9 @@ test('端末の時刻帯（TZ）を変えても、瞬間と表示は同じ', () 
 
 const PROJ = { access: 'full', loadStatus: { status: 'ok' }, now: new Date('2026-12-19T00:00:00.000Z'), tz: 'Asia/Tokyo', endedTripIds: new Set() };
 const APPLE_TRIP = { id: 1, name: 'trip', startDate: '2026-12-18', endDate: '2026-12-31' };
-function apple(e, seen) {
+function apple(e, seen, over = {}) {
   const args = {
-    ...PROJ, state: stateWith(e), trip: APPLE_TRIP, lang: 'ja', variant: 'prod', labels: (k) => k,
+    ...PROJ, ...over, state: stateWith(e), trip: APPLE_TRIP, lang: 'ja', variant: 'prod', labels: (k) => k,
     formatEventTime: (x) => { seen?.push(x); return T.formatEventTime(x, tJa); },
   };
   return { widget: P.buildAppleWidgetSnapshot(args), watch: P.buildWatchContext(args) };
@@ -303,7 +303,8 @@ test('射影：終わりは終わりの時刻帯の瞬間。時刻の文へ tz �
   const ends = projectedEnds(FLIGHT);
   assert.deepEqual(ends, ['2026-12-20T22:00:00.000Z', '2026-12-20T22:00:00.000Z']);
   const seen = [];
-  const { widget, watch } = apple(FLIGHT, seen);
+  // ウィジェットは今日でない予定の時刻の文を渡さない（質問票 73-8 A）ので、出発の当日で確かめる
+  const { widget, watch } = apple(FLIGHT, seen, { now: new Date('2026-12-20T00:00:00.000Z') });
   assert.equal(seen.length, 2);
   for (const x of seen) assert.deepEqual([x.tz, x.endsTz], ['Asia/Tokyo', 'Asia/Bangkok']);
   for (const snap of [widget, watch]) {

@@ -22,6 +22,11 @@ const { EMPTY_PROPLUS_STATE_V2 } = await import('./proplus-v2-core.ts');
 const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
 const { createTranslator } = await import('../../i18n/i18n-core.ts');
 const t = createTranslator(DICTIONARIES, 'ja');
+const { CHIP_PLACES } = await import('./zone-chip-places-core.ts');
+const { fold } = await import('./itinerary-line-core.ts');
+const { zoneTextSupports } = await import('./itinerary-zone-core.ts');
+const { isValidTimeZone } = REAL['@/lib/proplus/trip-events-core'];
+const candidate = (place, tz) => t('proplus.event.tz.candidate', { place, tz });
 
 test('地名の候補：打った地名の時刻帯が出る。今の値と同じ物・打ちかけ・空・長すぎる字は出ない', () => {
   for (const word of ['パリ', 'Paris', ' paris ', '巴黎', '파리', 'ＰＡＲＩＳ']) assert.deepEqual(zoneCandidates(word), ['Europe/Paris'], word);
@@ -39,12 +44,44 @@ test('地名の候補：13 言語の入力の見本に書いた地名は、そ�
   }
 });
 
+test('札だけの表：全部の語が、打つとその時刻帯 1 つだけになる。時刻帯は Intl と保存の検査が受ける名前', () => {
+  for (const [re, zone] of CHIP_PLACES) {
+    assert.ok(isValidTimeZone(zone), zone);
+    assert.doesNotThrow(() => new Intl.DateTimeFormat('en-US', { timeZone: zone }), zone);
+    for (const word of re.source.replace(/\\\./g, '.').split('|')) {
+      assert.equal(fold(word), word, `fold の後の形で書く：${word}`);
+      assert.deepEqual(zoneCandidates(word), [zone], word);
+    }
+  }
+});
+
+test('札だけの表：旅行先の地名で札が出る。2 つ以上の時刻帯に当たる地名・国は出さない。取り込みの根拠の判定は変えない', () => {
+  for (const [word, zone] of [
+    ['グアム', 'Pacific/Guam'], ['Bali', 'Asia/Makassar'], ['ドバイ', 'Asia/Dubai'], ['シドニー', 'Australia/Sydney'], ['Manila', 'Asia/Manila'], ['バルセロナ', 'Europe/Madrid'],
+    ['プーケット', 'Asia/Bangkok'], ['釜山', 'Asia/Seoul'], ['北海道', 'Asia/Tokyo'], ['沖縄', 'Asia/Tokyo'], ['Zurich', 'Europe/Zurich'], ['Zürich', 'Europe/Zurich'], ['セブ島', 'Asia/Manila'], ['Washington D.C.', 'America/New_York'],
+  ]) assert.deepEqual(zoneCandidates(word), [zone], word);
+  for (const word of ['Portland', 'San Jose', 'Birmingham', 'Santiago', 'Georgia', 'Valencia', 'Naples', 'ワシントン', 'アメリカ', 'USA', 'Australia', 'オーストラリア', 'Canada', 'カナダ', 'Mexico', 'Brazil', 'Russia', 'Indonesia', 'インドネシア', 'Portugal']) assert.deepEqual(zoneCandidates(word), [], word);
+  // 札の表は根拠の判定には使わない（今までどおり「地名かもしれない」）
+  assert.equal(zoneTextSupports('グアム', 'Europe/Paris', '2026-12-21'), 'unsure');
+});
+
+test('13 言語：案内の文の例の地名で Europe/Paris の札が出る。誤りの文にも例がある。札の文は打った字と時刻帯', () => {
+  for (const [lang, dict] of Object.entries(DICTIONARIES)) {
+    const words = dict['proplus.event.tz.hint'].replace(/Europe\/Paris|Asia\/Dubai/g, '').split(/[\s,、，：:.()（）。]+/);
+    assert.ok(words.some((w) => zoneCandidates(w).includes('Europe/Paris')), `${lang}: ${dict['proplus.event.tz.hint']}`);
+    assert.ok(dict['proplus.event.error.tzInvalid'].includes('Europe/Paris'), lang);
+    const out = createTranslator(DICTIONARIES, lang)('proplus.event.tz.candidate', { place: 'X1', tz: 'Europe/Paris' });
+    assert.ok(out.includes('X1') && out.includes('Europe/Paris') && out !== 'X1', lang);
+  }
+  assert.equal(candidate('パリ', 'Europe/Paris'), 'パリ（Europe/Paris）');
+});
+
 const meta = { createdAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-01T00:00:00.000Z', deletedAt: null };
 const ev = (id, over = {}) => ({ id, tripId: 7, title: `予定${id}`, kind: 'other', allDay: false, startsLocal: '2026-12-21T10:00', endsLocal: null, tz: 'Asia/Tokyo', endsTz: null, placeId: null, memo: '', ...meta, ...over });
 const TRIP = { id: 7, name: '旅', started_at: '2026-12-20T00:00:00.000Z', ended_at: null };
 
-async function open({ events = [], params = {} } = {}) {
-  const w = { alerts: [], runs: [], inputs: new Map(), values: new Map(), chips: new Map(), focused: [], save: null };
+async function open({ events = [], params = {}, access = 'full' } = {}) {
+  const w = { alerts: [], runs: [], inputs: new Map(), values: new Map(), chips: new Map(), focused: [], save: null, tz: 'Asia/Tokyo' };
   const data = { ...EMPTY_PROPLUS_STATE_V2, events };
   const stubs = {
     ...REAL,
@@ -73,9 +110,9 @@ async function open({ events = [], params = {} } = {}) {
     '@/hooks/use-event-calendar': { useEventCalendar: () => ({ addToDevice() {}, addToGoogle() {} }) },
     '@/hooks/use-open-map-link': { useOpenMapLink: () => () => {} },
     '@/hooks/use-opened-trip': { useOpenedTrip: () => REAL['@/lib/proplus/opened-trip-core'].OPENED_TRIP_IDLE },
-    '@/hooks/use-proplus': { useProPlusAccess: () => 'full', useProPlusData: () => ({ data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
+    '@/hooks/use-proplus': { useProPlusAccess: () => access, useProPlusData: () => ({ data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
     '@/i18n': { useT: () => t },
-    '@/lib/proplus/device-services': { deviceTimeZone: () => 'Asia/Tokyo' },
+    '@/lib/proplus/device-services': { deviceTimeZone: () => w.tz },
     '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: TRIP }) },
   };
   const component = load('app/proplus/event-edit.tsx', stubs).default;
@@ -108,7 +145,7 @@ test('［場所を選ぶ］：保存せず、時刻帯の欄を空にして入�
   await s.press(0);
   assert.deepEqual([s.w.runs.length, s.zone(), s.w.focused], [0, '', [t('proplus.event.tz.label')]]);
   await s.type('proplus.event.tz.label', 'パリ');
-  await s.chip('Europe/Paris');
+  await s.chip(candidate('パリ', 'Europe/Paris'));
   assert.equal(s.zone(), 'Europe/Paris');
   await s.save();
   assert.deepEqual([s.w.alerts.length, s.w.runs.length], [1, 1]);
@@ -141,7 +178,7 @@ test('終了のタイムゾーンの欄にも地名の候補が出る。押し�
   const s = await titled();
   await s.type('proplus.event.end.label', '12:00');
   await s.type('proplus.event.endTz.label', 'ソウル');
-  await s.chip(`${t('proplus.event.endTz.label')} · Asia/Seoul`);
+  await s.chip(`${t('proplus.event.endTz.label')} · ${candidate('ソウル', 'Asia/Seoul')}`);
   assert.equal(s.w.values.get(t('proplus.event.endTz.label')), 'Asia/Seoul');
   await s.save();
   assert.equal(s.w.alerts[0]?.title, CHECK);
@@ -161,4 +198,40 @@ test('時刻帯の欄の下に、札が出ない時の入れ方の 1 行（13 �
   assert.ok(s.app.text().includes(t('proplus.event.tz.hint')));
   for (const [lang, dict] of Object.entries(DICTIONARIES)) assert.ok(dict['proplus.event.tz.hint'].includes('Asia/Dubai'), lang);
   await s.app.unmount();
+});
+
+test('入力の途中で端末の時刻帯が変わっても、開いた時に入った時刻帯のまま保存する前に聞く', async () => {
+  const s = await titled();
+  s.w.tz = 'Europe/Paris';
+  await s.type('proplus.event.title.label', '夕食と散歩');
+  await s.save();
+  assert.deepEqual([s.w.runs.length, s.w.alerts[0]?.title, s.w.alerts[0]?.body], [0, CHECK, t('proplus.event.tzCheck.body', { tz: 'Asia/Tokyo' })]);
+  await s.app.unmount();
+});
+
+test('時刻帯を聞かない時も、同じ予定があれば重複を確かめる', async () => {
+  const s = await titled({ events: [ev('e1', { title: '夕食', startsLocal: '2026-12-20T10:00' })] });
+  await s.save();
+  assert.deepEqual([s.w.runs.length, s.w.alerts.map((a) => a.title)], [0, [t('proplus.event.duplicate.title')]]);
+  await s.app.unmount();
+});
+
+test('見るだけの人には、時刻帯の入れ方の案内を出さない', async () => {
+  const s = await open({ events: [ev('e1')], params: { id: 'e1' }, access: 'read_only' });
+  assert.equal(s.w.values.get(t('proplus.event.tz.label')), 'Asia/Tokyo');
+  assert.equal(s.app.text().includes(t('proplus.event.tz.hint')), false);
+  await s.app.unmount();
+});
+
+test('FormInput は、入力の位置を移すための参照を入力の欄へ渡す（本物の部品）', async () => {
+  const inputRef = { current: null };
+  const { FormInput } = load('components/ui/FormInput.tsx', {
+    'react-native': { StyleSheet: { create: (x) => x }, TextInput: 'textinput', View: host('view'), Text: host('text'), Pressable: host('pressable') },
+    '@/components/themed-text': { ThemedText: host('text') },
+    '@/theme/tokens': REAL['@/theme/tokens'],
+    '@/hooks/use-announce': { useAnnounce() {} },
+  });
+  const app = await render(h(FormInput, { label: 'x', value: '', onChangeText() {}, inputRef }));
+  assert.equal(inputRef.current?.tagName, 'TEXTINPUT');
+  await app.unmount();
 });

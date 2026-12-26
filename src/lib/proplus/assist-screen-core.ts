@@ -180,6 +180,7 @@ export function factLines(c: AssistViewContext, fact: AskFact, rule: LocalAnswer
       return e ? [eventRow(c, e, key, mixed ? tripLabel(c, fact.tripId) : null)] : [];
     }
     case 'item': return itemRow(c, fact.id, key, mixed ? tripLabel(c, fact.tripId) : null);
+    case 'reminder_unscheduled': return [{ kind: 'text', key, text: t('proplus.hub.remindersUnscheduled', { count: fact.count }) }];
     case 'reminder': {
       const r = c.data.reminders.find((x) => x.id === fact.id);
       const fire = r ? reminderFireView(c.data, r) : null;

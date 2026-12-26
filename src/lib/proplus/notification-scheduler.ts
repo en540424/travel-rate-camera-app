@@ -11,6 +11,7 @@
  * - 時間切れにした予約が、削除の後で効いたら、その番号を取り消す
  * - 題名・予定の名前はログに出さない
  */
+import { PROPLUS_LIMITS } from '@/config/proplus-limits';
 import { requestNotificationSync } from './notification-signal';
 import { ProPlusHookTimeoutError, withTimeLimit } from './proplus-engine-core';
 import type { DesiredNotification, NotificationCancel, NotificationPlan, ScheduledEntry, ScheduledMap } from './proplus-notifications-core';
@@ -181,18 +182,35 @@ export function createNotificationScheduler(port: NotificationPort) {
       for (const { id } of shown ?? []) {
         if (yielded()) return false;
         if (!id.startsWith(NOTIFICATION_ID_PREFIX) || !f.gone(id.slice(NOTIFICATION_ID_PREFIX.length))) continue;
-        if (!(await attempt(() => limit(() => port.dismiss(id))))) complete = false;
+        try {
+          await limit(() => port.dismiss(id));
+        } catch (e) {
+          complete = false;
+          // 返らない時は、残りは次の同期へ回す（1 件ずつ時間切れを待つと、新しい予約が遅れる）
+          if (e instanceof ProPlusHookTimeoutError) break;
+        }
       }
     }
+    // 取り消せなかった分は OS に残っている：新しい予約をその分だけ減らす（一時でも上限を超えない。早い順なので、減るのは遠い物）
+    let held = Object.keys(next).length;
     for (const d of toSchedule) {
       if (yielded()) return false;
       const osId = notificationId(d.reminderId);
+      const added = !next[d.reminderId];
+      if (added && held >= PROPLUS_LIMITS.notificationMaxScheduled) {
+        complete = false;
+        continue;
+      }
       if (await reserve(d)) {
+        if (added) held++;
         next[d.reminderId] = { osId, fireAt: d.fireAt, sig: d.sig };
       } else {
         complete = false;
         // 時刻・文が変わった物を置き換えられない：古い予約は鳴らさない
-        if (next[d.reminderId] && !yielded() && (await attempt(() => cancelOne(osId)))) delete next[d.reminderId];
+        if (next[d.reminderId] && !yielded() && (await attempt(() => cancelOne(osId)))) {
+          delete next[d.reminderId];
+          held--;
+        }
       }
     }
     if (yielded()) return false;

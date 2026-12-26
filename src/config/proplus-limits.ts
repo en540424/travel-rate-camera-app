@@ -34,7 +34,7 @@ export const PROPLUS_LIMITS = {
   quantityMax: 9999,
   /** リマインダーの相対の指定：予定の開始の何分前か（0〜10080＝7日） */
   reminderOffsetMaxMinutes: 10080,
-  /** 通知の予約の窓：これから何日以内に鳴るものを予約するか／最大何件 */
+  /** 通知の予約：これから鳴る物を近い順に最大何件（日数の窓は無い。H-X87） */
   notificationMaxScheduled: 50,
   /** 横断検索：種類ごとの最大件数 */
   searchPerKindMax: 50,

@@ -295,8 +295,8 @@ test('次に鳴る：50 件の上限に入らない、この旅行の件数を�
   const shared = build({ reminders: [...many(1, 48, 3), ...many(2, 5, 4)] }).s;
   assert.deepEqual([view(shared, 2).kind, view(shared, 2).more, view(shared, 2).unscheduled], ['next', 1, 3]);
   const starved = build({ reminders: [...many(1, 50, 3), ...many(2, 4, 4)] }).s;
-  assert.deepEqual(view(starved, 2), { kind: 'none', unscheduled: 4 });
-  assert.match(code('src/app/proplus/reminders.tsx'), /t\('proplus\.reminders\.next\.overflow', \{ limit: PROPLUS_LIMITS\.notificationMaxScheduled, count: rings\.unscheduled \}\)/);
+  assert.deepEqual([view(starved, 2).kind, view(starved, 2).unscheduled, view(starved, 2).unscheduledIds.length], ['none', 4, 4]);
+  assert.match(code('src/app/proplus/reminders.tsx'), /t\('proplus\.reminders\.next\.overflow', \{ limit: PROPLUS_LIMITS\.notificationMaxScheduled, count: waiting\.unscheduled \}\)/);
 });
 
 test('次に鳴る：keep（保存の結果が分からない・削除の途中）は何も出さない（空の一覧にも ringsOff にもしない）。Pro+ でない間は ringsOff。本物の engine の計画と同じ', async () => {
@@ -381,7 +381,7 @@ test('H-X25：終了した旅行のものが枠（50件）を使うかで、他�
   const { s } = build({ reminders: [...early, absInput(1, '2026-12-10T09:00', 'UTC', { title: 'mine' })] });
   const v = (endedTripIds) => S.buildNextRingsView({ state: s, tripId: 1, access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, now: NOW, endedTripIds });
   assert.deepEqual(v(new Set([2])).next.title, 'mine', '旅行2が終了している：枠を使わない');
-  assert.deepEqual(v(new Set()), { kind: 'none', unscheduled: 1 }, '終了していない（空の集合）：枠は旅行2の早い50件で埋まり、旅行1の分は入らない');
+  assert.deepEqual([v(new Set()).kind, v(new Set()).unscheduled], ['none', 1], '終了していない（空の集合）：枠は旅行2の早い50件で埋まり、旅行1の分は入らない');
 });
 
 test('H-X25：終了した旅行の id がまだ分からない（null：旅行の一覧を読み込み中・読めない）間：集合が要る sync の道（full・ok）だけ「次に鳴る」を出さない（hidden・ringsOff なし）。計画は作らない', () => {

@@ -330,7 +330,7 @@ const MUTANTS = [
   { id: 'F-3a 上限：ちょうど上限でも注意を出す（>= にする）', file: HISTC, find: 'const scanCapped = otherRowsRead.length > scanMax;', replace: 'const scanCapped = otherRowsRead.length >= scanMax;', tests: [HISTT] },
   { id: 'F-3b 上限：上限 + 1 件を読まない（上限ちょうどで判定する）', file: HISTC, find: 'HISTORY_MEMO_SCAN_SQL, HISTORY_MEMO_SCAN_MAX + 1)', replace: 'HISTORY_MEMO_SCAN_SQL, HISTORY_MEMO_SCAN_MAX)', tests: [HISTT] },
   { id: 'F-3c 上限：上限を超えても切らない', file: HISTC, find: 'const other = scanCapped ? otherRowsRead.slice(0, scanMax) : [...otherRowsRead];', replace: 'const other = [...otherRowsRead];', tests: [HISTT] },
-  { id: 'F-4a 許可リスト：react-native から Linking も許す', file: STATIC, find: "react: ['useRef', 'useState'],\n    'react-native': ['ScrollView', 'View'],", replace: "react: ['useRef', 'useState'],\n    'react-native': ['ScrollView', 'View', 'Linking'],", tests: [STATICT] },
+  { id: 'F-4a 許可リスト：react-native から Linking も許す', file: STATIC, find: "'expo-router': ['router'],\n    react: ['useRef', 'useState'],\n    'react-native': ['ScrollView', 'View'],", replace: "'expo-router': ['router'],\n    react: ['useRef', 'useState'],\n    'react-native': ['ScrollView', 'View', 'Linking'],", tests: [STATICT] },
   { id: 'F-4b 許可リスト：名前の確かめを外す（モジュールだけ見る）', file: ASTRULES, find: 'if (!ok.includes(name)) out.push({ rule:', replace: 'if (false) out.push({ rule:', tests: [STATICT] },
   { id: 'F-4c 許可リスト：副作用だけの import を数えない（取り出す名前が無い扱い）', file: ASTRULES, find: "if (!c) names.push('(side-effect)');", replace: "if (!c) { /* 数えない */ }", tests: [STATICT] },
   { id: 'F-4d 識別子の規則：globalThis を外す', file: ASTRULES, find: "  'globalThis', 'fetch', 'XMLHttpRequest', 'WebSocket',", replace: "  'fetch', 'XMLHttpRequest', 'WebSocket',", tests: [STATICT] },

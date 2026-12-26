@@ -122,11 +122,13 @@ function reminderLine(i: HubScreenInput, plus: ReadyPlus, tripId: number): HubLi
   const href: HubHref = { pathname: '/proplus/reminders', params: { tripId: String(tripId) } };
   if (next.state === 'loading') return { text: i.t('proplus.ui.loading'), href: null };
   if (next.state === 'failed') return { text: i.t('proplus.schedule.reminders.failed'), href: null };
+  if (next.state === 'none' && next.unscheduled !== undefined) return { text: i.t('proplus.hub.remindersUnscheduled', { count: next.unscheduled }), href };
   if (next.state !== 'ready') return null;
   const row = i.data.reminders.find((r) => r.id === next.value.id);
   const fire = row ? reminderFireView(i.data, row) : null;
   if (!row || !fire) return null;
-  return { text: i.t('proplus.reminders.next', { title: row.title, date: fire.date, time: fire.time, tz: fire.zone }), href };
+  const text = i.t('proplus.reminders.next', { title: row.title, date: fire.date, time: fire.time, tz: fire.zone });
+  return { text: join([text, next.unscheduled === undefined ? null : i.t('proplus.hub.remindersUnscheduled', { count: next.unscheduled })], i.t), href };
 }
 
 function nextHero(i: HubScreenInput, plus: ReadyPlus, tripId: number, e: TripEvent): HubHero {
