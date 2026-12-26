@@ -909,6 +909,7 @@ export const SEARCH_IMPORT_ALLOW = {
     'expo-router': ['useLocalSearchParams'],
     react: ['useState'],
     'react-native': ['ScrollView', 'View'],
+    '@/lib/proplus/draft-notice-core': ['notAddedShown'],
     '@/components/proplus/no-trip-guide': ['NoTripGuide'],
     '@/components/proplus/proplus-ui': ['AccessNotice', 'Notice', 'pp', 'ProPlusError'],
     '@/components/themed-text': ['ThemedText'],
@@ -998,6 +999,7 @@ export const SEARCH_IMPORT_ALLOW = {
   },
   // 予定・場所の編集（単位3）：画面と、端末の機能へ出る2つの hook（`EDIT_ALLOW_PATHS`）
   'src/app/proplus/event-edit.tsx': {
+    '@/lib/proplus/draft-notice-core': ['notAddedShown'],
     '@/lib/proplus/attachment-owner-core': ['eventDeleteMessage'],
     '@/components/proplus/attachment-entry': ['AttachmentEntry'],
     '@/components/proplus/no-trip-guide': ['NoTripGuide'],
@@ -1075,6 +1077,7 @@ export const SEARCH_IMPORT_ALLOW = {
     'react-native': ['Alert', 'ScrollView', 'Switch', 'View'],
   },
   'src/app/proplus/place-edit.tsx': {
+    '@/lib/proplus/draft-notice-core': ['notAddedShown'],
     '@/components/proplus/map-canvas': ['MapCanvas'],
     '@/components/proplus/map-link-paste-button': ['MapLinkPasteButton'],
     '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'Notice', 'pp', 'ProPlusError', 'Row'],
@@ -1215,6 +1218,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/stores/trip-store': ['useTripStore'],
   },
   'src/app/proplus/notes-edit.tsx': {
+    '@/lib/proplus/draft-notice-core': ['notAddedShown'],
     '@/components/proplus/attachment-entry': ['AttachmentEntry'],
     'expo-router': ['useLocalSearchParams'],
     react: ['useMemo', 'useState'],
@@ -1247,6 +1251,7 @@ export const SEARCH_IMPORT_ALLOW = {
     'expo-router': ['useLocalSearchParams'],
     react: ['useState'],
     'react-native': ['Alert', 'ScrollView', 'Switch', 'View'],
+    '@/lib/proplus/draft-notice-core': ['notAddedShown'],
     '@/components/proplus/no-trip-guide': ['NoTripGuide'],
     '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'joinSubParts', 'Notice', 'pp', 'ProPlusError'],
     '@/components/themed-text': ['ThemedText'],
@@ -1270,11 +1275,13 @@ export const SEARCH_IMPORT_ALLOW = {
       'openReminderDraft', 'openReminderRow', 'reminderPreviousZones', 'previewReminderFire', 'REMINDER_ITEM_KIND_KEYS', 'REMINDER_STATUS_KEYS', 'reminderEventChoices', 'reminderFormControls', 'reminderItemChoices',
       'reminderOtherTripNotice', 'reminderPartTexts', 'reminderTripEnded', 'REMINDERS_WRITE_NOTICE_KEYS', 'resolveReminderEdit', 'selectedTargetChoice', 'newReminderDraft',
       'offsetUnitMax', 'ReminderActions', 'ReminderDefaults', 'ReminderDraft', 'RemindersWriteNotice',
+      'sameReminderDraft',
     ],
     '@/stores/trip-store': ['useTripStore'],
     '@/theme/tokens': ['spacing'],
   },
   'src/app/proplus/lists-edit.tsx': {
+    '@/lib/proplus/draft-notice-core': ['notAddedShown'],
     '@/components/proplus/attachment-entry': ['AttachmentEntry'],
     'expo-router': ['useLocalSearchParams'],
     react: ['useMemo', 'useState'],
@@ -1297,6 +1304,7 @@ export const SEARCH_IMPORT_ALLOW = {
       'applyListDraftPatch', 'checkListDraft', 'EMPTY_LIST_DRAFT', 'listEditFallback', 'listFormControls', 'listOtherTripNotice', 'liveListAttachmentCount',
       'LISTS_WRITE_NOTICE_KEYS', 'noTripMessageKey', 'openListDraft', 'openListRow', 'PACKING_CATEGORY_KEYS', 'PACKING_PHASE_KEYS', 'parseListKind', 'parseListScope',
       'placeChoices', 'resolveListEdit', 'rowPartTexts', 'selectedPlaceChoice', 'ListActions', 'ListDraft', 'ListsWriteNotice',
+      'sameListDraft',
     ],
     '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner'],
     '@/lib/proplus/proplus-v2-core': ['ListKind', 'PackingPhase'],

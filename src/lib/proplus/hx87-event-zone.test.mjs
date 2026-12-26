@@ -13,7 +13,7 @@ register('./ts-resolve-hook.mjs', import.meta.url);
 const REAL = {};
 for (const spec of [
   '@/theme/tokens', '@/lib/proplus/attachment-owner-core', '@/lib/proplus/edit-screen-common-core', '@/lib/proplus/events-ops-core', '@/lib/proplus/events-screen-core',
-  '@/lib/proplus/opened-trip-core', '@/lib/proplus/schedule-nav-core', '@/lib/proplus/screen-flow-core', '@/lib/proplus/trip-events-core',
+  '@/lib/proplus/opened-trip-core', '@/lib/proplus/schedule-nav-core', '@/lib/proplus/screen-flow-core', '@/lib/proplus/draft-notice-core', '@/lib/proplus/trip-events-core',
 ]) {
   REAL[spec] = await import(new URL(`../../${spec.slice(2)}.ts`, import.meta.url));
 }

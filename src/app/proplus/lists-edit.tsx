@@ -28,12 +28,14 @@ import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useNoContract, useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
+import { notAddedShown } from '@/lib/proplus/draft-notice-core';
 import { buildRemoveListOp, buildSaveListOp } from '@/lib/proplus/lists-ops-core';
 import {
   applyListDraftPatch, checkListDraft, EMPTY_LIST_DRAFT, listEditFallback, listFormControls, listOtherTripNotice, liveListAttachmentCount,
   LISTS_WRITE_NOTICE_KEYS, noTripMessageKey, openListDraft, openListRow, PACKING_CATEGORY_KEYS, PACKING_PHASE_KEYS, parseListKind, parseListScope,
   placeChoices, resolveListEdit, rowPartTexts, selectedPlaceChoice,
   type ListActions, type ListDraft, type ListsWriteNotice,
+  sameListDraft,
 } from '@/lib/proplus/lists-screen-core';
 import {
   initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, settleOpenedPin, type OpenedPin, type OpenedTripBanner,
@@ -76,6 +78,8 @@ export default function ListEditScreen() {
     keepDraft: typedPin?.key === settledPin.key,
     itemId: id ?? null, items: data.listItems, deleting: flow.deleting,
   });
+  // 追加のフォームでなくなった（外れた・編集へ替わった）ら、下書きは無いので印も消す
+  if (typedPin !== null && !(state.kind === 'form' && state.mode === 'create')) setTypedPin(null);
 
   switch (state.kind) {
     case 'hidden':
@@ -128,7 +132,7 @@ export default function ListEditScreen() {
           notice={state.notice}
           banner={opened.banner}
           flow={flow}
-          onTyped={() => setTypedPin(settledPin)}
+          onTyped={(dirty) => setTypedPin(dirty ? settledPin : null)}
         />
       );
   }
@@ -148,13 +152,13 @@ type FormProps = {
   banner: OpenedTripBanner;
   flow: ApplyFlow;
   /** 欄・札で値を入れた */
-  onTyped: () => void;
+  onTyped: (dirty: boolean) => void;
 };
 
 function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, actions, notice, banner, flow, onTyped }: FormProps) {
   const t = useT();
   const access = useProPlusAccess();
-  const { data } = useProPlusData();
+  const { data, saveUnknown } = useProPlusData();
 
   // 開いた時の値（場所が消えて古い placeId が残っていれば、指定なしとして読む）。以後、項目の有無には依らない（削除の保存の間に一度「無い」になる）
   const [original] = useState<ListDraft | null>(() => openListDraft(itemId, data.listItems, data.places));
@@ -168,8 +172,9 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
   // 追加の途中で残した下書き：契約が無いと言い切れる間は、欄を文字だけにする（予定・場所と同じ。確認中・確かめられない間は欄の形を変えない）
   const noContract = useNoContract();
   const plain = mode === 'create' && noContract;
+  // 全部消して初めの形に戻ったら、残す下書きは無い
   const set = (patch: Partial<ListDraft>) => {
-    if (mode === 'create' && controls.fieldsEditable) onTyped();
+    if (mode === 'create' && controls.fieldsEditable) onTyped(!sameListDraft(applyListDraftPatch(draft, patch, true), EMPTY_LIST_DRAFT));
     setDraft((d) => applyListDraftPatch(d, patch, controls.fieldsEditable));
   };
 
@@ -215,7 +220,7 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
         {otherTrip !== null && openedBanner === null && (
           <Notice>{otherTrip.name !== null ? t('proplus.lists.edit.otherTrip', { name: otherTrip.name }) : t('proplus.lists.edit.otherTripUnknown')}</Notice>
         )}
-        {plain && <Notice>{t('proplus.edit.notAdded')}</Notice>}
+        {notAddedShown({ plain, busy: flow.busy, saveUnknown }) && <Notice>{t('proplus.edit.notAdded')}</Notice>}
         {controls.asText ? (
           <View style={{ gap: spacing.xs }}>
             <ThemedText style={pp.muted}>{t('proplus.lists.field.title')}</ThemedText>

@@ -31,6 +31,7 @@ import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useNoContract, useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
+import { notAddedShown } from '@/lib/proplus/draft-notice-core';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
 import {
   initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin, type OpenedTripBanner,
@@ -41,6 +42,7 @@ import {
   previewReminderFire, REMINDER_ITEM_KIND_KEYS, REMINDER_STATUS_KEYS, reminderEventChoices, reminderFormControls, reminderItemChoices, reminderOtherTripNotice, reminderPartTexts, reminderTripEnded,
   REMINDERS_WRITE_NOTICE_KEYS, resolveReminderEdit, selectedTargetChoice, newReminderDraft, offsetUnitMax,
   type ReminderActions, type ReminderDefaults, type ReminderDraft, type RemindersWriteNotice,
+  sameReminderDraft,
 } from '@/lib/proplus/reminders-screen-core';
 import { useTripStore } from '@/stores/trip-store';
 import { spacing } from '@/theme/tokens';
@@ -77,6 +79,8 @@ export default function ReminderEditScreen() {
     keepDraft: typedPin?.key === settledPin.key,
     access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, openedGate: opened.gate, reminderId: id ?? null, reminders: data.reminders, deleting: flow.deleting,
   });
+  // 追加のフォームでなくなった（外れた・編集へ替わった）ら、下書きは無いので印も消す
+  if (typedPin !== null && !(state.kind === 'form' && state.mode === 'create')) setTypedPin(null);
 
   switch (state.kind) {
     case 'hidden':
@@ -127,7 +131,7 @@ export default function ReminderEditScreen() {
           notice={state.notice}
           banner={opened.banner}
           flow={flow}
-          onTyped={() => setTypedPin(settledPin)}
+          onTyped={(dirty) => setTypedPin(dirty ? settledPin : null)}
         />
       );
   }
@@ -145,13 +149,13 @@ type FormProps = {
   banner: OpenedTripBanner;
   flow: ApplyFlow;
   /** 欄・札で値を入れた */
-  onTyped: () => void;
+  onTyped: (dirty: boolean) => void;
 };
 
 function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice, banner, flow, onTyped }: FormProps) {
   const t = useT();
   const access = useProPlusAccess();
-  const { data } = useProPlusData();
+  const { data, saveUnknown } = useProPlusData();
   const now = useNow();
   const activeTrip = useTripStore((s) => s.activeTrip);
 
@@ -160,6 +164,8 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
   // 開いた時の値（編集：そのリマインダー。対象が消えていても、そのまま）。以後、リマインダーの有無には依らない（削除の保存の間に一度「無い」になる）
   const [original] = useState<ReminderDraft | null>(() => openReminderDraft({ reminderId, state: data, defaults }));
   const [draft, setDraft] = useState<ReminderDraft>(() => original ?? newReminderDraft({ state: data, tripId, defaults }));
+  // 開いた時の形（追加で「何も打っていない」かを比べる）
+  const [blank] = useState(draft);
   // 見るだけの時に内容を文字で出すための行（開いた時の値）
   const [summary] = useState(() => openReminderRow({ reminderId, state: data, now }));
 
@@ -171,8 +177,9 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
   const plain = mode === 'create' && noContract;
   // 追加の途中で残した下書き（書けない）：鳴る時刻の見込みと、選び方の案内は出さない
   const kept = mode === 'create' && !controls.fieldsEditable;
+  // 全部消して初めの形に戻ったら、残す下書きは無い
   const set = (patch: Partial<ReminderDraft>) => {
-    if (mode === 'create' && controls.fieldsEditable) onTyped();
+    if (mode === 'create' && controls.fieldsEditable) onTyped(!sameReminderDraft(applyReminderDraftPatch(draft, patch, true), blank));
     setDraft((d) => applyReminderDraftPatch(d, patch, controls.fieldsEditable));
   };
   const preview = previewReminderFire({ draft, state: data, tripId, now });
@@ -222,7 +229,7 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
           <Notice>{otherTrip.name !== null ? t('proplus.reminders.edit.otherTrip', { name: otherTrip.name }) : t('proplus.reminders.edit.otherTripUnknown')}</Notice>
         )}
         {tripEnded && <Notice>{t('proplus.reminders.edit.tripEnded')}</Notice>}
-        {plain && <Notice>{t('proplus.edit.notAdded')}</Notice>}
+        {notAddedShown({ plain, busy: flow.busy, saveUnknown }) && <Notice>{t('proplus.edit.notAdded')}</Notice>}
         {controls.asText ? (
           <View style={{ gap: spacing.xs }}>
             <ThemedText style={pp.muted}>{t('proplus.reminders.field.title')}</ThemedText>

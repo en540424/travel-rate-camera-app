@@ -19,6 +19,7 @@ const Common = await import('./edit-screen-common-core.ts');
 const Opened = await import('./opened-trip-core.ts');
 const AttachmentOwner = await import('./attachment-owner-core.ts');
 const Flow = await import('./screen-flow-core.ts');
+const DraftNotice = await import('./draft-notice-core.ts');
 const TripEvents = await import('./trip-events-core.ts');
 const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
 const { createTranslator } = await import('../../i18n/i18n-core.ts');
@@ -62,6 +63,7 @@ export default function Expanded() { const el = ${component}(); return el.type(e
     '@/lib/proplus/import-screen-core': S,
     '@/lib/proplus/opened-trip-core': Opened,
     '@/lib/proplus/screen-flow-core': Flow,
+    '@/lib/proplus/draft-notice-core': DraftNotice,
     '@/lib/proplus/trip-events-core': TripEvents,
     '@/components/proplus/itinerary-read-panel': names('ItineraryReadPanel'),
     '@/components/proplus/itinerary-review': names('ItineraryReview'),

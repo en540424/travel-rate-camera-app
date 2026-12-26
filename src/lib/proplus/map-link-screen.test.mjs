@@ -308,6 +308,7 @@ const [Edit, Opened, Flow, EventsOps, EventsScreen, TripEvents, LocaleDate] = aw
 ].map((p) => import(p)));
 
 const AttachmentOwner = await import('./attachment-owner-core.ts');
+const DraftNotice = await import('./draft-notice-core.ts');
 
 /** 予定・場所の編集の画面を開く。返す `render` はフォームを描き直す */
 function openForm(path, { data, params, access = 'full' }) {
@@ -351,6 +352,7 @@ function openForm(path, { data, params, access = 'full' }) {
     '@/lib/proplus/places-screen-core': S,
     '@/lib/proplus/schedule-nav-core': Nav,
     '@/lib/proplus/screen-flow-core': Flow,
+    '@/lib/proplus/draft-notice-core': DraftNotice,
     '@/lib/proplus/trip-events-core': TripEvents,
     '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: { id: 1, name: '旅', started_at: null, ended_at: null } }) },
     '@/utils/format': { formatHomeAmount: () => '' },

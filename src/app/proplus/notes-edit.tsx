@@ -28,6 +28,7 @@ import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useNoContract, useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
+import { notAddedShown } from '@/lib/proplus/draft-notice-core';
 import { buildRemoveOp, buildSaveOp } from '@/lib/proplus/notes-ops-core';
 import {
   applyDraftPatch, applyReloadPatch, checkDraft, EMPTY_NOTE_DRAFT, eventChoices, liveAttachmentCount, noteFormControls, openNoteDraft, otherTripNotice,
@@ -75,6 +76,8 @@ export default function NoteEditScreen() {
     keepDraft: typedPin?.key === settledPin.key,
     access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, openedGate: opened.gate, noteId: id ?? null, notes: data.notes, deleting: flow.deleting,
   });
+  // 追加のフォームでなくなった（外れた・編集へ替わった）ら、下書きは無いので印も消す
+  if (typedPin !== null && !(state.kind === 'form' && state.mode === 'create')) setTypedPin(null);
 
   switch (state.kind) {
     case 'hidden':
@@ -126,7 +129,7 @@ export default function NoteEditScreen() {
           notice={state.notice}
           banner={opened.banner}
           flow={flow}
-          onTyped={() => setTypedPin(settledPin)}
+          onTyped={(dirty) => setTypedPin(dirty ? settledPin : null)}
         />
       );
   }
@@ -145,13 +148,13 @@ type FormProps = {
   banner: OpenedTripBanner;
   flow: ApplyFlow;
   /** 欄・札で値を入れた */
-  onTyped: () => void;
+  onTyped: (dirty: boolean) => void;
 };
 
 function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, notice, banner, flow, onTyped }: FormProps) {
   const t = useT();
   const access = useProPlusAccess();
-  const { data } = useProPlusData();
+  const { data, saveUnknown } = useProPlusData();
 
   // 開いた時の値（予定が消えて古い eventId が残っていれば、結びつけなしとして読む）。以後、メモの有無には依らない（削除の保存の間に一度「無い」になる）
   const [original, setOriginal] = useState<NoteDraft | null>(() => openNoteDraft(noteId, data.notes, data.events));
@@ -174,8 +177,9 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
   // 追加の途中で残した下書き：契約が無いと言い切れる間は、欄を文字だけにする（予定・場所と同じ。確認中・確かめられない間は欄の形を変えない）
   const noContract = useNoContract();
   const plain = mode === 'create' && noContract;
+  // 全部消して初めの形に戻ったら、残す下書きは無い
   const set = (patch: Partial<NoteDraft>) => {
-    if (mode === 'create' && controls.fieldsEditable) onTyped();
+    if (mode === 'create' && controls.fieldsEditable) onTyped(!sameDraft(applyDraftPatch(draft, patch, true), EMPTY_NOTE_DRAFT));
     setDraft((d) => applyDraftPatch(d, patch, controls.fieldsEditable));
   };
 
@@ -220,7 +224,7 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
         {otherTrip !== null && openedBanner === null && (
           <Notice>{otherTrip.name !== null ? t('proplus.notes.edit.otherTrip', { name: otherTrip.name }) : t('proplus.notes.edit.otherTripUnknown')}</Notice>
         )}
-        {plain && <Notice>{t('proplus.edit.notAdded')}</Notice>}
+        {notAddedShown({ plain, busy: flow.busy, saveUnknown }) && <Notice>{t('proplus.edit.notAdded')}</Notice>}
         {controls.asText ? (
           <View style={{ gap: spacing.xs }}>
             <ThemedText style={pp.muted}>{t('proplus.notes.field.title')}</ThemedText>

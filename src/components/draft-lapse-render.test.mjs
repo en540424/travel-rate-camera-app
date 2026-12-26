@@ -85,8 +85,8 @@ async function screen(file, params, s = {}) {
   const navigation = { isFocused: () => true, getState: () => ({ index: 1 }) };
   const expoRouter = { router, useLocalSearchParams: () => s.params, useIsFocused: () => true, useNavigation: () => navigation, useFocusEffect() {} };
   const useProPlusStore = (pick) => pick({
-    apply: (op) => { calls.apply += 1; return engine.apply(op); },
-    addAttachmentFile: (req) => { calls.addFile += 1; return engine.addAttachmentFile(req); },
+    apply: (op) => { calls.apply += 1; return s.hold ? s.hold.then(() => engine.apply(op)) : engine.apply(op); },
+    addAttachmentFile: (req) => { calls.addFile += 1; return s.hold ? s.hold.then(() => engine.addAttachmentFile(req)) : engine.addAttachmentFile(req); },
   });
   const trips = { useTripReader: () => ({ readAllTrips: async () => [{ id: 1, name: '旅' }] }) };
   const flowStubs = {
@@ -107,7 +107,7 @@ async function screen(file, params, s = {}) {
     useNoContract: () => settled() && s.access !== 'full',
     useRightsSettled: settled, useRightsState: () => s.rights,
     useProPlusAccess: () => s.access,
-    useProPlusData: () => { const x = engine.getState(); return { data: x.data, loadStatus: x.loadStatus, deleteIncomplete: false, saveUnknown: false }; },
+    useProPlusData: () => { const x = engine.getState(); return { data: x.data, loadStatus: s.loadStatus ?? x.loadStatus, deleteIncomplete: false, saveUnknown: s.saveUnknown === true }; },
   };
   const { FormInput } = load('components/ui/FormInput.tsx', { 'react-native': rn, '@/hooks/use-announce': { useAnnounce() {} }, '@/theme/tokens': tokens });
   const Screen = (await loadReal(`app/proplus/${file}.tsx`, {
@@ -325,7 +325,7 @@ test('選んだだけ（札・スイッチ）でも入力に数える', async ()
   for (const [file, params, pick, field] of [
     ['notes-edit', {}, (v) => v.switches.get(t('proplus.notes.field.pinned')).onValueChange(true), t('proplus.notes.field.title')],
     ['lists-edit', { kind: 'packing' }, (v) => v.chips.get(t('proplus.lists.phase.before_return')).press(), t('proplus.lists.field.title')],
-    ['reminders-edit', {}, (v) => v.chips.get(t('proplus.reminders.trigger.relative')).press(), t('proplus.reminders.field.title')],
+    ['reminders-edit', {}, (v) => v.chips.get(t('proplus.reminders.trigger.absolute')).press(), t('proplus.reminders.field.title')],
   ]) {
     const v = await screen(file, params);
     await v.r.act(() => pick(v));
@@ -396,9 +396,124 @@ test('core：下書きを残すのは追加で書けない時だけ。読み込�
       equal(resolve({ ...base, access, tripId: null }).kind, access === 'upsell' ? 'upsell' : 'denied');
     }
     equal(resolve({ ...base, access: 'full' }).editable ?? true, true);
+    // 保存の結果が分からない間：書ける人は今までどおり理由の案内だけ（下書きの形にしない）。切れた人の下書きは残す
+    equal(resolve({ ...base, access: 'full', saveUnknown: true }).kind, 'writeBlocked');
+    for (const access of ['read_only', 'upsell']) equal(resolve({ ...base, access, saveUnknown: true }).editable, false, `saveUnknown ${access}`);
   }
   // 編集（id あり）は `keepDraft` を見ない
   equal(N.resolveNoteEdit({ ...base, access: 'upsell', noteId: 'x', notes: [] }).kind, 'upsell');
   equal(Li.resolveListEdit({ ...base, access: 'upsell', list: 'packing', scope: 'trip', itemId: 'x', items: [] }).kind, 'upsell');
   equal(R.resolveReminderEdit({ ...base, access: 'upsell', reminderId: 'x', reminders: [] }).kind, 'upsell');
+});
+
+const TITLES = [
+  ['notes-edit', {}, t('proplus.notes.field.title'), 'notes'],
+  ['lists-edit', { kind: 'packing' }, t('proplus.lists.field.title'), 'listItems'],
+  ['reminders-edit', {}, t('proplus.reminders.field.title'), 'reminders'],
+  ['attachments-add', { mode: 'url' }, t('proplus.notes.field.title'), 'attachments'],
+];
+
+test('保存の結果が分からない・読めなくなってフォームが外れた後は、入力の印を残さない（直って切れても、案内だけ）', async () => {
+  for (const [file, params, field] of TITLES) {
+    for (const broken of [{ saveUnknown: true }, { loadStatus: { status: 'blocked', reason: 'read_error' } }]) {
+      const where = `${file} ${Object.keys(broken)}`;
+      const v = await screen(file, params);
+      await v.type(field, '書きかけ');
+      await v.set(broken);
+      equal(v.inputs.size, 0, where);
+      await v.set({ saveUnknown: false, loadStatus: undefined });
+      equal(v.value(field), '', where);
+      await v.set({ access: 'read_only' });
+      equal(v.inputs.size, 0, `${where} ${[...v.inputs.keys()]}`);
+      ok(!v.words().includes(NOT_ADDED), where);
+      await v.r.unmount();
+    }
+  }
+});
+
+test('打った文を全部消してから切れたら、案内だけ（空の書けないフォームと「まだ追加していません」を出さない）', async () => {
+  // 添付は「書きかけか」の判定が無いので、ここでは見ない
+  for (const [file, params, field] of TITLES.slice(0, 3)) {
+    const v = await screen(file, params);
+    await v.type(field, '書きかけ');
+    await v.type(field, '');
+    await v.set({ access: 'read_only' });
+    equal(v.inputs.size, 0, `${file} ${[...v.inputs.keys()]}`);
+    ok(!v.words().includes(NOT_ADDED), file);
+    await v.r.unmount();
+  }
+});
+
+/** 題のほかに、保存できる日時を入れる */
+async function reminderAt(v) {
+  await v.r.act(() => v.chips.get(t('proplus.reminders.trigger.absolute')).press());
+  await v.r.act(() => v.chips.get(t('proplus.reminders.target.none')).press());
+  await v.type(t('proplus.event.date.label'), '2027-01-05');
+}
+
+/** 保存できる所まで埋めて追加し、できた行を返す */
+async function addOne(v, file, field, text, rows) {
+  if (file === 'reminders-edit') await reminderAt(v);
+  await v.type(field, text);
+  await v.press(ADD);
+  const [row] = v.live(rows);
+  ok(row, `追加できない：${file} ${v.words().join('|')}`);
+  return row;
+}
+
+test('同じ画面のまま引数が「追加 → 編集 → 追加」と替わったら、入力の印を残さない', async () => {
+  for (const [file, params, field, rows] of TITLES.slice(0, 3)) {
+    const v = await screen(file, params);
+    const row = await addOne(v, file, field, '一つ目', rows);
+    await v.set({ params: { ...params, id: row.id } });
+    equal(v.value(field), '一つ目', file);
+    await v.set({ params });
+    equal(v.value(field), '', file);
+    await v.set({ access: 'read_only' });
+    equal(v.inputs.size, 0, `${file} ${[...v.inputs.keys()]}`);
+    await v.r.unmount();
+  }
+});
+
+test('保存の書き込みの途中と、保存の結果が分からない間は、「まだ追加していません」を出さない', async () => {
+  for (const [file, params, field, submit] of [
+    ...TITLES.map(([file, params, field]) => [file, params, field, ADD]),
+    ['attachments-add', { mode: 'image' }, t('proplus.notes.field.title'), PICK],
+  ]) {
+    const where = `${file} ${JSON.stringify(params)}`;
+    const v = await screen(file, params);
+    if (file === 'reminders-edit') await reminderAt(v);
+    await v.type(field, '書きかけ');
+    if (params.mode === 'url') await v.type(t('proplus.attachments.field.url'), 'https://example.com/a');
+    let release;
+    v.s.hold = new Promise((r) => (release = r));
+    await v.press(submit);
+    equal(v.calls.apply + v.calls.addFile, 1, `書き込みが始まっていない：${where}`);
+    await v.set({ access: 'read_only' });
+    equal(v.value(field), '書きかけ', where);
+    ok(!v.words().includes(NOT_ADDED), `書き込みの途中：${where}`);
+    // 切れた後に届いた書き込みは断られる → そこで「追加していない」と言える
+    await v.r.act(async () => { release(); await settle(); await settle(); });
+    ok(v.words().includes(NOT_ADDED), `終わった後：${where} ${v.words().join('|')}`);
+    await v.set({ saveUnknown: true });
+    equal(v.value(field), '書きかけ', where);
+    ok(!v.words().includes(NOT_ADDED), `保存の結果が不明：${where}`);
+    await v.r.unmount();
+  }
+});
+
+test('持ち物・リマインダーの編集で契約が切れても、「まだ追加していません」は出さない', async () => {
+  for (const [file, params, field, rows] of TITLES.slice(1, 3)) {
+    // 追加した画面は「保存の途中」のままなので、できた行を別の画面へ入れて編集で開く
+    const made = await screen(file, params);
+    const row = await addOne(made, file, field, '保存済み', rows);
+    await made.r.unmount();
+    const v = await screen(file, params);
+    ok((await v.engine.apply((state) => ({ ok: true, state: { ...state, [rows]: [row] }, value: null }))).ok);
+    await v.set({ params: { ...params, id: row.id } });
+    await v.set({ access: 'read_only' });
+    ok(v.words().join('|').includes('保存済み') || v.value(field) === '保存済み', `${file} ${v.words().join('|')}`);
+    ok(!v.words().includes(NOT_ADDED), `${file} ${v.words().join('|')}`);
+    await v.r.unmount();
+  }
 });

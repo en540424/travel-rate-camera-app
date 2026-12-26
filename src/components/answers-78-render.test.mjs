@@ -168,7 +168,7 @@ async function screen(file, s) {
     '@/components/ui/KeyboardDoneBar': { KeyboardDoneBar: nothing },
     '@/hooks/use-all-trip-names': { useAllTripNames: () => ({ trips: [] }) },
     '@/hooks/use-announce': { useAnnounce() {}, useAnnounceTogether() {} },
-    '@/hooks/use-apply-flow': { useApplyFlow: () => ({ busy: false, errors: [], deleting: false, run: (op) => runs.push(op) }) },
+    '@/hooks/use-apply-flow': { useApplyFlow: () => ({ busy: s.busy === true, errors: [], deleting: false, run: (op) => runs.push(op) }) },
     '@/hooks/use-event-calendar': { useEventCalendar: () => ({ busy: false, errors: [], addToDevice() {}, addToGoogle() {} }) },
     '@/hooks/use-open-map-link': { useOpenMapLink: () => () => {} },
     '@/hooks/use-opened-trip': { useOpenedTrip: () => openedCore.OPENED_TRIP_IDLE },
@@ -177,7 +177,7 @@ async function screen(file, s) {
       useContractLapsed: () => s.access === 'read_only' && (s.rights ?? 'settled') === 'settled',
       useNoContract: () => s.access !== 'full' && (s.rights ?? 'settled') === 'settled',
       useRightsSettled: () => (s.rights ?? 'settled') === 'settled', useRightsState: () => s.rights ?? 'settled',
-      useProPlusAccess: () => s.access, useProPlusData: () => ({ data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }),
+      useProPlusAccess: () => s.access, useProPlusData: () => ({ data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: s.saveUnknown === true }),
     },
     '@/hooks/use-trip-records': { useTripRecords: () => RECORDS },
     '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' },
@@ -458,6 +458,37 @@ for (const [file, field] of [['event-edit', 'proplus.event.title.label'], ['plac
     equal(v.inputs.size, 0, [...v.inputs.keys()].join('|'));
     await v.set({ params: {} });
     equal(v.inputs.size, 0, `戻った時 ${[...v.inputs.keys()].join('|')}`);
+    await v.r.unmount();
+  });
+}
+
+for (const [file, field] of [['event-edit', 'proplus.event.title.label'], ['place-edit', 'proplus.place.name.label']]) {
+  const typedThen = async () => {
+    const v = await screen(file, { access: 'full', create: true });
+    await v.r.act(() => v.inputs.get(t(field)).onChangeText('書きかけ'));
+    return v;
+  };
+
+  test(`追加（${file}）：保存の書き込みの途中と、保存の結果が分からない間は、「まだ追加していません」を出さない`, async () => {
+    for (const [on, off] of [[{ busy: true }, { busy: false }], [{ saveUnknown: true }, { saveUnknown: false }]]) {
+      const v = await typedThen();
+      await v.set({ ...on, access: 'read_only' });
+      equal(v.inputs.get(t(field))?.value, '書きかけ', Object.keys(on).join());
+      ok(!v.r.text().split('|').includes(t(NOT_ADDED)), `${Object.keys(on)} ${v.r.text()}`);
+      await v.set(off);
+      ok(v.r.text().split('|').includes(t(NOT_ADDED)), v.r.text());
+      await v.r.unmount();
+    }
+  });
+
+  test(`追加（${file}）：保存の結果が分からずフォームが外れた後は、入力の印を残さない`, async () => {
+    const v = await typedThen();
+    await v.set({ saveUnknown: true });
+    equal(v.inputs.size, 0);
+    await v.set({ saveUnknown: false });
+    equal(v.inputs.get(t(field)).value, '');
+    await v.set({ access: 'read_only' });
+    equal(v.inputs.size, 0, [...v.inputs.keys()].join('|'));
     await v.r.unmount();
   });
 }

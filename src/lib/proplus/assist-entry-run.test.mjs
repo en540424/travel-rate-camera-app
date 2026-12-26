@@ -15,7 +15,7 @@ register('./ts-resolve-hook.mjs', import.meta.url);
 const REAL = {};
 for (const spec of [
   '@/lib/proplus/ask-route-core', '@/lib/proplus/attachment-owner-core', '@/lib/proplus/lists-ops-core', '@/lib/proplus/lists-screen-core', '@/lib/proplus/notes-ops-core', '@/lib/proplus/notes-screen-core',
-  '@/lib/proplus/opened-trip-core', '@/lib/proplus/screen-flow-core', '@/i18n/weekday-keys', '@/config/categories', '@/lib/proplus/places-core', '@/theme/tokens', '@/lib/proplus/schedule-nav-core', '@/lib/proplus/assist-screen-core',
+  '@/lib/proplus/opened-trip-core', '@/lib/proplus/screen-flow-core', '@/lib/proplus/draft-notice-core', '@/i18n/weekday-keys', '@/config/categories', '@/lib/proplus/places-core', '@/theme/tokens', '@/lib/proplus/schedule-nav-core', '@/lib/proplus/assist-screen-core',
 ]) {
   REAL[spec] = await import(new URL(`../../${spec.slice(2)}.ts`, import.meta.url));
 }
@@ -76,6 +76,7 @@ function entry(world) {
     '@/i18n': { useT: () => t },
     '@/lib/proplus/assist-screen-core': REAL['@/lib/proplus/assist-screen-core'],
     '@/lib/proplus/screen-flow-core': REAL['@/lib/proplus/screen-flow-core'],
+    '@/lib/proplus/draft-notice-core': REAL['@/lib/proplus/draft-notice-core'],
   });
 }
 

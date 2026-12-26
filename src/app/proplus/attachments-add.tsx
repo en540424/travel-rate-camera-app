@@ -27,6 +27,7 @@ import { useAttachmentImageAdd } from '@/hooks/use-attachment-image-add';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useNoContract, useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
+import { notAddedShown } from '@/lib/proplus/draft-notice-core';
 import { attachmentOwnerKey, ownerFallbackParams, parseRouteOwner, resolveAttachmentTarget } from '@/lib/proplus/attachment-owner-core';
 import { buildSaveUrlOp } from '@/lib/proplus/attachments-ops-core';
 import {
@@ -74,6 +75,8 @@ export default function AttachmentAddScreen() {
     access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, openedGate: opened.gate, attachmentId: null, attachments: data.attachments, deleting: flow.deleting, target,
     keepDraft: typedKey === draftKey,
   });
+  // 追加のフォームでなくなった（外れた）ら、下書きは無いので印も消す
+  if (typedKey !== null && state.kind !== 'create') setTypedKey(null);
 
   switch (state.kind) {
     case 'hidden':
@@ -139,7 +142,7 @@ type FormProps = {
 function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd, editable, onTyped }: FormProps) {
   const t = useT();
   const access = useProPlusAccess();
-  const { data } = useProPlusData();
+  const { data, saveUnknown } = useProPlusData();
   const openedBanner = openedTripBannerMessage(banner);
   const [draft, setDraft] = useState<AttachmentDraft>(() => (
     addMode === 'image' ? { title: t('proplus.attachments.image.defaultTitle'), url: '' } : EMPTY_ATTACHMENT_DRAFT
@@ -179,7 +182,7 @@ function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd, edi
         <AccessNotice access={access} />
         {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
         {limit.block !== null && <Notice>{t(limit.blockKeys[limit.block], attachmentBlockParams(limit, limit.block))}</Notice>}
-        {plain && <Notice>{t('proplus.edit.notAdded')}</Notice>}
+        {notAddedShown({ plain, busy: flow.busy || imageAdd.busy, saveUnknown }) && <Notice>{t('proplus.edit.notAdded')}</Notice>}
         {/* 文字数は core と同じコードポイントで数える。RN の maxLength は UTF-16 の長さで数えて絵文字を早く止めるので使わない */}
         <FormInput
           plain={plain}

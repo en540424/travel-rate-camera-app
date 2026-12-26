@@ -11,6 +11,7 @@ import { h, host, load, React, render } from '../../tools/test-helpers/mini-rend
 
 register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
 const Flow = await import('../lib/proplus/screen-flow-core.ts');
+const DraftNotice = await import('../lib/proplus/draft-notice-core.ts');
 const NAVIGATION = { isFocused: () => true, getState: () => ({ index: 1 }) };
 const READ = async () => [];
 const Owner = await import('../lib/proplus/attachment-owner-core.ts');
@@ -159,6 +160,7 @@ test('添付の追加の画面：開いただけでは読まない。追加の�
     '@/i18n': { useT: () => (key) => key },
     '@/lib/proplus/attachment-owner-core': Owner,
     '@/lib/proplus/attachments-ops-core': Ops,
+    '@/lib/proplus/draft-notice-core': DraftNotice,
     '@/lib/proplus/attachments-screen-core': ScreenCore,
     '@/lib/proplus/opened-trip-core': Opened,
     '@/stores/trip-store': { useTripStore: (pick) => pick({ activeTrip: { id: 1, name: '旅', ended_at: null } }) },
@@ -218,6 +220,7 @@ test('本物の useApplyFlow：待ちの無い同じ失敗を 2 回目からも�
     '@/hooks/use-trip-reader': { useTripReader: () => ({ readAllTrips: READ }) },
     '@/i18n': { useT: () => t },
     '@/lib/proplus/screen-flow-core': Flow,
+    '@/lib/proplus/draft-notice-core': DraftNotice,
     '@/stores/proplus-store': { useProPlusStore: (pick) => pick({ apply: async (op) => op() }) },
     '@/stores/share-inbox-store': { consumeSharedItem() {} },
   }).useApplyFlow;

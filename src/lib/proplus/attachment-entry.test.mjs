@@ -16,7 +16,7 @@ for (const spec of [
   '@/config/proplus-limits', '@/theme/tokens', '@/i18n/weekday-keys',
   '@/lib/proplus/attachment-owner-core', '@/lib/proplus/attachments-screen-core', '@/lib/proplus/edit-screen-common-core', '@/lib/proplus/events-ops-core', '@/lib/proplus/events-screen-core',
   '@/lib/proplus/lists-ops-core', '@/lib/proplus/lists-screen-core', '@/lib/proplus/notes-ops-core', '@/lib/proplus/notes-screen-core', '@/lib/proplus/opened-trip-core',
-  '@/lib/proplus/schedule-nav-core', '@/lib/proplus/screen-flow-core', '@/lib/proplus/trip-events-core',
+  '@/lib/proplus/schedule-nav-core', '@/lib/proplus/screen-flow-core', '@/lib/proplus/draft-notice-core', '@/lib/proplus/trip-events-core',
 ]) {
   REAL[spec] = await import(new URL(`../../${spec.slice(2)}.ts`, import.meta.url));
 }
@@ -72,6 +72,7 @@ const entryOf = (w) => load('components/proplus/attachment-entry.tsx', {
   '@/i18n': { useT: () => t },
   '@/lib/proplus/attachments-screen-core': Screen,
   '@/lib/proplus/screen-flow-core': REAL['@/lib/proplus/screen-flow-core'],
+  '@/lib/proplus/draft-notice-core': REAL['@/lib/proplus/draft-notice-core'],
   '@/stores/proplus-store': { useProPlusStore: (sel) => sel(storeOf(w)) },
 });
 
