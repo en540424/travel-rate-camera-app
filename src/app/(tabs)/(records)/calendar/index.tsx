@@ -8,6 +8,7 @@ import { PhotoModal } from '@/components/photo-modal';
 import { ResilientPhoto } from '@/components/resilient-photo';
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage, OtherHomeTotals } from '@/components/domain';
+import { RecordsHeader } from '@/components/domain/RecordsHeader';
 import type { CurrencyCode } from '@/constants/currencies';
 import { currencyOf } from '@/constants/currencies';
 import { FLAG_IMAGES } from '@/constants/flags';
@@ -20,7 +21,7 @@ import { useTrips } from '@/hooks/use-trips';
 import { type TypedTranslator, useT } from '@/i18n';
 import { REGION_FORMAT } from '@/i18n/region-format';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
-import { color, radius, shadow } from '@/theme/tokens';
+import { color, radius, shadow, typography } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatHomeAmount, formatPlainAmount, formatTripRate } from '@/utils/format';
 import { buildMonthGrid, type MonthCell, weekdayColumns } from '@/utils/locale-date-core';
@@ -234,6 +235,8 @@ export default function CalendarScreen() {
           contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled">
+
+          <RecordsHeader face="calendar" />
 
           {/* ── ヘッダー ── */}
           <View style={styles.header}>
@@ -730,9 +733,10 @@ const styles = StyleSheet.create({
 
   // ── ヘッダー ──
   header: { gap: 6 },
+  // 画面の題は上の `RecordsHeader`。この行は小見出し
   screenTitle: {
-    fontSize: 20,
-    fontWeight: '700',
+    fontSize: typography.title.fontSize,
+    fontWeight: typography.title.fontWeight,
     color: CALENDAR_REFINED.textMain,
     letterSpacing: -0.3,
   },

@@ -82,10 +82,11 @@ test('記録になる 3 つの面は `(records)/` の下（UX-02 U2）。`(tabs)
   }
 });
 
-test('下タブの構成は従来どおり（`calendar`・`history`のTabs.Screenは1つずつ）', () => {
+test('下タブの構成（UX-02 U5）：記録の Tabs.Screen は `(records)` の 1 つ。3 つの面は `(records)/_layout` に 1 つずつ', () => {
   const tabs = readFileSync(TABS + '_layout.tsx', 'utf8');
   const names = [...tabs.matchAll(/<Tabs\.Screen\s+name="([^"]+)"/g)].map((m) => m[1]);
-  deepEqual(names, ['index', 'translation', 'converter', '(records)/history', '(records)/calendar', '(records)/analytics', 'settings']);
+  deepEqual(names, ['index', 'translation', 'converter', '(records)', 'settings']);
+  deepEqual([...read('_layout.tsx').matchAll(/<Tabs\.Screen name="([^"]+)"/g)].map((m) => m[1]), ['history', 'calendar', 'analytics']);
 });
 
 test('カレンダーのStack：詳細（戻るは「カレンダー」）・編集を登録し、直接開いてもカレンダー本体が下に入る', () => {

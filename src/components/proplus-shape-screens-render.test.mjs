@@ -735,9 +735,25 @@ const withoutHx86 = (path, code) => (path === 'app/(tabs)/(records)/history/inde
   ? HX86_HISTORY.reduce((out, [after, before]) => out.replace(`\n${after.join('\n')}\n`, () => `\n${before.join('\n')}\n`), code)
   : code);
 
+// UX-02 U5：記録タブの上の段（`RecordsHeader`）を足した分。比べる前に、直す前の行へ戻す
+const UX02_U5 = {
+  'app/(tabs)/(records)/history/index.tsx': [
+    ["import { RecordsHeader } from '@/components/domain/RecordsHeader';\n", ''],
+    ['      <RecordsHeader face="history" />\n', ''],
+    ['            <RecordsHeader face="history" />\n', "            <ThemedText style={styles.title}>{t('history.title')}</ThemedText>\n"],
+  ],
+  'app/(tabs)/(records)/calendar/index.tsx': [
+    ["import { RecordsHeader } from '@/components/domain/RecordsHeader';\n", ''],
+    ['          <RecordsHeader face="calendar" />\n\n', ''],
+    ["import { color, radius, shadow, typography } from '@/theme/tokens';", "import { color, radius, shadow } from '@/theme/tokens';"],
+    ["  // 画面の題は上の `RecordsHeader`。この行は小見出し\n  screenTitle: {\n    fontSize: typography.title.fontSize,\n    fontWeight: typography.title.fontWeight,\n", "  screenTitle: {\n    fontSize: 20,\n    fontWeight: '700',\n"],
+  ],
+};
+const withoutUx02 = (path, code) => UX02_U5[path].reduce((out, [after, before]) => out.replace(after, () => before), code);
+
 test('履歴とカレンダーは、カードの説明だけをその hook の文にする', () => {
   for (const [path, key] of [['app/(tabs)/(records)/history/index.tsx', 'history.proPlusMap.body'], ['app/(tabs)/(records)/calendar/index.tsx', 'calendar.proPlus.body']]) {
-    const now = NOW_OLD || process.env.SHAPE_REF ? source(path, NOW_OLD) : withoutHx72(path, source(path, NOW_OLD));
+    const now = NOW_OLD || process.env.SHAPE_REF ? source(path, NOW_OLD) : withoutHx72(path, withoutUx02(path, source(path, NOW_OLD)));
     const text = withoutHx86(path, now);
     ok(text.includes(`const proPlusBodyKey = useProPlusShortcutBodyKey('${key}');`), path);
     ok(text.includes('body={t(proPlusBodyKey)}'), path);
