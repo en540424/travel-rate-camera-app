@@ -120,22 +120,7 @@ test('N8：閉じた状態から `/proplus` だけで開く → `(tabs)` が 1 �
   expect('(tabs)/trip');
 });
 
-test('N9：旅行の一覧の `dismissAll()` → `navigate(/history)` は履歴の一覧', async () => {
-  ok(source('app/trip-list.tsx').includes("router.dismissAll(); router.navigate('/history');"), 'trip-list の呼び方が変わった');
-  for (const below of [[], ['/settings']]) {
-    await start();
-    const key = app.tabs()[0].key;
-    for (const href of [...below, '/trip-list']) await app.router('push', href);
-    await app.act(() => {
-      expoRouter.router.dismissAll();
-      expoRouter.router.navigate('/history');
-    });
-    deepEqual(app.stack(), ['(tabs)']);
-    expect(front('history'), key);
-    await app.close();
-    app = undefined;
-  }
-});
+// N9（旅行の一覧の「履歴を見る」）は `open-history-list.test.mjs`
 
 test('N10：旅行の完全削除の RESET（本物の `trip-delete.tsx`）は「タブ → 旅行一覧」', async () => {
   let settle;

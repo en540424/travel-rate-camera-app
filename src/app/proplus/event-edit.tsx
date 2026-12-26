@@ -35,6 +35,7 @@ import { useOpenMapLink } from '@/hooks/use-open-map-link';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useContractLapsed, useNoContract, useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
+import { notAddedShown } from '@/lib/proplus/draft-notice-core';
 import { eventDeleteMessage } from '@/lib/proplus/attachment-owner-core';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
 import { editOtherTripNotice, EDIT_WRITE_NOTICE_KEYS, type EditWriteNotice } from '@/lib/proplus/edit-screen-common-core';
@@ -86,6 +87,8 @@ export default function EventEditScreen() {
     access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, openedGate: opened.gate, eventId: id ?? null, events: data.events, deleting: flow.deleting,
     keepDraft: typedPin?.key === settledPin.key,
   });
+  // 追加のフォームでなくなった（外れた・編集へ替わった）ら、下書きは無いので印も消す
+  if (typedPin !== null && !(state.kind === 'form' && state.mode === 'create')) setTypedPin(null);
 
   switch (state.kind) {
     case 'hidden':
@@ -165,7 +168,7 @@ type FormProps = {
 function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editable, notice, banner, openedLoad, flow, onTyped }: FormProps) {
   const t = useT();
   const access = useProPlusAccess();
-  const { data } = useProPlusData();
+  const { data, saveUnknown } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
   const calendar = useEventCalendar();
   const openMapLink = useOpenMapLink();
@@ -297,7 +300,7 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
       {otherTrip !== null && openedBanner === null && (
         <Notice>{otherTrip.name !== null ? t('proplus.event.edit.otherTrip', { name: otherTrip.name }) : t('proplus.event.edit.otherTripUnknown')}</Notice>
       )}
-      {mode === 'create' && plain && <Notice>{t('proplus.edit.notAdded')}</Notice>}
+      {mode === 'create' && notAddedShown({ plain, busy: flow.busy, saveUnknown }) && <Notice>{t('proplus.edit.notAdded')}</Notice>}
       <FormInput plain={plain} label={t('proplus.event.title.label')} value={draft.title} onChangeText={(v) => set({ title: v })} editable={controls.fieldsEditable} placeholder={t('proplus.event.title.placeholder')} maxLength={80} returnKeyType="done" inputAccessoryViewID={KEYBOARD_BAR_ID} />
       {plain ? (
         <>

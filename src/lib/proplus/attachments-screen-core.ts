@@ -130,8 +130,8 @@ export type AttachmentEditState =
   | { kind: 'denied' }
   /** 書ける人が追加の画面を開いたが、保存の結果が分からない間は書き込みが止まっている。理由の案内だけ */
   | { kind: 'writeBlocked'; notice: AttachmentsWriteNotice }
-  /** 追加の入力欄を出す（書ける人） */
-  | { kind: 'create'; tripId: number; owner: AttachmentOwner }
+  /** 追加の入力欄を出す（書ける人）。`editable: false` が付くのは、追加の途中で書けなくなって残した下書きだけ */
+  | { kind: 'create'; tripId: number; owner: AttachmentOwner; editable?: false }
   /** 添付の詳細（開く・削除）。`tripId` は添付自身の旅行 */
   | { kind: 'detail'; attachment: Attachment; tripId: number; editable: boolean; actions: AttachmentActions; notice: AttachmentsWriteNotice | null };
 
@@ -144,11 +144,21 @@ export type AttachmentEditState =
  *   `deleting`：この添付の削除を保存している最中は、削除済みの行も同じ添付として扱い、画面を保つ（失敗した時に理由を出す）
  */
 export function resolveAttachmentEdit(
-  i: Omit<AttachmentsScreenInput, 'target'> & { attachments: readonly Attachment[]; deleting: boolean }
+  i: Omit<AttachmentsScreenInput, 'target'> & {
+    attachments: readonly Attachment[]; deleting: boolean;
+    /** 追加の画面で、もう何か入力した（途中で契約が切れても、フォームを畳まない） */
+    keepDraft?: boolean;
+  }
     & ({ attachmentId: null; target: AttachmentTarget } | { attachmentId: string; target?: undefined }),
 ): AttachmentEditState {
   const { openedGate, target, ...rest } = i;
   const base = resolveAttachmentsScreen({ ...rest, target: { kind: 'trip' } });
+  // 追加の途中で書けなくなった（契約が切れた・確かめ直し）：入力のあるフォームは、書けない形で残す（予定・場所と同じ）
+  if (i.attachmentId === null && i.keepDraft === true && i.tripId !== null && (base.kind === 'upsell' || base.kind === 'noTrip' || base.kind === 'ready')
+    && !canEditAttachments(i.access, i.loadStatus, i.deleteIncomplete, false)) {
+    const kept = targetOwner(i.target, i.tripId);
+    if (kept !== null) return { kind: 'create', tripId: i.tripId, owner: kept, editable: false };
+  }
   if (base.kind !== 'noTrip' && base.kind !== 'ready') return base;
   const notice: AttachmentsWriteNotice | null = i.saveUnknown ? 'saveUnknown' : null;
   if (i.attachmentId === null) {

@@ -25,9 +25,10 @@ import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { useAllTripNames } from '@/hooks/use-all-trip-names';
 import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
-import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
+import { useNoContract, useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
+import { notAddedShown } from '@/lib/proplus/draft-notice-core';
 import { buildRemoveOp, buildSaveOp } from '@/lib/proplus/notes-ops-core';
 import {
   applyDraftPatch, applyReloadPatch, checkDraft, EMPTY_NOTE_DRAFT, eventChoices, liveAttachmentCount, noteFormControls, openNoteDraft, otherTripNotice,
@@ -63,13 +64,20 @@ export default function NoteEditScreen() {
   const settledPin = settleOpenedPin(pin, activeTripId, route);
   if (settledPin !== pin) setPin(settledPin);
   const openedTripId = settledPin.tripId;
+  // 追加の欄に何か入れた時の固定（契約が切れても、入力のあるフォームは畳まない）
+  const [typedPin, setTypedPin] = useState<OpenedPin | null>(null);
+  // 経路が別の旅行へ替わったら、入力の印も消す（元の経路へ戻っても、空のフォームを出し直さない）
+  if (typedPin !== null && typedPin.key !== settledPin.key) setTypedPin(null);
   // 流れ（門・忙しい印・理由・削除中の印）は、フォームを畳む側（この親）が持つ。削除を保存している間はメモが一度「無い」状態になるが、
   // `flow.deleting` を状態の決めへ渡してフォームを畳まず、失敗の理由を残す
   // 戻り先（一覧を経ずに直接開かれた時だけ使う）にも経路の旅行を持たせる（持たせないと、保存した後に使用中の旅行の一覧へ移り、足したメモが消えたように見える）
   const flow = useApplyFlow({ fallback: { pathname: '/proplus/notes', params: routeTripParams(route) } });
   const state = resolveNoteEdit({
+    keepDraft: typedPin?.key === settledPin.key,
     access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, openedGate: opened.gate, noteId: id ?? null, notes: data.notes, deleting: flow.deleting,
   });
+  // 追加のフォームでなくなった（外れた・編集へ替わった）ら、下書きは無いので印も消す
+  if (typedPin !== null && !(state.kind === 'form' && state.mode === 'create')) setTypedPin(null);
 
   switch (state.kind) {
     case 'hidden':
@@ -121,6 +129,7 @@ export default function NoteEditScreen() {
           notice={state.notice}
           banner={opened.banner}
           flow={flow}
+          onTyped={(dirty) => setTypedPin(dirty ? settledPin : null)}
         />
       );
   }
@@ -138,12 +147,14 @@ type FormProps = {
   /** 経路で開いた旅行の案内（追加の時だけ出す。編集は、そのメモ自身の旅行の案内〈`otherTripNotice`〉） */
   banner: OpenedTripBanner;
   flow: ApplyFlow;
+  /** 欄・札で値を入れた */
+  onTyped: (dirty: boolean) => void;
 };
 
-function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, notice, banner, flow }: FormProps) {
+function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, notice, banner, flow, onTyped }: FormProps) {
   const t = useT();
   const access = useProPlusAccess();
-  const { data } = useProPlusData();
+  const { data, saveUnknown } = useProPlusData();
 
   // 開いた時の値（予定が消えて古い eventId が残っていれば、結びつけなしとして読む）。以後、メモの有無には依らない（削除の保存の間に一度「無い」になる）
   const [original, setOriginal] = useState<NoteDraft | null>(() => openNoteDraft(noteId, data.notes, data.events));
@@ -163,7 +174,14 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
   // 「AI で提案」は保存済みのメモだけ。直しかけは、今の保存済みの値と比べる（開いた時の値ではない）。保存の途中は出さない
   const stored = mode === 'edit' && editable && !flow.busy ? saved : null;
   const unsaved = stored !== null && !sameDraft(draft, stored);
-  const set = (patch: Partial<NoteDraft>) => setDraft((d) => applyDraftPatch(d, patch, controls.fieldsEditable));
+  // 追加の途中で残した下書き：契約が無いと言い切れる間は、欄を文字だけにする（予定・場所と同じ。確認中・確かめられない間は欄の形を変えない）
+  const noContract = useNoContract();
+  const plain = mode === 'create' && noContract;
+  // 全部消して初めの形に戻ったら、残す下書きは無い
+  const set = (patch: Partial<NoteDraft>) => {
+    if (mode === 'create' && controls.fieldsEditable) onTyped(!sameDraft(applyDraftPatch(draft, patch, true), EMPTY_NOTE_DRAFT));
+    setDraft((d) => applyDraftPatch(d, patch, controls.fieldsEditable));
+  };
 
   // 他の旅行のメモを開いた時（id で直接）は、その旅行の名前を出す（終了した〈アーカイブ済み〉旅行でも名前を出す。旅行が消えていて名前を引けない時は名前なしの案内）
   const otherTrip = otherTripNotice({ formTripId: tripId, activeTripId, trips: useAllTripNames(tripId !== activeTripId).trips });
@@ -206,6 +224,7 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
         {otherTrip !== null && openedBanner === null && (
           <Notice>{otherTrip.name !== null ? t('proplus.notes.edit.otherTrip', { name: otherTrip.name }) : t('proplus.notes.edit.otherTripUnknown')}</Notice>
         )}
+        {notAddedShown({ plain, busy: flow.busy, saveUnknown }) && <Notice>{t('proplus.edit.notAdded')}</Notice>}
         {controls.asText ? (
           <View style={{ gap: spacing.xs }}>
             <ThemedText style={pp.muted}>{t('proplus.notes.field.title')}</ThemedText>
@@ -215,6 +234,8 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
           <>
             {/* 文字数は core と同じコードポイントで数える。RN の maxLength は UTF-16 の長さで数えて絵文字を早く止めるので使わない */}
             <FormInput
+              plain={plain}
+              editable={controls.fieldsEditable}
               label={t('proplus.notes.field.title')}
               accessibilityLabel={t('proplus.notes.field.title')}
               value={draft.title}
@@ -235,6 +256,8 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
         ) : (
           <>
             <FormInput
+              plain={plain}
+              editable={controls.fieldsEditable}
               label={t('proplus.notes.field.body')}
               accessibilityLabel={t('proplus.notes.field.body')}
               value={draft.body}
@@ -248,30 +271,38 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
             {controls.showCounters && !check.bodyOver && <ThemedText style={pp.muted}>{counter(check.bodyRemaining)}</ThemedText>}
           </>
         ))}
-        <View style={[pp.rowButtons, { alignItems: 'center' }]}>
-          <ThemedText style={{ flex: 1 }}>{t('proplus.notes.field.pinned')}</ThemedText>
-          <Switch
-            value={draft.pinned}
-            onValueChange={(v) => set({ pinned: v })}
-            disabled={!controls.fieldsEditable}
-            accessibilityLabel={t('proplus.notes.field.pinned')}
-          />
-        </View>
+        {plain ? (
+          draft.pinned && <ThemedText>{t('proplus.notes.field.pinned')}</ThemedText>
+        ) : (
+          <View style={[pp.rowButtons, { alignItems: 'center' }]}>
+            <ThemedText style={{ flex: 1 }}>{t('proplus.notes.field.pinned')}</ThemedText>
+            <Switch
+              value={draft.pinned}
+              onValueChange={(v) => set({ pinned: v })}
+              disabled={!controls.fieldsEditable}
+              accessibilityLabel={t('proplus.notes.field.pinned')}
+            />
+          </View>
+        )}
         {choices.length > 0 && (
           <>
             <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.notes.field.event')}</ThemedText>
-            <View style={pp.chips}>
-              <Chip label={t('proplus.notes.event.none')} selected={selectedEvent === null} disabled={!controls.fieldsEditable} onPress={() => set({ eventId: null })} />
-              {choices.map((c) => (
-                <Chip
-                  key={c.id}
-                  label={joinSubParts([t('date.monthDayWeekday', { month: c.month, day: c.day, weekday: t(WEEKDAY_SHORT_KEYS[c.weekday]) }), c.title], t)}
-                  selected={selectedEvent === c.id}
-                  onPress={() => set({ eventId: c.id })}
-                  disabled={!controls.fieldsEditable}
-                />
-              ))}
-            </View>
+            {plain ? (
+              <ThemedText>{choices.find((c) => c.id === selectedEvent)?.title ?? t('proplus.notes.event.none')}</ThemedText>
+            ) : (
+              <View style={pp.chips}>
+                <Chip label={t('proplus.notes.event.none')} selected={selectedEvent === null} disabled={!controls.fieldsEditable} onPress={() => set({ eventId: null })} />
+                {choices.map((c) => (
+                  <Chip
+                    key={c.id}
+                    label={joinSubParts([t('date.monthDayWeekday', { month: c.month, day: c.day, weekday: t(WEEKDAY_SHORT_KEYS[c.weekday]) }), c.title], t)}
+                    selected={selectedEvent === c.id}
+                    onPress={() => set({ eventId: c.id })}
+                    disabled={!controls.fieldsEditable}
+                  />
+                ))}
+              </View>
+            )}
           </>
         )}
         {/* 保存・削除に失敗した時は、入力を残したまま理由を出す（この部品は削除の保存の間も畳まれない） */}

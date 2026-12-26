@@ -118,6 +118,8 @@ export function noTripMessageKey(_editable: boolean): MessageKey {
  */
 export type ReminderEditInput = RemindersScreenInput & {
   reminderId: string | null; reminders: readonly Reminder[]; deleting: boolean;
+  /** 追加の画面で、もう何か入力した（途中で契約が切れても、フォームを畳まない） */
+  keepDraft?: boolean;
   // `openedGate`（経路で開いた旅行の行を読み終えたか）は `RemindersScreenInput` の欄（B3a で一覧にも足した）。**追加の時だけ**見る（編集はそのリマインダー自身の旅行を使う）。
   // `resolveReminderEdit` は `resolveRemindersScreen` を呼ばず、編集では見ない
 };
@@ -136,6 +138,11 @@ export type ReminderEditState =
 
 export function resolveReminderEdit(i: ReminderEditInput): ReminderEditState {
   const gate = resolveRemindersGate(i);
+  // 追加の途中で書けなくなった（契約が切れた・確かめ直し）：入力のあるフォームは、書けない形で残す（予定・場所と同じ）
+  if (i.reminderId === null && i.keepDraft === true && i.tripId !== null && (gate === null || gate.kind === 'upsell')
+    && !canEditReminders(i.access, i.loadStatus, i.deleteIncomplete, false)) {
+    return { kind: 'form', mode: 'create', tripId: i.tripId, editable: false, actions: REMINDER_ACTIONS_NONE, notice: null };
+  }
   if (gate) return gate;
   const notice: RemindersWriteNotice | null = i.saveUnknown ? 'saveUnknown' : null;
   if (i.reminderId === null) {
@@ -749,11 +756,12 @@ export function reminderFormControls(a: {
 }): ReminderFormControls {
   return {
     fieldsEditable: a.editable,
-    asText: !a.editable,
+    // 追加で書けないのは、契約が切れて残した下書きだけ：欄を畳まない（打った中身がそのまま見える）
+    asText: a.mode !== 'create' && !a.editable,
     showCounters: a.editable,
     targetTypes: a.draft.trigger === 'relative' ? ['event'] : REMINDER_TARGET_TYPES,
-    showRelative: a.editable && a.draft.trigger === 'relative',
-    showAbsolute: a.editable && a.draft.trigger === 'absolute',
+    showRelative: (a.mode === 'create' || a.editable) && a.draft.trigger === 'relative',
+    showAbsolute: (a.mode === 'create' || a.editable) && a.draft.trigger === 'absolute',
     showSave: a.mode === 'edit' ? a.actions.save : a.actions.add,
     saveEnabled: canSubmitReminderDraft({ editable: a.editable, saving: a.busy, draft: a.draft, original: a.original, state: a.state, tripId: a.tripId }),
     saveLabel: a.mode === 'edit' ? 'common.save' : 'proplus.ui.add',

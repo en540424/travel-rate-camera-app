@@ -39,6 +39,7 @@ import { useContractLapsed, useNoContract, useProPlusAccess, useProPlusData } fr
 import { useTripRecords } from '@/hooks/use-trip-records';
 import { useAppLanguage, useT } from '@/i18n';
 import { REGION_FORMAT } from '@/i18n/region-format';
+import { notAddedShown } from '@/lib/proplus/draft-notice-core';
 import { editOtherTripNotice, EDIT_WRITE_NOTICE_KEYS, type EditWriteNotice } from '@/lib/proplus/edit-screen-common-core';
 import {
   initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin, type OpenedTripBanner,
@@ -95,6 +96,8 @@ export default function PlaceEditScreen() {
     access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, openedGate: opened.gate, placeId: entry.id, places: data.places, deleting: flow.deleting,
     keepDraft: typedPin?.key === settledPin.key,
   });
+  // 追加のフォームでなくなった（外れた・編集へ替わった）ら、下書きは無いので印も消す
+  if (typedPin !== null && !(state.kind === 'form' && state.mode === 'create')) setTypedPin(null);
 
   switch (state.kind) {
     case 'hidden':
@@ -170,7 +173,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
   const t = useT();
   const language = useAppLanguage();
   const access = useProPlusAccess();
-  const { data } = useProPlusData();
+  const { data, saveUnknown } = useProPlusData();
   const location = usePlaceLocation();
   const openMapLink = useOpenMapLink();
 
@@ -304,7 +307,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
           {t('proplus.place.linkFromRecord', { memo: linkRecord.memo || t('proplus.place.record.noMemo'), amount: formatHomeAmount(linkRecord.jpy_amount, linkRecord.home_currency) })}
         </ThemedText>
       )}
-      {mode === 'create' && plain && <Notice>{t('proplus.edit.notAdded')}</Notice>}
+      {mode === 'create' && notAddedShown({ plain, busy: flow.busy, saveUnknown }) && <Notice>{t('proplus.edit.notAdded')}</Notice>}
       <FormInput plain={plain} label={t('proplus.place.name.label')} value={draft.name} onChangeText={(v) => set({ name: v })} editable={controls.fieldsEditable} placeholder={t('proplus.place.name.placeholder')} maxLength={60} returnKeyType="done" inputAccessoryViewID={KEYBOARD_BAR_ID} />
       <FormInput plain={plain} label={t('proplus.place.memo.label')} value={draft.memo} onChangeText={(v) => set({ memo: v })} editable={controls.fieldsEditable} placeholder={t('proplus.place.memo.placeholder')} multiline inputAccessoryViewID={KEYBOARD_BAR_ID} />
       {(controls.fieldsEditable || link.app !== null) && (

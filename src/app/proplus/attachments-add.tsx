@@ -25,8 +25,9 @@ import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
 import { useAttachmentImageAdd } from '@/hooks/use-attachment-image-add';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
-import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
+import { useNoContract, useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
+import { notAddedShown } from '@/lib/proplus/draft-notice-core';
 import { attachmentOwnerKey, ownerFallbackParams, parseRouteOwner, resolveAttachmentTarget } from '@/lib/proplus/attachment-owner-core';
 import { buildSaveUrlOp } from '@/lib/proplus/attachments-ops-core';
 import {
@@ -60,6 +61,11 @@ export default function AttachmentAddScreen() {
   const settledPin = settleOpenedPin(pin, activeTripId, route);
   if (settledPin !== pin) setPin(settledPin);
   const openedTripId = settledPin.tripId;
+  // 追加の欄に何か入れた時の印（契約が切れても、入力のあるフォームは畳まない）。フォームの `key` と同じく、種類・持ち主の引数・旅行の組で持ち、
+  // どれかが替わったら消す（元の経路へ戻っても、空のフォームを出し直さない）
+  const draftKey = `${mode ?? 'image'}:${String(ownerParam)}:${settledPin.key}`;
+  const [typedKey, setTypedKey] = useState<string | null>(null);
+  if (typedKey !== null && typedKey !== draftKey) setTypedKey(null);
   // 戻り先（一覧を経ずに直接開かれた時だけ使う）にも経路の旅行を持たせる（URL の追加の流れも、画像の追加の流れも）
   const ownerRoute = parseRouteOwner(ownerParam);
   const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: ownerFallbackParams(route, ownerRoute) } });
@@ -67,7 +73,10 @@ export default function AttachmentAddScreen() {
   const target = resolveAttachmentTarget({ state: data, route, ownerRoute });
   const state = resolveAttachmentEdit({
     access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, openedGate: opened.gate, attachmentId: null, attachments: data.attachments, deleting: flow.deleting, target,
+    keepDraft: typedKey === draftKey,
   });
+  // 追加のフォームでなくなった（外れた）ら、下書きは無いので印も消す
+  if (typedKey !== null && state.kind !== 'create') setTypedKey(null);
 
   switch (state.kind) {
     case 'hidden':
@@ -110,7 +119,7 @@ export default function AttachmentAddScreen() {
     case 'detail':
       return <ScrollView style={pp.screen} contentContainerStyle={pp.content}><AccessNotice access={access} /></ScrollView>;
     case 'create':
-      return <AttachmentAddForm key={`${mode ?? 'image'}:${attachmentOwnerKey(state.owner)}:${settledPin.key}`} addMode={parseAddMode(mode)} tripId={state.tripId} owner={state.owner} banner={opened.banner} flow={flow} imageAdd={imageAdd} />;
+      return <AttachmentAddForm key={`${mode ?? 'image'}:${attachmentOwnerKey(state.owner)}:${settledPin.key}`} addMode={parseAddMode(mode)} tripId={state.tripId} owner={state.owner} banner={opened.banner} flow={flow} imageAdd={imageAdd} editable={state.editable !== false} onTyped={() => setTypedKey(draftKey)} />;
   }
 }
 
@@ -124,12 +133,16 @@ type FormProps = {
   banner: OpenedTripBanner;
   flow: ApplyFlow;
   imageAdd: ReturnType<typeof useAttachmentImageAdd>;
+  /** 偽は、追加の途中で書けなくなって残した下書き */
+  editable: boolean;
+  /** 欄に値を入れた */
+  onTyped: () => void;
 };
 
-function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd }: FormProps) {
+function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd, editable, onTyped }: FormProps) {
   const t = useT();
   const access = useProPlusAccess();
-  const { data } = useProPlusData();
+  const { data, saveUnknown } = useProPlusData();
   const openedBanner = openedTripBannerMessage(banner);
   const [draft, setDraft] = useState<AttachmentDraft>(() => (
     addMode === 'image' ? { title: t('proplus.attachments.image.defaultTitle'), url: '' } : EMPTY_ATTACHMENT_DRAFT
@@ -137,8 +150,13 @@ function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd }: F
 
   const limit = attachmentLimitView(data.attachments, tripId, owner);
   const check = checkAttachmentDraft(draft, addMode);
-  const controls = attachmentAddControls({ mode: addMode, editable: true, busy: flow.busy || imageAdd.busy, draft, block: limit.block });
-  const set = (patch: Partial<AttachmentDraft>) => setDraft((d) => applyAttachmentPatch(d, patch, controls.fieldsEditable));
+  const controls = attachmentAddControls({ mode: addMode, editable, busy: flow.busy || imageAdd.busy, draft, block: limit.block });
+  // 追加の途中で残した下書き：契約が無いと言い切れる間は、欄を文字だけにする（予定・場所と同じ。確認中・確かめられない間は欄の形を変えない）
+  const plain = useNoContract();
+  const set = (patch: Partial<AttachmentDraft>) => {
+    if (controls.fieldsEditable) onTyped();
+    setDraft((d) => applyAttachmentPatch(d, patch, controls.fieldsEditable));
+  };
 
   function save() {
     if (!controls.saveEnabled) return;
@@ -164,8 +182,11 @@ function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd }: F
         <AccessNotice access={access} />
         {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
         {limit.block !== null && <Notice>{t(limit.blockKeys[limit.block], attachmentBlockParams(limit, limit.block))}</Notice>}
+        {notAddedShown({ plain, busy: flow.busy || imageAdd.busy, saveUnknown }) && <Notice>{t('proplus.edit.notAdded')}</Notice>}
         {/* 文字数は core と同じコードポイントで数える。RN の maxLength は UTF-16 の長さで数えて絵文字を早く止めるので使わない */}
         <FormInput
+          plain={plain}
+          editable={controls.fieldsEditable}
           label={t('proplus.notes.field.title')}
           accessibilityLabel={t('proplus.notes.field.title')}
           value={draft.title}
@@ -174,9 +195,11 @@ function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd }: F
           inputAccessoryViewID={KEYBOARD_BAR_ID}
           error={check.titleOver ? counter(check.titleRemaining) : undefined}
         />
-        {!check.titleOver && <ThemedText style={pp.muted}>{counter(check.titleRemaining)}</ThemedText>}
+        {editable && !check.titleOver && <ThemedText style={pp.muted}>{counter(check.titleRemaining)}</ThemedText>}
         {controls.showUrlField && (
           <FormInput
+            plain={plain}
+            editable={controls.fieldsEditable}
             label={t('proplus.attachments.field.url')}
             accessibilityLabel={t('proplus.attachments.field.url')}
             value={draft.url}
@@ -190,16 +213,18 @@ function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd }: F
             error={check.urlInvalid ? t('proplus.attachments.error.urlInvalid', { max: limit.urlMax }) : undefined}
           />
         )}
-        {!controls.showUrlField && <ThemedText style={pp.muted}>{t('proplus.attachments.image.hint', { maxMb: limit.imageMaxMb })}</ThemedText>}
+        {editable && !controls.showUrlField && <ThemedText style={pp.muted}>{t('proplus.attachments.image.hint', { maxMb: limit.imageMaxMb })}</ThemedText>}
         {/* 追加に失敗した時は、入力を残したまま理由を出す */}
         <ProPlusError token={flow.errors}>{flow.errors}</ProPlusError>
         <ProPlusError token={imageAdd.errors}>{imageAdd.errors}</ProPlusError>
-        <PrimaryButton
-          title={t(controls.saveLabel)}
-          onPress={controls.showUrlField ? save : pick}
-          loading={flow.busy || imageAdd.busy}
-          disabled={!controls.saveEnabled}
-        />
+        {editable && (
+          <PrimaryButton
+            title={t(controls.saveLabel)}
+            onPress={controls.showUrlField ? save : pick}
+            loading={flow.busy || imageAdd.busy}
+            disabled={!controls.saveEnabled}
+          />
+        )}
       </ScrollView>
       <KeyboardDoneBar id={KEYBOARD_BAR_ID} />
     </>
