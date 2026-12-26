@@ -28,18 +28,18 @@ const ENGLISH = 'Travel Rate Camera';
 const NAMES = { ja: '旅レートカメラ', en: ENGLISH, ko: '여행 환율 카메라', 'zh-Hans': '旅行汇率相机', 'zh-Hant': '旅遊匯率相機', th: ENGLISH, es: ENGLISH, fr: ENGLISH, de: ENGLISH, pt: ENGLISH, id: ENGLISH, vi: ENGLISH, it: ENGLISH };
 const DEV_NAME = 'DEV旅レート';
 
-const KEYS = ['TABIRATE_APP_VARIANT', 'TABIRATE_IOS_LANGUAGE_MENU', 'EXPO_PUBLIC_PRO_PLUS_QA', 'EXPO_PUBLIC_AI_GATEWAY_QA_URL', 'EAS_BUILD_PROFILE'];
+/** profile の環境変数は全部消してから入れる（ウィジェットなどの印を、次の profile へ持ち込まない） */
+const isProfileKey = (k) => /^(TABIRATE_|EAS_BUILD|EXPO_PUBLIC_)/.test(k);
 function withEnv(vars, fn) {
-  const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
+  const clear = () => Object.keys(process.env).filter(isProfileKey).forEach((k) => delete process.env[k]);
+  const saved = Object.fromEntries(Object.entries(process.env).filter(([k]) => isProfileKey(k)));
   try {
-    for (const k of KEYS) delete process.env[k];
+    clear();
     Object.assign(process.env, vars);
     return fn();
   } finally {
-    for (const k of KEYS) {
-      if (saved[k] === undefined) delete process.env[k];
-      else process.env[k] = saved[k];
-    }
+    clear();
+    Object.assign(process.env, saved);
   }
 }
 const profileEnv = (name) => ({ ...(EAS[name].extends ? profileEnv(EAS[name].extends) : {}), ...(EAS[name].env ?? {}) });
