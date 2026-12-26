@@ -20,6 +20,8 @@ const CURRENCY_OCR_LANGUAGES: Partial<Record<CurrencyCode, string[]>> = {
   // 値札の読み取りの門（`OPEN_SPEC_CURRENCIES`）は閉じたまま。実機で読みと速さを確かめてから開ける（H-X68）
   HKD: ['zh-Hant', 'en-US'],
   THB: ['th-TH', 'en-US'],
+  // 値札の読み取りの門（`OPEN_SPEC_CURRENCIES`）は閉じたまま。実機で読みと速さを確かめてから開ける（H-X70）
+  CNY: ['zh-Hans', 'en-US'],
 };
 
 export function getOcrLanguagesForCurrency(currency: CurrencyCode): string[] {

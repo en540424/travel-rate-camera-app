@@ -278,8 +278,8 @@
 
 **決めた内容（規則を1つに。第2版で改めた）**：**翻訳が要る ⇔ 現地の言語（U8 で選んだ言語を含む）が使う文字種のうち、「その旅行の OCR が読む文字種」のどれかで、§2-2 の行ごとの訳元が null でない**。legacy の表が効く所（表示 ja×7通貨）では「主な訳元が null でない」（JPY だけ偽。今と同じ）。
 
-- 「OCR が読む文字種」は `getOcrLanguagesForCurrency(L)`（`src/config/ocr-languages.ts`）の言語から引く（§4-3 の `OCR_LANGUAGE_SCRIPTS`）。今は7通貨と HKD（2026-12-24・H-X68）が専用の言語＋`en-US`、ほかの25通貨は `en-US`（ラテン文字）だけ。**GX-19（W-20）で OCR の言語の表に足せば、要否はコードを変えずに自動で真になる**
-- 第1版は OCR を見ていなかったので、漢字・アラビア文字・ヘブライ文字・デーヴァナーガリーの行しか理由の無い組で、何も訳さない「翻訳」の切り替えを出していた（56組：ja×CNY・en×HKD・en×INR・全表示言語×EGP・ILS・SAR など。全部の一覧は §6-1 の数の表）。第2版でこれらは「不要」になる（en×HKD は 2026-12-24・H-X68 で繁体字を読むようになり「要る」へ戻った。表の #13）
+- 「OCR が読む文字種」は `getOcrLanguagesForCurrency(L)`（`src/config/ocr-languages.ts`）の言語から引く（§4-3 の `OCR_LANGUAGE_SCRIPTS`）。今は7通貨と HKD（2026-12-24・H-X68）・CNY（H-X70）が専用の言語＋`en-US`、ほかの24通貨は `en-US`（ラテン文字）だけ。**GX-19（W-20）で OCR の言語の表に足せば、要否はコードを変えずに自動で真になる**
+- 第1版は OCR を見ていなかったので、漢字・アラビア文字・ヘブライ文字・デーヴァナーガリーの行しか理由の無い組で、何も訳さない「翻訳」の切り替えを出していた（56組：ja×CNY・en×HKD・en×INR・全表示言語×EGP・ILS・SAR など。全部の一覧は §6-1 の数の表）。第2版でこれらは「不要」になる（en×HKD は 2026-12-24・H-X68 で繁体字を読むようになり「要る」へ戻った。表の #13。ja×CNY も H-X70 で簡体字を読むようになり「要る」へ戻った。表の #26）
 - ja×7通貨で今出ている物は1つも消えない（legacy の分岐。§6 で全組を確かめた：ja×7通貨の要否の差0）
 - **基準通貨（H）は翻訳の要否に関係しない**（換算の要否だけに関係する：§2-4）
 
@@ -312,7 +312,7 @@
 | 23 | pt | BRL | EUR | 不要（ポルトガル語は EUR の現地の言語の1つ） | null | 出す | BRL | convert（案内は層の案内の場所） |
 | 24 | （旅行なし） ja | JPY | 選んだ通貨（USD） | 要 | en | − | 円（予備の表のレート） | both（**今と同じ**） |
 | 25 | （旅行なし） ja | JPY | JPY | 不要 | null | − | 不要 | 出さない（**今と同じ**） |
-| 26（第2版） | ja | JPY | CNY | 不要（漢字の行は OCR が読まない） | zh-Hans | − | CNY の値札は読まない | 出さない（GX-19 で OCR に `zh-Hans` が入れば translate） |
+| 26（第2版） | ja | JPY | CNY | 要（H-X70 で OCR が漢字を読む。それまでは不要） | zh-Hans | − | CNY の値札は読まない（門は閉じたまま） | translate（H-X70 から） |
 | 27（第2版） | en | USD | INR | 不要（デーヴァナーガリーは OCR が読まない） | hi | − | INR の値札は読まない | 出さない |
 | 28（第2版） | es | EUR | EUR（国内） | 不要 | null | 出す | 不要 | 出さない（案内は翻訳タブ） |
 | 29（第2版） | fr | CAD | CAD（国内） | 不要 | null | 出す | 不要 | 出さない（案内は翻訳タブ） |
@@ -653,7 +653,7 @@ export function memoSourceGroups(lines: readonly string[], plan: TranslationPlan
 | EUR | ja | legacy(en) | true | en | false |
 | TWD | ja | legacy(zh-Hant) | true | zh-Hant | false |
 | CHF | ja | general(de,fr,it) | true | de | false |
-| CNY | ja | general(zh-Hans) | **false**（OCR が漢字を読まない） | zh-Hans | false |
+| CNY | ja | general(zh-Hans) | true（H-X70 から。それまでは **false**） | zh-Hans | false |
 | JPY | en | general(ja) | true | ja | false |
 | USD | en | general(en) | false | null | false |
 | GBP | en | general(en) | false | null | false |
@@ -942,7 +942,7 @@ U1b は辞書を触らない（候補が全部消えた時は今の `home.ocrFai
 （26通貨の旅行は今の公開の版に無いので上の表の外。表示 ja×26通貨では U4 の後にスマートカメラが出る組がある：§2-3 #4）
 
 **U4 の後に数えた値（表示 ja×今の7通貨以外の26通貨。`translation-wiring.test.mjs` で数を固定）と、言い方の区別**：
-- 翻訳が始まる通貨：**22**（AED AUD BRL CAD CHF CZK DKK HKD HUF IDR INR MXN MYR NOK NZD PHP PLN SEK SGD TRY VND ZAR）。始まらない4通貨（CNY・EGP・ILS・SAR）は、現地の言語の文字種を OCR が読まないため。
+- 翻訳が始まる通貨：**22**（AED AUD BRL CAD CHF CZK DKK HKD HUF IDR INR MXN MYR NOK NZD PHP PLN SEK SGD TRY VND ZAR）。始まらない4通貨（CNY・EGP・ILS・SAR）は、現地の言語の文字種を OCR が読まないため。（追記：H-X70 で CNY の OCR に `zh-Hans` が入り、翻訳が始まる通貨は CNY を足した 23、始まらないのは EGP・ILS・SAR の 3 通貨）
 - 「現地の言語が2つ以上ある」通貨：**9**（AED CAD CHF HKD INR MYR PHP SGD ZAR）。これは**推定で訳す通貨の数ではない**。
 - **推定で訳す**（OCR が読む文字種の中に、同じ文字種の現地の言語が2つ以上あり、文字からは区別できず表の先頭で訳す）通貨：**6**（CAD・CHF・MYR・PHP・SGD・ZAR）。AED（ar・en）・HKD（zh-Hant・en）・INR（en・hi）は、ラテン文字の現地の言語が `en` だけなので、推定ではない（文字種で一意に決まる）。
 
