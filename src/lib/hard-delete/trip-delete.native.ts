@@ -17,6 +17,7 @@ import { requestNotificationSync } from '@/lib/proplus/notification-signal';
 import { proPlusPlatform } from '@/lib/proplus/proplus-storage';
 import { scanForNewerVersionFile } from '@/lib/proplus/proplus-storage-core';
 import { tripLocalLanguageStore } from '@/lib/trip-local-language-preferences';
+import { tripRegionsStore } from '@/lib/trip-regions-preferences';
 import { useProPlusStore } from '@/stores/proplus-store';
 import { useSettingsStore } from '@/stores/settings-store';
 import { useTripStore } from '@/stores/trip-store';
@@ -97,6 +98,7 @@ export function tripDeleteFor(db: SQLiteDatabase) {
         removeCsvTempFiles,
       },
       localLanguage: { remove: (tripId) => tripLocalLanguageStore.remove(tripId) },
+      tripRegions: { remove: (tripId) => tripRegionsStore.remove(tripId) },
     },
     queue,
   );

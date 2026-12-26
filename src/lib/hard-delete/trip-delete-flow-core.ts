@@ -85,6 +85,8 @@ export type TripDeletePorts<T extends TripDeleteTrip> = {
   };
   /** 現地の言語の 1 行を消す。消えた事を確かめられたら true */
   localLanguage: { remove(tripId: number): Promise<boolean> };
+  /** 行く国・地域の 1 行を消す。消えた事を確かめられたら true（手順は現地の言語と同じ `language`＝旅行の kv の行） */
+  tripRegions: { remove(tripId: number): Promise<boolean> };
 };
 
 export type TripDeleteStep = 'history' | 'active' | 'proplus' | 'photos' | 'language' | 'unexpected';
@@ -441,7 +443,13 @@ export function createTripDelete<T extends TripDeleteTrip>(ports: TripDeletePort
       await step('proplus', async () => (await gone(tripId)) && purgeProPlus(tripId, left, stuck));
       await photos();
       if (!sweeping) {
-        await step('language', async () => (await gone(tripId)) && ports.localLanguage.remove(tripId));
+        await step('language', async () => {
+          if (!(await gone(tripId))) return false;
+          // 片方が消せなくても、もう片方は消す
+          const language = await ports.localLanguage.remove(tripId);
+          const regions = await ports.tripRegions.remove(tripId);
+          return language && regions;
+        });
       }
       // 手順 8：もう一度掃く。後から増えた写真が控えられたら、写真の手順をもう一度
       for (let round = 0; ; round++) {

@@ -65,13 +65,17 @@ export type AssistTripInput = { startDate: string | null; endDate: string | null
  * 読めていない・別の旅行の値の間は null。現地の通貨が分からなければ ''（推測しない）。
  * `deviceTz` は呼ぶ側が `useMemo` の中で読んで渡す
  */
-export function assistTripOf(base: TripHubBase, tripId: number | null, events: readonly TripEvent[], nowMs: number, deviceTz: string): AssistTripInput | null {
+export function assistTripOf(
+  base: TripHubBase, tripId: number | null, events: readonly TripEvent[], nowMs: number, deviceTz: string,
+  /** 旅行に入れた「行く国・地域」の名前（送る内容の確認にも、この文字のまま出る） */
+  regions: readonly string[] = [],
+): AssistTripInput | null {
   if (base.kind !== 'trip' || base.trip.id !== tripId) return null;
   const { rate, records } = base;
   const currency = rate.state === 'ready' ? rate.value.local
     : rate.reason === 'domestic' && records.state === 'ready' ? records.value.currency : '';
   return {
-    startDate: base.trip.startDate, endDate: base.trip.endDate, tz: tripTimeZone({ events, tripId, nowMs, deviceTz }), currency, regions: [],
+    startDate: base.trip.startDate, endDate: base.trip.endDate, tz: tripTimeZone({ events, tripId, nowMs, deviceTz }), currency, regions,
   };
 }
 

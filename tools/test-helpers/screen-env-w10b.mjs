@@ -165,6 +165,11 @@ export async function makeEnv(rawScn) {
     '@/components/themed-text': comps('ThemedText'),
     '@/components/domain': comps('CurrencyFlagImage'),
     '@/components/domain/TripLimitSheet': comps('TripLimitSheet'),
+    // 行く国・地域（PP-01）：既定は公開の Build と同じ閉じた門。`scn.regionsActive` で開き、保存は `log.regionSaves` に記録する
+    '@/components/domain/TripRegionsField': comps('TripRegionsField'),
+    '@/lib/trip-regions-flag': { TRIP_REGIONS_ACTIVE: scn.regionsActive === true },
+    '@/hooks/use-trip-regions': { useTripRegions: () => ({ loaded: !scn.regionsFailed, failed: scn.regionsFailed === true, codes: scn.regionsStored ?? [] }) },
+    '@/lib/trip-regions-preferences': { tripRegionsStore: { save: async (id, codes) => { (log.regionSaves ??= []).push({ id, codes: [...codes] }); return scn.regionSaveOk !== false; } } },
     // 旅行の完全削除の入口（HD-09）は為替と無関係なので何も描かない。`scn.tripDeleteLeaving`：消している間
     '@/components/trip-delete': { useTripDelete: () => ({ row: () => null, overlay: null, behind: {}, leaving: scn.tripDeleteLeaving === true }) },
     // 完全に削除した旅行は無い（編集画面の「見つかりません」は為替と無関係）

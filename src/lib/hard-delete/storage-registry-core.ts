@@ -10,6 +10,7 @@
  */
 import type { FX_KV_KEYS } from '../fx/fx-storage-core';
 import { LOCAL_LANGUAGE_STORAGE_KEY } from '../trip-local-language-core';
+import { TRIP_REGIONS_STORAGE_KEY } from '../trip-regions-core';
 
 type FxKeyField = keyof typeof FX_KV_KEYS;
 /** 為替の kv のキーの実際の値（`FX_KV_KEYS` と同じ形） */
@@ -92,6 +93,7 @@ export const STORAGE_REGISTRY: readonly StorageEntry[] = [
   kv('tts_voice_preferences_v1', 'gate', 'device setting'),
   kv('ask_route_counts_v1', 'gate', 'on-device usage counts, no trip data'),
   kv(LOCAL_LANGUAGE_STORAGE_KEY, 'gate', 'trip id to language'),
+  kv(TRIP_REGIONS_STORAGE_KEY, 'gate', 'trip id to country codes', web(TRIP_REGIONS_STORAGE_KEY)),
   kv('trip_delete_pending_v1', 'gate', 'PX-07 marker', web('trip_delete_pending_v1')),
   kv('all_data_delete_pending_v1', 'gate_last', 'PX-08 marker'),
   // 通知の対応表を門が先に消すと、取り消す通知の番号が分からなくなる
@@ -136,6 +138,7 @@ export const STORAGE_CODE_FILES = {
     'src/lib/proplus/proplus-storage.ts',
     'src/lib/smart-camera-preferences.ts',
     'src/lib/trip-local-language-preferences.ts',
+    'src/lib/trip-regions-preferences.ts',
     'src/lib/tts-voice-preferences.ts',
   ],
   /** `expo-file-system`（`documentDirectory`・キャッシュ）を読み込む */
@@ -181,6 +184,7 @@ export const STORAGE_CODE_FILES = {
     'src/lib/hard-delete/all-delete.ts',
     'src/lib/hard-delete/trip-delete.ts',
     'src/lib/home-currency-default.web.ts',
+    'src/lib/trip-regions-preferences.web.ts',
     'src/lib/proplus/proplus-storage.web.ts',
     'src/utils/trip-stats.ts',
   ],

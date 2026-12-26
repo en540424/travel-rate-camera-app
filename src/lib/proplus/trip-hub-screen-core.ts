@@ -9,6 +9,7 @@ import type { MessageKey, TypedTranslator } from '@/i18n';
 import { formatHomeAmount, formatManualRate, formatTripRate, type RateLabels } from '../../utils/format';
 import { formatTripPeriod } from '../../utils/trip-period-core';
 import { providerKeyOf } from '../fx/fx-screen-core';
+import { regionNameKey, type RegionCode } from '../trip-regions-core';
 import type { RouteTripId } from './opened-trip-core';
 import type { ProPlusAccess } from './proplus-access-core';
 import { reminderFireView } from './reminders-screen-core';
@@ -91,6 +92,8 @@ export type HubScreenInput = {
   introHidden: boolean;
   /** AI に相談を開けるか（`canConsult`。省くと出さない） */
   consult?: boolean;
+  /** この旅行の「行く国・地域」（名前と期間の行に出す。省くと出さない） */
+  regions?: readonly RegionCode[];
   deviceTz: string;
   t: TypedTranslator;
   /** 予定の時刻の文と「〜まで」の文。表示の書式は画面が渡す（Pro+ の核は書式の核を読まない決まり） */
@@ -212,7 +215,7 @@ function headOf(i: HubScreenInput, base: TripBase): HubSection {
     badge: trip.ended
       ? { text: t('trip.badge.ended'), live: false }
       : trip.inUse ? { text: t('trip.badge.inUse'), live: true } : null,
-    meta: join([formatTripPeriod(trip.startDate, trip.endDate, t), pair], t),
+    meta: join([formatTripPeriod(trip.startDate, trip.endDate, t), ...(i.regions ?? []).map((code) => t(regionNameKey(code))), pair], t),
     hero: heroOf(i, base),
     // 閲覧のみの旅行では出さない。終了した旅行の編集画面には「再開」がある（旅行の記録の画面のボタンと同じ文）
     edit: edit && trip.recordable ? { label: t(trip.ended ? 'tripRecords.button.editResume' : 'trip.action.edit'), href: edit.href } : null,

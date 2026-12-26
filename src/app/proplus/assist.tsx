@@ -49,7 +49,11 @@ import {
   localView, noteChoices, noticeText, offerBlock, previewView, recordResultLines, remainingText, saveLabelKey, savedDestinations, sendView, startHead, startUseRows, undoneLines,
   writeBlockText, type AssistRouteEntry, type AssistStartUse, type AssistViewContext,
 } from '@/lib/proplus/assist-screen-core';
+import { ASSIST_USE_RULES } from '@/lib/proplus/assist-contract-core';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
+import { useTripRegions } from '@/hooks/use-trip-regions';
+import { regionNameKey } from '@/lib/trip-regions-core';
+import { TRIP_REGIONS_ACTIVE } from '@/lib/trip-regions-flag';
 import { EDIT_WRITE_NOTICE_KEYS } from '@/lib/proplus/edit-screen-common-core';
 import {
   initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, settleOpenedPin, type OpenedPin, type OpenedTripBanner,
@@ -145,11 +149,16 @@ function AssistBody({ tripId, banner, onRetry, entry, onEntry }: BodyProps) {
   const hub = useTripHub(tripId, { categories: asked !== null && matchRule(asked.text, language)?.rule === 'record_totals' });
   const history = useHistoryMemoSearch(asked?.text ?? '', asked !== null && [...asked.text].length <= 500, asked?.n);
   const names = useAllTripNames();
+  // 旅行に入れた「行く国・地域」。読み終えるまでは送る内容を組まない
+  const tripRegions = useTripRegions(tripId, TRIP_REGIONS_ACTIVE);
+  const regionNames = useMemo(() => tripRegions.codes.map((code) => t(regionNameKey(code))), [tripRegions.codes, t]);
+  // 行き先の欄の初めの値
+  const regionText = regionNames.reduce((a, b) => (a === '' ? b : t('proplus.ui.listJoin', { a, b })), '');
   // 端末の時刻帯はこの中で読む（描画の直下に置くと、React Compiler が最初の値に固める）
   const { trip, deviceTz } = useMemo(() => {
     const tz = deviceTimeZone();
-    return { deviceTz: tz, trip: assistTripOf(hub.base, tripId, data.events, nowMs, tz) };
-  }, [hub.base, tripId, data.events, nowMs]);
+    return { deviceTz: tz, trip: tripRegions.pending ? null : assistTripOf(hub.base, tripId, data.events, nowMs, tz, regionNames) };
+  }, [hub.base, tripId, data.events, nowMs, tripRegions.pending, regionNames]);
   const ended = hub.base.kind === 'trip' && hub.base.trip.ended;
   const assistant = useAssistant({
     access, loadStatus, deleteIncomplete, data, tripId, trip, tripEnded: ended, editable: access === 'full' && !saveUnknown, saveUnknown,
@@ -284,7 +293,8 @@ function AssistBody({ tripId, banner, onRetry, entry, onEntry }: BodyProps) {
   function start(use: AssistStartUse) {
     if (use === 'packing_destination') {
       setPending(null);
-      setDestination((v) => (v === null ? '' : null));
+      // 国・地域を入れていれば、行き先の初めの値にする（直せる）
+      setDestination((v) => (v === null ? regionText : null));
       return;
     }
     if (use === 'note_tidy' && noteChoices(data, tripId).length > 0) {
@@ -428,6 +438,8 @@ function AssistBody({ tripId, banner, onRetry, entry, onEntry }: BodyProps) {
               </>
             )}
             <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.assist.intro.heading')}</ThemedText>
+            <ThemedText style={pp.muted}>{t('proplus.assist.intro.scope')}</ThemedText>
+            <ThemedText style={pp.muted}>{t('proplus.assist.intro.newTrip')}</ThemedText>
             <SectionCard padding={0}>
               {startUseRows(hub.plus, data, tripId, t, { status: recordStore.status, count: uncategorized, readOnly: recordStore.readOnly }).map((row) => (
                 <View key={row.use}>
@@ -503,6 +515,8 @@ function AssistBody({ tripId, banner, onRetry, entry, onEntry }: BodyProps) {
             <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.assist.confirm.heading')}</ThemedText>
             <ThemedText style={pp.muted}>{t('proplus.assist.confirm.only')}</ThemedText>
             <AssistPreviewList view={previewView(stage.plan, t)} />
+            {tripRegions.failed && ASSIST_USE_RULES[stage.plan.use].sections.includes('trip') && <ThemedText style={pp.muted}>{t('tripRegions.loadFailed')}</ThemedText>}
+            {assistant.canDropRegions() && <SecondaryButton title={t('proplus.assist.confirm.dropRegions')} onPress={assistant.dropRegions} />}
             <AssistSendBox view={send} onCancel={cancelSend} onSend={() => { void assistant.send(); }} onRetryQuota={() => { void assistant.retryQuota(); }} />
           </>
         );

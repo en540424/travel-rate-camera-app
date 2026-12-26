@@ -17,7 +17,7 @@
 | Pro+ の添付 | 添付のファイル | `proplus/attachments/` | 書類 | 消す | 消す |
 | AI の同意（翻訳・旅程・相談） | 同意の版と日時 | `proplus/ai-consent-v1.json`・`proplus/ai-itinerary-consent-v1.json`・`proplus/ai-assistant-consent-v1.json` | 書類 | 消す | 残る（端末の同意なので） |
 | 為替の自動取得 | レートの控え・取得の状態・同意と設定 | `FX_KV_KEYS.snapshot`・`FX_KV_KEYS.state`・`FX_KV_KEYS.settings` | kv | 消す | 触れない |
-| 端末の設定 | 最近の通貨・基準通貨・CSV の形・スマートカメラ・読み上げの声・旅行ごとの現地の言語 | `currency_recent_v1`・`home_currency_v1`・`csv_format_v1`・`smart_camera_enabled_v1`・`tts_voice_preferences_v1`・`translation_local_language_v1` | kv | 消す | 触れない |
+| 端末の設定 | 最近の通貨・基準通貨・CSV の形・スマートカメラ・読み上げの声・旅行ごとの現地の言語・旅行ごとの行く国と地域 | `currency_recent_v1`・`home_currency_v1`・`csv_format_v1`・`smart_camera_enabled_v1`・`tts_voice_preferences_v1`・`translation_local_language_v1`・`trip_regions_v1` | kv | 消す | 触れない |
 | AI の相談の振り分け | 種類ごとの回数だけ（聞いた文は入れない） | `ask_route_counts_v1` | kv | 消す | 触れない |
 | OS の通知の予約 | リマインダーの題と予定の名前が入る | `scheduled notifications` | OS | 消す | 消す |
 | 通知の対応表 | 取り消すための通知の番号 | `proplus_notifications_v1` | kv | 消す | 消す |

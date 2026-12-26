@@ -28,6 +28,7 @@ export const STUBS = {
   'expo-sqlite/kv-store': `const k = () => globalThis.__fake.kv;
     export const Storage = { getItemAsync: (a) => k().get(a), setItemAsync: (a, b) => k().set(a, b), removeItemAsync: (a) => k().remove(a) };`,
   '@/lib/trip-local-language-preferences': `export const tripLocalLanguageStore = { remove: (id) => globalThis.__fake.language.remove(id) };`,
+  '@/lib/trip-regions-preferences': `export const tripRegionsStore = { remove: (id) => globalThis.__fake.regions.remove(id) };`,
   '@/lib/proplus/proplus-storage': `export const proPlusPlatform = { get io() { return globalThis.__fake.io; }, get layout() { return globalThis.__fake.layout; } };`,
   '@/stores/proplus-store': `export const useProPlusStore = { getState: () => globalThis.__fake.proPlusState() };`,
 };
@@ -49,6 +50,7 @@ export const { migrateDatabase } = await import('../../db/schema.ts');
 export const E = await import('../proplus/proplus-engine-core.ts');
 export const C = await import('../proplus/proplus-storage-core.ts');
 export const L10N = await import('../trip-local-language-core.ts');
+export const R = await import('../trip-regions-core.ts');
 export const M = await import('./marker-core.ts');
 export const F = await import('./trip-delete-flow-core.ts');
 export const { useTripStore } = await import('../../stores/trip-store.ts');
@@ -65,6 +67,7 @@ export const NKEY = C.PROPLUS_KV_KEYS.notifications;
 export const PKEY = M.TRIP_DELETE_MARKER_KEY;
 export const AKEY = M.ALL_DATA_DELETE_MARKER_KEY;
 export const LKEY = L10N.LOCAL_LANGUAGE_STORAGE_KEY;
+export const RKEY = R.TRIP_REGIONS_STORAGE_KEY;
 export const AT = '2026-11-01T00:00:00.000Z';
 export const J = JSON.stringify;
 
@@ -226,7 +229,7 @@ export async function device({ active = 1, only = null, pro = PROPLUS } = {}) {
   }
   put(`${CACHE}travelrate_history.csv`, 'csv');
   put(`${CACHE}keep.txt`, 'txt');
-  const kv = new Map([[LKEY, J({ 1: 'en', 2: 'fr', 3: 'ko' })]]);
+  const kv = new Map([[LKEY, J({ 1: 'en', 2: 'fr', 3: 'ko' })], [RKEY, J({ 1: ['US'], 2: ['FR'], 3: ['KR'] })]]);
   if (pro) kv.set(NKEY, J(SCHEDULED));
   return { raw, files, kv, image: 0, cancelled: [] };
 }
@@ -278,8 +281,9 @@ export async function launch(dev, ctl = makeController(), { hooks = {}, engineHo
     hooks: engineHooks ?? { cancelNotifications: async (c) => void dev.cancelled.push(...c) },
   });
   const language = L10N.createTripLocalLanguageStore({ get: () => kv.get(LKEY), set: (v) => kv.set(LKEY, v) });
+  const regions = R.createTripRegionsStore({ get: () => kv.get(RKEY), set: (v) => kv.set(RKEY, v) });
   globalThis.__fake = {
-    fs, kv, io, layout: LAYOUT, language,
+    fs, kv, io, layout: LAYOUT, language, regions,
     proPlusState: () => ({ ...engine.getState(), load: () => engine.load(), purgeTrip: (id, read) => engine.purgeTrip(id, read) }),
   };
   launches += 1;
@@ -330,6 +334,7 @@ export const snapshot = (dev) => ({
   seq: dev.raw.prepare('SELECT name, seq FROM sqlite_sequence ORDER BY name').all().map((r) => ({ ...r })),
   files: Object.fromEntries([...dev.files].map(([k, v]) => [k, v.text]).sort()),
   language: dev.kv.get(LKEY),
+  regions: dev.kv.get(RKEY),
 });
 /** 故障の無い時に触れてよい物を除いた、利用者のデータ（移行・予備の控えの違いは見ない） */
 export const userData = (s) => ({
@@ -372,6 +377,9 @@ export function checkFinal(dev, before, X, tag, { markerGone = true } = {}) {
   const language = JSON.parse(before.language);
   delete language[X];
   deepEqual(JSON.parse(after.language), language, `${tag}: 現地の言語`);
+  const regions = JSON.parse(before.regions);
+  delete regions[X];
+  deepEqual(JSON.parse(after.regions), regions, `${tag}: 行く国・地域`);
   // 使用中（I-15・I-20）
   const activeIds = (list) => list.filter((t) => t.is_active === 1).map((t) => t.id);
   if (!activeIds(before.trips).includes(X)) deepEqual(activeIds(after.trips), activeIds(before.trips), `${tag}: 使用中が変わった`);
@@ -388,6 +396,7 @@ export function checkTruth(dev, before, X, result, tag) {
     equal(rows(dev, 'conversion_history').filter((h) => h.trip_id === X).length, 0, `${tag}: done なのに記録が在る`);
     deepEqual(proPlusRows(dev, X), [], `${tag}: done なのに Pro+ の行が在る`);
     equal(JSON.parse(dev.kv.get(LKEY))[X], undefined, `${tag}: done なのに言語の行が在る`);
+    equal(JSON.parse(dev.kv.get(RKEY))[X], undefined, `${tag}: done なのに国・地域の行が在る`);
     for (const name of ['a1', 'a2']) if (X === 1) equal(dev.files.has(photo(name)), false, `${tag}: done なのに写真が在る`);
   } else if (result.kind === 'partial') {
     equal(exists, false, `${tag}: partial なのに旅行が在る`);

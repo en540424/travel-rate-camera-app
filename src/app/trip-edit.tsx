@@ -5,6 +5,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
 import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
+import { TripRegionsField } from '@/components/domain/TripRegionsField';
 import { useTripDelete } from '@/components/trip-delete';
 import { useDeletedTripsStore } from '@/stores/deleted-trips-store';
 import type { CurrencyCode } from '@/constants/currencies';
@@ -17,6 +18,10 @@ import { useFxTripScreen } from '@/hooks/use-fx-trip-screen';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useRates } from '@/hooks/use-rates';
 import { useTrips } from '@/hooks/use-trips';
+import { useTripRegions } from '@/hooks/use-trip-regions';
+import type { RegionCode } from '@/lib/trip-regions-core';
+import { TRIP_REGIONS_ACTIVE } from '@/lib/trip-regions-flag';
+import { tripRegionsStore } from '@/lib/trip-regions-preferences';
 import { color, radius, shadow } from '@/theme/tokens';
 import { homeSymbol } from '@/utils/format';
 import { tripHomeCurrency } from '@/utils/home-currency-core';
@@ -69,6 +74,9 @@ export default function TripEditScreen() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [makeActive, setMakeActive] = useState(false);
+  // 行く国・地域。触るまでは保存済みを出し、触った時だけ書く（読み込み中・読めない時の空で上書きしない）
+  const storedRegions = useTripRegions(Number.isNaN(id) ? null : id, TRIP_REGIONS_ACTIVE);
+  const [pickedRegions, setPickedRegions] = useState<RegionCode[] | null>(null);
   // 無料版で再開・切替がブロックされた時のPro案内（trip-create.tsxと同じシートを再利用）
   const [showTripLimitSheet, setShowTripLimitSheet] = useState(false);
   // この画面で旅行を終了した直後（戻る途中）。終了で閲覧のみになった旅行の案内を一瞬出さない
@@ -286,6 +294,12 @@ export default function TripEditScreen() {
         Alert.alert(t('trip.alert.saveFailed.title'), fxLine({ key: edited.noticeKey }), [{ text: t('common.ok') }]);
         return;
       }
+      // 旅行の行は保存できた。行く国・地域は待たない・失敗しても止めない
+      if (TRIP_REGIONS_ACTIVE && pickedRegions !== null) {
+        void tripRegionsStore.save(id, pickedRegions).then((saved) => {
+          if (!saved) Alert.alert(t('tripRegions.saveFailed'), undefined, [{ text: t('common.ok') }]);
+        });
+      }
       if (autoTrip) {
         // L を変えた時：自動の値を消して L を変え、保存済みの値から組み直す（古い L の値を新しい L に使わない）
         if (cur !== origCurrencyRef.current) {
@@ -469,6 +483,16 @@ export default function TripEditScreen() {
           </View>
           <NumberInputError result={budgetParse} text={budget} integerOnly />
         </View>
+
+        {TRIP_REGIONS_ACTIVE && (
+          <TripRegionsField
+            codes={pickedRegions ?? storedRegions.codes}
+            currency={initedTripId === trip.id ? currency : trip.base_currency}
+            loaded={storedRegions.loaded}
+            failed={storedRegions.failed}
+            onChange={setPickedRegions}
+          />
+        )}
 
         <View style={styles.field}>
           <ThemedText style={styles.label}>{t('trip.form.period.label')}</ThemedText>

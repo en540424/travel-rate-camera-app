@@ -880,3 +880,15 @@ test('H-X87：会話をしていなくても、画面に戻るたびに同意を
   assert.equal(s.button(t('aiTranslate.consent.agree')).disabled, false);
   assert.equal(s.button(START).disabled, true);
 });
+
+test('75：許可を断られたら「設定を開く」が出て、押すと端末の設定を開く', async () => {
+  const s = await mount({ micGranted: false });
+  try {
+    await s.press(START);
+    await eventually(() => s.button(t('translation.openSettings')));
+    await s.press(t('translation.openSettings'));
+    assert.ok(h.log.includes('settings'), h.log.join());
+  } finally {
+    h.micGranted = true;
+  }
+});

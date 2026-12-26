@@ -352,6 +352,7 @@ const DESIGN_TABLE = [
   ['kv', 'tts_voice_preferences_v1', 'gate'],
   ['kv', 'ask_route_counts_v1', 'gate'],
   ['kv', 'translation_local_language_v1', 'gate'],
+  ['kv', 'trip_regions_v1', 'gate', 'travelrate:trip_regions_v1'],
   ['kv', 'trip_delete_pending_v1', 'gate', 'travelrate:trip_delete_pending_v1'],
   ['kv', 'all_data_delete_pending_v1', 'gate_last'],
   ['kv', 'proplus_delete_pending_v1', 'px06', 'travelrate:proplus_delete_pending_v1'],
@@ -371,7 +372,7 @@ test('§3-10 の表：誰がどの kv のキーを消すか', () => {
   const by = (who) => STORAGE_REGISTRY.filter((e) => e.store === 'kv' && e.deletedBy === who).map((e) => kvKeyOf(e, FX_KV_KEYS)).sort();
   deepEqual(gateKvKeys(FX_KV_KEYS).sort(), [
     'ask_route_counts_v1', 'csv_format_v1', 'currency_recent_v1', 'fx_settings_v1', 'fx_snapshot_v1', 'fx_state_v1', 'home_currency_v1',
-    'smart_camera_enabled_v1', 'translation_local_language_v1', 'trip_delete_pending_v1', 'tts_voice_preferences_v1',
+    'smart_camera_enabled_v1', 'translation_local_language_v1', 'trip_delete_pending_v1', 'trip_regions_v1', 'tts_voice_preferences_v1',
   ]);
   deepEqual(by('px06'), ['proplus_delete_pending_v1', 'proplus_notifications_v1', 'proplus_watch_ops_v1']);
   deepEqual(by('gate_last'), [ALL_DATA_DELETE_MARKER_KEY]);
@@ -383,7 +384,7 @@ test('消さない物と、門が Web で消すキー', () => {
   deepEqual(STORAGE_REGISTRY.filter((e) => e.deletedBy === 'never').map((e) => e.name).sort(), ['dev_plan_override_v1', 'sqlite_sequence', 'travelrate.db']);
   deepEqual(gateWebKeys(FX_KV_KEYS).sort(), [
     'travelrate:fx_settings_v1', 'travelrate:fx_snapshot_v1', 'travelrate:fx_state_v1', 'travelrate:history',
-    'travelrate:home_currency_v1', 'travelrate:rates', 'travelrate:trip_delete_pending_v1', 'travelrate:trips',
+    'travelrate:home_currency_v1', 'travelrate:rates', 'travelrate:trip_delete_pending_v1', 'travelrate:trip_regions_v1', 'travelrate:trips',
   ]);
 });
 

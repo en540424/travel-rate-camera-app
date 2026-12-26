@@ -109,7 +109,7 @@ export type TripHubBase =
     budget: HubPart<HubBudget>;
     records: HubPart<HubRecords>;
     rate: HubRatePart;
-    /** 国・地域（決-5 が決まるまで常に null） */
+    /** 常に null（使っていない）。旅行の「行く国・地域」は画面の組み立て（`trip-hub-screen-core` の `regions`）が見出しに足す */
     region: readonly string[] | null;
   };
 

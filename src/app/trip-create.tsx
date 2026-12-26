@@ -5,11 +5,15 @@ import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleShee
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
 import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
+import { TripRegionsField } from '@/components/domain/TripRegionsField';
 import type { CurrencyCode } from '@/constants/currencies';
 import { DEV_MULTILINGUAL_PREVIEW, SHOW_MULTILINGUAL_UI } from '@/config/feature-flags';
 import { CURRENCIES, getRateInputExampleForHome, isCurrencyCode } from '@/constants/currencies';
 import { popularCurrencyCodes, pushRecentCurrency, requestCurrencyPick, tryBeginPick } from '@/lib/currency-picker-core';
 import { getRecentCurrencies } from '@/lib/currency-recent';
+import type { RegionCode } from '@/lib/trip-regions-core';
+import { TRIP_REGIONS_ACTIVE } from '@/lib/trip-regions-flag';
+import { tripRegionsStore } from '@/lib/trip-regions-preferences';
 import { saveHomeCurrency } from '@/lib/home-currency-default';
 import {
   INITIAL_HOME_LOAD_STATE,
@@ -60,6 +64,8 @@ export default function TripCreateScreen() {
   const [startDate, setStartDate] = useState(todayStr());
   const [endDate, setEndDate] = useState('');
   const [showTripLimitSheet, setShowTripLimitSheet] = useState(false);
+  // 行く国・地域（任意）。旅行の保存の後に、別の置き場（kv）へ書く
+  const [regions, setRegions] = useState<RegionCode[]>([]);
   // 作成処理中。createTrip内の「件数確認→INSERT」を連打で並行させない（refで即時に弾き、stateでボタンを止める）
   const [isCreating, setIsCreating] = useState(false);
   const creatingRef = useRef(false);
@@ -244,6 +250,13 @@ export default function TripCreateScreen() {
         return;
       }
 
+      // 行く国・地域。空でも書く（使い回した id に、前の旅行の国を残さない）。待たない・失敗しても旅行の作成は止めない
+      if (TRIP_REGIONS_ACTIVE) {
+        void tripRegionsStore.save(trip.id, regions).then((saved) => {
+          if (!saved && regions.length > 0) Alert.alert(t('tripRegions.saveFailed'), undefined, [{ text: t('common.ok') }]);
+        });
+      }
+
       // 利用者が選んだ基準通貨だけを、次の旅行の既定として保存する（既存の利用者の 'JPY' は保存しない）。保存の失敗は作成を止めない
       if (shouldPersistHome({ source: homeLoad.source, resolved: homeLoad.home, chosen: home })) {
         await saveHomeCurrency(home);
@@ -382,6 +395,8 @@ export default function TripCreateScreen() {
           <NumberInputError result={budgetParse} text={budget} integerOnly />
           <ThemedText style={styles.hint}>{t('tripCreate.hint.budget')}</ThemedText>
         </View>
+
+        {TRIP_REGIONS_ACTIVE && <TripRegionsField codes={regions} currency={currency} loaded onChange={setRegions} />}
 
         {/* 期間（任意） */}
         <View style={styles.field}>

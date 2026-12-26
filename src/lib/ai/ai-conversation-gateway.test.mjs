@@ -672,7 +672,7 @@ test('会話のファイルは、音声の口・音声の取り込み・サー�
   assert.deepEqual(tokens('hooks/use-conversation-session.ts').imports.filter((i) => i.startsWith('expo-speech')), ['expo-speech-recognition']);
 });
 
-test('hook が native の認識モジュールに頼むのは、マイクの許可だけ（認識を直接始めない）', () => {
+test('hook が native の認識モジュールに頼むのは、許可だけ（認識を直接始めない）。順番はマイク→音声認識', () => {
   const file = 'hooks/use-conversation-session.ts';
   const sf = ts.createSourceFile(file, readFileSync(new URL(file, SRC), 'utf8'), ts.ScriptTarget.Latest, true);
   const uses = [];
@@ -684,7 +684,7 @@ test('hook が native の認識モジュールに頼むのは、マイクの許�
     ts.forEachChild(n, walk);
   };
   walk(sf);
-  assert.deepEqual(uses, ['import', 'requestMicrophonePermissionsAsync']);
+  assert.deepEqual(uses, ['import', 'requestMicrophonePermissionsAsync', 'getSpeechRecognizerPermissionsAsync', 'requestSpeechRecognizerPermissionsAsync']);
 });
 
 test('公開のフラグは偽。会話の hook を使う画面は AI 翻訳の画面だけ', () => {

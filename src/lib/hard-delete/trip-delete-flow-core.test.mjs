@@ -222,6 +222,7 @@ describe('コミットの前に断る（I-2）', () => {
       proPlus: { load: async () => {}, view: () => ({ status: 'ok', loadStatus: { status: 'empty' }, blockedReason: null, deleteIncomplete: false, saveUnknown: false }), scan: async () => 'clear', purge: async () => ({ status: 'done' }) },
       files: { docsDir: DOC, removePhoto: async () => {}, clearImageCache: async () => {}, removeCsvTempFiles: async () => {} },
       localLanguage: { remove: async () => true },
+      tripRegions: { remove: async () => true },
     }, F.createTripDeleteQueue());
     const result = await flow.deleteTrip(1);
     deepEqual([result.kind, result.settled?.tripId, result.settled?.filesLeft], ['previous_pending', 2, undefined], J(result));
@@ -289,6 +290,7 @@ describe('起動の続きが途中で投げた時の id（画面が「消えた�
       proPlus: { load: async () => {}, view: () => ({ status: 'ok', loadStatus: { status: 'empty' } }), scan: async () => 'clear', purge: async () => ({ status: 'done' }) },
       files: null,
       localLanguage: { remove: async () => true },
+      tripRegions: { remove: async () => true },
       ...override,
     }, F.createTripDeleteQueue());
     return flow.resume();

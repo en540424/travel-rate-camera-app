@@ -22,7 +22,8 @@ export type ConversationPorts = {
   hasConsent: () => Promise<boolean>;
   /** 始めずに確かめる（`checkStrictRecognitionAvailability`） */
   checkRecognition: (language: string) => Promise<StrictGateResult>;
-  requestMicPermission: () => Promise<'granted' | 'denied' | 'unavailable'>;
+  /** `stillWanted`＝まだこの許可を待っている（偽なら、次の窓を出さない） */
+  requestMicPermission: (stillWanted: () => boolean) => Promise<'granted' | 'denied' | 'unavailable'>;
   recognition: {
     start: (language: string, callbacks: StrictRecognitionCallbacks) => Promise<StrictStartResult>;
     stop: () => Promise<void>;
@@ -161,7 +162,7 @@ export function createConversationRunner(ports: ConversationPorts) {
         void check(effect.run, effect.self, effect.partner);
         return;
       case 'request_permission':
-        void ports.requestMicPermission()
+        void ports.requestMicPermission(() => state.link === 'preparing' && state.step === 'permission' && state.run === effect.run)
           .catch(() => 'unavailable' as const)
           .then((result) => dispatch({ type: 'permission', run: effect.run, result }));
         return;
