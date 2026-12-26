@@ -137,8 +137,10 @@ test('書き込みの結果（必須 3・8・12）：同意の失敗は「保存
   equal(S.describeSettingsWrite('consent', { ok: true }).consentAfter, 'given');
   equal(S.describeSettingsWrite('revoke', { ok: true }).consentAfter, 'none');
   // 小-8：定期更新の not_allowed（Pro+ でなくなった）は「定期更新は Pro+ だけ」。同意・取り消しの not_allowed は従来どおり「自動取得は Pro 以上」
-  const na = S.describeSettingsWrite('periodic', { ok: false, reason: 'not_allowed' });
+  const na = S.describeSettingsWrite('periodic', { ok: false, reason: 'not_allowed' }, true);
   deepEqual(keysOf(na.lines), [FX_KEYS.settingsPeriodicProPlusOnly]);
+  // Pro+ の門が閉じている間は、文を出さない（「Pro 以上」にも落とさない。質問票 74-7）
+  deepEqual(S.describeSettingsWrite('periodic', { ok: false, reason: 'not_allowed' }).lines, []);
   equal(na.done, false);
   equal(na.failure, false);
   for (const kind of ['consent', 'revoke']) deepEqual(keysOf(S.describeSettingsWrite(kind, { ok: false, reason: 'not_allowed' }).lines), [FX_KEYS.resultNeedsPlan], kind);
@@ -201,9 +203,10 @@ test('設定の画面（必須 7）：保存してある定期更新の値が読
 });
 
 test('設定の画面：Pro は定期更新を切り替えられない（スイッチなし・Pro+ だけの一言）。同意が無い時は取り消しボタン・定期更新を出さない', () => {
-  const pro = S.describeSettingsScreen(settingsInput({ plan: 'pro' }));
+  const pro = S.describeSettingsScreen(settingsInput({ plan: 'pro', proPlusOpen: true }));
   equal(pro.periodic.control, 'none');
   if (pro.periodic.shown) equal(pro.periodic.hint.key, FX_KEYS.settingsPeriodicProPlusOnly);
+  for (const closed of [{}, { proPlusOpen: false }]) equal(S.describeSettingsScreen(settingsInput({ plan: 'pro', ...closed })).periodic.hint, null, JSON.stringify(closed));
   const none = S.describeSettingsScreen(settingsInput({ consent: 'none' }));
   equal(none.autoFetch.on, false);
   equal(none.revoke.shown, false);

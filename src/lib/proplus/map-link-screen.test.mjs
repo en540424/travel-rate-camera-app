@@ -10,6 +10,7 @@ import { findAll, loadExports, mountScreen, readSource as readUrl, ProPlusErrorS
 import { clock, seeded } from './proplus-v2-fixtures.mjs';
 
 const S = await import('./places-screen-core.ts');
+const PlacesCore = await import('./places-core.ts');
 const O = await import('./places-ops-core.ts');
 const Nav = await import('./schedule-nav-core.ts');
 const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
@@ -335,7 +336,7 @@ function openForm(path, { data, params, access = 'full' }) {
     '@/hooks/use-open-map-link': { useOpenMapLink: () => (p) => opens.push(p) },
     '@/hooks/use-opened-trip': { useOpenedTrip: () => Opened.OPENED_TRIP_IDLE },
     '@/hooks/use-place-location': { usePlaceLocation: () => ({ locate() {} }) },
-    '@/hooks/use-proplus': { useProPlusAccess: () => access, useProPlusData: () => ({ data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
+    '@/hooks/use-proplus': { useContractLapsed: () => access === 'read_only', useProPlusAccess: () => access, useProPlusData: () => ({ data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
     '@/hooks/use-trip-records': { useTripRecords: () => [] },
     '@/hooks/use-stack-when-wrapped': { useStackWhenWrapped: () => ({ rowStyle: null, buttonStyle: (s) => s, onTitleLayout: () => {} }) },
     '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' },
@@ -345,6 +346,7 @@ function openForm(path, { data, params, access = 'full' }) {
     '@/lib/proplus/events-ops-core': EventsOps,
     '@/lib/proplus/events-screen-core': EventsScreen,
     '@/lib/proplus/opened-trip-core': Opened,
+    '@/lib/proplus/places-core': PlacesCore,
     '@/lib/proplus/places-ops-core': O,
     '@/lib/proplus/places-screen-core': S,
     '@/lib/proplus/schedule-nav-core': Nav,

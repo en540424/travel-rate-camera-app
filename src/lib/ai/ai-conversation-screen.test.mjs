@@ -400,3 +400,46 @@ test('テキストの翻訳：中継の consent_required はアプリの更新�
   assert.match(screen, /error === 'update_required' \? \{ message: t\('apple\.newerVersion'\), recovery: 'use_device_translation' as const \}/);
   assert.equal(screen.split("setError('consent_required')").length - 1, 2, '端末の検査の 2 か所は今までどおり');
 });
+
+test('S-10 端末の中で文字にできない言語がある時は、音声入力の設定の案内を 1 回だけ足す（始める前・片側・両側・会話中・終わった後。質問票 77）', () => {
+  const HINT = t('aiTranslate.conv.language.dictationHint');
+  // 切かどうかは分からないので、言い切らない
+  assert.match(HINT, /が切の時は、入れると使える事があります。$/);
+  const count = (v) => v.notes.filter((n) => n === HINT).length;
+  const one = { self: null, partner: 'on_device_unsupported' };
+  const two = { self: 'on_device_unsupported', partner: 'on_device_unsupported' };
+  for (const availability of [one, two]) {
+    const v = view(make(), { availability });
+    assert.equal(count(v), 1);
+  }
+  // 両側とも使えない時は、言語の行の読み上げに続けて読む
+  assert.ok(view(make(), { availability: two }).failureSpoken.includes(HINT));
+  const lost = view(active({ unavailable: one, notice: 'language_unavailable' }));
+  assert.equal(count(lost), 1);
+  assert.ok(lost.failureSpoken.includes(HINT) && lost.failureSpoken.includes(t('aiTranslate.conv.notice.languageUnavailable')));
+  assert.equal(count(view(ended({}, { unavailable: one }), { availability: one })), 1);
+});
+
+test('S-11 設定を直しても使えない理由・確かめられない理由では、案内を足さない', () => {
+  const HINT = t('aiTranslate.conv.language.dictationHint');
+  for (const why of ['platform_unsupported', 'language_not_defined', 'on_device_unverified', 'native_unavailable']) {
+    const v = view(make(), { availability: { self: why, partner: why } });
+    assert.ok(!v.notes.includes(HINT) && !(v.failureSpoken ?? '').includes(HINT), why);
+  }
+  for (const v of [view(make()), view(make(), { availability: null }), view(make(), { ready: false }), view(make(), { availability: { self: null, partner: 'on_device_unsupported' }, blocked: true })]) {
+    assert.ok(!v.notes.includes(HINT));
+  }
+});
+
+test('S-12 案内は 13 言語にある。設定の場所は iOS の表示の名前', () => {
+  const PLACE = {
+    ja: ['一般', 'キーボード', '音声入力を有効にする'], en: ['General', 'Keyboard', 'Enable Dictation'], ko: ['일반', '키보드', '받아쓰기 활성화'],
+    'zh-Hans': ['通用', '键盘', '启用听写'], 'zh-Hant': ['一般', '鍵盤', '啟用聽寫'], th: ['ทั่วไป', 'แป้นพิมพ์', 'เปิดใช้งานการป้อนตามคำบอก'],
+    es: ['General', 'Teclado', 'Activar Dictado'], fr: ['Général', 'Clavier', 'Activer Dictée'], de: ['Allgemein', 'Tastatur', 'Diktierfunktion aktivieren'],
+    pt: ['Geral', 'Teclado', 'Ativar Ditado'], id: ['Umum', 'Papan Ketik', 'Aktifkan Dikte'], vi: ['Cài đặt chung', 'Bàn phím', 'Bật Đọc chính tả'], it: ['Generali', 'Tastiera', 'Abilita dettatura'],
+  };
+  assert.deepEqual(Object.keys(PLACE).sort(), Object.keys(DICTIONARIES).sort());
+  for (const [lang, words] of Object.entries(PLACE)) {
+    for (const word of words) assert.ok(DICTIONARIES[lang]['aiTranslate.conv.language.dictationHint'].includes(word), `${lang} ${word}`);
+  }
+});

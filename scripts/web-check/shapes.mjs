@@ -87,7 +87,7 @@ function p2(s) {
     const add = {
       settings: [k('settings.row.proPlus'), k('proplus.dataDelete.row')],
       history: [k('history.proPlusMap.title'), readOnly],
-      calendar: [readOnly, k('calendar.proPlus.view')],
+      calendar: [k('calendar.proPlus.readOnly'), k('calendar.proPlus.view')],
       'pro-features': [k('proplusCallout.title')],
     }[s.name] ?? [];
     return { expect: [...s.expect, ...add], forbid: s.name === 'calendar' ? [k('calendar.proPlus.add')] : [], forbidControls: ['calendar.proPlus.add'] };
@@ -111,7 +111,7 @@ function upsellOnly(s) {
     const add = {
       settings: [k('settings.row.proPlus'), k('proplusHome.compare')],
       'history-empty': [k('history.proPlusMap.title'), shortcutUpsell],
-      calendar: [shortcutUpsell, k('calendar.proPlus.view')],
+      calendar: [k('calendar.proPlus.upsell'), k('calendar.proPlus.view')],
       'pro-features': [k('proplusCallout.title')],
     }[s.name] ?? [];
     return {
@@ -153,7 +153,9 @@ export function shapeRows(shape, screens) {
       skipped.push({ name: s.name, reason: o.skip });
       continue;
     }
-    rows.push({ ...s, ...o, shape, forbid: [...DEV_FORBID, ...AI_FORBID, ...(o.forbid ?? [])], forbidControls: o.forbidControls ?? [] });
+    // Pro+ を開けた形の機種変更の案内は Pro+ も言う（`app/purchase-restore.tsx`）
+    const restore = shape !== 'P0' && s.name === 'purchase-restore' ? { expect: [k('purchaseRestore.button'), k('purchaseRestore.bodyProPlus')] } : {};
+    rows.push({ ...s, ...o, ...restore, shape, forbid: [...DEV_FORBID, ...AI_FORBID, ...(o.forbid ?? [])], forbidControls: o.forbidControls ?? [] });
   }
   return { rows, skipped };
 }

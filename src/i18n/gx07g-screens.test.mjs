@@ -176,9 +176,9 @@ test('ヘルプ：6ステップと5つの質問のキーが並び、ja は従来
   deepEqual([...help.matchAll(/title: 'help\.step(\d)\.title', body: 'help\.step(\d)\.body'/g)].map((m) => [m[1], m[2]]), [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5'], ['6', '6']]);
   deepEqual([...help.matchAll(/q: 'help\.faq\.(\w+)\.q', a: 'help\.faq\.(\w+)\.a'/g)].map((m) => [m[1], m[2]]), [['status', 'status'], ['rate', 'rate'], ['data', 'data'], ['plans', 'plans'], ['network', 'network']]);
   ok(help.includes('FREE_LIMITS.saves') && help.includes('FREE_LIMITS.trips'));
-  deepEqual([1, 2, 3, 4, 5, 6].map((n) => ja(`help.step${n}.title`)), ['カメラで撮る', '日本円で確認', '候補か購入済みで保存', '履歴で見返す', 'カレンダーで確認', '分析で把握']);
+  deepEqual([1, 2, 3, 4, 5, 6].map((n) => ja(`help.step${n}.title`)), ['カメラで撮る', '自分の通貨で確認', '候補か購入済みで保存', '履歴で見返す', 'カレンダーで確認', '分析で把握']);
   deepEqual([1, 2, 3, 4, 5, 6].map((n) => ja(`help.step${n}.body`)), [
-    '値札やメニューをカメラで読み取ります。', 'その場で日本円に換算して表示します。', '迷い中は「候補」、買ったら「購入済み」。',
+    '値札やメニューをカメラで読み取ります。', 'その場で自分の通貨に換算して表示します。', '迷い中は「候補」、買ったら「購入済み」。',
     '保存した商品を一覧で振り返れます。', '日別に、その日の記録をまとめて確認。', '残り予算や使い方の傾向をチェック。',
   ]);
   equal(ja('help.lead'), '使い方（6ステップ）');
@@ -267,7 +267,7 @@ test('為替の自動取得・Pro+ を開けたら、料金とレートの文と
       for (const key of ['help.faq.plans.a', 'help.faq.network.a']) ok(text(key).toLowerCase().includes(feature), `${lang} ${key}：為替の自動取得が無い`);
     }
     if (proPlusOpen) {
-      for (const key of ['help.faq.plans.q', 'help.faq.plans.a']) ok(text(key).includes('Pro+'), `${lang} ${key}：Pro+ が無い`);
+      for (const key of ['help.faq.plans.q', 'help.faq.plans.proPlus']) ok(text(key).includes('Pro+'), `${lang} ${key}：Pro+ が無い`);
     }
   }
 });
@@ -321,16 +321,18 @@ test('上の目印は、今の文のまま開けたと見なすと、13 言語�
       ok(!translate(DICTIONARIES, lang, key).toLowerCase().includes(ITINERARY_WORD[lang].toLowerCase()), `${lang} ${key}`);
     }
   }
-  for (const [name, keys] of [['assistant', 3], ['itinerary', 2], ['conversation', 1], ['multilingual', 3]]) {
+  for (const [name, keys] of [['assistant', 3], ['itinerary', 2], ['conversation', 1]]) {
     equal(staleReleaseTexts({ [name]: true }).length, keys * languages, name);
   }
+  // 多言語で直す 3 つの文は直した（質問票 74-6）。開けても前の文は残っていない
+  deepEqual(staleReleaseTexts({ multilingual: true }), []);
 });
 
 test('アプリについて：ja は従来の表示で、外部ページを開けない時の文は既存のキーを使う', () => {
   const info = src('../app/app-info.tsx');
   ok(info.includes("t('plan.alert.openFailed.title')") && info.includes("t('purchaseConfirm.openFailed.body', { label })"));
   equal(ja('appInfo.version', { version: '1.0.0' }), 'バージョン 1.0.0');
-  equal(ja('appInfo.tagline'), '撮って、円で見て、賢く旅する。');
+  equal(ja('appInfo.tagline'), '撮って、自分の通貨で見て、賢く旅する。');
   equal(ja('appInfo.iconMark'), '旅');
   equal(ja('appInfo.copyright'), '© 2026 旅レートカメラ');
   equal(ja('app.name'), '旅レートカメラ');
@@ -488,7 +490,7 @@ test('GX-07 G4：AI 翻訳の画面の文の ja は置き換え前と同じ', ()
     'aiTranslate.voice.phase.reconnecting': '再接続中…',
     'aiTranslate.voice.phase.closed': '終了しました',
     'aiTranslate.voice.phase.error': 'エラー',
-    'aiTranslate.voice.notReady': 'リアルタイム音声は提供開始の準備中です。翻訳タブの音声入力（端末内・無料）をお使いください。',
+    'aiTranslate.voice.notReady': 'リアルタイム音声は提供開始の準備中です。翻訳タブの音声入力（無料）をお使いください。',
     'aiTranslate.voice.playing': '訳を再生中…（再生中はマイクの音声を送りません）',
     'aiTranslate.voice.listening': 'マイクで聞き取り中。話してください',
     'aiTranslate.voice.provisional': '契約の確認中のため、小さな利用枠で動いています。',

@@ -532,7 +532,7 @@ test('記録の紐付けの付け外し（検品 P8）：閲覧のみ・保存�
   assert.equal(trues, 4, "full × (ok・empty) × 保存の結果が分かる × 編集の2場所");
   // 画面は、付け外しを呼ぶ前にこの部品の値を見る
   const code = stripComments(read('../../app/proplus/place-edit.tsx'));
-  assert.ok(/function toggleLink\(historyId: number\) \{\s*if \(placeId === null \|\| !controls\.toggleLinkEnabled\) return;\s*flow\.run\(buildToggleLinkOp\(/.test(code));
+  assert.ok(/function toggleLink\(historyId: number\) \{\s*if \(placeId === null \|\| !controls\.toggleLinkEnabled\) return;\s*const run = \(\) => flow\.run\(buildToggleLinkOp\(/.test(code));
   // 保存中（busy）でも、書ける人の付け外しの部品は閉じない（二重の押下は流れの門が止める）
   assert.equal(S.placeFormControls({ mode: 'edit', editable: true, busy: true }).toggleLinkEnabled, true);
 });

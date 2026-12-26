@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_PRO_PLUS } from '@/config/feature-flags';
 import { FREE_LIMITS } from '@/config/limits';
 import { useT, type MessageKey } from '@/i18n';
 import { color, radius, shadow } from '@/theme/tokens';
@@ -39,6 +40,9 @@ const FAQ: FaqItem[] = [
   { q: 'help.faq.plans.q', a: 'help.faq.plans.a' },
   { q: 'help.faq.network.q', a: 'help.faq.network.a' },
 ];
+
+// Pro+ の入口が有効な Build だけ、無料版と Pro の違いの答えに Pro+ の 1 文を足す（公開版は今の文のまま。質問票 74-2）
+const PRO_PLUS_OPEN = SHOW_PRO_PLUS || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA;
 
 export default function HelpScreen() {
   const t = useT();
@@ -81,6 +85,7 @@ export default function HelpScreen() {
                 {openFaq === i && (
                   <ThemedText style={styles.faqA}>
                     {t(item.a, { saves: FREE_LIMITS.saves, trips: FREE_LIMITS.trips })}
+                    {PRO_PLUS_OPEN && item.a === 'help.faq.plans.a' && `\n${t('help.faq.plans.proPlus')}`}
                   </ThemedText>
                 )}
               </Pressable>

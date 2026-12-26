@@ -46,6 +46,8 @@ const fetchedResult = (over = {}) => ({
 /** 入口を出せる（Pro+・出所あり・ネイティブ）の土台。同意の有無は組ごとに変える */
 const ON = { plan: 'pro_plus', sourceReady: true, consent: 'absent', snapshot: snapshot() };
 
+const PRO_PLUS_OPEN = { '@/config/feature-flags': { SHOW_PRO_PLUS: true, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false } };
+
 async function open(name, scn, options) {
   const env = await makeEnv({ trip: tripRow(), ...scn, screen: name });
   const s = await loadScreen(options?.text ?? SCREENS[name], env, `${name}.tsx`, options);
@@ -481,8 +483,12 @@ test('S8 設定の画面（必須 11）：同意の画面から戻ったら読�
 test('S9 設定の画面：Pro は定期更新を切り替えられない（スイッチなし・Pro+ だけの一言）', async () => {
   const { env, s } = await open('fx-settings', { ...ON, plan: 'pro', consent: 'present', periodicUpdate: true });
   equal(switches(s).length, 1);
-  ok(shown(s, L(env, 'fx.settings.periodicProPlusOnly')));
+  // Pro+ の公開の門が閉じている間は、この一言を出さない（質問票 74-7）
+  ok(!shown(s, L(env, 'fx.settings.periodicProPlusOnly')));
   s.unmount();
+  const opened = await open('fx-settings', { ...ON, plan: 'pro', consent: 'present', periodicUpdate: true }, { extraModules: PRO_PLUS_OPEN });
+  ok(shown(opened.s, L(opened.env, 'fx.settings.periodicProPlusOnly')));
+  opened.s.unmount();
 });
 
 test('S10 設定の画面：取り消しの同じ tick の2度押しでも書き込みは1回', async () => {

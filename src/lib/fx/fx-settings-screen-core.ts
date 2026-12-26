@@ -195,10 +195,11 @@ export type FxWriteNotice = {
  * （「同意を保存できませんでした」だけだと、後で同意が効いた時に利用者の理解と食い違う）。
  * 取り消しが書けなかった時（`none_until_restart`）の文は `fx.consent.revokeFailed`（「このアプリを開いている間は取得しません」を含む）
  */
-export function describeSettingsWrite(kind: FxWriteKind, outcome: FxSettingsWriteOutcome): FxWriteNotice {
+export function describeSettingsWrite(kind: FxWriteKind, outcome: FxSettingsWriteOutcome, proPlusOpen = false): FxWriteNotice {
   const v = describeWriteOutcome(kind, outcome);
   // 定期更新の `not_allowed`（Pro+ でなくなった）は、「自動取得は Pro 以上で使えます」（その人は Pro）ではなく、「定期更新は Pro+ だけ」と言う（W-10c 検品・小-8）
-  const noticeKey = kind === 'periodic' && !outcome.ok && outcome.reason === 'not_allowed' ? FX_KEYS.settingsPeriodicProPlusOnly : v.noticeKey;
+  // Pro+ の公開の門が閉じている間は、その文を出さない（代わりに「Pro 以上」とも言わない。質問票 74-7）
+  const noticeKey = kind === 'periodic' && !outcome.ok && outcome.reason === 'not_allowed' ? (proPlusOpen ? FX_KEYS.settingsPeriodicProPlusOnly : null) : v.noticeKey;
   const lines: FxText[] = noticeKey === null ? [] : [fxText(noticeKey)];
   const mayApplyLater = !outcome.ok && outcome.reason === 'write_failed' && kind === 'consent';
   if (mayApplyLater) lines.push(fxText(FX_KEYS.consentMayApplyLater));
@@ -264,6 +265,8 @@ export function describeSettingsScreen(input: {
   activeTrip: TripRateInput | null;
   /** 取り消しの保存に失敗した文を出している間は true：「もう一度お試しください」に応えて、取り消しの操作をもう一度出す（W-10c 検品・小-E） */
   revokeRetry: boolean;
+  /** Pro+ の入口が有効な Build か。閉じている間は「Pro+ で使えます」の一言を出さない（省いた時も出さない。質問票 74-7） */
+  proPlusOpen?: boolean;
 }): FxSettingsScreenView {
   if (!input.enabled || !input.loaded) return HIDDEN_SETTINGS;
   const known = input.periodicUpdate !== null;
@@ -299,7 +302,8 @@ export function describeSettingsScreen(input: {
   const switchable = view.periodic.shown && proPlus && consentOn && known;
   // 保存してある値が無い・読めない（両者は区別できない）Pro+：「設定されていません」と、設定へ進むボタン
   const unset = view.periodic.shown && proPlus && consentOn && !known;
-  const periodicHint = view.periodic.hintKey !== null ? fxText(view.periodic.hintKey) : unset ? fxText(FX_KEYS.settingsPeriodicUnset) : null;
+  const hintKey = view.periodic.hintKey === FX_KEYS.settingsPeriodicProPlusOnly && !input.proPlusOpen ? null : view.periodic.hintKey;
+  const periodicHint = hintKey !== null ? fxText(hintKey) : unset ? fxText(FX_KEYS.settingsPeriodicUnset) : null;
   return {
     available: true,
     mode: view.mode,

@@ -20,6 +20,12 @@ import { color, radius, shadow } from '@/theme/tokens';
 export const PRO_PLUS_FEATURE_ROUTES: Readonly<Record<ProPlusFeatureKey, Href>> = {
   map: '/proplus/map',
   schedule: '/proplus/schedule',
+  notes: '/proplus/notes',
+  packing: { pathname: '/proplus/lists', params: { kind: 'packing' } },
+  shopping: { pathname: '/proplus/lists', params: { kind: 'shopping' } },
+  reminders: '/proplus/reminders',
+  attachments: '/proplus/attachments',
+  search: '/proplus/search',
   aiText: '/proplus/ai-translate',
   aiVoice: '/proplus/ai-translate',
 };
@@ -61,20 +67,25 @@ export function useFeatureStatusLabel(): (status: FeatureStatus) => string {
 }
 
 /** Pro+ の機能一覧。`routes` を渡すと各行を押してその画面を開ける（準備中の機能も、案内のある画面を開く） */
-export function ProPlusFeatureList({ features, routes }: { features: ProPlusFeature[]; routes?: Readonly<Record<ProPlusFeatureKey, Href>> }) {
+export function ProPlusFeatureList({ features, routes, hideAvailable = false }: {
+  features: ProPlusFeature[]; routes?: Readonly<Record<ProPlusFeatureKey, Href>>;
+  /** 契約の無い人には「利用可」を出さない（質問票 78-2）。「準備中」は出す */
+  hideAvailable?: boolean;
+}) {
   const t = useT();
   const statusLabel = useFeatureStatusLabel();
   return (
     <View style={styles.featureCard}>
       {features.map((f, i) => {
         const route = routes?.[f.key];
+        const status = hideAvailable && f.status === 'available' ? null : statusLabel(f.status);
         const body = (
           <View style={styles.featureRow}>
             <View style={styles.featureText}>
               <ThemedText style={styles.featureTitle}>{f.label}</ThemedText>
               <ThemedText style={styles.featureSub}>{f.sub}</ThemedText>
             </View>
-            <ThemedText style={[styles.badge, f.status !== 'available' && styles.badgePreparing]}>{statusLabel(f.status)}</ThemedText>
+            {status !== null && <ThemedText style={[styles.badge, f.status !== 'available' && styles.badgePreparing]}>{status}</ThemedText>}
             {route != null && <ThemedText style={styles.chevron} accessibilityElementsHidden>›</ThemedText>}
           </View>
         );
@@ -85,7 +96,7 @@ export function ProPlusFeatureList({ features, routes }: { features: ProPlusFeat
               <Pressable
                 onPress={() => router.push(internalHref(route))}
                 accessibilityRole="button"
-                accessibilityLabel={t('proplus.ui.listJoin', { a: f.label, b: statusLabel(f.status) })}
+                accessibilityLabel={status === null ? f.label : t('proplus.ui.listJoin', { a: f.label, b: status })}
                 style={({ pressed }) => pressed && { opacity: 0.6 }}>
                 {body}
               </Pressable>

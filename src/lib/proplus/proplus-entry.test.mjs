@@ -65,12 +65,17 @@ test('新しい入口はすべて Pro+ の入口の判定を通る（ソース�
   ok(/if \(access === 'hidden'\) return <Redirect href="\/" \/>;/.test(read('src/app/proplus/_layout.tsx')));
 });
 
-test('機能一覧から開く画面は実在する（機能の鍵で引く：地図・予定・AI テキスト・AI 音声）', () => {
+const TOOL_KEYS = ['notes', 'packing', 'shopping', 'reminders', 'attachments', 'search'];
+
+test('機能一覧から開く画面は実在する（機能の鍵で引く：地図・予定・メモなど・AI テキスト・AI 音声）', () => {
   const compare = read('src/components/proplus/plan-compare.tsx');
-  const m = /PRO_PLUS_FEATURE_ROUTES: Readonly<Record<ProPlusFeatureKey, Href>> = \{([^}]+)\}/.exec(compare);
+  const m = /PRO_PLUS_FEATURE_ROUTES: Readonly<Record<ProPlusFeatureKey, Href>> = \{([\s\S]*?)\n\};/.exec(compare.replaceAll('\r\n', '\n'));
   ok(m);
-  const routes = Object.fromEntries([...m[1].matchAll(/(\w+): '([^']+)'/g)].map((x) => [x[1], x[2]]));
-  deepEqual(routes, { map: '/proplus/map', schedule: '/proplus/schedule', aiText: '/proplus/ai-translate', aiVoice: '/proplus/ai-translate' });
+  const routes = Object.fromEntries([...m[1].matchAll(/^\s+(\w+): (?:\{ pathname: )?'([^']+)'/gm)].map((x) => [x[1], x[2]]));
+  deepEqual(routes, {
+    map: '/proplus/map', schedule: '/proplus/schedule', notes: '/proplus/notes', packing: '/proplus/lists', shopping: '/proplus/lists',
+    reminders: '/proplus/reminders', attachments: '/proplus/attachments', search: '/proplus/search', aiText: '/proplus/ai-translate', aiVoice: '/proplus/ai-translate',
+  });
   for (const r of Object.values(routes)) ok(existsSync(new URL(`src/app${r}.tsx`, root)), r);
 });
 
@@ -85,11 +90,11 @@ test('新しい文言に料金・枠の数値を書かない（4言語）', () =
   }
 });
 
-test('機能の並びと鍵：地図・予定・AI テキスト・AI 音声', () => {
+test('機能の並びと鍵：地図・予定・メモなど 6 つ・AI テキスト・AI 音声', () => {
   const t = createTranslator(DICTIONARIES, 'ja');
   const f = proPlusFeatures({ aiGatewayConfigured: false, voiceReady: false }, t);
-  deepEqual(f.map((x) => x.label), [t('proplus.feature.map.title'), t('proplus.feature.schedule.title'), t('proplus.feature.aiText.title'), t('proplus.feature.aiVoice.title')]);
-  deepEqual(f.map((x) => x.key), ['map', 'schedule', 'aiText', 'aiVoice']);
+  deepEqual(f.map((x) => x.label), [t('proplus.feature.map.title'), t('proplus.feature.schedule.title'), t('proplus.notes.title'), t('proplus.lists.packing.title'), t('proplus.lists.shopping.title'), t('proplus.reminders.title'), t('proplus.attachments.title'), t('proplus.search.title'), t('proplus.feature.aiText.title'), t('proplus.feature.aiVoice.title')]);
+  deepEqual(f.map((x) => x.key), ['map', 'schedule', ...TOOL_KEYS, 'aiText', 'aiVoice']);
 });
 
 test('比較表の AI 翻訳はテキストと音声の弱い方：片方だけ使える時に ○ にしない（4言語の「準備中」）', () => {
@@ -100,7 +105,7 @@ test('比較表の AI 翻訳はテキストと音声の弱い方：片方だけ�
   for (const lang of Object.keys(DICTIONARIES)) {
     const t = createTranslator(DICTIONARIES, lang);
     const f = proPlusFeatures({ aiGatewayConfigured: true, voiceReady: false }, t);
-    const row = planComparison({ saves: 10, trips: 1 }, t, weakerStatus(f[2].status, f[3].status))[5];
+    const row = planComparison({ saves: 10, trips: 1 }, t, weakerStatus(f.at(-2).status, f.at(-1).status)).at(-1);
     equal(row.proPlus, t('proplusPlans.badge.preparing'), lang);
   }
 });
@@ -182,7 +187,7 @@ test('買い物マップの場所のカード（2026-12-02）：場所の段は�
   ok(map.includes("router.push({ pathname: '/proplus/item-detail', params: { id: String(record.id) } })"));
   ok(!map.includes("'/history/item-detail'"));
   // 押す所ごとに文言で分ける
-  ok(map.includes("t(viewOnly ? 'itemDetail.place.label' : 'proplus.map.card.edit')") && map.includes("t('proplus.map.card.viewRecord')"));
+  ok(map.includes("t(viewOnly ? 'proplus.map.card.view' : 'proplus.map.card.edit')") && map.includes("t('proplus.map.card.viewRecord')"));
   // カテゴリーは既知の値の時だけ（「未分類」を名前にしない）
   ok(map.includes('recordNameSource(record.memo, normalizeCategoryId(record.category))'));
   // ピンの色と一覧は同じ要約から

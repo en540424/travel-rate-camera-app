@@ -19,6 +19,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
+import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_PRO_PLUS } from '@/config/feature-flags';
 import { useFx } from '@/hooks/use-fx';
 import { useFxActions } from '@/hooks/use-fx-actions';
 import { useTrips } from '@/hooks/use-trips';
@@ -66,6 +67,8 @@ type SettingsStored = {
 const INITIAL: SettingsStored = { loaded: false, consent: 'none', consentUnreadable: false, periodicUpdate: null, state: null, snapshot: null };
 type SettingsNotice = { lines: FxText[]; failure: boolean; base: FxSettingsNoticeBase | null };
 const NO_NOTICE: SettingsNotice = { lines: [], failure: false, base: null };
+
+const PRO_PLUS_OPEN = SHOW_PRO_PLUS || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA;
 
 export function useFxSettingsScreen(): FxSettingsScreen {
   const actions = useFxActions();
@@ -137,6 +140,7 @@ export function useFxSettingsScreen(): FxSettingsScreen {
     now: new Date(),
     activeTrip,
     revokeRetry,
+    proPlusOpen: PRO_PLUS_OPEN,
   });
   // 最新の見え方は、描画の後（commit 後）に差し替える（押した時に見る。描画の最中に ref を書かない）
   useEffect(() => {
@@ -168,7 +172,7 @@ export function useFxSettingsScreen(): FxSettingsScreen {
       } catch {
         outcome = { ok: false, reason: 'write_failed' };
       }
-      const w = describeSettingsWrite(kind, outcome);
+      const w = describeSettingsWrite(kind, outcome, PRO_PLUS_OPEN);
       // 結果に関わらず読み直し、**読み直した後に**文を出す（文は読み直した状態と食い違えば消える。読む前の古い状態と比べて一瞬だけ消えるのを避ける）
       await reload();
       const proPlusOnly = kind === 'periodic' && !outcome.ok && outcome.reason === 'not_allowed';
