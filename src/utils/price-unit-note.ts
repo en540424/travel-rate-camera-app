@@ -71,6 +71,8 @@ export function photoScreenEvidence(blocks: readonly string[], lines: readonly s
     proof: raw.proof,
     cents: joined.cents || raw.cents,
     broken: new Set([...joined.broken, ...raw.broken]),
+    otherMark: joined.otherMark || raw.otherMark,
+    brokenDash: new Set([...joined.brokenDash, ...raw.brokenDash]),
   };
 }
 

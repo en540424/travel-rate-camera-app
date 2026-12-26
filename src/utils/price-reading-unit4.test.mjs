@@ -118,7 +118,7 @@ test('単位 3 の「数＋コロンだけの行」を点の小数の 5 通貨�
   ok(shown('1:\nCHF 250.50', 'CHF').includes('◎250.5'));
 });
 
-test('§10：門は 5 通貨とも閉じたまま（対象外の案内が出る）', () => {
+test('§10：門は 5 通貨とも閉じたまま（対象外の案内が出る）。CHF・ZAR は監査の直しの後まで閉じる', () => {
   for (const currency of UNIT4) {
     deepEqual(S.isSpecCurrency(currency), false, currency);
     deepEqual(E.ocrPriceReadingEnabled(currency), false, currency);

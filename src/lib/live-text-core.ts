@@ -1698,6 +1698,13 @@ export function excludeForeignCurrencyLines<T extends { text: string }>(lines: r
 /** 価格ではない数字（日付・時刻・割合・量・電話番号）を空白に置き換える */
 function maskNonPriceNumbers(text: string): string {
   return text
+    // 千の区切りの在る額の途中から始まる単価（$1,299.00/100g の 299.00/100）は日付ではない。分母の数は値段にしないので消し、/ は残す。
+    // 2,026.12/25 の形は年の書き方なので、日付のまま
+    .replace(/(\d{3}\.\d{1,2}\/)(\d+)/g, (found: string, amount: string, unit: string, offset: number, whole: string) =>
+      /\d,$/.test(whole.slice(0, offset)) && !/^(?:19|20)\d\d$/.test(unit)
+        && !/^[\/.,-]\d/.test(whole.slice(offset + found.length))
+        && !/(?:^|\D)2,0\d\d\.(?:0[1-9]|1[0-2])\/(?:0[1-9]|[12]\d|3[01])$/.test(whole.slice(Math.max(0, offset - 3), offset) + found)
+        ? `${amount} ` : found)
     .replace(/\d{1,4}[./-]\d{1,2}[./-]\d{1,4}/g, ' ')
     .replace(/\d{1,2}\s*:\s*\d{2}(?:\s*:\s*\d{2})?(?:\s*[ap]\.?m\.?)?/gi, ' ')
     .replace(/\d[\d.,]*\s*%/g, ' ')

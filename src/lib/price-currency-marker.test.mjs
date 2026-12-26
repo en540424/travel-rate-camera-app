@@ -726,7 +726,8 @@ test('N-1：翻訳タブで「旧と同じに隠す形」と「新のまま出�
 test('N-1 合格の線 (a)：翻訳タブの入口で、自分の印＋他の通貨の弱い印が並ぶ全組（33通貨の自分の印 × 弱い印 × 並びの形）のうち、旧（変更前の翻訳タブ）が隠していた組は、2つの抽出のどちらでも空', (t) => {
   const WEAK = [...CURRENCY_CODES, 'usd', 'eur', 'gbp', 'baht', 'NTD', cpOf(0x5143), 'Ft', 'RM', 'Rs', 'kr', 'Rp', 'Kč', 'zł'];
   const NUMS = ['4', '8.50', '1,200'];
-  const DOLLAR_OPENED = new Set(['AUD', 'CAD', 'NZD', 'SGD', 'HKD', 'MXN']);
+  // ブラジルの自分の印 `R$` も同じ（値札の読み取りを開けた＝H-X74）
+  const DOLLAR_OPENED = new Set(['AUD', 'CAD', 'NZD', 'SGD', 'HKD', 'MXN', 'BRL']);
   let n = 0;
   let oldHidden = 0;
   let shownNotInOld = 0;
