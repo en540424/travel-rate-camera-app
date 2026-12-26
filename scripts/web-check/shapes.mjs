@@ -67,10 +67,10 @@ function p1(s) {
     settings: [k('settings.row.proPlus'), k('proplusHome.compare'), k('proplus.feature.map.title'), k('proplus.feature.schedule.title')],
     history: [k('history.proPlusMap.title')],
     calendar: [k('calendar.proPlus.body'), k('calendar.proPlus.add')],
-    'pro-features': [k('proplusCallout.title')],
   }[s.name] ?? [];
   if (s.name === 'ai-translate') return aiTranslateAway;
-  return { titleKey: s.titleKey, expect: [...s.expect, ...add] };
+  // Pro+ の契約がある人に、Pro+ を勧める「Free・Pro・Pro+ の違い」は出さない
+  return { titleKey: s.titleKey, expect: [...s.expect, ...add], ...(s.name === 'pro-features' ? { forbid: [k('proplusCallout.title')] } : {}) };
 }
 
 /** 契約切れで出てはいけない文（地図の場所のカードは一続きの文なので部分一致）と、押せてはいけない編集の札 */
