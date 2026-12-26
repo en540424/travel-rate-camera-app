@@ -386,6 +386,7 @@ async function mountAdd(options = {}) {
   const params = { tripId: String(w.tripId) };
   Object.assign(stubs, {
     '@/hooks/use-unsaved-screen': load('hooks/use-unsaved-screen.ts', { '@/stores/unsaved-changes-store': load('stores/unsaved-changes-store.ts', {}) }),
+    '@/lib/discard-confirm': load('lib/discard-confirm.ts', { 'react-native': stubs['react-native'], '@/i18n': { getT: () => t }, '@/stores/unsaved-changes-store': load('stores/unsaved-changes-store.ts', {}) }),
     'expo-router': {
       router: { canGoBack: () => true, back: () => world.backs++, replace() {} },
       useLocalSearchParams: () => params,

@@ -87,8 +87,17 @@ export default function ImportScreen() {
     }
   }
 
+  // 外からのリンクで「破棄」した時は、フォームを作り直す（共有の受け箱から開いた時は、1 件目が入り直す）
+  function discardForm() {
+    flow.clearErrors();
+    setRound({ consumed: consumedCount, form: round.form + 1 });
+    setOwn(null);
+    setTouched(false);
+  }
+
   return (
     <ImportForm
+      onDiscard={discardForm}
       key={`import:${settledPin.key}:${round.form}`}
       fromShare={fromShare}
       onOwn={setOwn}
@@ -113,9 +122,10 @@ type FormProps = {
   fromShare: boolean;
   onOwn: (id: string) => void;
   onTouched: (touched: true) => void;
+  onDiscard: () => void;
 };
 
-function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, flow, fromShare, onOwn, onTouched }: FormProps) {
+function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, flow, fromShare, onOwn, onTouched, onDiscard }: FormProps) {
   // 開いた時に固定した旅行。下の部品へは `openedTripId` の名前のまま渡す
   const tripId = openedTripId;
   const t = useT();
@@ -163,7 +173,7 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
   const guard = itineraryLeaveGuard(itinerary.screen, importLeaveNeedsConfirm(draft, flow.busy), flow.busy, itinerary.reading);
   // 共有の 1 件を開いて何も変えていない間は聞かない（戻っても受け箱に残る）
   const untouched = sharedWaiting && !retyped && !edited && !flow.busy && !itinerary.reading && itinerary.screen.review === null;
-  useDiscardGuard(guard.active && !untouched, guard.keys);
+  useDiscardGuard(guard.active && !untouched, guard.keys, onDiscard);
   const touched = edited || retyped || itinerary.reading || itinerary.screen.review !== null;
   useEffect(() => {
     if (touched) onTouched(true);

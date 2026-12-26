@@ -51,6 +51,11 @@ export default function ItemEditScreen() {
   const rateLabels = useRateLabels();
   const params = useLocalSearchParams<{ id?: string }>();
   const id = params.id != null ? parseInt(params.id, 10) : NaN;
+  // 今の記録の番号（写真を選んでいる間に、同じ画面が別の記録へ替わる事がある）
+  const recordIdRef = useRef(params.id);
+  useEffect(() => {
+    recordIdRef.current = params.id;
+  }, [params.id]);
   const { history, reload, updateAmount, updateMemo, togglePurchased, updateImageUri, updateCategory, removeEntry } = useHistory();
   const navigation = useNavigation();
   // 戻れない時（直接開いた等）の戻り先。履歴・カレンダーどちらのStackでも、そのタブの一覧へ戻す
@@ -125,6 +130,8 @@ export default function ItemEditScreen() {
    */
   const savingRef = useRef(false);
   const [isSaving, setIsSaving] = useState(false);
+  /** 下書きを戻した回数（写真を選ぶ・写す間に「破棄」された時は、その写真を採らない） */
+  const discardCountRef = useRef(0);
   /** 最新の「未保存の変更あり」。フォーカス時の下書きの作り直しを、編集中には行わないための判定 */
   const hasUnsavedChangesRef = useRef(false);
   /** フォーカスで記録を読み直した後、次に届いた記録で下書きを作り直す印（未保存の変更が無い時だけ） */
@@ -276,6 +283,7 @@ export default function ItemEditScreen() {
   const discardDraft = useCallback(() => {
     // 保存処理中は下書きcleanupを走らせない（DB確定済みの新写真を消す競合を防ぐ）
     if (savingRef.current) return;
+    discardCountRef.current += 1;
     setAmount(originalAmountRef.current);
     setMemo(originalMemoRef.current);
     setIsPurchased(originalIsPurchasedRef.current);
@@ -287,7 +295,8 @@ export default function ItemEditScreen() {
 
   // 下タブと外からのリンクの確認（`lib/discard-confirm.ts`）が読む。あちらはこの画面のstateを知らないので、戻す処理をここから預ける。
   // この画面は履歴タブ・カレンダータブ・旅行の記録（`trip-record-edit`）の各Stackに同時に載り得るため、画面ごとに、閉じるまで登録する
-  useUnsavedScreen(hasUnsavedChanges, {
+  const settleUnsaved = useUnsavedScreen(hasUnsavedChanges, {
+    tab: true,
     holding: () => savingRef.current,
     discard: () => {
       allowLeaveRef.current = true;
@@ -307,9 +316,11 @@ export default function ItemEditScreen() {
       if (allowLeaveRef.current || !hasUnsavedChanges) return;
       e.preventDefault();
       // 下タブ・リンクと同じ 1 つの確認（出ている間にリンクが来ても 2 枚にしない）。戻る時に捨てるのは、この画面の下書きだけ
-      confirmDiscard(t, () => navigation.dispatch(e.data.action), undefined, () => {
-        allowLeaveRef.current = true;
-        discardDraft();
+      confirmDiscard(t, () => navigation.dispatch(e.data.action), {
+        discard: () => {
+          allowLeaveRef.current = true;
+          discardDraft();
+        },
       });
     });
     return unsubscribe;
@@ -372,14 +383,15 @@ export default function ItemEditScreen() {
    * ImagePickerが返す一時URIは揮発性なのでapp管理下へcopyするところまでは従来どおりだが、
    * **DBは更新せず、保存済みの元画像fileにも触れない**。
    */
-  async function adoptDraftPhoto(uri: string) {
+  async function adoptDraftPhoto(uri: string, startId: string | undefined, startDiscards: number) {
     const docsDir = FileSystem.documentDirectory;
     const photosDir = `${docsDir}photos/`;
     await FileSystem.makeDirectoryAsync(photosDir, { intermediates: true });
     const destUri = `${photosDir}${Date.now()}.jpg`;
     await FileSystem.copyAsync({ from: uri, to: destUri });
-    // 写しを待つ間に保存が始まった・画面が閉じた時は採らない（保存の写真は前のままで、閉じた後は台帳を片付ける人がいない）
-    if (savingRef.current || closedRef.current) {
+    // 写しを待つ間に保存が始まった・画面が閉じた時は採らない（保存の写真は前のままで、閉じた後は台帳を片付ける人がいない）。
+    // 選ぶ・撮る・写す間にリンクで別の記録へ替わった時（別の記録の下書きに入ってしまう）・「破棄」された時も採らない
+    if (savingRef.current || closedRef.current || recordIdRef.current !== startId || discardCountRef.current !== startDiscards) {
       await discardUnsavedPhoto(destUri);
       return;
     }
@@ -393,9 +405,10 @@ export default function ItemEditScreen() {
 
   async function pickAndSet() {
     if (savingRef.current) return;
+    const startDiscards = discardCountRef.current;
     const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
     if (picked.canceled || !picked.assets[0]) return;
-    await adoptDraftPhoto(picked.assets[0].uri);
+    await adoptDraftPhoto(picked.assets[0].uri, params.id, startDiscards);
   }
 
   async function takePhoto() {
@@ -405,9 +418,10 @@ export default function ItemEditScreen() {
       showCameraDeniedAlert(t, perm.canAskAgain);
       return;
     }
+    const startDiscards = discardCountRef.current;
     const picked = await ImagePicker.launchCameraAsync({ quality: 0.8 });
     if (picked.canceled || !picked.assets[0]) return;
-    await adoptDraftPhoto(picked.assets[0].uri);
+    await adoptDraftPhoto(picked.assets[0].uri, params.id, startDiscards);
   }
 
   /** 削除も下書き上だけ。保存済みfileは「保存する」が成功するまで残す */
@@ -523,6 +537,8 @@ export default function ItemEditScreen() {
     // ほかの記録が同じ写真を指していれば残す（H-X67）
     if (photoChanged && previousPhotoUri) await discardUnsavedPhoto(previousPhotoUri);
     allowLeaveRef.current = true;
+    // 画面が残る時の未保存の印は、ここでは下ろさない。保存の途中も欄は打てるので、打ち足した分は未保存のまま残す。
+    // 書けた分の印は、この後の描き直しで下りる（`use-unsaved-screen` が、前に登録した値と比べる）
     router.back();
   }
 
@@ -545,6 +561,7 @@ export default function ItemEditScreen() {
             return;
           }
           allowLeaveRef.current = true;
+          settleUnsaved();
           if (Platform.OS !== 'web') {
             await cleanupCreatedFiles();
             // ほかの記録が同じ写真を指していれば残す（H-X67）

@@ -63,8 +63,8 @@ const PhotoChangeSheet = ({ onPickLibrary }) => {
 const t = (key) => key;
 let copies = 0;
 const commonStubs = () => ({
-  'expo-file-system/legacy': { documentDirectory: 'file:///docs/', makeDirectoryAsync: async () => {}, copyAsync: async () => {} },
-  'expo-image-picker': { launchImageLibraryAsync: async () => ({ canceled: false, assets: [{ uri: `file:///cache/${++copies}.jpg` }] }) },
+  'expo-file-system/legacy': { documentDirectory: 'file:///docs/', makeDirectoryAsync: async () => {}, copyAsync: async () => { if (world.copyHold) await world.copyHold; } },
+  'expo-image-picker': { launchImageLibraryAsync: async () => { if (world.pickHold) await world.pickHold; return { canceled: false, assets: [{ uri: `file:///cache/${++copies}.jpg` }] }; } },
   '@/lib/camera-denied-alert': { showCameraDeniedAlert: nothing },
   '@/components/domain': { CategorySelector: nothing },
   '@/components/domain/PhotoChangeSheet': { PhotoChangeSheet },
@@ -118,7 +118,7 @@ const itemEdit = () =>
           togglePurchased: async () => {},
           updateImageUri: async (id, image_uri) => patch(id, { image_uri }),
           updateCategory: async () => {},
-          removeEntry: async () => {},
+          removeEntry: async (id) => records.setState({ rows: records.getState().rows.filter((r) => r.id !== id) }),
         }),
       },
       '@/stores/deleted-trips-store': load('stores/deleted-trips-store.ts'),
@@ -142,7 +142,13 @@ const start = async (routes = routesWithEditors(), options) => (app = await star
 const close = async () => {
   const closing = app;
   app = undefined;
-  await closing?.close();
+  try {
+    await closing?.close();
+  } catch (err) {
+    // 戻る先が無い画面の `router.back` は、開発用の知らせを出す（アプリの今の動き。その試験だけ許す）
+    const others = err.message.split('console.error：').join('').split('The action ').filter((part) => part && !part.startsWith("'GO_BACK' was not handled"));
+    if (!world.noBack || others.length > 0) throw err;
+  }
 };
 afterEach(async () => {
   await close();
@@ -447,8 +453,12 @@ const addScreen = (state) =>
             evaluate: () => ({ input: {}, preview: null, amountParse: null, rateParse: null }),
             save: async () => {
               setSaving(true);
-              await state.hold;
-              return { kind: 'saved' };
+              try {
+                await state.hold;
+                return { kind: 'saved' };
+              } finally {
+                setSaving(false);
+              }
             },
           };
         },
@@ -456,6 +466,7 @@ const addScreen = (state) =>
       '@/i18n/weekday-keys': weekdayKeys,
       '@/utils/trip-period-core': periodCore,
       '@/utils/trip-record-add-core': addCore,
+      '@/lib/discard-confirm': shared.confirm,
     }),
   ).default;
 
@@ -481,27 +492,35 @@ test('記録の追加：入力したままリンクが届くと聞く。何も�
   equal(app.focused(), '(tabs)/(records)/history/index');
 });
 
-test('記録の追加：上に画面が載るリンクで「破棄」しても下書きは残るので、次のリンクでもまた聞く', async () => {
-  await adding();
-  await type('書きかけ');
-  await open('x/trip/reminders');
-  await answer('destructive');
-  equal(app.focused(), 'proplus/reminders');
-  await open('x/history');
-  equal(alerts(), 2);
-});
-
-test('記録の追加：保存の途中は聞かずに通し（今の決まり）、保存が終わっても戻るを重ねない', async () => {
+test('記録の追加：保存の途中のリンクは、聞かずに捨てる。保存の後の戻るは 1 回', async () => {
   const held = gate();
   const state = { hold: held.promise };
   await adding(state);
   await type('書きかけ');
   await app.act(() => void state.save());
+  const before = shape();
+  await open('x/trip/reminders');
   await open('x/translate');
   equal(alerts(), 0);
+  deepEqual(shape(), before);
+  await app.act(() => held.release());
+  equal(app.focused(), 'trip-records');
+  await open('x/translate');
+  equal(app.focused(), '(tabs)/translation');
+  equal(alerts(), 0);
+});
+
+test('画面が閉じたら登録を外す：保存が返らないまま戻った後も、リンクは通る', async () => {
+  const held = gate();
+  const state = { hold: held.promise };
+  await adding(state);
+  await type('書きかけ');
+  await app.act(() => void state.save());
+  await app.router('back');
+  equal(app.focused(), 'trip-records');
+  await open('x/translate');
   equal(app.focused(), '(tabs)/translation');
   await app.act(() => held.release());
-  equal(app.focused(), '(tabs)/translation');
 });
 
 test('下タブは、戻せない画面（記録の追加・取り込み）の下書きでは聞かない', async () => {
@@ -524,12 +543,12 @@ test('下タブは、戻せない画面（記録の追加・取り込み）の�
 const guarded = (ctl) => {
   const guard = load(
     'hooks/use-discard-guard.ts',
-    screenHook({ 'expo-router': expoRouter, 'expo-router/react-navigation': reactNavigation, 'react-native': rn, '@/i18n': { useT: () => t } }),
+    screenHook({ 'expo-router': expoRouter, 'expo-router/react-navigation': reactNavigation, 'react-native': rn, '@/i18n': { useT: () => t }, '@/lib/discard-confirm': shared.confirm }),
   );
   return function Guarded() {
     const [active, setActive] = React.useState(false);
     ctl.set = setActive;
-    guard.useDiscardGuard(active, { title: 'title', body: 'body' });
+    guard.useDiscardGuard(active, { title: 'title', body: 'body' }, () => setActive(false));
     return h('p', null, 'guarded');
   };
 };
@@ -549,3 +568,327 @@ for (const name of ['proplus/assist', 'proplus/import']) {
     equal(app.focused(), '(tabs)/(records)/history/index');
   });
 }
+
+/* ── A：確認が答えなしに消えても、次に押した物は聞く ── */
+
+/** 下タブと戻るを、確認が出たままのはずの所でもう一度押す */
+for (const [name, again] of [['下タブ', () => app.press('tabs.camera')], ['戻る', () => app.router('back')]]) {
+  for (const [first, ask] of [['下タブ', () => app.press('tabs.camera')], ['リンク', () => open('x/translate')]]) {
+    test(`${first}の確認が答えなしに消えた後の${name}：新しい確認が出て、古い方は何もしない`, async () => {
+      await editing();
+      await type('書きかけ');
+      await ask();
+      const lost = device.alerts.at(-1);
+      const before = shape();
+      await again();
+      equal(alerts(), 2);
+      // Android は、前の Alert の閉じた知らせを後から返す。新しい方は生きている
+      await app.act(() => lost.options?.onDismiss?.());
+      await app.act(() => lost.buttons.find((b) => b.style === 'destructive').onPress());
+      deepEqual(shape(), before, '古い方は何もしない');
+      equal(field().value, '書きかけ');
+      await answer('destructive');
+      equal(app.focused(), name === '下タブ' ? '(tabs)/index' : '(tabs)/(records)/history/index');
+    });
+  }
+}
+
+test('確認が閉じられた知らせ（Android の onDismiss）は「続ける」。次のリンクでまた聞く', async () => {
+  await editing();
+  await type('書きかけ');
+  const first = shared.intent.redirectSystemPath({ path: '/x/history', initial: false });
+  await app.act(() => device.alerts.at(-1).options?.onDismiss?.());
+  equal(await Promise.race([first, new Promise((resolve) => setTimeout(resolve, 100, '終わらない'))]), null);
+  equal(field().value, '書きかけ');
+  await open('x/translate');
+  equal(alerts(), 2);
+  await answer('destructive');
+  equal(app.focused(), '(tabs)/translation');
+});
+
+test('確認を出せなかった（例外）後も、次は聞く', async () => {
+  await editing();
+  await type('書きかけ');
+  const alert = rn.Alert.alert;
+  rn.Alert.alert = () => {
+    throw new Error('no alert');
+  };
+  try {
+    equal(await shared.intent.redirectSystemPath({ path: '/x/history', initial: false }), null);
+  } finally {
+    rn.Alert.alert = alert;
+  }
+  await open('x/translate');
+  equal(alerts(), 1);
+});
+
+/* ── B・C：保存・削除の後に画面が残っても、印が下りる ── */
+
+const flagged = () => shared.unsaved.useUnsavedChangesStore.getState().hasDirtyScreen?.() ?? shared.unsaved.useUnsavedChangesStore.getState().hasUnsavedChanges;
+/** 保存・削除の後：リンクは聞かない */
+async function linkPasses() {
+  const count = alerts();
+  await open('x/translate');
+  equal(alerts(), count, '聞かない');
+  equal(app.focused(), '(tabs)/translation');
+}
+const launch = async (path) => {
+  world.noBack = true;
+  await start(routesWithEditors(), { url: SCHEME + path });
+  equal(field().value, 'memo1');
+};
+
+test('保存の途中に通知の画面が載る：保存の後は聞かない', async () => {
+  await editing();
+  await type('書きかけ');
+  const held = gate();
+  world.memoHold = held.promise;
+  await tap('itemEdit.save.action');
+  await app.router('push', '/proplus/reminders');
+  await app.act(() => held.release());
+  equal(flagged(), false);
+  await linkPasses();
+});
+
+test('保存の途中に通知の画面が載る：戻って直し、戻るを押すと聞く', async () => {
+  await editing();
+  await type('書きかけ');
+  const editor = frontKey();
+  const held = gate();
+  world.memoHold = held.promise;
+  await tap('itemEdit.save.action');
+  await app.router('push', '/proplus/reminders');
+  await app.act(() => held.release());
+  if (app.focused() === 'proplus/reminders') await app.router('back');
+  equal(frontKey(), editor, '編集画面が残る道');
+  await type('また書く');
+  const count = alerts();
+  await app.router('back');
+  equal(alerts(), count + 1);
+  equal(frontKey(), editor);
+  await answer('cancel');
+});
+
+test('保存の途中に下タブで「破棄」：保存の後は聞かない', async () => {
+  await editing();
+  await type('書きかけ');
+  const held = gate();
+  world.memoHold = held.promise;
+  await tap('itemEdit.save.action');
+  await app.press('tabs.converter');
+  await answer('destructive');
+  await app.act(() => held.release());
+  equal(flagged(), false);
+  await linkPasses();
+});
+
+for (const path of ['proplus/item-edit?id=1', 'trip-record-edit?id=1']) {
+  test(`戻る先が無い ${path} で保存：聞かない。その後でまた直すと聞き、戻るでも聞く`, async () => {
+    await launch(path);
+    const editor = frontKey();
+    await type('書きかけ');
+    await tap('itemEdit.save.action');
+    equal(records.getState().rows[0].memo, '書きかけ');
+    equal(flagged(), false);
+    const count = alerts();
+    await open('x/trip/reminders');
+    equal(alerts(), count);
+    await app.router('back');
+    await type('また書く', editor);
+    await open('x/translate');
+    equal(alerts(), count + 1, 'また聞く');
+    await answer('cancel');
+    await app.router('navigate', '/history');
+  });
+
+  test(`戻る先が無い ${path} で未保存のまま削除：聞かない`, async () => {
+    await launch(path);
+    await type('書きかけ');
+    await tap('itemEdit.deleteLink');
+    await answer('destructive');
+    equal(records.getState().rows.length, 1);
+    equal(flagged(), false);
+    await linkPasses();
+  });
+}
+
+test('戻る先が無い画面で保存した後、直して戻ると聞く（素通しを持ち越さない）', async () => {
+  await launch('trip-record-edit?id=1');
+  await type('書きかけ');
+  await tap('itemEdit.save.action');
+  await type('また書く');
+  await app.router('push', '/proplus/reminders');
+  await app.router('back');
+  const count = alerts();
+  await open('x/translate');
+  equal(alerts(), count + 1);
+  await answer('cancel');
+});
+
+/* ── D・E：記録の追加・相談・取り込みの保存の後と「破棄」 ── */
+
+test('記録の追加：保存できた後のフォームが残っても、聞かない', async () => {
+  const held = gate();
+  const state = { hold: held.promise };
+  await adding(state);
+  await type('書きかけ');
+  const form = frontKey();
+  await app.act(() => void state.save());
+  await app.router('push', '/proplus/reminders');
+  await app.act(() => held.release());
+  ok(JSON.stringify(app.root()).includes(form) || app.stack().includes('trip-record-add'), '追加の画面が残る道');
+  equal(flagged(), false);
+  await linkPasses();
+});
+
+test('記録の追加：上に画面が載るリンクで「破棄」すると、入力は始めの形へ戻り、写真は片付き、次は聞かない', async () => {
+  await adding();
+  const form = frontKey();
+  await type('書きかけ');
+  await app.act(() => void world.photo.get(form)());
+  await open('x/trip/reminders');
+  await answer('destructive');
+  equal(app.focused(), 'proplus/reminders');
+  equal(field('memo', form).value, '');
+  equal(world.discarded.length, 1);
+  await open('x/history');
+  equal(alerts(), 1);
+  equal(app.focused(), '(tabs)/(records)/history/index');
+});
+
+test('useDiscardGuard の画面：上に画面が載るリンクで「破棄」すると戻り、次は聞かない', async () => {
+  const ctl = {};
+  await start(routesWithEditors(() => ({ 'proplus/assist': page('proplus/assist', guarded(ctl)) })));
+  await app.router('push', '/proplus/assist');
+  await app.act(() => ctl.set(true));
+  await open('x/trip/reminders');
+  await answer('destructive');
+  await open('x/history');
+  equal(alerts(), 1);
+});
+
+/* ── F：「戻る」の確認の間にリンクが来ても、2 枚にしない ── */
+
+test('記録の追加の戻るの確認の間にリンク：1 枚のまま、移った先を閉じない', async () => {
+  await adding();
+  await type('書きかけ');
+  await app.router('back');
+  await open('x/translate');
+  equal(alerts(), 1);
+  await answer('destructive');
+  equal(app.focused(), '(tabs)/translation');
+});
+
+test('useDiscardGuard の戻るの確認の間にリンク：1 枚のまま、移った先を閉じない', async () => {
+  const ctl = {};
+  await start(routesWithEditors(() => ({ 'proplus/assist': page('proplus/assist', guarded(ctl)) })));
+  await app.router('push', '/proplus/assist');
+  await app.act(() => ctl.set(true));
+  await app.router('back');
+  await open('x/translate');
+  equal(alerts(), 1);
+  equal(device.alerts[0].title, 'title');
+  await answer('destructive');
+  equal(app.focused(), '(tabs)/translation');
+});
+
+/* ── H：写真の写し・選択の途中に別の記録へ移ったら、採らない ── */
+
+for (const [name, hold] of [['写しの途中', 'copyHold'], ['写真の選択を開いている間', 'pickHold']]) {
+  test(`${name}に history/item-edit?id=2：2 番の下書きへ入れず、作った file は片付ける`, async () => {
+    await editing();
+    const held = gate();
+    world[hold] = held.promise;
+    await app.act(() => void world.photo.get(frontKey())());
+    await open('history/item-edit?id=2');
+    equal(field().value, 'memo2');
+    await app.act(() => held.release());
+    equal(flagged(), false, '2 番は直していない');
+    equal(world.discarded.length, 1);
+    await tap('itemEdit.save.action');
+    deepEqual(records.getState().rows.map((r) => r.image_uri), [null, null]);
+  });
+}
+
+/* ── 戻す処理は最新の値を使う・旗は最後の画面だけで決めない ── */
+
+test('写真・カテゴリー・使った印が在る記録を直して「破棄」：全部、読み込み時点へ戻る', async () => {
+  patch(1, { image_uri: 'file:///docs/photos/old.jpg', category: 'food', is_purchased: 1 });
+  await editing();
+  await type('書きかけ');
+  await app.act(() => void world.photo.get(frontKey())());
+  await open('x/translate');
+  await answer('destructive');
+  equal(flagged(), false);
+  ok(!world.discarded.includes('file:///docs/photos/old.jpg'));
+});
+
+test('下の編集画面だけが未保存（後の画面は直していない）：下タブで聞く', async () => {
+  await editing();
+  const under = frontKey();
+  await type('下の書きかけ');
+  await app.router('push', '/calendar/item-edit?id=2');
+  await app.press('tabs.converter');
+  equal(alerts(), 1);
+  await answer('destructive');
+  equal(field('memo', under).value, 'memo1');
+});
+
+test('確認が答えなしに消え、未保存が無くなった後のリンク：その次に直した時のリンクは、また聞く', async () => {
+  await editing();
+  await type('書きかけ');
+  await open('x/translate');
+  await type('memo1');
+  await open('history/item-edit?id=2');
+  await type('また書く');
+  await open('x/translate');
+  equal(alerts(), 2);
+});
+
+/** 欄は保存の途中も打てる。打ち足した分は書かれていないので、画面が残るなら聞く */
+async function typedWhileSaving() {
+  await editing();
+  await type('書きかけ');
+  const editor = frontKey();
+  const held = gate();
+  world.memoHold = held.promise;
+  await tap('itemEdit.save.action');
+  await type('打ち足し');
+  await app.router('push', '/proplus/reminders');
+  await app.act(() => held.release());
+  equal(records.getState().rows[0].memo, '書きかけ');
+  return editor;
+}
+
+test('保存の途中に打ち足して画面が残る：次のリンクは聞く', async () => {
+  const editor = await typedWhileSaving();
+  const count = alerts();
+  await open('x/translate');
+  equal(alerts(), count + 1);
+  await answer('cancel');
+  equal(field('memo', editor).value, '打ち足し');
+});
+
+test('保存の途中に打ち足して画面が残る：戻って戻るを押すと聞く', async () => {
+  const editor = await typedWhileSaving();
+  if (app.focused() === 'proplus/reminders') await app.router('back');
+  equal(frontKey(), editor);
+  const count = alerts();
+  await app.router('back');
+  equal(alerts(), count + 1);
+  equal(frontKey(), editor);
+  await answer('cancel');
+});
+
+test('写しの途中に下タブで「破棄」：写し終わった写真は、下書きに入らない', async () => {
+  await editing();
+  const editor = frontKey();
+  await type('書きかけ');
+  const held = gate();
+  world.copyHold = held.promise;
+  await app.act(() => void world.photo.get(editor)());
+  await app.press('tabs.converter');
+  await answer('destructive');
+  await app.act(() => held.release());
+  equal(flagged(), false);
+});
