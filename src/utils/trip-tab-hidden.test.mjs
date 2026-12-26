@@ -6,7 +6,7 @@ import { deepEqual, equal, ok } from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 
 import { device, expoRouter, load, mounted, require, startApp } from '../../tools/test-helpers/expo-router-app.mjs';
-import { currentRoutes, reactNavigation, scrollReset } from '../../tools/test-helpers/expo-router-routes.mjs';
+import { currentRoutes, reactNavigation, scrollReset, shared } from '../../tools/test-helpers/expo-router-routes.mjs';
 
 let app;
 afterEach(async () => {
@@ -27,7 +27,8 @@ function routesFor(os) {
     '@/constants/designTokens': load('constants/designTokens.ts', { 'react-native': reactNative }),
     '@/theme/tokens': load('theme/tokens.ts'),
     '@/i18n': { useT: () => (key) => key },
-    '@/stores/unsaved-changes-store': load('stores/unsaved-changes-store.ts'),
+    '@/stores/unsaved-changes-store': shared.unsaved,
+    '@/lib/discard-confirm': shared.confirm,
     '@/utils/records-tab-core': load('utils/records-tab-core.ts'),
     '@/utils/tab-scroll-reset': scrollReset,
   });
