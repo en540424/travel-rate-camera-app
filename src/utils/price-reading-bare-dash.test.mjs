@@ -102,7 +102,7 @@ test('門（H-X74＝A）：開いた通貨は、横線の札は本番の入口�
       deepEqual(got, want, `${currency} ${lines.join(' / ')}`);
     }
   }
-  for (const currency of ['CHF', 'ZAR', 'CZK', 'HUF', 'AED', 'SAR', 'EGP', 'CNY', 'INR', 'ILS', 'HKD']) deepEqual(E.ocrPriceReadingEnabled(currency), false, currency);
+  for (const currency of ['CHF', 'CZK', 'HUF', 'AED', 'SAR', 'EGP', 'CNY', 'INR', 'ILS', 'HKD']) deepEqual(E.ocrPriceReadingEnabled(currency), false, currency);
 });
 
 // ── 独立監査の直し（2026-12-26）─────────────────────────────────────────

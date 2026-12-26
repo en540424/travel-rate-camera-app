@@ -93,7 +93,7 @@ export type Strict = {
   yearLike?: RegExp;
   // ── ここから単位 4（設計 単位 4 §4-3） ──
   /** 値段の側の証拠：まぎらわしい額（印が全部 `mark`・数字が `doubt`）は、`line` か `row` の証拠が画面に在る時だけ確か */
-  proof?: { mark: RegExp; doubt: RegExp; line: readonly RegExp[]; row: RegExp };
+  proof?: { mark: RegExp; doubt: RegExp; line: readonly RegExp[]; row: RegExp; candidateOnly?: boolean };
   /** 行を読む前の書き直し（順に掛ける）。メモと品名の元の文は変えない */
   rewrite?: readonly Rewrite[];
   /** 点の小数の通貨でも、空白の桁を単位 3 の決めで読む */
@@ -583,9 +583,6 @@ const HEAD_END = String.raw`[^\S\r\n]*[.:#\-]?[^\S\r\n]*$`;
 const ARAB_EXCEPT = ['unit', 'stand', 'seat', 'table', 'bus', 'ticket', 'token', 'age', 'under', 'size', 'sz'];
 const headed = (mark: RegExp): Strict['numbered'] => ({ mark, before: new RegExp(`(?:^|[^A-Za-z])(?:${heads([...PLACE_HEADS, ...NUMBER_HEADS], ARAB_EXCEPT)})${HEAD_END}`, 'i'), line: /(?!)/ });
 
-/** ZAR だけの番号の見出し語（`Office R12`・`Flight R123`・`Page 3 of R18`）。車名やメーカー名は、品名と字では分けられないので入れない */
-const ZAR_HEADS = String.raw`(?:(?:^|[^A-Za-z])(?:rm|office|lab|classroom|boardroom|venue|(?:level|block)(?:\s+(?:\d{1,3}|[A-Z]))?|flight|order(?:\s+(?:number|no\.?))?|boarding|departures?|arrivals?|version(?:\s+[\d.]+)?|firmware|chapter|page(?:\s+\d{1,4}\s+of)?|figure|step|question|answer|number|po\s+box|(?:valid\s+)?until|expires|since|phone|hotline|date|time|hours|class\s+of|lane|berth|desk|sec|postal|plate(?:\s+ca)?)|#)`;
-
 /** タイヤの大きさ（`195/65`・`195 / 65`・`31x10.5`） */
 const TYRE = String.raw`\d{3}\s?\/\s?\d{2}|\d{2}x\d{1,2}(?:\.\d{1,2})?`;
 /** 区切りが落ちた・崩れたタイヤの大きさ（`195 65`・`19565`・`195/65-`・`195-65-`・`195|65`）。幅は末尾 5。印のすぐ前だけに使う（行だけの証拠には使わない） */
@@ -619,6 +616,8 @@ const CHF_PROOF: Strict['proof'] = {
   row: new RegExp(`(?:^|[^${LETTER}])Fr\\.?${HS}?\\d[\\d.,]*\\s*$`),
 };
 const ZAR_PROOF: Strict['proof'] = {
+  // 控えめな形（2026-12-26）：番号（部屋・型番・駐車の区画）と字で分けられないので、証拠が在っても候補。この 1 行を消すと「証拠が在れば確か」へ戻る
+  candidateOnly: true,
   mark: /^r$/,
   doubt: /^\d{1,3}$/,
   line: [
@@ -715,17 +714,15 @@ const UNIT4: Readonly<Record<string, Strict>> = {
       LABEL_LINE,
       // 年齢の断り（`No persons under 18`）。`Children under 12 R70` は値段
       /(?:^|[^A-Za-z])not?(?![A-Za-z])[^\d]{0,40}under[^\S\r\n]+(?:the[^\S\r\n]+age[^\S\r\n]+of[^\S\r\n]+)?\d{1,2}(?!\d)/i,
-      // 番号の見出しだけの行のうち、`LABEL_LINE` が値段の表の見出しとして外している語
-      /^\s*(?:flight|table|winter\s+tyres?)\s*:?\s*$/i,
       // 道の名だけの行（`West Coast Road`。番地の数字の在る行は数えない）
       /^[^\d]*[A-Za-z][^\S\r\n]+(?:road|rd)\.?\s*$/i,
       /(?:^|[^A-Za-z])(?:age[^\S\r\n]+restrict(?:ion|ed)|gov(?:ernmen)?t\.?[^\S\r\n]+notice|regulations?|now[^\S\r\n]+serving|queue|your[^\S\r\n]+(?:(?:queue|ticket)[^\S\r\n]+)?number|acceptability)(?![A-Za-z])/i,
     ],
-    rivalLine: /(?:^|[^A-Za-z])(?:road|rd|street|size|sz|serial|ref|part|model|sku|gauge|grade)(?![A-Za-z])|^(?=[^]*?(?:^|[^A-Za-z])from(?![A-Za-z]))[^]*?(?:^|[^A-Za-z])(?:entrance|entry|access|mins?|km)(?![A-Za-z])|(?:^|[^A-Za-z])(?:on|along)[^\S\r\n]+the[^\S\r\n]+R[^\S\r\n]?\d{1,3}(?!\d)/i,
+    rivalLine: /^(?=[^]*?(?:^|[^A-Za-z])(?:radeon|geforce|gpu|graphics|amd|ryzen)(?![A-Za-z]))[^]*?(?:^|[^A-Za-z])R[2-9][^\S\r\n]\d{3}(?!\d)|(?:^|[^A-Za-z])(?:road|rd|street|size|sz|serial|ref|part|model|sku|gauge|grade)(?![A-Za-z])|^(?=[^]*?(?:^|[^A-Za-z])from(?![A-Za-z]))[^]*?(?:^|[^A-Za-z])(?:entrance|entry|access|mins?|km)(?![A-Za-z])|(?:^|[^A-Za-z])(?:on|along)[^\S\r\n]+the[^\S\r\n]+R[^\S\r\n]?\d{1,3}(?!\d)/i,
     numbered: {
       mark: /^r$/,
       // タイヤの大きさ（`195/65 R15`）と、番号の見出しの語
-      before: new RegExp(`(?:${TYRE}|${TYRE_BEFORE})${HS}*$|(?:^|[^A-Za-z])(?:${heads([...PLACE_HEADS, ...NUMBER_HEADS])})${HEAD_END}|${ZAR_HEADS}${HEAD_END}`, 'i'),
+      before: new RegExp(`(?:${TYRE}|${TYRE_BEFORE})${HS}*$|(?:^|[^A-Za-z])(?:${heads([...PLACE_HEADS, ...NUMBER_HEADS])})${HEAD_END}`, 'i'),
       line: /(?:^|[^A-Za-z])(?:(?:room|unit|gate|stand|kamer|locker|bay|tyres?|tires?|rims?|alloys?|mags?)(?![A-Za-z])|(?:bed|shelf|bin|court|suite|flat|house|class|lot)[^\S\r\n]+R[^\S\r\n]?\d{1,2}(?!\d))/i,
       anyLine: /(?:^|[^A-Za-z])(?:inverter|refrigerant|air[\s-]?con(?:d(?:itioners?|itioning)?)?|btu)(?![A-Za-z])/i,
     },
@@ -1120,7 +1117,7 @@ export function strictOk(currency: string, a: StrictAmount, screen: StrictScreen
   if (s.road && /^\d{1,3}$/.test(a.digits) && (s.road.before.test(a.before) || s.road.after.test(a.rest))) return false;
   if (!explicit && a.bare !== true && !marks.some((mark) => s.shared?.test(mark) === true)) return false;
   // まぎらわしい額は、値段の側の証拠が画面に在る時だけ
-  if (!explicit && s.proof !== undefined && !screen.proof && s.proof.doubt.test(a.digits) && marks.every((mark) => s.proof!.mark.test(mark))) return false;
+  if (!explicit && s.proof !== undefined && (s.proof.candidateOnly === true || !screen.proof) && s.proof.doubt.test(a.digits) && marks.every((mark) => s.proof!.mark.test(mark))) return false;
   if (!explicit) {
     // 小数 2 桁の額に `rivalDecimal` を掛ける通貨は、画面と行の証拠の代わりに、すぐ前の語だけを見る
     if (s.rivalDecimal !== undefined && /[.,]\d{2}$/.test(a.digits)) {

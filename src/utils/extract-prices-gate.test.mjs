@@ -23,11 +23,11 @@ const X = await import('./extract-prices.ts');
 const C = await import('../constants/currencies.ts');
 
 const SEVEN = ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY'];
-/** 読み取りを有効にしている通貨（7通貨＋GX-19 の 15 通貨。HKD は閉じている：設計 §9。6 通貨は H-X74＝A で開いた。CHF・ZAR は監査の直しの後まで閉じる） */
+/** 読み取りを有効にしている通貨（7通貨＋GX-19 の 16 通貨。HKD は閉じている：設計 §9。6 通貨は H-X74＝A で開いた。ZAR は控えめな形で開けた。CHF は監査の直しの後まで閉じる） */
 const ENABLED = [...SEVEN, 'AUD', 'CAD', 'NZD', 'SGD', 'MXN', 'IDR', 'VND', 'MYR', 'PHP',
-  'TRY', 'BRL', 'SEK', 'NOK', 'DKK', 'PLN'];
+  'TRY', 'BRL', 'SEK', 'NOK', 'DKK', 'PLN', 'ZAR'];
 /** 表に読み方は在るが、門は閉じたままの通貨（H-X74） */
-const CLOSED = ['HKD', 'CHF', 'ZAR', 'HUF', 'CZK', 'AED', 'SAR', 'EGP', 'CNY', 'INR', 'ILS'];
+const CLOSED = ['HKD', 'CHF', 'HUF', 'CZK', 'AED', 'SAR', 'EGP', 'CNY', 'INR', 'ILS'];
 const srcRoot = path.resolve(import.meta.dirname, '..');
 const readSrc = (rel) => fs.readFileSync(path.join(srcRoot, rel), 'utf8');
 
