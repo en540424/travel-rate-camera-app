@@ -93,6 +93,8 @@ async function mount(screen, { row = record(), fromHistory = true } = {}) {
     '@/components/domain/PhotoChangeSheet': { PhotoChangeSheet: ({ onPickLibrary }) => ((log.pick = onPickLibrary), null) },
     '@/constants/currencies': { CURRENCIES: { USD: { symbol: '$' } } },
     '@/stores/unsaved-changes-store': unsaved,
+    '@/hooks/use-unsaved-screen': load('hooks/use-unsaved-screen.ts', { '@/stores/unsaved-changes-store': unsaved }),
+    '@/lib/discard-confirm': load('lib/discard-confirm.ts', { 'react-native': rn, '@/i18n': { getT: () => (key) => key }, '@/stores/unsaved-changes-store': unsaved }),
     '@/utils/edit-amount-core': { initialAmountText: () => '10', previewHomeAmount: () => 1500, resolveEditedAmount: () => ({ ok: true, changed: false }) },
     '@/i18n/device-number-format': { deviceDecimalSeparator: () => '.' },
     '@/utils/decimal-input': { acceptAmountTextChange: () => true, localizeNumberText: (v) => v, parseEditAmountText: (text) => ({ text, parsed: { ok: true } }) },

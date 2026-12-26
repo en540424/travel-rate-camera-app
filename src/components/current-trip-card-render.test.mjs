@@ -1,7 +1,7 @@
 /**
- * UX-02 U3：設定タブから分けた「現在の旅行のカード」（`CurrentTripCard`）と切り替え（`use-active-trip-switch`・`ActiveTripSwitchSheets`）が、
- * 分ける前（`8cc0017a` の `settings.tsx`）と**同じ描画・同じ動き**である事の固定。
- * 本物のソース（分けた 3 本を含む）を、設定タブの道具（`settings-tab-env-w10c.mjs`）で動かす。部品の木は、押せる物の中身・属性・文まで全部比べる。
+ * UX-02 U3・U7a：設定タブから分けた「現在の旅行のカード」（`CurrentTripCard`）と切り替え（`use-active-trip-switch`・`ActiveTripSwitchSheets`）が、
+ * 旅行タブ（`trip.tsx`）で、分ける前（`8cc0017a` の `settings.tsx`）と**同じ描画・同じ動き**である事の固定。
+ * 本物のソース（分けた 3 本を含む）を、設定タブの道具（`settings-tab-env-w10c.mjs`）で動かす。カードとシート 2 枚の木は、押せる物の中身・属性・文まで全部比べる（ほかの行は画面が違うので比べない）。
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -14,7 +14,7 @@ const { makeSettingsEnv, loadSettingsTab } = await import('../../tools/test-help
 const BASE_REV = '8cc0017a';
 const git = (path) => execFileSync('git', ['show', `${BASE_REV}:${path}`], { encoding: 'utf8', maxBuffer: 1 << 24 }).replace(/\r\n/g, '\n');
 const OLD = git('src/app/(tabs)/settings.tsx');
-const NEW = readSrc('app/(tabs)/settings.tsx');
+const NEW = readSrc('app/(tabs)/trip.tsx');
 const HOOK_SPEC = '@/hooks/use-active-trip-switch';
 const HOOK = readSrc('hooks/use-active-trip-switch.ts');
 
@@ -39,6 +39,13 @@ function find(node, name, out = []) {
 }
 const textIn = (node) => (node === null || node === undefined || typeof node === 'boolean' ? '' : typeof node !== 'object' ? String(node) : Array.isArray(node) ? node.map(textIn).join('') : textIn(node.children));
 
+/** 現在の旅行のカードのまとまり（見出しが最初の文の `View`） */
+function card(node) {
+  const found = find(node, 'View').filter((n) => { const [first] = find(n, 'ThemedText'); return first !== undefined && textIn(first) === '現在の旅行'; });
+  equal(found.length, 1, 'カードは 1 つ');
+  return found[0];
+}
+
 async function open(text, scn = {}, { trips, splitTexts } = {}) {
   const made = await makeSettingsEnv({ plan: 'free', ...scn });
   const { env, extra } = made;
@@ -54,7 +61,7 @@ async function open(text, scn = {}, { trips, splitTexts } = {}) {
     ...trips?.(calls),
   };
   extra['@/hooks/use-trips'] = { useTrips: () => api };
-  const s = await loadSettingsTab(text, env, extra, 'settings.tsx', { splitTexts });
+  const s = await loadSettingsTab(text, env, extra, 'screen.tsx', { splitTexts });
   s.render();
   await s.settle();
   const one = (name) => { const found = find(s.tree, name); equal(found.length, 1, `${name} は 1 つ`); return found[0]; };
@@ -69,7 +76,7 @@ async function open(text, scn = {}, { trips, splitTexts } = {}) {
     limit: () => one('TripLimitSheet').props,
     async press(label) { button(label).props.onPress(); await s.settle(); },
     async act(fn) { fn(); await s.settle(); },
-    state: () => ({ tree: tree(s.tree), effects: effectsOf(env), calls: [...calls], alerts: env.log.alerts }),
+    state: () => ({ card: tree(card(s.tree)), sheets: tree([...find(s.tree, 'ActiveTripSwitchSheet'), ...find(s.tree, 'TripLimitSheet')]), effects: effectsOf(env), calls: [...calls], alerts: env.log.alerts }),
   };
 }
 
@@ -81,13 +88,13 @@ const FORMS = [
   ['自動レートの旅行', { trip: autoTripRow(), plan: 'pro', sourceReady: true }],
 ];
 
-test(`U3 描画の同値：5 つの形で、${BASE_REV} の設定タブと部品の木が全部同じ`, async () => {
+test(`U3 描画の同値：5 つの形で、${BASE_REV} の設定タブと、カード・シートの木が全部同じ`, async () => {
   for (const [label, scn] of FORMS) {
     const old = await open(OLD, scn);
     const cur = await open(NEW, scn);
     deepEqual(cur.state(), old.state(), label);
     // 空の画面どうしを比べていない
-    const body = JSON.stringify(cur.state().tree);
+    const body = JSON.stringify(cur.state().card);
     ok(body.includes('現在の旅行') && find(cur.s.tree, 'ActiveTripSwitchSheet').length === 1 && find(cur.s.tree, 'TripLimitSheet').length === 1, label);
     ok(body.includes(scn.trip === null ? '旅行を作成' : '旅行を切り替える'), label);
     old.s.unmount();

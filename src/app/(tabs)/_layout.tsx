@@ -1,10 +1,11 @@
 import { Tabs, useNavigationContainerRef } from 'expo-router';
 import { Label, StackActions } from 'expo-router/react-navigation';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
-import { Alert, Platform, StyleSheet, type ColorValue } from 'react-native';
+import { Platform, StyleSheet, type ColorValue } from 'react-native';
 
 import { DT } from '@/constants/designTokens';
 import { useT } from '@/i18n';
+import { confirmDiscard } from '@/lib/discard-confirm';
 import { color, typography } from '@/theme/tokens';
 import { useUnsavedChangesStore } from '@/stores/unsaved-changes-store';
 import { RECORDS_ROUTE, recordsFront } from '@/utils/records-tab-core';
@@ -77,25 +78,8 @@ export default function TabsLayout() {
             return;
           }
           e.preventDefault();
-          Alert.alert(
-            t('itemEdit.alert.discard.title'),
-            t('itemEdit.alert.discard.body'),
-            [
-              { text: t('itemEdit.alert.discard.keep'), style: 'cancel' },
-              {
-                text: t('itemEdit.alert.discard.confirm'),
-                style: 'destructive',
-                onPress: () => {
-                  // 下タブ移動では編集画面がアンマウントされないため、編集画面が登録した
-                  // revert処理を呼んで下書きを読み込み時点へ戻す（未保存の写真fileの削除を含む）。
-                  // これを省くと「破棄」したのに編集中の値が画面に残り続ける。
-                  useUnsavedChangesStore.getState().discardHandler?.();
-                  useUnsavedChangesStore.getState().setHasUnsavedChanges(false);
-                  navigation.navigate(route.name);
-                },
-              },
-            ],
-          );
+          // 「破棄して移動」なら下書きを戻してから移る（`lib/discard-confirm.ts`）
+          confirmDiscard(t, () => navigation.navigate(route.name));
         },
       })}>
       <Tabs.Screen
@@ -150,16 +134,14 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="settings"
+        name="trip"
         options={{
-          ...tabName(t('tabs.settings'), 5),
+          ...tabName(t('tabs.trip'), 5),
           tabBarIcon: ({ color }) => (
-            <TabIcon color={color} name={{ ios: 'gearshape', android: 'settings', web: 'settings' }} />
+            <TabIcon color={color} name={{ ios: 'suitcase', android: 'luggage', web: 'luggage' }} />
           ),
         }}
       />
-      {/* 旅行の画面（UX-02 U6）。U7a で出すまで下タブに出さない。この指定が無いと 6 つ目のタブとして出る */}
-      <Tabs.Screen name="trip" options={{ href: null, title: t('tabs.trip') }} />
     </Tabs>
   );
 }

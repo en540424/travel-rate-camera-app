@@ -1,5 +1,5 @@
 /**
- * 試験の道具（W-10c）：設定タブ（`src/app/(tabs)/settings.tsx`）を、W-10b の道具（`screen-env-w10b.mjs`）の偽の物の上に、タブが取り込む残りの物の偽を足して動かす。
+ * 試験の道具（W-10c）：設定の画面（`src/app/settings.tsx`）と旅行タブ（`src/app/(tabs)/trip.tsx`・UX-02 U6／U7a）を、W-10b の道具（`screen-env-w10b.mjs`）の偽の物の上に、タブが取り込む残りの物の偽を足して動かす。
  * 為替の入口は **本物の `hooks/use-fx-actions.ts`（`useFxEntryVisible`・`useFxActions`）＋本物の核＋数える置き場** のまま（読み書きの数を数える）。
  * `useTrips()` は呼ばれた数を数える（`counts.useTrips`）：設定タブの為替の門が `useTrips()` を持ち込む（本番の DB の読みが増える）かを、呼び出しの数で見られる（W-10c 検品・小-1）。
  * ほかの部品は、木に印を残すだけの偽。ただし、設定タブから分けた旅行のカードと切り替え（`SPLIT`）は**本物のソース**を読み、描画の場所で展開する（木は、分ける前と同じ形になる）。
@@ -10,7 +10,7 @@ import { component, createElement, Fragment, loadModuleText, readSrc, real } fro
 import { CORES, loadScreen, makeEnv, tripRow } from './screen-env-w10b.mjs';
 
 const RELOAD = async () => {};
-const [PERIOD, PLAN] = await Promise.all([real('utils/trip-period-core.ts'), real('lib/plan-tier-core.ts')]);
+const [PERIOD, PLAN, BUDGET] = await Promise.all([real('utils/trip-period-core.ts'), real('lib/plan-tier-core.ts'), real('utils/budget-core.ts')]);
 
 /**
  * 設定タブの環境。`scn.proPlusAccess`（'hidden'｜'shown'）・`scn.trip`（使用中の旅行。null＝無い）を足せる
@@ -32,6 +32,8 @@ export async function makeSettingsEnv(scn = {}, options = {}) {
   const extra = {
     'react-native': { ...modules['react-native'], ...comps('TouchableOpacity') },
     'react-native-safe-area-context': comps('SafeAreaView'),
+    // 旅行タブの右上の歯車は印だけ
+    '@/components/domain/SettingsGearButton': comps('SettingsGearButton'),
     '@/components/ui': comps('SettingRow', 'SettingSection'),
     '@/components/domain/ActiveTripSwitchSheet': comps('ActiveTripSwitchSheet'),
     // 「AIの同意」の行（H-X87）は為替の比べの外（行の出し分けは hx87-ai-consents.test.mjs）。何も描かない
@@ -58,6 +60,7 @@ export async function makeSettingsEnv(scn = {}, options = {}) {
     '@/stores/settings-store': { useSettingsStore: () => ({ selectedCurrency: 'USD' }) },
     '@/utils/format': { ...modules['@/utils/format'], formatShortRate: (rate, local, home) => `short:${rate}:${local}:${home}` },
     '@/utils/trip-period-core': PERIOD,
+    '@/utils/budget-core': BUDGET,
     '@/utils/tab-scroll-reset': { registerTabScrollReset: () => () => {} },
     '@/utils/trip-stats': { getTripStatsForDisplay: () => ({ remainingBudget: 12345 }) },
   };

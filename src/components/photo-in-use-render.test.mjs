@@ -343,6 +343,8 @@ async function mountEdit(options) {
     '@/hooks/use-history': { useHistory: () => realHistory.useHistory() },
     '@/stores/deleted-trips-store': load('stores/deleted-trips-store.ts', {}),
     '@/stores/unsaved-changes-store': unsaved,
+    '@/hooks/use-unsaved-screen': load('hooks/use-unsaved-screen.ts', { '@/stores/unsaved-changes-store': unsaved }),
+    '@/lib/discard-confirm': load('lib/discard-confirm.ts', { 'react-native': stubs['react-native'], '@/i18n': { getT: () => t }, '@/stores/unsaved-changes-store': unsaved }),
     '@/utils/edit-amount-core': editAmountCore,
     '@/utils/item-route-core': itemRoute,
   });
@@ -383,6 +385,8 @@ async function mountAdd(options = {}) {
   });
   const params = { tripId: String(w.tripId) };
   Object.assign(stubs, {
+    '@/hooks/use-unsaved-screen': load('hooks/use-unsaved-screen.ts', { '@/stores/unsaved-changes-store': load('stores/unsaved-changes-store.ts', {}) }),
+    '@/lib/discard-confirm': load('lib/discard-confirm.ts', { 'react-native': stubs['react-native'], '@/i18n': { getT: () => t }, '@/stores/unsaved-changes-store': load('stores/unsaved-changes-store.ts', {}) }),
     'expo-router': {
       router: { canGoBack: () => true, back: () => world.backs++, replace() {} },
       useLocalSearchParams: () => params,

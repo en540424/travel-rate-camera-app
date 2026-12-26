@@ -32,6 +32,7 @@ const rootLayout = () =>
   load('app/_layout.tsx', {
     '@/i18n/region-format': {},
     'expo-router': expoRouter,
+    'expo-router/react-navigation': reactNavigation,
     'react-native': rn(),
     'react-native-gesture-handler': { GestureHandlerRootView: pass },
     '@/components/animated-icon': { AnimatedSplashOverlay: empty },
@@ -57,12 +58,24 @@ const proPlusLayout = () =>
     '@/lib/proplus/proplus-nav-core': load('lib/proplus/proplus-nav-core.ts'),
   });
 
-/** 本物の `+native-intent.tsx`（外の道 `/x/…`） */
-export const nativeIntent = () =>
-  load('app/+native-intent.tsx', {
+/** 1 回の起動の中で、画面・下タブ・`+native-intent` が同じ物を使う（`nativeIntent()` のたびに作り直す） */
+export const shared = {};
+
+/** 本物の `+native-intent.tsx`（外の道 `/x/…`）。未保存の確認と store も本物 */
+export const nativeIntent = () => {
+  shared.unsaved = load('stores/unsaved-changes-store.ts');
+  shared.confirm = load('lib/discard-confirm.ts', {
+    'react-native': rn(),
+    '@/i18n': { getT: () => (key) => key },
+    '@/stores/unsaved-changes-store': shared.unsaved,
+  });
+  shared.intent = load('app/+native-intent.tsx', {
     '@/config/feature-flags': { DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false, SHOW_PRO_PLUS: true },
     '@/lib/deep-link-core': load('lib/deep-link-core.ts', { '@/config/apple-companion': load('config/apple-companion.ts') }),
+    '@/lib/discard-confirm': shared.confirm,
   });
+  return shared.intent;
+};
 
 /** 言語の選択の画面に出る言語（試験が替える） */
 export const selectable = { languages: ['th'] };
@@ -121,7 +134,8 @@ export function currentRoutes() {
         'react-native': rn(),
         '@/i18n': { useT: () => (k) => k },
         ...theme(),
-        '@/stores/unsaved-changes-store': load('stores/unsaved-changes-store.ts'),
+        '@/stores/unsaved-changes-store': shared.unsaved,
+        '@/lib/discard-confirm': shared.confirm,
         '@/utils/tab-scroll-reset': scrollReset,
       });
     else if (key.endsWith('_layout')) routes[key] = load(`app/${file}`, { 'expo-router': expoRouter, '@/i18n': { useT: () => (k) => k } });

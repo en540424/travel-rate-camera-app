@@ -141,7 +141,7 @@ test('H6（静的）：useProPlusDataDelete の visible は proPlusDataDeleteRow
   assert.ok(/t\(deleteFailureMessageKey\(r\.reason\)\)/.test(body));
   assert.equal(/\bvisible\s*=/.test(body), false);
   // 設定の画面は hook の visible で出す
-  const settings = readSource('src/app/(tabs)/settings.tsx');
+  const settings = readSource('src/app/settings.tsx');
   assert.ok(/proPlusDelete\.visible && <SettingRow label=\{t\('proplus\.dataDelete\.row'\)\}/.test(settings));
 });
 

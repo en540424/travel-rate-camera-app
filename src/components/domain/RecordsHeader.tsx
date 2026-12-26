@@ -1,11 +1,12 @@
 /**
- * 記録タブの 3 つの面（履歴・カレンダー・分析）の一番上（UX-02 U5）。題「記録」と、面を替える 3 つの区切り。
+ * 記録タブの 3 つの面（履歴・カレンダー・分析）の一番上（UX-02 U5）。題「記録」と右上の歯車、面を替える 3 つの区切り。
  * 読み直しの回数を変えないため、旅行や記録の hook は呼ばない。見た目は履歴の候補等の区切りと同じ値。
  */
 import { useNavigation } from 'expo-router';
 import { TabActions } from 'expo-router/react-navigation';
 import { StyleSheet, TouchableOpacity, View } from 'react-native';
 
+import { SettingsGearButton } from '@/components/domain/SettingsGearButton';
 import { ThemedText } from '@/components/themed-text';
 import { type MessageKey, useT } from '@/i18n';
 import { color, radius, shadow } from '@/theme/tokens';
@@ -31,9 +32,12 @@ export function RecordsHeader({ face }: { face: RecordsFace }) {
 
   return (
     <View style={styles.block}>
-      <ThemedText style={styles.title} accessibilityRole="header">
-        {t('tabs.records')}
-      </ThemedText>
+      <View style={styles.titleRow}>
+        <ThemedText style={styles.title} accessibilityRole="header">
+          {t('tabs.records')}
+        </ThemedText>
+        <SettingsGearButton />
+      </View>
       <View style={styles.segment} accessibilityRole="tablist">
         {FACES.map((item) => {
           const active = item.face === face;
@@ -63,7 +67,9 @@ export function RecordsHeader({ face }: { face: RecordsFace }) {
 
 const styles = StyleSheet.create({
   block: { gap: 10 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   title: {
+    flexShrink: 1,
     fontSize: 23,
     fontWeight: '700',
     color: color.text,

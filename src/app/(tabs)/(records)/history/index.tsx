@@ -335,7 +335,7 @@ export default function HistoryScreen() {
               tone="neutral"
               title={t('history.noTrip.title')}
               body={t('history.noTrip.body')}
-              primary={{ title: t('history.noTrip.action'), onPress: () => router.push('/settings') }}
+              primary={{ title: t('history.noTrip.action'), onPress: () => router.push('/trip') }}
             />
           </View>
         </SafeAreaView>

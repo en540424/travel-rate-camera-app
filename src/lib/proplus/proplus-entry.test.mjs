@@ -55,7 +55,7 @@ test('新しい入口はすべて Pro+ の入口の判定を通る（ソース�
   const cal = read('src/app/(tabs)/(records)/calendar/index.tsx');
   ok(/\{proPlusEntryVisible && \([\s\S]*?\/proplus\/schedule/.test(cal));
   // 設定の Pro+ の節（行はすべて同じ判定の中）
-  const settings = read('src/app/(tabs)/settings.tsx');
+  const settings = read('src/app/settings.tsx');
   const i = settings.indexOf("{proPlusAccess !== 'hidden' && (");
   const j = settings.indexOf('</SettingSection>', i);
   ok(i > 0 && j > i);
@@ -132,9 +132,9 @@ test('戻る：入れ子の Stack の最初の画面だけ独自の戻るボタ�
   // 買い物マップから開く記録の詳細・編集（2026-12-02）も、直接開かれた時は履歴へ
   equal(N.proPlusExitFallback('item-detail'), '/history');
   equal(N.proPlusExitFallback('item-edit'), '/history');
-  for (const r of ['index', 'ai-translate', 'plans', 'unknown']) equal(N.proPlusExitFallback(r), '/settings');
+  for (const r of ['index', 'ai-translate', 'plans', 'unknown']) equal(N.proPlusExitFallback(r), '/trip');
   // 戻り先の下タブは実在する
-  for (const tab of ['(records)/calendar/index', '(records)/history/index', 'settings']) ok(existsSync(new URL(`src/app/(tabs)/${tab}.tsx`, root)), tab);
+  for (const tab of ['(records)/calendar/index', '(records)/history/index', 'trip']) ok(existsSync(new URL(`src/app/(tabs)/${tab}.tsx`, root)), tab);
   // 画面群の layout は最初の画面にだけ headerLeft を足す（2つ目以降は標準の戻るボタン）・戻るは router.back を先に試す
   const layout = read('src/app/proplus/_layout.tsx');
   ok(/isFirstInStack\(navigation\.getState\(\), route\.key\)\s*\?\s*\{ headerLeft:/.test(layout));
@@ -158,9 +158,9 @@ test('普段の画面の Pro+ の入口（カレンダー・履歴・記録の�
   ok(/\{proPlusEntryVisible && \(\s*<ProPlusShortcut[\s\S]*?\/proplus\/map/.test(hist));
   const detail = read('src/app/(tabs)/(records)/history/item-detail.tsx');
   ok(/\{proPlusEntryVisible && <RecordPlaceRow /.test(detail));
-  // 下タブは増やさない（UX-02 U5 から 5 つ）。6 つ目の登録は U6 の隠した「旅行」（`href: null`。出ない事は trip-tab-hidden.test.mjs）
+  // 下タブは増やさない（UX-02 U5 から 5 つ。U7a で 5 つ目は「旅行」。trip-tab-shown.test.mjs）
   const tabs = read('src/app/(tabs)/_layout.tsx');
-  equal((tabs.match(/<Tabs\.Screen\b/g) ?? []).length, 6);
+  equal((tabs.match(/<Tabs\.Screen\b/g) ?? []).length, 5);
 });
 
 test('地図の長押し：Pro+ の時だけ受け付け、長押しだけでは保存しない（確認のカード → 場所の追加の画面）', () => {

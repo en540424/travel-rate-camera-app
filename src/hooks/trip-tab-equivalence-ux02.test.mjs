@@ -1,11 +1,12 @@
 /**
- * UX-02 U6：**`settings-tab-equivalence-w10c` の守りの引き継ぎ**。この単位では設定と旅行タブが両方在るので、同じ偽の環境で 2 つを直接比べる。
+ * UX-02 U6・U7a：**`settings-tab-equivalence-w10c` の守りの引き継ぎ**。行を移す直前（`3179094a`）の設定タブと今の旅行タブを、同じ偽の環境で直接比べる。
  * - カードと「旅行とレート」の節の、同じ行（旅行管理・レート設定・為替の自動取得）の見える物・押した先が、設定と同じ
  * - `useTrips()` は 1 回の描画で 1 回（為替の門が DB の読みを足さない）。入口を出せない組は読み書き 0・取得の契機 0
  * - 無料版（出所あり・ネイティブ）は同意を 1 回だけ読み、残っている時だけ行を出す。プランが上がって下がった時は、読み直すまで行を出さない
  * - 感度：「行を常に出す」「`useFxActions().canShowFxUi()` を使う」の変異が見つかる
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 
 const { tripRow, autoTripRow } = await import('../../tools/test-helpers/screen-env-w10b.mjs');
@@ -13,7 +14,8 @@ const { readSrc } = await import('../../tools/test-helpers/screen-harness-w10b.m
 const { makeSettingsEnv, loadSettingsTab } = await import('../../tools/test-helpers/settings-tab-env-w10c.mjs');
 const { DICTIONARIES } = await import('../i18n/dict/index.ts');
 
-const SETTINGS = readSrc('app/(tabs)/settings.tsx');
+/** 旅行の行がまだ設定に在った版（U7a の直前） */
+const SETTINGS = execFileSync('git', ['show', '3179094a:src/app/(tabs)/settings.tsx'], { encoding: 'utf8', maxBuffer: 1 << 24 }).replace(/\r\n/g, '\n');
 const TRIP = readSrc('app/(tabs)/trip.tsx');
 const ROW_LABEL = DICTIONARIES.ja['fx.settings.title'];
 const SHARED_ROWS = ['settings.row.tripList', 'settings.row.rateSetup', 'fx.settings.title'].map((k) => DICTIONARIES.ja[k]);

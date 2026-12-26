@@ -293,7 +293,7 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
     '@/hooks/use-apply-flow': applyFlow,
     '@/hooks/use-assist-records': recordHook,
     '@/hooks/use-assistant': assistantHook,
-    '@/hooks/use-discard-guard': { useDiscardGuard: (active, keys) => { log.guard = { active, keys }; } },
+    '@/hooks/use-discard-guard': { useDiscardGuard: (active, keys, discard) => { log.guard = { active, keys, discard }; } },
     '@/hooks/use-history-memo-search': searchHook,
     '@/hooks/use-now': { useNow: () => NOW },
     '@/hooks/use-opened-trip': { useOpenedTrip: (route) => { log.opened += 1; const c = REAL['@/lib/proplus/opened-trip-core']; return route.kind === 'id' && (route.id !== 7 || activeTripId !== 7) ? { status: 'ready', trip: { id: route.id, name: route.id === 7 ? 'パリの旅' : 'ローマの旅', ended: false, started_at: null, ended_at: null } } : c.OPENED_TRIP_IDLE; } },
@@ -407,6 +407,30 @@ test('最初の画面 → 質問 → 端末の答え → AI に聞く → 確認
   await s.run(() => s.log.alerts[0].buttons[1].onPress());
   assert.ok(s.has(t('proplus.assist.intro.heading')));
   assert.equal(s.log.guard.active, false);
+});
+
+test('外からのリンクの「破棄」（戻す処理）：答えの段でも送信中でも、最初の画面に戻り、次は聞かない', async () => {
+  let release = null;
+  const s = await mount();
+  s.env.ask = (req, key, mock) => new Promise((resolve) => { release = () => resolve(mock.askAssistant(req, key)); });
+  for (const sending of [false, true]) {
+    await s.type(HEADING, '次の予定は？');
+    await s.tap(t(ASK));
+    await s.tap(t('proplus.assist.offer.button'));
+    await s.tap(t('proplus.assist.send'));
+    if (s.has(t('proplus.assist.consent.title'))) {
+      await s.tap(t('proplus.assist.consent.agree'));
+      await s.tap(t('proplus.assist.send'));
+    }
+    assert.ok(s.has(t('proplus.assist.sending.thinking')));
+    if (!sending) await s.run(() => release());
+    assert.equal(s.log.guard.active, true);
+    await s.run(() => s.log.guard.discard());
+    assert.ok(s.has(t('proplus.assist.intro.heading')), `sending=${sending}`);
+    assert.equal(s.log.guard.active, false, `sending=${sending}`);
+    if (sending) await s.run(() => release());
+    assert.equal(s.log.guard.active, false, '遅れた答えで戻らない');
+  }
 });
 
 test('送っている間の「やめる」・確認の「やめる」・失敗と「もう一度」（同じキー）', async () => {

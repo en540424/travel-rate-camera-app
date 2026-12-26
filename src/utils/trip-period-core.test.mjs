@@ -108,8 +108,8 @@ test('画面が通る経路：期間の月日を直に組んでいない（現�
     ok(src.includes('formatTripPeriod('), `${f}: formatTripPeriod を使っていない`);
     ok(!/parseInt\(m, 10\)\}\//.test(src), `${f}: 月/日を直に組んでいる`);
   }
-  // 設定の画面は、期間の文をカードへ移した後も、月/日を直に組まない
-  ok(!/parseInt\(m, 10\)\}\//.test(readFileSync('src/app/(tabs)/settings.tsx', 'utf8')), 'settings: 月/日を直に組んでいる');
+  // 旅行タブは、期間の文をカードへ移した後も、月/日を直に組まない
+  ok(!/parseInt\(m, 10\)\}\//.test(readFileSync('src/app/(tabs)/trip.tsx', 'utf8')), 'trip: 月/日を直に組んでいる');
   const core = readFileSync('src/lib/proplus/trip-events-core.ts', 'utf8');
   ok(core.includes("t('date.monthDayShort'") && !core.includes(".replace('-', '/')"), 'trip-events-core: 月日を直に組んでいる');
   deepEqual(Object.keys(DICTIONARIES).length, 13);

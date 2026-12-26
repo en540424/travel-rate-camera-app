@@ -51,7 +51,7 @@ test('組：proplus は前からの 24 画面の名前と順のまま・どの�
 test('題のキーは _layout の題と同じ・辞書のキーは全部ある', () => {
   // `options` が複数の行・`title` が後ろの項目でも読む。版で題を選ぶ物（ai-translate）は先の方（開発の Build の Web は音声ありの扱い）
   const titlesOf = (file) => new Map([...readFileSync(new URL(file, import.meta.url), 'utf8')
-    .matchAll(/name="([^"]+)"\s*options=\{\{[^}]*?title: t\((?:hasVoice \? )?'([^']+)'/g)].map((m) => [m[1], m[2]]));
+    .matchAll(/name="([^"]+)"\s*options=\{(?:\(\{ navigation \}\) => \()?\{[^}]*?title: t\((?:hasVoice \? )?'([^']+)'/g)].map((m) => [m[1], m[2]]));
   const proplusTitles = titlesOf('../app/proplus/_layout.tsx');
   const rootTitles = titlesOf('../app/_layout.tsx');
   for (const s of SCREENS) {

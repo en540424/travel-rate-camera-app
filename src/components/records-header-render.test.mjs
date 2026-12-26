@@ -31,7 +31,21 @@ function ThemedText(props) {
   texts.set(props.children, props);
   return h('v', null, props.children);
 }
+/** 題の右の歯車（本物の `SettingsGearButton`。面の区切りとは別に、面ごとに最後に描いた物を残す） */
+const gears = new Map();
+function GearTouchable(props) {
+  gears.set(React.useContext(Page), props);
+  return h('v', null, props.children);
+}
+const gear = load('components/domain/SettingsGearButton.tsx', {
+  'expo-router': expoRouter,
+  'expo-symbols': { SymbolView: () => null },
+  'react-native': { StyleSheet: rn.StyleSheet, TouchableOpacity: GearTouchable },
+  '@/i18n': { useT: () => (key) => translate(DICTIONARIES, language.current, key) },
+  '@/theme/tokens': load('theme/tokens.ts'),
+});
 const { RecordsHeader } = load('components/domain/RecordsHeader.tsx', {
+  '@/components/domain/SettingsGearButton': gear,
   'expo-router': expoRouter,
   'expo-router/react-navigation': reactNavigation,
   'react-native': { StyleSheet: rn.StyleSheet, TouchableOpacity, View: Host },
@@ -53,6 +67,7 @@ afterEach(async () => {
   language.current = 'ja';
   loads.length = 0;
   drawn.clear();
+  gears.clear();
 });
 
 const facePage = (face) =>
@@ -148,5 +163,18 @@ test('見え方と読み上げ：題は header・区切りは tab で高さを�
     const text = texts.get(word(part));
     deepEqual([text.numberOfLines, text.adjustsFontSizeToFit, text.minimumFontScale], [1, true, 0.8]);
     deepEqual([flat(text.style).color, flat(text.style).fontWeight], active ? [color.text, '700'] : [color.muted, '600']);
+  }
+});
+
+test('UX-02 U7a：3 つの面の題の右に歯車。2 回押しても設定は 1 枚で、戻ると同じ面', async () => {
+  await start();
+  for (const face of FACES) {
+    if (face !== 'history') await app.router('navigate', `/${face}`);
+    equal(gears.get(face).accessibilityLabel, DICTIONARIES.ja['settings.title'], face);
+    await app.act(() => gears.get(face).onPress());
+    await app.act(() => gears.get(face).onPress());
+    deepEqual(app.stack(), ['(tabs)', 'settings'], face);
+    await app.router('back');
+    equal(app.focused(), front(face), face);
   }
 });

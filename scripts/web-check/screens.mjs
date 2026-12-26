@@ -49,8 +49,8 @@ const CORE = [
   tab('history', '(records)/history/index', [k('tabs.records'), k('history.summary.remainingBudget'), NAMES.record.long]),
   tab('calendar', '(records)/calendar/index', [k('tabs.records'), k('calendar.title')]),
   tab('analytics', '(records)/analytics', [k('tabs.records'), k('analytics.summary.purchasedTotal'), k('analytics.chartTitle.year')]),
-  tab('settings', 'settings', [k('settings.title'), NAMES.liveTrip.long]),
-  // 旅行の画面（UX-02 U6）。下タブには出していないが、URL では開ける
+  // 設定は下タブの外の画面（UX-02 U7a）。題は上の帯が出す
+  top('settings', 'settings.title', [k('settings.row.dataManagement')]),
   tab('trip', 'trip', [k('settings.section.tripRate'), NAMES.liveTrip.long]),
   top('rate-setup', 'settings.row.rateSetup', [k('rateSetup.hero.label')]),
   top('data-management', 'settings.row.dataManagement', [k('dataManagement.note.local.title')]),
@@ -107,7 +107,7 @@ const STATES = [
   state('schedule-notrip', 'schedule', 'noTrip', {}, 'proplus.feature.schedule.title', [noTrip]),
   state('attachments-notrip', 'attachments', 'noTrip', {}, 'proplus.attachments.title', [noTrip]),
   { ...tab('converter-notrip', 'converter', [k('converter.empty.title')]), seed: 'noTrip' },
-  { ...tab('settings-notrip', 'settings', [k('settings.hero.empty.title')]), seed: 'noTrip' },
+  { ...top('settings', 'settings.title', [k('settings.row.dataManagement')]), name: 'settings-notrip', seed: 'noTrip' },
   { ...tab('trip-notrip', 'trip', [k('settings.hero.empty.title')]), seed: 'noTrip' },
   { ...top('trip-list', 'tripList.title', [k('tripList.new')]), name: 'trip-list-notrip', seed: 'noTrip' },
 ];

@@ -1,5 +1,5 @@
 /**
- * UX-02 U6：「旅行」タブの画面（`src/app/(tabs)/trip.tsx`・まだ下タブに出さない）の行の並びと行き先。
+ * UX-02 U6・U7a：「旅行」タブの画面（`src/app/(tabs)/trip.tsx`）の行の並びと行き先。
  * 本物のソース（分けた部品を含む）を、設定タブの道具（`settings-tab-env-w10c.mjs`）で動かす。
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
@@ -69,12 +69,14 @@ test('U6 行の並びと行き先：無料・Pro × 旅行あり／なし × 為
     deepEqual(sections.map((n) => n.props.title), [ja('settings.section.tripRate')], label);
     const texts = find(app.s.tree, 'ThemedText').map(textOf);
     equal(texts[0], ja('tabs.trip'), label);
+    equal(find(app.s.tree, 'ThemedText')[0].props.accessibilityRole, 'header', `${label}: 題は見出し`);
     ok(texts.includes(ja('settings.currentTrip.label')), label);
     ok(texts.includes(trip ? ja('settings.hero.caption') : ja('settings.hero.empty.title')), label);
     // 通貨の説明は設定の物（この画面には通貨の行が無い）
-    ok(!texts.includes(ja('settings.tripRate.caption')), label);
+    ok(!texts.includes(ja('settings.currency.caption')), label);
     equal(find(app.s.tree, 'ActiveTripSwitchSheet').length, 1, label);
     equal(find(app.s.tree, 'TripLimitSheet').length, 1, label);
+    equal(find(app.s.tree, 'SettingsGearButton').length, 1, `${label}: 右上の歯車`);
     equal(app.env.log.kvWrites + app.env.log.refresh.length + app.env.log.consentWrites.length + app.env.log.periodicWrites.length, 0, label);
     app.s.unmount();
   }

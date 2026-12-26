@@ -764,7 +764,13 @@ test('履歴とカレンダーは、カードの説明だけをその hook の�
     const HX69_NEW = ["import { useDiscardUnsavedPhoto } from '@/hooks/use-discard-unsaved-photo';", '  const discardUnsavedPhoto = useDiscardUnsavedPhoto(); // 写真は、どの記録も使っていない時だけ消す（H-X69）', '              try { await discardUnsavedPhoto(item.image_uri); } catch {}'];
     const HX69_OLD = ["import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';", '              try { await deleteStoredPhotoFile(item.image_uri); } catch {}'];
     const rest = (src, hx69) => src.split('\n').filter((l) => !changed.test(l) && !(calendar && hx69.includes(l)));
-    deepEqual(rest(text, HX69_NEW), rest(source(path, true), HX69_OLD), path);
+    // U7a：旅行が無い時の行き先（設定 → 旅行タブ）は、古い版の側を新しい行き先へ直して比べる（今の版の行き先はそのまま見る）
+    let before = source(path, true);
+    if (!calendar) {
+      equal(before.split("router.push('/settings')").length, 2, path);
+      before = before.replace("router.push('/settings')", "router.push('/trip')");
+    }
+    deepEqual(rest(text, HX69_NEW), rest(before, HX69_OLD), path);
   }
 });
 

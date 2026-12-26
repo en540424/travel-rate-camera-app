@@ -1,0 +1,210 @@
+/**
+ * UX-02 U7a：下タブの外へ移した設定の画面（`src/app/settings.tsx`）と、右上の歯車（`SettingsGearButton`）。本物のソースを、偽の部品・偽の依存で動かす。
+ * 旅行の物（カード・旅行管理・レート設定・為替の行・切り替えのシート）は旅行タブへ移った。設定に残る読み取り（`useTrips()` 1 回・基準通貨の初期値・件数）は同じ。
+ */
+import { deepEqual, equal, ok } from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { register } from 'node:module';
+import { test } from 'node:test';
+
+globalThis.__DEV__ = false;
+
+register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
+const { tripRow } = await import('../../tools/test-helpers/screen-env-w10b.mjs');
+const { component, loadModuleText, readSrc, textOf } = await import('../../tools/test-helpers/screen-harness-w10b.mjs');
+const { makeSettingsEnv, loadSettingsTab } = await import('../../tools/test-helpers/settings-tab-env-w10c.mjs');
+const { DICTIONARIES } = await import('../i18n/dict/index.ts');
+const { openExpoSqliteCompat } = await import('../../tools/store-assets/engine/fixtures/expo-sqlite-node.mjs');
+const { migrateDatabase } = await import('../db/schema.ts');
+const T = await import('../db/queries/trips.ts');
+const { loadUseHistory } = await import('../../tools/test-helpers/hook-slice-w07.mjs');
+
+const ja = (key) => DICTIONARIES.ja[key];
+
+function find(node, name, out = []) {
+  if (node === null || typeof node !== 'object') return out;
+  if (Array.isArray(node)) { node.forEach((n) => find(n, name, out)); return out; }
+  if ((typeof node.type === 'string' ? node.type : node.type?.displayName) === name) out.push(node);
+  return find(node.children, name, out);
+}
+
+async function open(scn = {}, { text = readSrc('app/settings.tsx'), flags = null, useHistory = null } = {}) {
+  const { env, extra, counts } = await makeSettingsEnv(scn);
+  extra['expo-router'] = { ...env.modules['expo-router'], Stack: { Screen: component('Stack.Screen') } };
+  if (flags) extra['@/config/feature-flags'] = { ...env.modules['@/config/feature-flags'], ...flags };
+  const loaded = [];
+  extra['@/lib/home-currency-default-load'] = {
+    loadDefaultHome: async (hasAnyTripData) => { loaded.push(hasAnyTripData); return { home: hasAnyTripData ? 'JPY' : 'KRW' }; },
+  };
+  // 画面の 1 回の描画は `useHistory()` を 1 回呼ぶので、描画の数の目印にする
+  const history = useHistory ?? extra['@/hooks/use-history'].useHistory;
+  let renders = 0;
+  extra['@/hooks/use-history'] = { useHistory: () => { renders += 1; return history(); } };
+  const tripsApi = extra['@/hooks/use-trips'].useTrips;
+  let listReads = 0;
+  extra['@/hooks/use-trips'] = { useTrips: () => ({ ...tripsApi(), loadTrips: async () => { listReads += 1; return []; } }) };
+  const s = await loadSettingsTab(text, env, extra);
+  s.render();
+  await s.settle();
+  return {
+    s, env, loaded, counts,
+    renders: () => renders,
+    listReads: () => listReads,
+    rows: () => find(s.tree, 'SettingRow').map((n) => n.props),
+  };
+}
+
+test('U7a：設定は下タブの外の 1 枚だけ（`(tabs)/settings.tsx` は残らない）', () => {
+  ok(existsSync(new URL('../app/settings.tsx', import.meta.url)));
+  ok(!existsSync(new URL('../app/(tabs)/settings.tsx', import.meta.url)));
+});
+
+test('U7a：旅行のカード・旅行管理・レート設定・為替の行・切り替えのシートは無い。残る行と節の順は今までどおり', async () => {
+  for (const plan of ['free', 'pro', 'pro_plus']) for (const trip of [tripRow(), null]) for (const sourceReady of [false, true]) for (const consent of ['absent', 'present']) {
+    for (const proPlusAccess of ['hidden', 'shown']) {
+      const label = `${plan}/trip=${trip !== null}/src=${sourceReady}/${consent}/${proPlusAccess}`;
+      const app = await open({ plan, trip, sourceReady, web: false, consent, proPlusAccess });
+      const rows = app.rows().map((p) => p.label);
+      for (const key of ['settings.row.tripList', 'settings.row.rateSetup', 'fx.settings.title', 'nav.tripRecords', 'nav.tripCreate']) ok(!rows.includes(ja(key)), `${label}: ${key}`);
+      for (const key of ['homeCurrency.label', 'settings.row.currencySelect', 'settings.row.dataManagement', 'settings.row.help', 'settings.row.about']) ok(rows.includes(ja(key)), `${label}: ${key}`);
+      const texts = find(app.s.tree, 'ThemedText').map(textOf);
+      ok(!texts.includes(ja('settings.currentTrip.label')), label);
+      ok(!texts.includes(ja('settings.title')), `${label}: 題は上の帯が出す`);
+      ok(texts.includes(ja('settings.currency.caption')), label);
+      deepEqual(find(app.s.tree, 'SettingSection').map((n) => n.props.title), [
+        ja('settings.section.tripRate'), ja('settings.section.data'), ...(proPlusAccess === 'shown' ? ['Pro+'] : []), ja('settings.section.support'), ja('settings.section.appInfo'),
+      ], label);
+      equal(find(app.s.tree, 'ActiveTripSwitchSheet').length + find(app.s.tree, 'TripLimitSheet').length, 0, label);
+      equal(find(app.s.tree, 'SafeAreaView').length, 0, `${label}: 上の帯の下にもう一度余白を足さない`);
+      // 為替の行が旅行タブへ移ったので、どの組でも読まない・書かない
+      const l = app.env.log;
+      equal(l.kvReads + l.kvWrites + l.consentWrites.length + l.periodicWrites.length + l.refresh.length, 0, label);
+      app.s.unmount();
+    }
+  }
+});
+
+test('U7a：`useTrips()` は 1 回の描画で 1 回。旅行の一覧は読まない。基準通貨の初期値と保存件数は今と同じ', async () => {
+  for (const trip of [tripRow(), null]) {
+    const app = await open({ plan: 'free', trip });
+    equal(app.counts.useTrips, app.renders());
+    ok(app.renders() >= 1);
+    equal(app.listReads(), 0);
+    deepEqual(app.loaded, [trip !== null], '`hasAnyTripData` を渡して 1 回');
+    const row = (key) => app.rows().find((p) => p.label === ja(key));
+    equal(row('homeCurrency.label').value, trip ? 'JPY' : 'KRW');
+    equal(row('settings.row.dataManagement').value, DICTIONARIES.ja['settings.row.savedCount'].other.replace('{count}', '3'));
+    // 開くたびに作り直されるので、開き直すと読み直す（戻って来た時は基準通貨だけ）
+    await app.s.refocus();
+    deepEqual(app.loaded, [trip !== null, trip !== null]);
+    app.s.unmount();
+  }
+});
+
+test('U7a：上の帯は root の `_layout` が決める（画面は触らない。戻るの出し分けは `records-tab-nested.test.mjs`）', async () => {
+  const app = await open({ plan: 'free' });
+  equal(find(app.s.tree, 'Stack.Screen').length, 0);
+  ok(!/canGoBack|headerLeft/.test(readSrc('app/settings.tsx')));
+  app.s.unmount();
+});
+
+test('U7a：現在のプランのカードは、`SHOW_PRO` の時だけ、一覧の一番下に 1 つ', async () => {
+  for (const SHOW_PRO of [true, false]) for (const plan of ['free', 'pro', 'pro_plus']) {
+    const app = await open({ plan }, { flags: { SHOW_PRO } });
+    const [scroll] = find(app.s.tree, 'ScrollView');
+    const cards = find(app.s.tree, 'CurrentPlanCard');
+    equal(cards.length, SHOW_PRO ? 1 : 0, `${plan}/${SHOW_PRO}`);
+    if (SHOW_PRO) equal(scroll.children.flat(Infinity).filter(Boolean).at(-1), cards[0], '一番下');
+    app.s.unmount();
+  }
+});
+
+test('U7a：保存件数は、本物の `useHistory` が読めるまで値を出さない（開くたびの「0 件」を見せない）。読めた 0 件は「0 件」', async () => {
+  const count = (n) => DICTIONARIES.ja['settings.row.savedCount'].other.replace('{count}', String(n));
+  for (const rows of [0, 3, 'fail']) {
+    const db = openExpoSqliteCompat(':memory:');
+    await migrateDatabase(db);
+    const id = await T.insertTrip(db, { name: 't', budget_jpy: 0, base_currency: 'USD', target_currency: 'JPY', manual_rate: 150 });
+    for (let i = 0; i < (rows === 'fail' ? 1 : rows); i++) await db.runAsync("INSERT INTO conversion_history (currency, foreign_amount, jpy_amount, rate_used, trip_id) VALUES ('USD', 1, 150, 150, ?)", id);
+    const hook = await loadUseHistory({ db, activeTrip: await T.getTripById(db, id) });
+    const app = await open({ plan: 'free' }, { useHistory: () => hook.render() });
+    const value = () => app.rows().find((p) => p.label === ja('settings.row.dataManagement')).value;
+    equal(value(), undefined, `${rows}: 読む前`);
+    if (rows === 'fail') db.getAllAsync = db.getFirstAsync = async () => { throw new Error('read failed'); };
+    await hook.render().reload().catch(() => {});
+    app.s.render();
+    await app.s.settle();
+    equal(value(), rows === 'fail' ? undefined : count(rows), `${rows}: 読んだ後`);
+    app.s.unmount();
+  }
+});
+
+test('U7a：`SHOW_PRO` が偽の時、購入の 5 つの画面の行き先は設定（`/settings`）', () => {
+  for (const name of ['pro', 'pro-features', 'purchase-confirm', 'purchase-complete', 'purchase-restore']) {
+    const text = readSrc(`app/${name}.tsx`).replace(/\r\n/g, '\n');
+    equal(text.match(/<Redirect /g)?.length, 1, name);
+    ok(/if \(!SHOW_PRO\) \{\s*return <Redirect href="\/settings" \/>;\s*\}/.test(text), name);
+  }
+});
+
+test('U7a：旅行が無い時の案内の 4 か所は、その案内のボタンで旅行タブ（`/trip`）へ', () => {
+  const PUSH = String.raw`router\.push\('\/trip'\)`;
+  const cases = [
+    ['app/(tabs)/(records)/history/index.tsx', String.raw`title: t\('history\.noTrip\.action'\), onPress: \(\) => ${PUSH} \}`],
+    ['app/(tabs)/converter.tsx', String.raw`title: t\('converter\.empty\.action'\), onPress: \(\) => ${PUSH} \}`],
+    ['app/(tabs)/index.tsx', String.raw`onPress=\{\(\) => ${PUSH}\}(?:(?!onPress)[\s\S])*?accessibilityLabel=\{t\('home\.noTrip\.action'\)\}`],
+    ['app/(tabs)/index.web.tsx', String.raw`onPress=\{\(\) => ${PUSH}\}(?:(?!onPress)[\s\S])*?t\('home\.web\.noTrip\.link'\)`],
+  ];
+  for (const [file, pattern] of cases) ok(new RegExp(pattern).test(readSrc(file)), file);
+});
+
+test('U7a：歯車は読み上げが「設定」・44pt・押すと `navigate(/settings)`（`push` は 2 枚になる）', async () => {
+  const calls = [];
+  const React = { createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }) };
+  const { SettingsGearButton } = loadModuleText(readSrc('components/domain/SettingsGearButton.tsx'), 'SettingsGearButton.tsx', {
+    'expo-router': { router: { navigate: (x) => calls.push(['navigate', x]), push: (x) => calls.push(['push', x]) } },
+    'expo-symbols': { SymbolView: component('SymbolView') },
+    'react-native': { StyleSheet: { create: (s) => s }, TouchableOpacity: component('TouchableOpacity') },
+    '@/i18n': { useT: () => (key) => DICTIONARIES.ja[key] },
+    '@/theme/tokens': { color: { text: 'text' } },
+    react: React,
+  }, React);
+  const button = SettingsGearButton();
+  equal(button.props.accessibilityLabel, ja('settings.title'));
+  equal(button.props.accessibilityRole, 'button');
+  deepEqual([button.props.style.width, button.props.style.height], [44, 44]);
+  deepEqual(find(button, 'SymbolView')[0].props.name, { ios: 'gearshape', android: 'settings', web: 'settings' });
+  button.props.onPress();
+  deepEqual(calls, [['navigate', '/settings']]);
+});
+
+test('U7a：歯車は履歴・カレンダー・分析（`RecordsHeader`）と旅行タブだけ。カメラ・翻訳・換算には置かない', () => {
+  for (const file of ['components/domain/RecordsHeader.tsx', 'app/(tabs)/trip.tsx']) ok(readSrc(file).includes('<SettingsGearButton />'), file);
+  for (const file of ['app/(tabs)/index.tsx', 'app/(tabs)/index.web.tsx', 'app/(tabs)/translation.tsx', 'app/(tabs)/converter.tsx']) ok(!readSrc(file).includes('SettingsGearButton'), file);
+  for (const face of ['history/index', 'calendar/index', 'analytics']) ok(readSrc(`app/(tabs)/(records)/${face}.tsx`).includes('<RecordsHeader '), face);
+});
+
+/** 旅行の行がまだ設定に在った版（U7a の直前）。移した 3 行のほかは、行の並び・値・押した先が同じ */
+const BEFORE = execFileSync('git', ['show', '3179094a:src/app/(tabs)/settings.tsx'], { encoding: 'utf8', maxBuffer: 1 << 24 }).replace(/\r\n/g, '\n');
+const MOVED_ROWS = ['settings.row.tripList', 'settings.row.rateSetup', 'fx.settings.title'].map(ja);
+
+test('U7a：設定に残る行の並び・値・押した先は、移す前と同じ', async () => {
+  for (const plan of ['free', 'pro', 'pro_plus']) for (const trip of [tripRow(), null]) for (const proPlusAccess of ['hidden', 'shown']) {
+    const scn = { plan, trip, proPlusAccess, sourceReady: true, web: false, consent: 'present' };
+    const label = `${plan}/trip=${trip !== null}/${proPlusAccess}`;
+    const seen = async (text) => {
+      const app = await open({ ...scn }, { text });
+      const rows = app.rows().filter((p) => !MOVED_ROWS.includes(p.label));
+      const view = rows.map((p) => ({ label: p.label, value: p.value ?? null, wrap: p.wrapLabel === true }));
+      for (const row of rows) row.onPress();
+      await app.s.settle();
+      const pushed = app.env.log.router.filter((r) => r[0] === 'push').map((r) => r[1]);
+      app.s.unmount();
+      return { view, pushed };
+    };
+    const [before, after] = [await seen(BEFORE), await seen(readSrc('app/settings.tsx'))];
+    deepEqual(after, before, label);
+    ok(after.view.length >= 5 && after.pushed.length >= 4, `空どうしを比べていない：${label}`);
+  }
+});

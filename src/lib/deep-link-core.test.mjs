@@ -446,7 +446,9 @@ const NI_PATH = path.join(APP_DIR, '+native-intent.tsx');
 const NI_SRC = fs.readFileSync(NI_PATH, 'utf8');
 
 /** `+native-intent.tsx` を CommonJS へ変換し、`@/...` の取り込みを差し替えて読み込む（react-native・expo を読まずに動きを確かめる） */
-function loadNativeIntent(stubs) {
+function loadNativeIntent(given) {
+  // 未保存の確認は、ここでは素通し（聞く動きは `src/utils/unsaved-link.test.mjs`）
+  const stubs = { '@/lib/discard-confirm': { holdLinkIfUnsaved: (to) => to }, ...given };
   const out = ts.transpileModule(NI_SRC, { fileName: '+native-intent.tsx', compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.Preserve } });
   const exports = {};
   const req = (name) => {
@@ -458,10 +460,10 @@ function loadNativeIntent(stubs) {
 }
 const FLAGS = (a, b, c) => ({ SHOW_PRO_PLUS: a, DEV_PRO_PLUS_PREVIEW: b, PRO_PLUS_QA: c });
 
-test('+native-intent.tsx：redirectSystemPath だけを export し、core の結果をそのまま返す（外の道・外でない入力）', () => {
+test('+native-intent.tsx：export は externalPath と redirectSystemPath だけ。core の結果をそのまま返す（外の道・外でない入力）', () => {
   const real = { resolveExternalPath: D.resolveExternalPath };
   const ni = loadNativeIntent({ '@/config/feature-flags': FLAGS(true, false, false), '@/lib/deep-link-core': real });
-  assert.deepEqual(Object.keys(ni), ['redirectSystemPath']);
+  assert.deepEqual(Object.keys(ni).sort(), ['externalPath', 'redirectSystemPath']);
   const call = (p, initial = false) => ni.redirectSystemPath({ path: p, initial });
   assert.equal(call(`${PROD}://x/trip/reminders`, true), '/proplus/reminders');
   assert.equal(call('/x/camera'), '/');
@@ -514,20 +516,39 @@ test('+native-intent.tsx：core が例外を投げても、入力をそのまま
   assert.equal(ni2.redirectSystemPath({ path: '/x/plans', initial: false }), '/x/plans');
 });
 
-test('静的：+native-intent.tsx の取り込みは core とフラグの定義だけ。async・await・Date・通信・react-native・expo を使わない。try/catch を持つ', () => {
+test('+native-intent.tsx：未保存の確認を通すのは、開いている時で行き先が在る時だけ。起動の時と null は通さない', () => {
+  const held = [];
+  const ni = loadNativeIntent({
+    '@/config/feature-flags': FLAGS(true, false, false),
+    '@/lib/deep-link-core': { resolveExternalPath: D.resolveExternalPath },
+    '@/lib/discard-confirm': { holdLinkIfUnsaved: (to) => (held.push(to), 'HELD') },
+  });
+  assert.equal(ni.redirectSystemPath({ path: '/x/camera', initial: false }), 'HELD');
+  assert.equal(ni.redirectSystemPath({ path: '/history', initial: false }), 'HELD');
+  assert.equal(ni.redirectSystemPath({ path: '/x/camera', initial: true }), '/');
+  assert.equal(ni.redirectSystemPath({ path: '/x/unknown', initial: false }), null);
+  assert.equal(ni.externalPath('/x/camera'), '/');
+  assert.deepEqual(held, ['/', '/history']);
+});
+
+test('静的：+native-intent.tsx の取り込みは core・フラグの定義・未保存の確認だけ。async・await・Date・通信・react-native・expo を使わない。try/catch を持つ', () => {
   assert.deepEqual(pureCoreImportViolations(NI_SRC, {
     '@/config/feature-flags': ['DEV_PRO_PLUS_PREVIEW', 'PRO_PLUS_QA', 'SHOW_PRO_PLUS'],
     '@/lib/deep-link-core': ['resolveExternalPath'],
+    '@/lib/discard-confirm': ['holdLinkIfUnsaved'],
   }, '+native-intent.tsx'), []);
   assert.deepEqual(pureCoreViolations(NI_SRC, '+native-intent.tsx'), []);
-  // 取り込みの文の数は2つだけ（全部の取り込みが許可リストの中にある）
+  // 取り込みの文の数は3つだけ（全部の取り込みが許可リストの中にある）
   const sf = ts.createSourceFile('+native-intent.tsx', NI_SRC.replace(/\r\n/g, '\n'), ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
-  assert.equal(sf.statements.filter((s) => ts.isImportDeclaration(s)).length, 2);
-  // export は `redirectSystemPath` の1関数だけ。try/catch を持ち、catch は入力（path）を返す
+  assert.equal(sf.statements.filter((s) => ts.isImportDeclaration(s)).length, 3);
+  // export は2関数だけ。行き先を決める `externalPath` は try/catch を持ち、catch は入力（path）を返す
   const exported = sf.statements.filter((s) => (ts.canHaveModifiers(s) ? ts.getModifiers(s) ?? [] : []).some((m) => m.kind === ts.SyntaxKind.ExportKeyword));
-  assert.equal(exported.length, 1);
-  const fn = exported[0];
-  assert.ok(ts.isFunctionDeclaration(fn) && fn.name?.text === 'redirectSystemPath');
+  assert.deepEqual(exported.map((s) => s.name?.text), ['externalPath', 'redirectSystemPath']);
+  const [fn, redirect] = exported;
+  assert.ok(ts.isFunctionDeclaration(fn) && ts.isFunctionDeclaration(redirect));
+  // `redirectSystemPath` は async でなく（聞かない時は同期で返す）、行き先を決めて確認へ渡すだけ
+  assert.ok(!(ts.getModifiers(redirect) ?? []).some((m) => m.kind === ts.SyntaxKind.AsyncKeyword));
+  assert.deepEqual(redirect.body.statements.map((s) => s.getText(sf)), ['const to = externalPath(path);', 'return initial || to === null ? to : holdLinkIfUnsaved(to);']);
   const tries = [];
   const visit = (n) => { if (ts.isTryStatement(n)) tries.push(n); ts.forEachChild(n, visit); };
   visit(fn);
@@ -544,9 +565,7 @@ test('静的：+native-intent.tsx の取り込みは core とフラグの定義�
   const walkIdent = (n) => { if (ts.isIdentifier(n)) idents.push(n.text); ts.forEachChild(n, walkIdent); };
   walkIdent(fn.body);
   assert.ok(!idents.includes('initial'), '本体が initial を読んでいる');
-  const param = fn.parameters[0];
-  assert.ok(ts.isObjectBindingPattern(param.name));
-  assert.deepEqual(param.name.elements.map((e) => e.name.text), ['path'], '引数から取り出すのは path だけ');
+  assert.deepEqual(fn.parameters.map((p) => p.name.getText(sf)), ['path'], '引数は path だけ');
   // flag の式は3つの OR だけ（呼び出しの第2引数は { proPlusEnabled: SHOW_PRO_PLUS || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA }）
   assert.deepEqual([...new Set(idents.filter((x) => /PRO_PLUS/.test(x)))].sort(), ['DEV_PRO_PLUS_PREVIEW', 'PRO_PLUS_QA', 'SHOW_PRO_PLUS']);
 });

@@ -7,8 +7,8 @@ import { deepEqual, equal, ok } from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { afterEach, test } from 'node:test';
 
-import { device, expoRouter, h, Host, load, mounted, require, startApp } from '../../tools/test-helpers/expo-router-app.mjs';
-import { currentRoutes, fiveTabRoutes, navigations, page, reactNavigation, received, scrollReset } from '../../tools/test-helpers/expo-router-routes.mjs';
+import { device, expoRouter, h, Host, load, mounted, require, startApp, store } from '../../tools/test-helpers/expo-router-app.mjs';
+import { currentRoutes, fiveTabRoutes, navigations, page, reactNavigation, received, scrollReset, shared } from '../../tools/test-helpers/expo-router-routes.mjs';
 
 const { TabActions } = reactNavigation;
 const source = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -296,11 +296,11 @@ test('U2：動かした道は、前と同じ画面に当たる（URL は変わ�
   }
 });
 
-test('U5：下タブは 5 つ（カメラ・翻訳・換算・記録・設定）。読み上げは「名前, tab, n of 5」', async () => {
+test('U7a：下タブは 5 つ（カメラ・翻訳・換算・記録・旅行）。読み上げは「名前, tab, n of 5」', async () => {
   await start(currentRoutes());
   deepEqual(
     device.pressables.map((p) => p['aria-label']).filter((l) => l?.includes(', tab,')),
-    ['camera', 'translation', 'converter', 'records', 'settings'].map((name, i) => `tabs.${name}, tab, ${i + 1} of 5`),
+    ['camera', 'translation', 'converter', 'records', 'trip'].map((name, i) => `tabs.${name}, tab, ${i + 1} of 5`),
   );
 });
 
@@ -358,8 +358,8 @@ test('U5（本物の下タブ）：分析の面でもう一度押しても、ほ
 });
 
 test('U5（本物の下タブ）：未保存の確認。「続ける」は動かず、「破棄」は記録へ戻って編集の画面のまま（詳細も一覧も閉じない）', async () => {
-  const { useUnsavedChangesStore } = load('stores/unsaved-changes-store.ts');
   const routes = currentRoutes();
+  const { useUnsavedChangesStore } = shared.unsaved;
   routes['(tabs)/_layout'] = load('app/(tabs)/_layout.tsx', {
     'expo-router': expoRouter,
     'expo-router/react-navigation': reactNavigation,
@@ -368,7 +368,8 @@ test('U5（本物の下タブ）：未保存の確認。「続ける」は動か
     '@/i18n': { useT: () => (key) => key },
     '@/constants/designTokens': load('constants/designTokens.ts', { 'react-native': require('react-native') }),
     '@/theme/tokens': load('theme/tokens.ts'),
-    '@/stores/unsaved-changes-store': { useUnsavedChangesStore },
+    '@/stores/unsaved-changes-store': shared.unsaved,
+    '@/lib/discard-confirm': shared.confirm,
     '@/utils/records-tab-core': load('utils/records-tab-core.ts'),
     '@/utils/tab-scroll-reset': scrollReset,
   });
@@ -472,3 +473,188 @@ for (const [label, open] of STARTS) {
     }
   }
 }
+
+// ─── UX-02 U7a：設定は下タブの外の画面（今の製品の形） ───
+
+/** 本物の `app/settings.tsx`（上の帯は root の `_layout` が出す。中身の部品は空に） */
+function realSettings() {
+  const none = () => null;
+  const stubs = {
+    'expo-router': expoRouter,
+    'expo-router/react-navigation': reactNavigation,
+    'react-native': { ...require('react-native'), ScrollView: Host, View: Host },
+    '@/components/themed-text': { ThemedText: Host },
+    '@/components/ui': { SettingRow: none, SettingSection: Host },
+    '@/components/domain/AiConsentsRow': { AiConsentsRow: none, useAiConsentsRowVisible: () => false },
+    '@/components/domain/CurrentPlanCard': { CurrentPlanCard: none },
+    '@/components/domain/DevPlanSection': { DevPlanSection: none },
+    '@/components/domain/LanguagePreviewSection': { LanguagePreviewSection: none },
+    '@/config/feature-flags': { PRO_PLUS_QA: false, SHOW_PRO: true },
+    '@/components/proplus/plan-compare': { useFeatureStatusLabel: () => none },
+    '@/hooks/use-proplus': { useProPlusAccess: () => 'hidden', useProPlusDataDelete: () => ({ visible: false }), useProPlusFeatures: () => ({ features: [], hasVoice: false }) },
+    '@/hooks/use-history': { useHistory: () => ({ totalCount: 0 }) },
+    '@/hooks/use-trips': { useTrips: () => ({ hasAnyTripData: false }) },
+    '@/lib/currency-picker-core': { requestCurrencyPick: () => none },
+    '@/lib/home-currency-default-load': { loadDefaultHome: async () => ({ home: 'JPY' }) },
+    '@/lib/home-currency-default': { saveHomeCurrency: async () => true },
+    '@/lib/home-currency-default-core': { defaultHomeAfterSave: none },
+    '@/stores/settings-store': { useSettingsStore: () => ({ selectedCurrency: 'USD' }) },
+    '@/theme/tokens': load('theme/tokens.ts'),
+    '@/i18n': { useT: () => (key) => key },
+    '@/utils/budget-core': load('utils/budget-core.ts'),
+  };
+  return page('settings', load('app/settings.tsx', stubs).default);
+}
+/** 前に在る画面の、評価された後の上の帯の指定（expo-router の本物の値） */
+const header = () => store.navigationRef.current.getCurrentOptions();
+const headerBack = () => header().headerLeft;
+/** 独自の戻るを押す（`headerLeft` が返す本物の `HeaderBackButton` の `onPress`） */
+async function pressHeaderBack() {
+  const button = headerBack()({});
+  equal(button.type, reactNavigation.HeaderBackButton);
+  equal(button.props.accessibilityLabel, 'common.back');
+  await app.act(() => button.props.onPress());
+}
+const withSettings = () => {
+  const routes = currentRoutes();
+  routes.settings = realSettings();
+  return routes;
+};
+
+test('U7a：歯車を 2 回でも設定は 1 枚。設定から別の画面 → 戻る → 戻るで、元の下タブ', async () => {
+  await start(currentRoutes());
+  const key = app.tabs()[0].key;
+  await app.press('tabs.records');
+  await jump('history', 'calendar');
+  await app.router('navigate', '/settings');
+  await app.router('navigate', '/settings');
+  deepEqual(app.stack(), ['(tabs)', 'settings']);
+  await app.router('push', '/help');
+  await app.router('back');
+  await app.router('back');
+  deepEqual(app.stack(), ['(tabs)']);
+  expect(front('calendar'), key);
+});
+
+test('U7a：`/settings` だけで起動すると戻るボタンが出て、`/trip` へ（`(tabs)` は 1 枚）。上に画面を載せて戻っても残る', async () => {
+  await start(withSettings(), { url: 'travelratecameraapp:///settings' });
+  deepEqual(app.stack(), ['settings']);
+  ok(headerBack(), '戻るボタン');
+  await app.router('push', '/help');
+  await app.router('back');
+  await pressHeaderBack();
+  deepEqual(app.stack(), ['(tabs)']);
+  expect('(tabs)/trip');
+});
+
+test('U7a：起動中の `/settings` のリンク（カメラ・換算・記録・旅行から）は、独自の戻るを足さない。戻ると元のタブで、`(tabs)` は 1 枚', async () => {
+  for (const [tab, at] of [['tabs.camera', '(tabs)/index'], ['tabs.converter', '(tabs)/converter'], ['tabs.records', front('history')], ['tabs.trip', '(tabs)/trip']]) {
+    await start(withSettings());
+    const key = app.tabs()[0].key;
+    await app.press(tab);
+    await app.open('travelratecameraapp:///settings');
+    deepEqual(app.stack(), ['(tabs)', 'settings'], tab);
+    equal(headerBack(), undefined, tab);
+    await app.router('back');
+    deepEqual(app.stack(), ['(tabs)'], tab);
+    expect(at, key, tab);
+    await app.close();
+    app = undefined;
+  }
+});
+
+test('U7a：歯車（下タブの上）から開いた設定は、上の帯つきの普通の画面で、独自の戻るボタンを足さない', async () => {
+  await start(withSettings());
+  await app.router('navigate', '/settings');
+  await app.router('push', '/help');
+  await app.router('back');
+  equal(headerBack(), undefined);
+  equal(header().headerShown, true);
+  equal(header().title, 'settings.title');
+  equal(header().presentation, undefined, 'modal にしない');
+});
+
+test('U7a：`/pro` だけで起動 → 購入の完了の「設定へ」は `pro > settings`。独自の戻るで下タブ（`(tabs)` は 1 枚）へ出られる', async () => {
+  await start(withSettings(), { url: 'travelratecameraapp:///pro' });
+  deepEqual(app.stack(), ['pro']);
+  for (const href of ['/purchase-confirm', '/purchase-complete']) await app.router('push', href);
+  await app.act(() => (expoRouter.router.dismissAll(), expoRouter.router.navigate('/settings')));
+  deepEqual(app.stack(), ['pro', 'settings']);
+  await pressHeaderBack();
+  deepEqual(app.stack(), ['pro', '(tabs)']);
+  expect('(tabs)/trip');
+});
+
+test('U7a：購入の完了の「設定へ」（`dismissAll` → `navigate(/settings)`）は、`(tabs)` の上に設定が 1 枚。戻ると下タブ', async () => {
+  ok(source('app/purchase-complete.tsx').includes("router.dismissAll(); router.navigate('/settings');"), 'purchase-complete の呼び方が変わった');
+  await start(withSettings());
+  const key = app.tabs()[0].key;
+  for (const href of ['/settings', '/pro', '/purchase-confirm', '/purchase-complete']) await app.router('push', href);
+  await app.act(() => (expoRouter.router.dismissAll(), expoRouter.router.navigate('/settings')));
+  deepEqual(app.stack(), ['(tabs)', 'settings']);
+  equal(headerBack(), undefined);
+  await app.router('back');
+  expect('(tabs)/index', key);
+});
+
+test('U7a：未保存の編集がある時に下の「旅行」を押すと、確認を出して移らない', async () => {
+  await start(currentRoutes());
+  const { useUnsavedChangesStore } = shared.unsaved;
+  await app.press('tabs.records');
+  await app.router('push', '/history/item-detail');
+  await app.router('push', '/history/item-edit');
+  useUnsavedChangesStore.getState().setHasUnsavedChanges(true);
+  await app.press('tabs.trip');
+  equal(device.alerts.length, 1);
+  equal(app.focused(), front('history', 'item-edit'));
+  useUnsavedChangesStore.getState().setHasUnsavedChanges(false);
+});
+
+test('U7a：下タブの中に未保存の編集がある時に、設定へ行って戻っても、編集の画面と未保存の旗が残る', async () => {
+  await start(currentRoutes());
+  const { useUnsavedChangesStore } = shared.unsaved;
+  await app.press('tabs.records');
+  await app.router('push', '/history/item-detail');
+  await app.router('push', '/history/item-edit');
+  useUnsavedChangesStore.getState().setHasUnsavedChanges(true);
+  await app.router('navigate', '/settings');
+  await app.router('back');
+  equal(app.focused(), front('history', 'item-edit'));
+  equal(useUnsavedChangesStore.getState().hasUnsavedChanges, true);
+  equal(device.alerts.length, 0);
+  useUnsavedChangesStore.getState().setHasUnsavedChanges(false);
+});
+
+test('U7a：ほかの面に未保存の編集を残して、旅行タブから設定へ行って戻っても、書きかけが残る', async () => {
+  await start(currentRoutes());
+  const { useUnsavedChangesStore } = shared.unsaved;
+  await app.press('tabs.records');
+  await app.router('push', '/history/item-detail');
+  await app.router('push', '/history/item-edit');
+  await app.press('tabs.trip');
+  useUnsavedChangesStore.getState().setHasUnsavedChanges(true);
+  await app.router('navigate', '/settings');
+  await app.router('back');
+  equal(app.focused(), '(tabs)/trip');
+  equal(useUnsavedChangesStore.getState().hasUnsavedChanges, true);
+  useUnsavedChangesStore.getState().setHasUnsavedChanges(false);
+  await app.press('tabs.records');
+  equal(app.focused(), front('history', 'item-edit'));
+});
+
+test('U7a：設定は開くたびに作り直す（件数は開き直すと読み直される）。起動中の直接のリンクは下タブの上に 1 枚で、戻ると元の画面', async () => {
+  await start(currentRoutes());
+  await app.press('tabs.trip');
+  const settingsRoute = () => app.root().routes.find((r) => r.name === 'settings');
+  await app.router('navigate', '/settings');
+  equal(mounted.get('settings'), 1);
+  const first = settingsRoute().key;
+  await app.router('back');
+  equal(mounted.get('settings'), 0, '閉じた設定は残さない');
+  await app.open('travelratecameraapp:///settings');
+  deepEqual(app.stack(), ['(tabs)', 'settings']);
+  equal(mounted.get('settings'), 1);
+  ok(settingsRoute().key !== first, '前の画面を使い回さない');
+  await app.router('back');
+  equal(app.focused(), '(tabs)/trip');
+});

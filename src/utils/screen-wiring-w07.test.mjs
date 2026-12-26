@@ -83,9 +83,9 @@ test('保存の値の変数（values／v）は、描画で作った resolved を
   deepEqual(constInit(WEB, 'tripRate'), ['resolved?.rate ?? 0']);
 });
 
-test('レートの行の書式：設定・レート設定・旅行作成は、resolved のレートと rateFormatSource(resolved) の出力で書式を選ぶ（常に auto／常に manual にしない）', () => {
-  const S = '../app/(tabs)/settings.tsx';
-  // 現在の旅行のカードの行は部品にある（値の `resolvedRate` は設定の画面が読んで渡す）
+test('レートの行の書式：旅行タブ・レート設定・旅行作成は、resolved のレートと rateFormatSource(resolved) の出力で書式を選ぶ（常に auto／常に manual にしない）', () => {
+  const S = '../app/(tabs)/trip.tsx';
+  // 現在の旅行のカードの行は部品にある（値の `resolvedRate` は旅行タブが読んで渡す）
   const CARD = '../components/domain/CurrentTripCard.tsx';
   for (const f of [S, CARD]) {
     deepEqual(callArgs(f, 'rateFormatSource'), [['resolvedRate']], f);

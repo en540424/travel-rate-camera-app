@@ -28,7 +28,7 @@ const LATE = 'await discardUnsavedPhoto(destUri);';
 const AFTER_SAVE = 'if (photoChanged && previousPhotoUri) await discardUnsavedPhoto(previousPhotoUri);';
 const RECORD = 'if (item.image_uri) await discardUnsavedPhoto(item.image_uri);';
 const ADD_GUARD = 'if (saveRunningRef.current || savedRef.current || leftRef.current) {';
-const EDIT_GUARD = 'if (savingRef.current || closedRef.current) {';
+const EDIT_GUARD = 'if (savingRef.current || closedRef.current || recordIdRef.current !== startId || discardCountRef.current !== startDiscards) {';
 
 const MUTANTS = [
   { id: '追加：閉じる時の片付けが関数の替わりで走る', file: ADD, find: STABLE, replace: UNSTABLE },
@@ -60,8 +60,8 @@ const MUTANTS = [
   { id: '編集：差し替えの古い下書きが使用中を確かめない', file: EDIT, find: OLD, replace: `for (const old of previous) ${remove('old')}` },
   { id: '編集：差し替えの古い下書きを消さない', file: EDIT, find: OLD, replace: '' },
   { id: '編集：遅れた写しを消さない', file: EDIT, find: LATE, replace: '' },
-  { id: '編集：保存中に写し終わった物を採る', file: EDIT, find: EDIT_GUARD, replace: 'if (closedRef.current) {' },
-  { id: '編集：閉じた後に写し終わった物を採る', file: EDIT, find: EDIT_GUARD, replace: 'if (savingRef.current) {' },
+  { id: '編集：保存中に写し終わった物を採る', file: EDIT, find: EDIT_GUARD, replace: 'if (closedRef.current || recordIdRef.current !== startId || discardCountRef.current !== startDiscards) {' },
+  { id: '編集：閉じた後に写し終わった物を採る', file: EDIT, find: EDIT_GUARD, replace: 'if (savingRef.current || recordIdRef.current !== startId || discardCountRef.current !== startDiscards) {' },
   {
     id: '編集：差し替えの順を戻す（古い方を片付けてから替える）',
     file: EDIT,
@@ -83,7 +83,7 @@ const MUTANTS = [
   { id: '追加：写真を選ぶ入口が同期の印を見ない', file: ADD, find: `async function pickPhoto() {\n    ${ENTRY}`, replace: 'async function pickPhoto() {\n    if (add.saving) return;' },
   { id: '追加：写真を撮る入口が同期の印を見ない', file: ADD, find: `async function takePhoto() {\n    ${ENTRY}`, replace: 'async function takePhoto() {\n    if (add.saving) return;' },
   { id: '追加：写真を削除する入口が同期の印を見ない', file: ADD, find: `async function deletePhoto() {\n    ${ENTRY}`, replace: 'async function deletePhoto() {\n    if (add.saving) return;' },
-  { id: '編集：保存中の破棄を通す', file: EDIT, find: 'if (savingRef.current) return;\n    setAmount(originalAmountRef.current);', replace: 'setAmount(originalAmountRef.current);' },
+  { id: '編集：保存中の破棄を通す', file: EDIT, find: 'if (savingRef.current) return;\n    discardCountRef.current += 1;', replace: 'discardCountRef.current += 1;' },
 ];
 
 runMutations({ root: ROOT, tests: TESTS, mutants: MUTANTS });

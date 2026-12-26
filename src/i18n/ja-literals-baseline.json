@@ -1,6 +1,6 @@
 {
   "app/(tabs)/index.tsx": 24,
-  "app/(tabs)/settings.tsx": 2,
+  "app/settings.tsx": 2,
   "app/translation-poc.tsx": 27,
   "components/domain/PriceResultCard.tsx": 2,
   "components/domain/StatCard.tsx": 1,

@@ -214,7 +214,7 @@ export default function ConverterScreen() {
               tone="neutral"
               title={t('converter.empty.title')}
               body={t('converter.empty.body')}
-              primary={{ title: t('converter.empty.action'), onPress: () => router.push('/settings') }}
+              primary={{ title: t('converter.empty.action'), onPress: () => router.push('/trip') }}
             />
           </View>
         </SafeAreaView>

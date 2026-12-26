@@ -819,10 +819,10 @@ const M = [
   ['B6-111 画面：何も入力していなくても確認を出す', S6, [['      if (!hasDraft) return;\n', '']], { by: ['B6-S9'] }],
   ['B6-112 画面：保存できた後も確認を出す（離れる前に確認を止めない）', S6, [['      savedRef.current = true;\n      allowLeaveRef.current = true;\n', '      savedRef.current = true;\n']], { by: ['B6-S9'] }],
   ['B6-113 画面：保存の途中の戻るを止める（保存の呼び出しが返らない時に、画面から出られなくなる）', S6, [['      if (add.saving) {\n        leftRef.current = true;\n        return;\n      }\n', '      if (add.saving) {\n        e.preventDefault();\n        return;\n      }\n']], { by: ['B6-S9', 'B6-S10'] }],
-  ['B6-114 画面：「破棄して移動」で確認を止めない（離れる操作がまた確認に捕まる）', S6, [['          onPress: () => {\n            allowLeaveRef.current = true;\n', '          onPress: () => {\n']], { by: ['B6-S9'] }],
-  ['B6-115 画面：「破棄して移動」で離れる操作を実行しない', S6, [['            navigation.dispatch(e.data.action);\n', '']], { by: ['B6-S9'] }],
+  ['B6-114 画面：「破棄して移動」で確認を止めない（離れる操作がまた確認に捕まる）', S6, [['        () => {\n          allowLeaveRef.current = true;\n', '        () => {\n']], { by: ['B6-S9'] }],
+  ['B6-115 画面：「破棄して移動」で離れる操作を実行しない', S6, [['          navigation.dispatch(e.data.action);\n', '']], { by: ['B6-S9'] }],
   ['B6-116 画面：入力がある間もスワイプバックを有効にする', S6, [['gestureEnabled: !(hasDraft || add.saving)', 'gestureEnabled: true']], { by: ['B6-S9'] }],
-  ["B6-117 画面：確認の本文を日本語の直書きにする（辞書を通さない）", S6, [["t('itemEdit.alert.discard.body')", "'保存していない変更があります。'"]], { by: ['B6-S9', 'B6-S6'] }],
+  ["B6-117 画面：確認の本文を日本語の直書きにする（辞書を通さない）", 'src/lib/discard-confirm.ts', [["body: 'itemEdit.alert.discard.body'", "body: '保存していない変更があります。'"]], { by: ['B6-S9', 'B6-S6'] }],
   ['B6-118 画面：確認の基準を、開いた時の値でなく今の値にする（何を変えても確認が出ない）', S6, [['initial: { rateText: initialRateText, date: initialDate } });', 'initial: { rateText, date } });']], { by: ['B6-S9'] }],
   ['B6-119 画面：確認の判断を画面で書く（核の hasAddDraft を使わない）', S6, [['const hasDraft = hasAddDraft({ fields: { amountText, rateText, memo, category, isPurchased, date }, photoUri, initial: { rateText: initialRateText, date: initialDate } });', "const hasDraft = amountText !== '';"]], { by: ['B6-S9'] }],
   ['B6-120 核：写真を入力と数えない', C6, [['fields.isPurchased || photoUri !== null || fields.date !== initial.date', 'fields.isPurchased || fields.date !== initial.date']], { by: ['B6-12'] }],
@@ -834,7 +834,7 @@ const M = [
   ['B6-126 核：いつも入力ありとする', C6, [["  return fields.amountText !== '' ||", "  return true || fields.amountText !== '' ||"]], { by: ['B6-12'] }],
   // 保存の途中に画面から離れた後（B6-S9・B6-S10）：素通しの枝・「破棄して移動」で離れた印を立てる・保存が終わっても戻らない・写真はその場で消す・知らせは出す
   ['B6-127 画面：保存の途中の素通しで離れた印を立てない（離れた後に保存が終わると、戻る・置き換えを重ねる）', S6, [['      if (add.saving) {\n        leftRef.current = true;\n        return;\n      }\n', '      if (add.saving) {\n        return;\n      }\n']], { by: ['B6-S9', 'B6-S10'] }],
-  ['B6-128 画面：「破棄して移動」で離れた印を立てない（保存が始まった直後の確認から離れると、保存が終わった後に戻るを重ねる）', S6, [['            allowLeaveRef.current = true;\n            leftRef.current = true;\n', '            allowLeaveRef.current = true;\n']], { by: ['B6-S9', 'B6-S10'] }],
+  ['B6-128 画面：「破棄して移動」で離れた印を立てない（保存が始まった直後の確認から離れると、保存が終わった後に戻るを重ねる）', S6, [['          allowLeaveRef.current = true;\n          leftRef.current = true;\n', '          allowLeaveRef.current = true;\n']], { by: ['B6-S9', 'B6-S10'] }],
   ['B6-129 画面：保存できた分岐で、離れた印を見ずに戻る（離れた後に保存が終わると二重に戻る）', S6, [['      if (leftRef.current) return;\n', '']], { by: ['B6-S9', 'B6-S10'] }],
   ['B6-130 画面：保存できた分岐の離れた印の確かめを、戻る・置き換えの後ろへ動かす（戻った後に確かめても遅い）', S6, [[
     "      if (leftRef.current) return;\n      if (router.canGoBack()) router.back();\n      else router.replace({ pathname: '/trip-records', params: { id: String(trip.id) } });\n",
