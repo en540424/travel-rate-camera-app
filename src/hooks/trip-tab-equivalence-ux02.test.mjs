@@ -17,7 +17,19 @@ const SETTINGS = readSrc('app/(tabs)/settings.tsx');
 const TRIP = readSrc('app/(tabs)/trip.tsx');
 const ROW_LABEL = DICTIONARIES.ja['fx.settings.title'];
 const SHARED_ROWS = ['settings.row.tripList', 'settings.row.rateSetup', 'fx.settings.title'].map((k) => DICTIONARIES.ja[k]);
-const TRIPS = { none: () => null, manual: () => tripRow(), auto: () => autoTripRow() };
+const TRIPS = {
+  none: () => null,
+  manual: () => tripRow(),
+  auto: () => autoTripRow(),
+  domestic: () => tripRow({ base_currency: 'JPY', manual_rate: 1 }),
+  eurHome: () => tripRow({ target_currency: 'EUR' }),
+  rateZero: () => tripRow({ manual_rate: 0 }),
+};
+/** 短いレートの偽に、渡った出所も残す（道具の偽は出所を捨てる） */
+const withSource = (extra) => {
+  extra['@/utils/format'] = { ...extra['@/utils/format'], formatShortRate: (rate, local, home, _labels, source) => `short:${rate}:${local}:${home}:${JSON.stringify(source ?? null)}` };
+};
+const writes = (l) => l.kvWrites + l.consentWrites.length + l.periodicWrites.length + l.refresh.length;
 
 const nameOf = (node) => (typeof node.type === 'string' ? node.type : (node.type?.displayName ?? 'Fragment'));
 function find(node, name, out = []) {
@@ -37,6 +49,7 @@ function tree(node) {
 
 async function open(text, scn, { fileName = 'trip.tsx' } = {}) {
   const { env, extra, counts } = await makeSettingsEnv(scn);
+  withSource(extra);
   // 画面の 1 回の描画は `useHistory()` を 1 回呼ぶので、描画の数の目印にする
   const history = extra['@/hooks/use-history'].useHistory;
   let renders = 0;
@@ -82,8 +95,11 @@ test('U6 直接の比べ：カードと「旅行とレート」の同じ行の�
       if (b.rows.length === 3) withFx += 1;
     }
   }
-  equal(combos, 72);
-  ok(withFx >= 12, '為替の行が在る組も比べている');
+  equal(combos, 144);
+  ok(withFx >= 24, '為替の行が在る組も比べている');
+  // 出所が比べに入っている（自動の旅行）
+  const auto = await shared(TRIP, 'trip.tsx', { plan: 'pro', sourceReady: true, trip: autoTripRow() });
+  ok(String(auto.rows[1].value).includes('"auto"'), String(auto.rows[1].value));
 });
 
 test('U6 `useTrips()` は 1 回の描画で 1 回。どの組も書かない・取得しない。読むのは無料版で環境が出せる組の同意の 1 回だけ', async () => {
@@ -114,6 +130,7 @@ test('U6 無料版：読みは 1 回。Pro → 無料版へ下がったら読み
     app.s.render();
     await app.s.settle();
     equal(app.env.log.kvReads, 1, '描画のやり直しでは読み直さない');
+    equal(writes(app.env.log), 0, '読むだけ');
     app.s.unmount();
   }
   {
@@ -135,6 +152,7 @@ test('U6 無料版：読みは 1 回。Pro → 無料版へ下がったら読み
     await again();
     equal(app.env.log.kvReads, 2, '無料版へもう一度下がったら読み直す');
     equal(app.fxRows(), 1);
+    equal(writes(app.env.log), 0, 'プランが変わっても書かない・取得しない');
     app.s.unmount();
   }
   for (const consent of ['outdated', 'absent', 'unreadable']) {
@@ -167,6 +185,7 @@ test('U6 起動の直後（free）から Pro 以上に上がる：出せる Buil
         equal(app.env.log.kvReads, reads, `${plan} に上がっても読み直さない：${label}/${consent}`);
         equal(app.fxRows(), sourceReady && !web ? 1 : 0, `${plan} の行：${label}/${consent}`);
       }
+      equal(writes(app.env.log), 0, `読むだけ：${label}/${consent}`);
       app.s.unmount();
     }
   }
@@ -190,6 +209,7 @@ test('U6 無料版へ戻った時、読みが返るまでは前の present を�
   release('present');
   await app.s.settle();
   equal(app.fxRows(), 1);
+  equal(writes(app.env.log), 0, 'プランが変わっても書かない・取得しない');
   app.s.unmount();
 });
 

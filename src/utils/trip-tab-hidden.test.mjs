@@ -1,6 +1,6 @@
 /**
  * UX-02 U6：「旅行」の画面は在るが、下タブには出ない（U7a まで）。**本物の expo-router** の下タブの部品で、iPhone と Web の形を見る。
- * Web の形は `(tabs)/_layout.tsx` が読む `Platform.OS` だけを替える（expo-router の中は iPhone の版のまま）。
+ * Web・Android の形は `(tabs)/_layout.tsx` が読む `Platform.OS` だけを替える（expo-router の中は iPhone の版のまま）。
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
@@ -37,7 +37,7 @@ function routesFor(os) {
 /** 下タブのボタンの全部（名前の付いていない物も数える）。字は、iPhone は読み上げの名前・Web は題 */
 const buttons = () => device.pressables.length;
 
-for (const [os, count] of [['ios', 5], ['web', 4]]) {
+for (const [os, count] of [['ios', 5], ['android', 4], ['web', 4]]) {
   test(`下タブは ${os} の形で ${count} 個。「旅行」は出ない・ふつうに起こすと画面も作らない`, async () => {
     app = await startApp(routesFor(os));
     equal(buttons(), count, device.pressables.map((p) => p['aria-label']).join(' / '));
@@ -58,9 +58,9 @@ for (const [os, count] of [['ios', 5], ['web', 4]]) {
     equal(app.focused(), '(tabs)/trip');
     deepEqual(app.stack(), ['(tabs)']);
     equal(buttons(), count);
-    // 下タブで別の画面へ出られる（行き止まりにしない）。`press` は iPhone の読み上げの名前で探す
-    if (os !== 'ios') return;
-    await app.press('tabs.converter');
+    // 下タブで別の画面へ出られる（行き止まりにしない）。iPhone 以外は読み上げの名前が無いので、並びの順で押す（翻訳が隠れて、換算は 2 番目）
+    if (os === 'ios') await app.press('tabs.converter');
+    else await app.act(() => device.pressables[1].onPress({ preventDefault() {}, defaultPrevented: false }));
     equal(app.focused(), '(tabs)/converter');
   });
 }

@@ -9,6 +9,7 @@
 import { component, createElement, Fragment, loadModuleText, readSrc, real } from './screen-harness-w10b.mjs';
 import { CORES, loadScreen, makeEnv, tripRow } from './screen-env-w10b.mjs';
 
+const RELOAD = async () => {};
 const [PERIOD, PLAN] = await Promise.all([real('utils/trip-period-core.ts'), real('lib/plan-tier-core.ts')]);
 
 /**
@@ -46,7 +47,8 @@ export async function makeSettingsEnv(scn = {}, options = {}) {
       useProPlusDataDelete: () => ({ visible: (scn.proPlusAccess ?? 'hidden') !== 'hidden', run: () => {} }),
       useProPlusFeatures: () => ({ features: [{ key: 'map', status: 'available' }, { key: 'schedule', status: 'available' }, { key: 'aiText', status: 'soon' }, { key: 'aiVoice', status: 'soon' }], hasVoice: true }),
     },
-    '@/hooks/use-history': { useHistory: () => ({ totalCount: 3, budgetTotals: {} }) },
+    // `reload` は旅行タブが読む（毎回同じ物。`useFocusEffect` の deps）
+    '@/hooks/use-history': { useHistory: () => ({ totalCount: 3, budgetTotals: {}, reload: RELOAD }) },
     // 毎回同じ物を返す（`useFocusEffect` のコールバックの deps が変わらないように）
     '@/hooks/use-trips': { useTrips: () => { counts.useTrips += 1; return tripsApi; } },
     '@/lib/currency-picker-core': { requestCurrencyPick: () => () => {} },

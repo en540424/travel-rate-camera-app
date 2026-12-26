@@ -2,8 +2,8 @@
  * 「旅行」タブ（UX-02 U6）。今は下タブに出さない（`_layout.tsx` の `href: null`。出すのは U7a）。
  * 中身は設定の画面の「現在の旅行」と「旅行とレート」と同じ部品・同じ値。U7a まで両方に在る。
  */
-import { router } from 'expo-router';
-import { useEffect, useRef } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -37,7 +37,18 @@ export default function TripScreen() {
   const { activeTrip, loadTrips, switchTrip, endCurrentAndSwitchTrip, isReadOnlyTrip } = useTrips();
   const t = useT();
   const rateLabels = useRateLabels();
-  const { budgetTotals } = useHistory();
+  const { budgetTotals, reload } = useHistory();
+  // 前に来た時に読み直す（旅行の記録で購入済みを替えた・消した、カメラで保存した後の残り予算）。開いた直後の 1 回目は hook が読むので重ねない
+  const firstFocus = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      if (firstFocus.current) {
+        firstFocus.current = false;
+        return;
+      }
+      reload();
+    }, [reload]),
+  );
   const resolvedRate = useActiveTripRate(activeTrip);
   const rateSource = rateFormatSource(resolvedRate);
   const tripSwitch = useActiveTripSwitch({ loadTrips, switchTrip, endCurrentAndSwitchTrip, isReadOnlyTrip });
