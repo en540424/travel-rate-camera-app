@@ -330,9 +330,9 @@ test('静的：受け口へ値を入れる入口（putRecordName）を import �
   assert.deepEqual(putters, ['../app/proplus/lists.tsx'], '入れられるのは Pro+ の画面だけ（公開フラグが偽の間は、その画面に入れない）');
   assert.deepEqual(takers, ['../app/(tabs)/index.tsx']);
   // 送り側の核（lists-screen-core）は、受け口と同じ整え方（sanitizeHandoffName）を使う：置く・取り出す入口は import しない
- // `use-discard-guard` は、移らなかった時の取り消し（`dropRecordName`）だけ
+ // `use-discard-guard` は、移らなかった時の取り消し（`recordNameDropper`）だけ
   assert.deepEqual(mentions.sort(), ['../app/(tabs)/index.tsx', '../app/proplus/lists.tsx', '../hooks/use-discard-guard.ts', '../lib/proplus/lists-screen-core.ts', '../stores/record-name-handoff.ts', '../utils/record-name-handoff-core.ts'].sort());
-  assert.deepEqual(importedBindings(read('../hooks/use-discard-guard.ts'), 'use-discard-guard.ts').filter((b) => /record-name-handoff/.test(b.module)).map((b) => b.names), [['dropRecordName']]);
+  assert.deepEqual(importedBindings(read('../hooks/use-discard-guard.ts'), 'use-discard-guard.ts').filter((b) => /record-name-handoff/.test(b.module)).map((b) => b.names), [['recordNameDropper']]);
   const sender = importedBindings(read('../lib/proplus/lists-screen-core.ts'), 'lists-screen-core.ts').filter((b) => /record-name-handoff/.test(b.module));
   assert.deepEqual(sender.map((b) => [b.module, b.names]), [['@/utils/record-name-handoff-core', ['sanitizeHandoffName']]]);
   // Pro+ の画面は src/app/proplus の下だけ（レイアウトが公開フラグで入口を閉じる）

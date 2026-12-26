@@ -22,7 +22,6 @@ const NOT_SCREENS = new Set(['/v1/conversation', '/v1/text/translate', '/v1/itin
 const DYNAMIC_ARGUMENTS = [
   'href',
   'internalHref(action.href)',
-  'internalHref(h)',
   'internalHref(href)',
   'internalHref(mapHref)',
   'internalHref(proPlusExitFallback(routeName))',
@@ -35,6 +34,16 @@ const DYNAMIC_ARGUMENTS = [
   '{ pathname: TRIP_RECORD_ADD_PATHNAME, params: { tripId: String(trip.id) } }',
   '{ pathname: itemEditPathnameFor(pathname), params: { id: String(item.id) } }',
 ];
+
+/** `openTab` に、その場の文字列でない物を渡している所（`ファイル 式`）。`router.*` の一覧とは分ける */
+const DYNAMIC_OPEN_TAB = ['app/proplus/lists.tsx internalHref(h)'];
+/** Pro+ の画面・部品から、下タブの中の道を `push`・`navigate`・`replace` で開いてよい所。下タブが下に在る時にこれで開くと、`(tabs)` が 2 枚になる（`openTab` を使う） */
+const PROPLUS_TAB_ROUTES = [
+  // 戻る先が無い時（`canGoBack` が偽）だけの出口。下に `(tabs)` が無いので、置き換えて 1 枚
+  "components/proplus/proplus-trip-gate.tsx replace /",
+];
+const proPlusTabRoutes = (scans) =>
+  scans.filter((s) => /^(app|components)\/proplus\//.test(s.file)).flatMap((s) => s.routes.filter((r) => TAB_SCREENS.has(r.target.split(/[?#]/)[0])).map((r) => `${s.file} ${r.method} ${r.target}`));
 
 const files = (dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -79,7 +88,7 @@ function literalTargets(node) {
 /** 1 つのファイルから：`paths`＝道らしい文字列、`dynamic`＝その場で分からない `router.*` の引数、`broken`＝確かめようの無い書き方 */
 function scan(file, text) {
   const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-  const out = { paths: [], dynamic: [], broken: [], calls: 0, tabTargets: [] };
+  const out = { paths: [], dynamic: [], broken: [], calls: 0, tabTargets: [], tabDynamic: [], routes: [] };
   const visit = (node) => {
     if (ts.isStringLiteralLike(node) && /^\/[A-Za-z(]/.test(node.text)) out.paths.push(node.text);
     // `/proplus/${x}` のように、道の途中が値の形は確かめられない（`?` より後ろの値はよい）
@@ -93,12 +102,13 @@ function scan(file, text) {
       const [argument] = node.arguments;
       targets = literalTargets(argument);
       if (!targets) out.dynamic.push(argument.getText().replace(/\s+/g, ' '));
+      else if (['push', 'navigate', 'replace'].includes(node.expression.name.text)) out.routes.push(...targets.map((target) => ({ method: node.expression.name.text, target })));
     }
     // `openTab(…)`（`components/navigation/open-tab.ts`＝`dismissTo`）は、下タブの中の道だけ
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'openTab') {
       const [argument] = node.arguments;
       targets = literalTargets(argument);
-      if (!targets) out.dynamic.push(argument.getText().replace(/\s+/g, ' '));
+      if (!targets) out.tabDynamic.push(argument.getText().replace(/\s+/g, ' '));
       else out.tabTargets.push(...targets);
     }
     if (ts.isJsxAttribute(node) && node.name.getText() === 'href' && node.initializer) {
@@ -140,6 +150,7 @@ test('外からの道（`EXTERNAL_ROUTES`）の行き先は、全部画面があ
 
 test('その場の文字列でない `router.*` の引数は、一覧の形だけ。確かめようの無い書き方は無い', () => {
   deepEqual([...new Set(scanned.flatMap((s) => s.dynamic))].sort(), [...DYNAMIC_ARGUMENTS].sort());
+  deepEqual(scanned.flatMap((s) => s.tabDynamic.map((d) => `${s.file} ${d}`)).sort(), [...DYNAMIC_OPEN_TAB].sort());
   // `lib/deep-link-core.ts` の `/x/` を見る正規表現の外に、途中が値の道は無い
   deepEqual(scanned.flatMap((s) => s.broken.map((b) => `${s.file} ${b}`)), []);
 });
@@ -149,6 +160,12 @@ test('`openTab` に直に書く行き先は、下タブの中の画面だけ（r
   deepEqual(tabs.filter((x) => !TAB_SCREENS.has(x.split(' ')[1].split(/[?#]/)[0])), []);
   ok(tabs.length >= 2, '呼び出しが集まっていない');
   deepEqual(scan('x.tsx', "openTab('/settings'); openTab({ pathname: '/trip' });").tabTargets.filter((t) => !TAB_SCREENS.has(t)), ['/settings']);
+});
+
+test('Pro+ の画面・部品は、下タブの中の道を `push`・`navigate`・`replace` で開かない（`(tabs)` が 2 枚になる）', () => {
+  deepEqual(proPlusTabRoutes(scanned).sort(), [...PROPLUS_TAB_ROUTES].sort());
+  const sample = "router.push('/translation'); router.navigate({ pathname: '/trip' }); router.replace(a ? '/history?x=1' : '/pro');";
+  deepEqual(proPlusTabRoutes([{ file: 'app/proplus/x.tsx', ...scan('x.tsx', sample) }]), ['app/proplus/x.tsx push /translation', 'app/proplus/x.tsx navigate /trip', 'app/proplus/x.tsx replace /history?x=1']);
 });
 
 test('検査そのもの：書き間違い・括弧のフォルダー・条件の両側・`pathname`・`Redirect`・相対の道を見つける', () => {
