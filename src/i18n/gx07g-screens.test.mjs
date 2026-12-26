@@ -52,8 +52,10 @@ test('UX-02 U4：新しいキーの ja の値と、13 言語の下タブの「�
 });
 
 test('下タブ：未保存の変更の確認 Alert は既存の itemEdit.alert.discard.* で、ja は従来の文', () => {
-  const tabs = src('../app/(tabs)/_layout.tsx');
-  for (const k of ['title', 'body', 'keep', 'confirm']) ok(tabs.includes(`t('itemEdit.alert.discard.${k}')`), k);
+  // Alert の本体は、下タブと外からのリンクが使う 1 か所
+  ok(src('../app/(tabs)/_layout.tsx').includes('confirmDiscard(t, '));
+  const confirm = src('../lib/discard-confirm.ts');
+  for (const k of ['title', 'body', 'keep', 'confirm']) ok(confirm.includes(`t('itemEdit.alert.discard.${k}')`), k);
   equal(ja('itemEdit.alert.discard.title'), '変更内容を破棄しますか？');
   equal(ja('itemEdit.alert.discard.body'), '保存していない変更があります。移動すると変更は破棄されます。');
   equal(ja('itemEdit.alert.discard.keep'), '編集を続ける');

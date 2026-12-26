@@ -16,9 +16,10 @@ import type { HistoryRow } from '@/db/queries/history';
 import { getHistoryById } from '@/db/queries/history';
 import { useDiscardUnsavedPhoto } from '@/hooks/use-discard-unsaved-photo';
 import { useHistory } from '@/hooks/use-history';
+import { useUnsavedScreen } from '@/hooks/use-unsaved-screen';
 import { useDeletedTripsStore } from '@/stores/deleted-trips-store';
-import { useUnsavedChangesStore } from '@/stores/unsaved-changes-store';
 import { showCameraDeniedAlert } from '@/lib/camera-denied-alert';
+import { confirmDiscard } from '@/lib/discard-confirm';
 import { color, radius, shadow } from '@/theme/tokens';
 import { initialAmountText, previewHomeAmount, resolveEditedAmount } from '@/utils/edit-amount-core';
 import { editHomeContextFor, isDomesticRecord, normalizeHomeCurrency } from '@/utils/home-currency-core';
@@ -51,8 +52,6 @@ export default function ItemEditScreen() {
   const params = useLocalSearchParams<{ id?: string }>();
   const id = params.id != null ? parseInt(params.id, 10) : NaN;
   const { history, reload, updateAmount, updateMemo, togglePurchased, updateImageUri, updateCategory, removeEntry } = useHistory();
-  const setHasUnsavedChanges = useUnsavedChangesStore((s) => s.setHasUnsavedChanges);
-  const setDiscardHandler = useUnsavedChangesStore((s) => s.setDiscardHandler);
   const navigation = useNavigation();
   // 戻れない時（直接開いた等）の戻り先。履歴・カレンダーどちらのStackでも、そのタブの一覧へ戻す
   const pathname = usePathname();
@@ -198,6 +197,8 @@ export default function ItemEditScreen() {
       refreshDraftOnNextItemRef.current && !savingRef.current && !hasUnsavedChangesRef.current;
     if (initedRef.current !== item.id || refresh) {
       initedRef.current = item.id;
+      // 別の記録を読み込んだら、前の記録の「破棄」の素通しを持ち越さない
+      allowLeaveRef.current = false;
       setDraftTripId(item.trip_id);
       refreshDraftOnNextItemRef.current = false;
       // JPYは整数円で表示・編集する（一覧の`formatJpy`と同じ`Math.round`）。DBに小数JPYが残っている既存記録でも
@@ -248,12 +249,9 @@ export default function ItemEditScreen() {
 
   useEffect(() => {
     hasUnsavedChangesRef.current = hasUnsavedChanges;
-    setHasUnsavedChanges(hasUnsavedChanges);
-  }, [hasUnsavedChanges, setHasUnsavedChanges]);
-
-  useEffect(() => {
-    return () => setHasUnsavedChanges(false);
-  }, [setHasUnsavedChanges]);
+    // 新しい書きかけが出たら、前の「破棄」の素通しは終わり（同じ画面を使い回すリンク等では、フォーカスが動かない）
+    if (hasUnsavedChanges) allowLeaveRef.current = false;
+  }, [hasUnsavedChanges]);
 
   // 片付けの関数は ref に持つ：DB の接続の物が替わると関数も替わるので、閉じる時の効果の依存に入れると、画面に出している下書きが消える（H-X67）
   const discardRef = useRef(discardUnsavedPhoto);
@@ -287,55 +285,35 @@ export default function ItemEditScreen() {
     void cleanupCreatedFiles();
   }, [cleanupCreatedFiles, originalCategory, originalPhotoUri, setDraftPhoto]);
 
-  // 下タブ側のガード（(tabs)/_layout.tsx）から「破棄して移動」時に呼んでもらう。
-  // あちらはStackの外側にいて編集画面のstateを知らないため、処理側をここから預ける。
-  // この画面は履歴タブ・カレンダータブ・旅行の記録（`trip-record-edit`）の各Stackに同時に載り得るため、
-  // 預けるのは**表示中（フォーカス中）の間だけ**にし、外す時は自分が預けたものの時だけ外す
-  // （マウント単位だと、後から開いた別のStackの編集画面が閉じた時に、残った編集画面の処理まで消えていた）。
-  useFocusEffect(
-    useCallback(() => {
-      const handler = () => {
-        allowLeaveRef.current = true;
-        discardDraft();
-      };
-      setDiscardHandler(handler);
-      return () => {
-        if (useUnsavedChangesStore.getState().discardHandler === handler) setDiscardHandler(null);
-      };
-    }, [setDiscardHandler, discardDraft]),
-  );
+  // 下タブと外からのリンクの確認（`lib/discard-confirm.ts`）が読む。あちらはこの画面のstateを知らないので、戻す処理をここから預ける。
+  // この画面は履歴タブ・カレンダータブ・旅行の記録（`trip-record-edit`）の各Stackに同時に載り得るため、画面ごとに、閉じるまで登録する
+  useUnsavedScreen(hasUnsavedChanges, {
+    holding: () => savingRef.current,
+    discard: () => {
+      allowLeaveRef.current = true;
+      discardDraft();
+    },
+  });
 
   /*
    * ヘッダー戻る・iOSスワイプバックのガード。tabPress（下タブ）はタブバー押下でしか発火せず、
    * この経路を一切見ていないため、従来は写真に限らず金額・メモの未保存変更も警告なしで捨てられていた。
    *
-   * 二重Alertの防止: 下タブ経由の破棄では上のdiscardHandlerが`allowLeaveRef`を立てるので、
+   * 二重Alertの防止: 下タブ・リンク経由の破棄では上の`discard`が`allowLeaveRef`を立てるので、
    * その後にスタックが畳まれてbeforeRemoveが走っても素通しする（Alertは1回だけ）。
    */
   useEffect(() => {
     const unsubscribe = navigation.addListener('beforeRemove', (e) => {
       if (allowLeaveRef.current || !hasUnsavedChanges) return;
       e.preventDefault();
-      Alert.alert(
-        t('itemEdit.alert.discard.title'),
-        t('itemEdit.alert.discard.body'),
-        [
-          { text: t('itemEdit.alert.discard.keep'), style: 'cancel' },
-          {
-            text: t('itemEdit.alert.discard.confirm'),
-            style: 'destructive',
-            onPress: () => {
-              allowLeaveRef.current = true;
-              discardDraft();
-              setHasUnsavedChanges(false);
-              navigation.dispatch(e.data.action);
-            },
-          },
-        ],
-      );
+      // 下タブ・リンクと同じ 1 つの確認（出ている間にリンクが来ても 2 枚にしない）。戻る時に捨てるのは、この画面の下書きだけ
+      confirmDiscard(t, () => navigation.dispatch(e.data.action), undefined, () => {
+        allowLeaveRef.current = true;
+        discardDraft();
+      });
     });
     return unsubscribe;
-  }, [navigation, hasUnsavedChanges, discardDraft, setHasUnsavedChanges, t]);
+  }, [navigation, hasUnsavedChanges, discardDraft, t]);
 
   // native-stackのスワイプバックは、ジェスチャが始まってしまうとJS側からの中断が効かない場合がある。
   // 未保存の間はジェスチャ自体を無効化し、ヘッダー戻る（＝上のAlertが確実に出る経路）へ寄せる。
@@ -545,7 +523,6 @@ export default function ItemEditScreen() {
     // ほかの記録が同じ写真を指していれば残す（H-X67）
     if (photoChanged && previousPhotoUri) await discardUnsavedPhoto(previousPhotoUri);
     allowLeaveRef.current = true;
-    setHasUnsavedChanges(false);
     router.back();
   }
 
@@ -573,7 +550,6 @@ export default function ItemEditScreen() {
             // ほかの記録が同じ写真を指していれば残す（H-X67）
             if (item.image_uri) await discardUnsavedPhoto(item.image_uri);
           }
-          setHasUnsavedChanges(false);
           router.back();
         },
       },

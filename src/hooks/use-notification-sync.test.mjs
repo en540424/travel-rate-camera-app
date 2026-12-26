@@ -92,7 +92,8 @@ async function world(t, { bridge: present = true, access = 'full', storeAccess =
       return () => (tap = null);
     },
   };
-  const intent = load('app/+native-intent.tsx', { '@/config/feature-flags': flags, '@/lib/deep-link-core': DeepLink });
+  // 未保存が在る時の確認の代わり。通知を押した道は、これを通らない（`redirectSystemPath` を使うと、行き先でなく Promise が push へ渡る）
+  const intent = load('app/+native-intent.tsx', { '@/config/feature-flags': flags, '@/lib/deep-link-core': DeepLink, '@/lib/discard-confirm': { holdLinkIfUnsaved: async (to) => to } });
   const readAllTrips = async () => {
     calls.reads++;
     if (trips.fail) throw new Error('db');

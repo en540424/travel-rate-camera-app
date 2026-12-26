@@ -30,6 +30,11 @@ const loadTabs = (os) => load('app/(tabs)/_layout.tsx', {
   '@/i18n': { useT: () => (key) => key },
   '@/theme/tokens': { color: {}, typography: { overline: { fontSize: 10 } } },
   '@/stores/unsaved-changes-store': { useUnsavedChangesStore: { getState: () => unsaved } },
+  '@/lib/discard-confirm': load('lib/discard-confirm.ts', {
+    'react-native': { Alert: { alert: (title, body, buttons) => log.alerts.push({ title, buttons }) } },
+    '@/i18n': { getT: () => (key) => key },
+    '@/stores/unsaved-changes-store': { useUnsavedChangesStore: { getState: () => unsaved } },
+  }),
   '@/utils/records-tab-core': load('utils/records-tab-core.ts'),
   '@/utils/tab-scroll-reset': { triggerTabScrollReset: (name) => log.resets.push(name) },
 }).default;

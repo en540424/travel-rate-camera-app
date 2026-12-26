@@ -1027,6 +1027,7 @@ export const SEARCH_IMPORT_ALLOW = {
     'expo-router/react-navigation': ['usePreventRemove'],
     'react-native': ['Alert'],
     '@/i18n': ['useT', 'MessageKey'],
+    '@/hooks/use-unsaved-screen': ['useUnsavedScreen'],
   },
   'src/app/proplus/import.tsx': {
     '@/components/proplus/itinerary-read-panel': ['ItineraryReadPanel'],

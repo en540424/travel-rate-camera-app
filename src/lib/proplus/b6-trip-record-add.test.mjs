@@ -123,7 +123,7 @@ test('B6-S2 旅行・使用中の旅行・為替・設定を書かない・使�
   assert.match(HOOK, /import \{ getTripById \} from '@\/db\/queries\/trips';/);
   assert.deepEqual(importPaths(SCREEN, 's.tsx'), [
     '@/components/domain', '@/components/domain/PhotoChangeSheet', '@/components/fit-photo', '@/components/number-input-error', '@/components/photo-modal', '@/components/themed-text', '@/components/ui',
-    '@/config/categories', '@/constants/currencies', '@/hooks/use-amount-input-guard', '@/hooks/use-discard-unsaved-photo', '@/hooks/use-rate-labels', '@/hooks/use-trip-record-add', '@/i18n', '@/i18n/device-number-format',
+    '@/config/categories', '@/constants/currencies', '@/hooks/use-amount-input-guard', '@/hooks/use-discard-unsaved-photo', '@/hooks/use-rate-labels', '@/hooks/use-trip-record-add', '@/hooks/use-unsaved-screen', '@/i18n', '@/i18n/device-number-format',
     '@/i18n/weekday-keys', '@/lib/camera-denied-alert', '@/theme/tokens', '@/utils/decimal-input', '@/utils/format', '@/utils/home-currency-core', '@/utils/trip-period-core', '@/utils/trip-record-add-core',
     'expo-file-system/legacy', 'expo-image-picker', 'expo-router', 'react', 'react-native',
   ].sort());
@@ -358,7 +358,8 @@ test('B6-S9 入力したまま戻る時の確認：item-edit に倣う。保存�
   assert.equal(count(SCREEN, /allowLeaveRef\.current = true;/g), 2, '保存できた時と「破棄して移動」の時だけ');
   // スワイプバック：入力がある間・保存の途中は無効（item-edit と同じ）
   assert.match(SCREEN, /navigation\.setOptions\(\{ gestureEnabled: !\(hasDraft \|\| add\.saving\) \}\);/);
-  // 下タブの確認の store は使わない（この画面はルートの Stack の上。下タブは見えない）
+  // 下タブの確認の store は直接読まない（この画面はルートの Stack の上。下タブは見えない）。外からのリンク向けの登録は `use-unsaved-screen` の 1 か所だけ
+  assert.equal(count(SCREEN, /useUnsavedScreen\(hasDraft && !add\.saving\);/g), 1);
   assert.equal(SCREEN.includes('unsaved-changes-store'), false);
   // 確認の文は既存の辞書のキー（13言語）。新しい文を足さない
   for (const key of ['itemEdit.alert.discard.title', 'itemEdit.alert.discard.body', 'itemEdit.alert.discard.keep', 'itemEdit.alert.discard.confirm']) {
