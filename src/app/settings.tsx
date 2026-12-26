@@ -11,9 +11,8 @@ import { AiConsentsRow, useAiConsentsRowVisible } from '@/components/domain/AiCo
 import { CurrentPlanCard } from '@/components/domain/CurrentPlanCard';
 import { DevPlanSection } from '@/components/domain/DevPlanSection';
 import { LanguagePreviewSection } from '@/components/domain/LanguagePreviewSection';
-import { PRO_PLUS_QA, SHOW_PRO } from '@/config/feature-flags';
-import { useFeatureStatusLabel } from '@/components/proplus/plan-compare';
-import { useProPlusAccess, useProPlusDataDelete, useProPlusFeatures } from '@/hooks/use-proplus';
+import { SHOW_PRO } from '@/config/feature-flags';
+import { useProPlusAccess, useProPlusDataDelete } from '@/hooks/use-proplus';
 import { useHistory } from '@/hooks/use-history';
 import { useTrips } from '@/hooks/use-trips';
 import { requestCurrencyPick } from '@/lib/currency-picker-core';
@@ -28,9 +27,6 @@ import { EMPTY_BUDGET_TOTALS } from '@/utils/budget-core';
 export default function SettingsScreen() {
   const proPlusAccess = useProPlusAccess();
   const proPlusDelete = useProPlusDataDelete();
-  const { features: proPlusFeatureList, hasVoice: proPlusHasVoice } = useProPlusFeatures();
-  const aiTextFeature = proPlusFeatureList.find((f) => f.key === 'aiText');
-  const featureStatusLabel = useFeatureStatusLabel();
   const { selectedCurrency } = useSettingsStore();
   // `useTrips()` は基準通貨の初期値（`hasAnyTripData`）、`useHistory()` はデータ管理の件数に使う
   const { hasAnyTripData } = useTrips();
@@ -108,31 +104,9 @@ export default function SettingsScreen() {
           />
           {/* AI の同意の取り消し（H-X87）。同意が残っている人か AI の機能が開いている人にだけ出る */}
           {showAiConsents && <AiConsentsRow />}
+          {/* Pro+ のデータの削除。公開の門が開で、消せる物が在る時（見るだけ・期限切れの人も） */}
+          {proPlusAccess !== 'hidden' && proPlusDelete.visible && <SettingRow label={t('proplus.dataDelete.row')} onPress={proPlusDelete.run} />}
         </SettingSection>
-
-        {/* Pro+（買い物マップ・旅行の予定・AI翻訳）。公開フラグが無効の間は出さない（本番の初期値）。 */}
-        {proPlusAccess !== 'hidden' && (
-          <SettingSection title="Pro+">
-            {/* Pro+ の機能へ直接（2026-12-02 Pro+ の総点検：以前は「買い物マップ・旅行の予定」の1行だけで見つけにくかった） */}
-            <SettingRow label={t('proplus.feature.map.title')} onPress={() => router.push('/proplus/map')} />
-            <SettingRow label={t('proplus.feature.schedule.title')} onPress={() => router.push('/proplus/schedule')} />
-            {/* 公開用の Build では、AI テキスト翻訳が準備中の間は行が無い */}
-            {aiTextFeature && (
-              <SettingRow
-                label={proPlusHasVoice ? t('proplus.compare.aiTranslate') : aiTextFeature.label}
-                value={aiTextFeature.status === 'available' ? undefined : featureStatusLabel(aiTextFeature.status)}
-                onPress={() => router.push('/proplus/ai-translate')}
-              />
-            )}
-            <SettingRow label={t('proplusHome.compare')} onPress={() => router.push('/proplus/plans')} />
-            <SettingRow
-              label={t('settings.row.proPlus')}
-              value={PRO_PLUS_QA ? t('settings.row.proPlusQa') : undefined}
-              onPress={() => router.push('/proplus')}
-            />
-            {proPlusDelete.visible && <SettingRow label={t('proplus.dataDelete.row')} onPress={proPlusDelete.run} />}
-          </SettingSection>
-        )}
 
         {/* サポート */}
         <SettingSection title={t('settings.section.support')}>

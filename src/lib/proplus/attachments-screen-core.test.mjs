@@ -363,7 +363,7 @@ test('辞書：proplus.attachments.* は13言語で同じキー・同じ補間�
     for (const k of keys) assert.deepEqual(ph(DICTIONARIES[lang][k]), ph(DICTIONARIES.ja[k]), `${lang} ${k}`);
   }
   const used = new Set();
-  for (const p of ['src/app/proplus/attachments.tsx', 'src/app/proplus/attachments-add.tsx', 'src/app/proplus/attachments-detail.tsx', 'src/app/proplus/index.tsx', 'src/app/proplus/_layout.tsx',
+  for (const p of ['src/app/proplus/attachments.tsx', 'src/app/proplus/attachments-add.tsx', 'src/app/proplus/attachments-detail.tsx', 'src/lib/proplus/trip-hub-screen-core.ts', 'src/app/proplus/_layout.tsx',
     'src/lib/proplus/attachments-screen-core.ts', 'src/lib/proplus/attachments-ops-core.ts']) {
     for (const m of fs.readFileSync(p, 'utf8').matchAll(/'(proplus\.attachments\.[A-Za-z.]+)'/g)) used.add(m[1]);
   }
@@ -577,6 +577,8 @@ test('Pro+ のホーム・layout：添付の入口と3つの画面（一覧・�
   for (const [name, key] of [['attachments', 'proplus.attachments.title'], ['attachments-add', 'proplus.attachments.add.title'], ['attachments-detail', 'proplus.attachments.detail.title']]) {
     assert.ok(layout.includes(`name="${name}"`) && layout.includes(`'${key}'`), name);
   }
-  const home = fs.readFileSync('src/app/proplus/index.tsx', 'utf8');
-  assert.ok(home.includes("'proplus.attachments.home.count'") && home.includes('countLiveAttachments(shown)') && home.includes("'/proplus/attachments'"));
+  // 入口は旅行タブとしおりの行（件数は `trip-tab-hub-core.test.mjs`）
+  const rows = fs.readFileSync('src/lib/proplus/trip-hub-screen-core.ts', 'utf8');
+  assert.ok(rows.includes("case 'attachments': return row('proplus.attachments.title', t('proplus.attachments.home.count'"));
+  assert.ok(fs.readFileSync('src/lib/trip-records-entry-core.ts', 'utf8').includes("pathname: '/proplus/attachments'"));
 });

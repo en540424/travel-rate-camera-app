@@ -299,7 +299,7 @@ export default function ItemEditScreen() {
   }, [cleanupCreatedFiles, originalCategory, originalPhotoUri, setDraftPhoto]);
 
   // 下タブと外からのリンクの確認（`lib/discard-confirm.ts`）が読む。あちらはこの画面のstateを知らないので、戻す処理をここから預ける。
-  // この画面は履歴タブ・カレンダータブ・旅行の記録（`trip-record-edit`）の各Stackに同時に載り得るため、画面ごとに、閉じるまで登録する
+  // この画面は履歴の面・カレンダーの面・旅行の記録（`trip-record-edit`）の各Stackに同時に載り得るため、画面ごとに、閉じるまで登録する
   const settleUnsaved = useUnsavedScreen(hasUnsavedChanges, {
     tab: true,
     holding: () => savingRef.current || deletingRef.current,

@@ -152,3 +152,34 @@ test('U8b：Pro+ の保存が読み込み中でも、無料・Pro には大き�
   const s = tab({ access: 'upsell', loadStatus: { status: 'loading' } });
   assert.deepEqual([s.kind, s.hero, kinds(s)], ['trip', null, []]);
 });
+
+// H-X87（UX-02 U9b で Pro+ のホームの試験から引き継いだ）：行の件数は、行を押した先に出る物（使用中の旅行の物）
+test('旅行タブの行の件数は、使用中の旅行の物だけ（ほかの旅行・日常の買い物・消した物は数えない）', () => {
+  const many = (tripId, n, make) => Array.from({ length: n }, (_, i) => make(`${tripId}-${i}`, tripId));
+  const events = (tripId, n) => many(tripId, n, (id) => ev(id, '13:00', { tripId }));
+  const notes = (tripId, n) => many(tripId, n, (id) => ({ id, tripId, title: id, body: '', pinned: false, placeId: null, eventId: null, ...meta }));
+  const lists = (tripId, kind, n) => many(tripId, n, (id) => item(`${kind}-${id}`, kind, { tripId, phase: kind === 'packing' ? 'before_departure' : null }));
+  const reminders = (tripId, n) => many(tripId, n, (id) => ({ ...reminder(id, `${TODAY}T23:00`), tripId }));
+  const attachments = (tripId, n) => many(tripId, n, (id) => ({ id, tripId, kind: 'url', ...meta }));
+  const places = (tripId, n) => many(tripId, n, (id) => ({ id, tripId, name: id, ...meta }));
+  const counted = (mine) => data({
+    places: [...places(7, mine[0]), ...places(8, 10), ...places(null, 1)],
+    events: [...events(7, mine[1]), ...events(8, 10), ev('gone', '13:00', { deletedAt: STAMP })],
+    notes: [...notes(7, mine[2]), ...notes(8, 10)],
+    listItems: [...lists(7, 'packing', mine[3]), ...lists(7, 'shopping', mine[4]), ...lists(8, 'packing', 10), ...lists(null, 'shopping', 10)],
+    reminders: [...reminders(7, mine[5]), ...reminders(8, 10)],
+    attachments: [...attachments(7, mine[6]), ...attachments(8, 10)],
+  });
+  const values = (state) => Object.fromEntries(tab({ data: state }).sections.find((s) => s.kind === 'rows').rows.map((r) => [r.key, r.value]));
+  for (const [place, event, note, packing, shopping, reminderCount, attachment] of [[1, 2, 3, 4, 5, 6, 7], [0, 0, 0, 0, 0, 0, 0]]) {
+    assert.deepEqual(values(counted([place, event, note, packing, shopping, reminderCount, attachment])), {
+      schedule: t('proplus.home.eventCount', { count: event }),
+      reminders: t('proplus.reminders.home.count', { count: reminderCount }),
+      lists: packing > 0 ? t('proplus.lists.progress', { checked: 0, total: packing }) : t('proplus.lists.home.count', { count: 0 }),
+      shopping: t('proplus.hub.shoppingTrip', { count: shopping }),
+      notes: t('proplus.notes.home.count', { count: note }),
+      attachments: t('proplus.attachments.home.count', { count: attachment }),
+      map: t('proplus.home.placeCount', { count: place }),
+    });
+  }
+});

@@ -62,16 +62,6 @@ test('下タブ：未保存の変更の確認 Alert は既存の itemEdit.alert.
   equal(ja('itemEdit.alert.discard.confirm'), '破棄して移動');
 });
 
-test('Web のタブ：4つの name・href と、ラベルのキーが従来の表示', () => {
-  const web = src('../components/app-tabs.web.tsx');
-  const items = [...web.matchAll(/name: '([^']+)',\s+href: '([^']+)'\s+as const, label: '([^']+)'/g)].map((m) => [m[1], m[2], m[3]]);
-  deepEqual(items.map(([n, h]) => [n, h]), [['index', '/'], ['converter', '/converter'], ['history', '/history'], ['settings', '/settings']]);
-  deepEqual(items.map(([, , k]) => ja(k)), ['📷 カメラ', '換算', '履歴', '設定']);
-  ok(web.includes('{t(label)}'));
-});
-
-// ─── レイアウトの題 ───────────────────────────────────────────────────
-
 test('ルートの Stack：画面の題のキーと、ja が従来の題と同じ', () => {
   const layout = src('../app/_layout.tsx');
   const expected = {
@@ -107,7 +97,7 @@ test('ルートの Stack：画面の題のキーと、ja が従来の題と同�
 
 test('Pro+ の Stack：題のキーと、ja が従来の題と同じ。フラグが無効なら戻す処理は t の後ろ（フックの順を保つ）', () => {
   const layout = src('../app/proplus/_layout.tsx');
-  const expected = { index: null, map: '買い物マップ', 'place-edit': '場所', schedule: '旅行の予定', 'event-edit': '予定', plans: 'Pro+のプラン' };
+  const expected = { index: null, map: '買い物マップ', 'place-edit': '場所', schedule: '旅行の予定', 'event-edit': '予定', plans: 'プラン' };
   // AI 翻訳の題だけは、音声翻訳を出すかで 2 つ（出し分けは proplus-public-build-render が描いて見る）
   const ai = /name="ai-translate" options=\{\{ title: t\(hasVoice \? '([^']+)' : '([^']+)'\)/.exec(layout);
   ok(ai, 'ai-translate の題');
@@ -646,7 +636,7 @@ const JA_SAYS_SETTINGS = [
   'tripCreated.button.setRate', 'trip.budgetUnset', 'settings.title', 'settings.row.rateSetup',
   'translation.speechError.permissionDenied', 'translation.alert.cameraDenied.body', 'translation.tripBadge', 'translation.openSettings',
   'translation.voiceSettings', 'voiceSelect.title', 'photoTranslation.price.noRate', 'purchaseConfirm.autoRenew.note',
-  'purchaseComplete.toSettings', 'tripRecordAdd.rate.hint.last', 'tripRecordAdd.rate.hint.none', 'tabs.settings',
+  'purchaseComplete.toSettings', 'tripRecordAdd.rate.hint.last', 'tripRecordAdd.rate.hint.none',
   'dataManagement.back', 'proplus.map.locationDenied.body', 'proplus.event.calendar.denied.body', 'aiTranslate.conv.language.dictationHint',
   'aiTranslation.voiceIssue.micDenied', 'proplus.notificationPermission.denied', 'proplus.notificationPermission.openSettings', 'proplus.reminders.field.amount.hint',
   'proplus.reminders.edit.noEvents', 'proplus.reminders.edit.allDayExisting', 'fx.edit.toRateSetup', 'fx.consent.periodicTitle',

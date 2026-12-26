@@ -9,7 +9,8 @@ const live = { tripId: String(LIVE_TRIP_ID) };
 const ended = { tripId: String(ENDED_TRIP_ID) };
 
 const PROPLUS = [
-  { name: 'index', file: 'index', query: {}, titleKey: null, expect: [{ key: 'proplusHome.section.features' }, NAMES.liveTrip.long] },
+  // `/proplus` は旅行タブへの転送だけ（UX-02 U9b）
+  { name: 'index', file: 'index', query: {}, titleKey: null, expect: [{ key: 'settings.section.tripRate' }, NAMES.liveTrip.long], expectPath: '/trip' },
   { name: 'trip-hub', file: 'trip-hub', query: live, titleKey: 'proplus.hub.title', expect: [NAMES.liveTrip.long] },
   { name: 'trip-hub-ended', file: 'trip-hub', query: ended, titleKey: 'proplus.hub.title', expect: [NAMES.endedTrip.long] },
   // 記録の件数と記録の名前まで見る（`use-trip-records.web.ts` が読めている事の確認）
@@ -34,7 +35,7 @@ const PROPLUS = [
   { name: 'assist', file: 'assist', query: live, titleKey: 'proplus.assist.title', expect: [{ key: 'proplus.assist.intro.heading' }] },
   { name: 'search', file: 'search', query: {}, titleKey: 'proplus.search.title', expect: [{ key: 'proplus.search.prompt.title' }] },
   { name: 'ai-translate', file: 'ai-translate', query: {}, titleKey: 'proplus.compare.aiTranslate', expect: [{ key: 'aiTranslate.text.heading' }] },
-  { name: 'plans', file: 'plans', query: {}, titleKey: 'nav.proplus.plans', expect: [{ key: 'proplusPlans.section.compare' }] },
+  { name: 'plans', file: 'plans', query: {}, titleKey: 'nav.plans', expect: [{ key: 'proplusPlans.section.compare' }] },
 ];
 
 const k = (key, params) => ({ key, params });
@@ -89,7 +90,7 @@ const STATES = [
   state('notes-edit-attached', 'notes-edit', 'owners', { id: IDS.note }, 'proplus.notes.edit.title', [NAMES.note.long, attached]),
   state('lists-edit-attached', 'lists-edit', 'owners', { id: IDS.list }, 'proplus.lists.edit.title', [NAMES.packing.long, attached]),
   // 空（旅行はあるが中身が無い）
-  state('index-empty', 'index', 'empty', {}, null, [k('proplusHome.section.features'), NAMES.liveTrip.long]),
+  { ...state('index-empty', 'index', 'empty', {}, null, [k('settings.section.tripRate'), NAMES.liveTrip.long]), expectPath: '/trip' },
   state('trip-hub-empty', 'trip-hub', 'empty', live, 'proplus.hub.title', [k('proplus.schedule.empty.title')]),
   state('map-empty', 'map', 'empty', live, 'proplus.feature.map.title', [k('proplus.map.empty.title')]),
   state('schedule-empty', 'schedule', 'empty', live, 'proplus.feature.schedule.title', [k('proplus.schedule.empty.title')]),
@@ -102,7 +103,7 @@ const STATES = [
   { ...tab('history-empty', '(records)/history/index', [k('history.summary.remainingBudget')]), seed: 'empty' },
   { ...tab('analytics-empty', '(records)/analytics', [k('analytics.chartEmpty.year')]), seed: 'empty' },
   // 旅行が 1 つも無い
-  state('index-notrip', 'index', 'noTrip', {}, null, [k('proplusHome.section.features'), noTrip]),
+  { ...state('index-notrip', 'index', 'noTrip', {}, null, [k('settings.hero.empty.title')]), expectPath: '/trip' },
   state('trip-hub-notrip', 'trip-hub', 'noTrip', {}, 'proplus.hub.title', [noTrip]),
   state('schedule-notrip', 'schedule', 'noTrip', {}, 'proplus.feature.schedule.title', [noTrip]),
   state('attachments-notrip', 'attachments', 'noTrip', {}, 'proplus.attachments.title', [noTrip]),

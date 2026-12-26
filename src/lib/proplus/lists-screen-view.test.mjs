@@ -809,11 +809,11 @@ test('静的：リストの画面は状態・出し分け・保存の入力を�
 test('静的：入口（_layout・index）と型：3画面の Stack.Screen・まとめの行。既存の場所・予定の画面は変えていない', () => {
   const layout = stripComments(read('src/app/proplus/_layout.tsx'));
   for (const name of ['lists', 'lists-edit', 'lists-copy']) assert.match(layout, new RegExp(`name="${name}"`));
-  const index = stripComments(read('src/app/proplus/index.tsx'));
-  assert.match(index, /countLiveListItems\(shown, 'packing'\)/);
-  assert.match(index, /countLiveListItems\(shown, 'shopping'\)/);
-  assert.match(index, /router\.push\(\{ pathname: '\/proplus\/lists', params: \{ kind: 'packing' \} \}\)/);
-  assert.match(index, /router\.push\(\{ pathname: '\/proplus\/lists', params: \{ kind: 'shopping' \} \}\)/);
+  // 入口は旅行タブとしおりの 2 行（持ち物・買い物）
+  const hub = stripComments(read('src/lib/proplus/trip-hub-core.ts'));
+  for (const [key, kind] of [['lists', 'packing'], ['shopping', 'shopping']]) {
+    assert.ok(hub.includes(`{ key: '${key}', href: { pathname: '/proplus/lists', params: { tripId: id, kind: '${kind}', scope: 'trip' } } }`), key);
+  }
   // 既存の画面（場所・予定・地図・予定表）は Chip に新しい props を渡していない
   for (const f of ['places.tsx', 'place-edit.tsx', 'events.tsx', 'event-edit.tsx', 'schedule.tsx']) {
     const p = `src/app/proplus/${f}`;

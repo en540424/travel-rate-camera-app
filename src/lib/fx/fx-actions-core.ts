@@ -138,7 +138,7 @@ const EMPTY_STATE: FxStoredState = {
 
 /**
  * 為替の入口を出してよいか（`FxActions.canShowFxUi()` と同じ判断）：この環境で取得を使え・Pro 以上・出所が設定されている。投げない。
- * **設定のタブ（毎回描画される）が、為替の部品（`useTrips()` を持つ `useFxActions()`）を持ち込まずに門だけ見られるよう、核から出している**（W-10c 検品・小-1）
+ * **旅行タブ（毎回描画される）が、為替の部品（`useTrips()` を持つ `useFxActions()`）を持ち込まずに門だけ見られるよう、核から出している**（W-10c 検品・小-1）
  */
 export function canShowFxEntry(deps: { available: () => boolean; tier: PlanTier; sourceReady?: () => boolean }): boolean {
   try {
@@ -161,7 +161,7 @@ export function canShowFxSettings(deps: { available: () => boolean; sourceReady?
 }
 
 /**
- * 設定のタブの「為替の自動取得」の行の門（2段。Human の決定 2026-12-05）。**評価の順は available → sourceReady → Pro 以上**で、偽になったらそこで止める：
+ * 旅行タブの「為替の自動取得」の行の門（2段。Human の決定 2026-12-05）。**評価の順は available → sourceReady → Pro 以上**で、偽になったらそこで止める：
  * - `closed`：この環境で為替の画面を出せない（Web の本番・出所が設定されていない＝本番の Build）。**何も読まない**（今の利用者の画面・DB の読みは変わらない）
  * - `open`：Pro 以上。**読まずに**出す（今までと同じ）
  * - `needs_consent_read`：無料版。**同意が残っている時だけ**出す（Pro から下がった人が撤回へ届くため）＝呼び手が同意の状態を**1回読んで**決める（`fxEntryVisibleFor`）
@@ -178,7 +178,7 @@ export function fxEntryGate(deps: { available: () => boolean; tier: PlanTier; so
   }
 }
 
-/** 門と、（無料版の時だけ読んだ）同意の状態から、設定のタブの行を出すか。読んでいない（`null`）・読めなかった（`unreadable`）・版が古い（`outdated`）時は、無料版には出さない */
+/** 門と、（無料版の時だけ読んだ）同意の状態から、旅行タブの行を出すか。読んでいない（`null`）・読めなかった（`unreadable`）・版が古い（`outdated`）時は、無料版には出さない */
 export function fxEntryVisibleFor(gate: FxEntryGate, consent: FxConsentStatus | null): boolean {
   return gate === 'open' || (gate === 'needs_consent_read' && consent === 'present');
 }

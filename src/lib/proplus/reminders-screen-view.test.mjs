@@ -945,7 +945,7 @@ test('本物の engine：追加 → 更新 → 完了 → 完了を戻す → �
 const read = (rel) => fs.readFileSync(rel, 'utf8').replace(/\r\n/g, '\n');
 const SOURCES = [
   'src/lib/proplus/reminders-screen-core.ts', 'src/lib/proplus/reminders-ops-core.ts', 'src/app/proplus/reminders.tsx', 'src/app/proplus/reminders-edit.tsx',
-  'src/app/proplus/_layout.tsx', 'src/app/proplus/index.tsx',
+  'src/app/proplus/_layout.tsx', 'src/lib/proplus/trip-hub-screen-core.ts',
 ];
 
 test('辞書：リマインダーの画面が使うキーは13言語にあり、補間名が ja と同じ・複数形の形が言語に合う。画面の書く参照も辞書にある', () => {
@@ -1111,10 +1111,9 @@ test('静的：入口（_layout・index）と型：2画面の Stack.Screen・ま
   for (const name of ['reminders', 'reminders-edit']) assert.match(layout, new RegExp(`name="${name}"`));
   assert.match(layout, /title: t\('proplus\.reminders\.title'\)/);
   assert.match(layout, /title: t\('proplus\.reminders\.edit\.title'\)/);
-  const index = code('src/app/proplus/index.tsx');
-  assert.match(index, /countLiveReminders\(shown\)/);
-  assert.match(index, /router\.push\('\/proplus\/reminders'\)/);
-  assert.match(index, /t\('proplus\.reminders\.home\.count', \{ count: countLiveReminders\(shown\) \}\)/);
+  const rows = code('src/lib/proplus/trip-hub-screen-core.ts');
+  assert.ok(rows.includes("case 'reminders': return row('proplus.reminders.title', t('proplus.reminders.home.count', { count: s.reminders }));"));
+  assert.ok(code('src/lib/trip-records-entry-core.ts').includes("pathname: '/proplus/reminders'"));
   // 期待の変更の理由（PP-02 の日ごとの流れ）：予定の画面（schedule.tsx）は、選んだ日のリマインダーを出して押すと一覧へ移る（読むだけ）。登録・編集は足していない
   for (const f of ['places.tsx', 'place-edit.tsx', 'events.tsx', 'event-edit.tsx']) {
     const p = `src/app/proplus/${f}`;

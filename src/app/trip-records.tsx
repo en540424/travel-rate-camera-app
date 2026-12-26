@@ -33,13 +33,13 @@ import { isDomesticRecord, isDomesticTrip, normalizeHomeCurrency, tripHomeCurren
 import { type TypedTranslator, useT } from '@/i18n';
 import { formatTripPeriod } from '@/utils/trip-period-core';
 
-/** 表示する記録の上限（履歴タブと同じ500件。合計はSQL集計で全件から出す） */
+/** 表示する記録の上限（履歴の面と同じ500件。合計はSQL集計で全件から出す） */
 const RECORDS_LIMIT = 500;
 
 /** 旅行の削除に渡す合計が無い（読めていない・読めなかった） */
 const NO_TOTALS: ReadonlyMap<number, BudgetTotals> = new Map();
 
-/** 記録の日付（「6月12日」）。保存日の指定があればそれを使う（履歴タブのカード副題と同じ基準） */
+/** 記録の日付（「6月12日」）。保存日の指定があればそれを使う（履歴の面のカード副題と同じ基準） */
 function formatRecordDate(row: HistoryRow, t: TypedTranslator): string {
   // 記録の日付キー（`YYYY-MM-DD`）から月日を読む。日付キーは `history-date-core.ts` の1か所（GX-18 G4）
   const [, m, d] = recordDateKey(row, deviceOffsetMinutesAt).split('-').map(Number);
@@ -54,7 +54,7 @@ function formatPeriod(trip: TripRow, t: TypedTranslator): string | null {
 /**
  * 旅行の記録一覧（終了済みの旅行・無料版で閲覧のみの旅行を見るための画面）。
  *
- * 履歴タブは使用中の旅行に固定され、終了済みの旅行は使用中にできないため、ここで旅行ごとに見せる。
+ * 履歴の面は使用中の旅行に固定され、終了済みの旅行は使用中にできないため、ここで旅行ごとに見せる。
  * 無料版で記録対象以外の旅行に許す操作は、閲覧・保存済みの記録の編集（訂正）・削除・候補/購入済みの切替
  * （2026-10-20 Human確定。同日「既存記録の編集はOK・新しい記録を増やすのはNG」へ更新）。無料版は新しい記録の追加・再開をここに置かない
  * （H-X25 D1：無料版で終了した旅行へ記録を足せるかは Human の判断待ち。決まるまで今のまま不可）。
@@ -62,7 +62,7 @@ function formatPeriod(trip: TripRow, t: TypedTranslator): string | null {
  * Pro+ の行は旅行の id（`tripId`）を経路の引数で渡して開く（旅行を勝手に選ばない・使用中の旅行は変えない）。出す・出さないの判断は
  * `lib/trip-records-entry-core.ts`（公開フラグが無効の本番は Pro+ の行を出さない）。手入力の「記録を追加」（B6 の画面 `trip-record-add`）は、核の `entry.canAddRecord`
  * （Pro・Pro+ で終了した旅行だけ。無料版は常に出さない＝D1）が真の時だけ出し、旅行の id（`tripId`）を経路の引数で渡して開く（終了を解かない・使用中の旅行を選ばない）。
- * 記録の編集は履歴タブと同じ編集画面を、ルートStackの`trip-record-edit`として開く（履歴タブ内のStackへは遷移しない）。
+ * 記録の編集は履歴の面と同じ編集画面を、ルートStackの`trip-record-edit`として開く（履歴のStackへは遷移しない）。
  * 写真の拡大・切替・削除はこの画面で完結させる。
  * 閲覧のみの旅行は、一覧の一番下に旅行の完全削除の行を置く（H-X52。部品と流れは編集画面と同じ `useTripDelete`。閲覧のみでない旅行は編集画面だけ）。
  * 注意（既存・H-X25 §1-6）：`useTrips()` を呼ぶ（初回の描画で使用中の旅行が無ければ、生きている旅行を store へ入れる）。ここは変えない。
@@ -363,7 +363,7 @@ const styles = StyleSheet.create({
   note: { fontSize: 12, fontWeight: '500', color: color.muted, lineHeight: 18, paddingHorizontal: 4 },
   empty: { fontSize: 13, fontWeight: '600', color: color.muted, textAlign: 'center', paddingTop: 32 },
   cardGap: { height: 10 },
-  // 履歴タブのカードと同じ見た目（白カード＋左端の購入済み/候補アクセント）
+  // 履歴の面のカードと同じ見た目（白カード＋左端の購入済み/候補アクセント）
   card: {
     flexDirection: 'row',
     alignItems: 'center',

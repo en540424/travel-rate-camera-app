@@ -73,7 +73,7 @@ export function RecordPlaceRow({ historyId, tripId }: { historyId: number; tripI
           ? router.push({ pathname: '/proplus/place-edit', params: { id: place.id } })
           : access === 'full'
             ? router.push({ pathname: '/proplus/place-edit', params: { linkHistoryId: String(historyId), ...(tripId != null ? { tripId: String(tripId) } : {}) } })
-            : router.push('/proplus/plans')
+            : router.push('/pro')
       }
       accessibilityRole="button"
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}>

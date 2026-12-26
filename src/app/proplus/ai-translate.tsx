@@ -52,7 +52,7 @@ const LOSS_SPEECH_HOLD_MS = 3_000;
 const withoutVoice = (q: Partial<AiQuota>): Partial<AiQuota> => ({ ...q, voiceRemainingMs: undefined });
 
 /**
- * 設定の行（AIテキスト翻訳）が出ない Build では、直の URL で開いても Pro+ のホームへ戻す（行と同じ `useProPlusFeatures` の一覧で見る）。
+ * 「AI翻訳」の行（AIテキスト翻訳）が出ない Build では、直の URL で開いても `/proplus`（旅行タブへ移る）へ戻す（行と同じ `useProPlusFeatures` の一覧で見る）。
  * 画面の本体を分けるのは、戻す時に同意の読み込み・残量の照会・会話の hook を動かさないため
  */
 export default function AiTranslateRoute() {

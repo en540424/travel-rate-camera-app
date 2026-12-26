@@ -43,7 +43,8 @@ for (const [os, count] of [['ios', 5], ['android', 4], ['web', 4]]) {
     app = await startApp(routesFor(os));
     equal(buttons(), count, device.pressables.map((p) => p['aria-label']).join(' / '));
     ok(app.text().includes('tabs.trip'), app.text());
-    ok(!app.text().includes('tabs.settings'), app.text());
+    // 名前と順の全部（設定は下タブに無い。翻訳は iPhone だけ）
+    deepEqual(device.pressables.map((p) => p['aria-label']?.split(',')[0]), ['camera', ...(os === 'ios' ? ['translation'] : []), 'converter', 'records', 'trip'].map((name) => `tabs.${name}`));
     equal(mounted.get('(tabs)/trip') ?? 0, 0, '起動で旅行の画面を作らない（DB の読みを増やさない）');
   });
 

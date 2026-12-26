@@ -75,6 +75,8 @@
 - 写真の保存処理・保存先
 - 旅行切り替えロジック
 - 固定の下タブ構成（`(tabs)` 単一構成）
+  - 5 つ：カメラ・翻訳・換算・記録（履歴・カレンダー・分析）・旅行（iOS 以外は翻訳が無い）。設定は下タブの外の root の画面
+  - `(tabs)` は常に 1 枚：root の画面から下タブの中へは `openTab`（`components/navigation/open-tab.ts`）で移る
 - `FREE_LIMITS`（`trips = 1` / `saves = 10`、`src/config/limits.ts`）の数値そのもの、および保存上限のscope（旅行ごと＝`getHistoryCountForTrip`で数える。2026-09-11 Human確定）と旅行のscope（記録中の旅行1件・終了した旅行は無料版で新規記録・再開不可、保存済みの記録の編集・削除は可。2026-10-20 Human確定・同日編集可へ更新）
 - RevenueCat購入・復元・Entitlement判定（`SHOW_PRO = true`、`src/config/feature-flags.ts`）は実装済み。Entitlement ID／Offering ID／Product ID（`src/config/revenuecat.ts`）・購入/復元フローを動作確認なしに変更しない
 - `design-handoff-v1-before-sync/` の内容（削除・上書き禁止、比較材料として保持）

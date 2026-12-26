@@ -1,6 +1,7 @@
 import { Redirect, router } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
+import { openTab } from '@/components/navigation/open-tab';
 import { ThemedText } from '@/components/themed-text';
 import { GhostButton, PrimaryButton, SecondaryButton } from '@/components/ui';
 import { SHOW_PRO } from '@/config/feature-flags';
@@ -18,7 +19,7 @@ const UNLOCKED: { labelKey: MessageKey; valueKey: MessageKey }[] = [
 
 export default function PurchaseCompleteScreen() {
   const t = useT();
-  function toMain() { router.dismissAll(); router.navigate('/'); }
+  function toMain() { openTab('/'); }
   function toSettings() { router.dismissAll(); router.navigate('/settings'); }
 
   // SHOW_PRO が false の間は、ルート直接アクセスでも購入完了画面へ進めないようガードする（P0-02）

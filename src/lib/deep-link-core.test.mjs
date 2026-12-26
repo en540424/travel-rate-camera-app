@@ -60,15 +60,15 @@ test('外の道の行き先は、今あるルートの道だけ（表の `to` �
     ['translate', '/translation', '', false, []],
     ['history', '/history', '', false, []],
     ['calendar', '/calendar', '', false, []],
-    ['plans', '/proplus/plans', '', true, []],
+    ['plans', '/pro', '', true, []],
     ['trip/schedule', '/proplus/schedule', '', true, ['date', 'event']],
     ['trip/import', '/proplus/import', 'from=share', true, []],
     ['trip/reminders', '/proplus/reminders', '', true, []],
     ['trip/packing', '/proplus/lists', 'kind=packing', true, []],
     ['trip/shopping', '/proplus/lists', 'kind=shopping', true, ['list']],
   ]);
-  // Pro+ の行き先は proplus の下だけ（Pro+ でない行き先に Pro+ の画面を混ぜない）
-  for (const r of D.EXTERNAL_ROUTES) assert.equal(r.proPlus, r.to.startsWith('/proplus/'), r.path);
+  // Pro+ の行き先は proplus の下と、プランの画面 `/pro`（UX-02 U10。外の道 `plans` は Pro+ の公開の門が開の時だけ）
+  for (const r of D.EXTERNAL_ROUTES) assert.equal(r.proPlus, r.to.startsWith('/proplus/') || r.to === '/pro', r.path);
   // `lists` の画面が読む `kind`・`scope` の語（画面のソースにある）
   const lists = fs.readFileSync(path.join(APP_DIR, 'proplus', 'lists.tsx'), 'utf8');
   for (const w of ['kind', 'scope', 'parseListKind', 'parseListScope']) assert.ok(lists.includes(w), `lists.tsx に ${w} が無い`);
@@ -131,7 +131,7 @@ test('文字列でない入力は同じ値（参照）のまま返る。例外�
 
 const EXPECT_ON = {
   camera: '/', translate: '/translation', history: '/history', calendar: '/calendar',
-  plans: '/proplus/plans', 'trip/import': '/proplus/import?from=share', 'trip/schedule': '/proplus/schedule', 'trip/reminders': '/proplus/reminders',
+  plans: '/pro', 'trip/import': '/proplus/import?from=share', 'trip/schedule': '/proplus/schedule', 'trip/reminders': '/proplus/reminders',
   'trip/packing': '/proplus/lists?kind=packing', 'trip/shopping': '/proplus/lists?kind=shopping',
 };
 const PLUS = new Set(['plans', 'trip/import', 'trip/schedule', 'trip/reminders', 'trip/packing', 'trip/shopping']);
@@ -173,13 +173,13 @@ test('ctx の読み出しが例外を投げても core は例外を投げず、�
 // ─── 3. 知らない `/x/...` は決めた1か所（null）。許可リストの外へ出ない ─────────────────────────────────────
 
 const ALLOWED_RE = [
-  /^\/$/, /^\/translation$/, /^\/history$/, /^\/calendar$/, /^\/proplus\/plans$/, /^\/proplus\/reminders$/,
+  /^\/$/, /^\/translation$/, /^\/history$/, /^\/calendar$/, /^\/pro$/, /^\/proplus\/reminders$/,
   /^\/proplus\/import\?from=share$/,
   /^\/proplus\/schedule(\?date=\d{4}-\d{2}-\d{2})?(&event=[A-Za-z0-9_-]{1,64}|\?event=[A-Za-z0-9_-]{1,64})?$/,
   /^\/proplus\/lists\?kind=packing$/, /^\/proplus\/lists\?kind=shopping(&scope=(trip|daily))?$/,
 ];
 const isAllowedDestination = (r) => typeof r === 'string' && ALLOWED_RE.some((re) => re.test(r));
-const PLUS_RE = /^\/proplus\//;
+const PLUS_RE = /^\/(proplus\/|pro$)/;
 
 test('知らない `/x/...` は null（1か所）。`..`・`//`・符号化した区切り・大文字・末尾の `/`・空白・NUL・別の scheme・javascript: は一覧に無い', () => {
   const unknown = [

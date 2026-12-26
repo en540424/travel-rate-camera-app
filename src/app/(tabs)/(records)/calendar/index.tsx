@@ -92,7 +92,7 @@ export default function CalendarScreen() {
   const [displayMonth, setDisplayMonth] = useState(today.getMonth());
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
-  // 下タブでこのタブ（カレンダー）を押した時（＝タブ切替で入ってきた時）だけ先頭へ戻す。
+  // 下タブ「記録」か区切りの「カレンダー」を押した時だけ先頭へ戻す。
   // (tabs)/_layout.tsxのtabPress（タブバー押下）からtriggerTabScrollResetで呼ばれる。
   // 記録の詳細・編集（このタブのStack）から戻る時はtabPressが発火しないので、表示月・選択日・
   // スクロール位置はそのまま残る（この画面はStackの下でマウントされたまま）。
@@ -519,8 +519,8 @@ export default function CalendarScreen() {
                               <Pressable
                                 key={item.id}
                                 onPress={() =>
-                                  // カレンダータブのStackへ積む（`calendar/_layout.tsx`）。`/history/item-detail`へ
-                                  // pushすると下タブが履歴へ切り替わり、戻ると履歴一覧へ着いてしまう
+                                  // カレンダーの面のStackへ積む（`calendar/_layout.tsx`）。`/history/item-detail`へ
+                                  // pushすると履歴の面へ切り替わり、戻ると履歴一覧へ着いてしまう
                                   router.push({
                                     pathname: '/calendar/item-detail',
                                     params: { id: String(item.id) },

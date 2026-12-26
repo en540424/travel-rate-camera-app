@@ -56,13 +56,13 @@ type ExternalRoute = {
   query: readonly QueryKey[];
 };
 
-/** 外の道の固定の一覧（pp12-16 §4-5）。行き先は今のルート（当面 `/proplus/...`。UX-02 の後は旅行タブの下へ付け替える） */
+/** 外の道の固定の一覧（pp12-16 §4-5）。行き先は今のルート。Pro+ の画面（`/proplus/...`）は UX-02 の後も最上位のまま（下タブの下へ付け替えない。UX-02 計画 §6） */
 export const EXTERNAL_ROUTES: readonly ExternalRoute[] = [
   { path: 'camera', to: '/', fixedQuery: '', proPlus: false, query: [] },
   { path: 'translate', to: '/translation', fixedQuery: '', proPlus: false, query: [] },
   { path: 'history', to: '/history', fixedQuery: '', proPlus: false, query: [] },
   { path: 'calendar', to: '/calendar', fixedQuery: '', proPlus: false, query: [] },
-  { path: 'plans', to: '/proplus/plans', fixedQuery: '', proPlus: true, query: [] },
+  { path: 'plans', to: '/pro', fixedQuery: '', proPlus: true, query: [] },
   { path: 'trip/schedule', to: '/proplus/schedule', fixedQuery: '', proPlus: true, query: ['date', 'event'] },
   // 共有メニューの受け箱の確認（PP-09-C）。中身は受け取らず、画面が受け箱から読む
   { path: 'trip/import', to: '/proplus/import', fixedQuery: 'from=share', proPlus: true, query: [] },

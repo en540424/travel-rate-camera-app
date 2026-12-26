@@ -37,7 +37,7 @@ export function ItineraryReadPanel({ itinerary, tripId }: { itinerary: Itinerary
         </View>
         {view.retry && <SecondaryButton title={t('aiTranslate.recovery.retry')} onPress={onRetry} />}
         {view.restore && <GhostButton title={t('plan.restore')} tone="primary" onPress={() => router.push('/purchase-restore')} />}
-        {view.restore && <GhostButton title={t('nav.proplus.plans')} tone="primary" onPress={() => router.push('/proplus/plans')} />}
+        {view.restore && <GhostButton title={t('nav.proplus.plans')} tone="primary" onPress={() => router.push('/pro')} />}
         {view.manual && (
           <>
             <ThemedText style={pp.muted}>{t('proplus.itinerary.manual')}</ThemedText>

@@ -44,43 +44,33 @@ test('新しい入口はすべて Pro+ の入口の判定を通る（ソース�
   ok(/export function useProPlusEntryVisible\(\): boolean \{\s*return useProPlusAccess\(\) !== 'hidden';/.test(hooks));
   const compare = read('src/components/proplus/plan-compare.tsx');
   ok(/export function ProPlusPlanCallout\(\) \{[\s\S]*?const visible = useProPlusEntryVisible\(\);[\s\S]*?if \(!visible\) return null;/.test(compare));
-  // Pro の画面は callout だけを足す（Pro の購入のボタン・処理は今のまま）
-  for (const f of ['src/app/pro.tsx', 'src/app/pro-features.tsx']) {
-    const src = read(f);
-    ok(src.includes('<ProPlusPlanCallout />'), f);
-    ok(!/proplus\/plans|useProPlusAccess|useProPlusEntryVisible/.test(src.replace(/import[^\n]*\n/g, '')), `${f} は判定を自分で持たない`);
-  }
-  ok(read('src/app/pro.tsx').includes("router.push('/purchase-confirm')"));
+  // 比較の画面は callout だけを足す（判定は callout の中）
+  const features = read('src/app/pro-features.tsx');
+  ok(features.includes('<ProPlusPlanCallout />'));
+  ok(!/proplus\/plans|useProPlusAccess|useProPlusEntryVisible/.test(features.replace(/import[^\n]*\n/g, '')), 'pro-features は判定を自分で持たない');
+  // プランの画面（UX-02 U10）：門の判定は入口の 1 か所だけ。閉の版の画面（`ProOnlyScreen`）には Pro+ の物を置かない
+  const pro = read('src/app/pro.tsx').replaceAll('\r\n', '\n').replace(/import[^\n]*\n/g, '');
+  ok(/const plusOpen = useProPlusEntryVisible\(\);[\s\S]*?return plusOpen \? <PlansWithHeader \/> : <ProOnlyScreen \/>;/.test(pro));
+  deepEqual(pro.match(/useProPlusAccess|useProPlusEntryVisible/g), ['useProPlusEntryVisible']);
+  const closed = pro.slice(pro.indexOf('function ProOnlyScreen'));
+  ok(closed.length > 500);
+  ok(!/ProPlusPlanCallout|ProPlusPlansScreen|proplus\/plans|plans\.proCta/.test(closed), '閉の版の画面に Pro+ の物がある');
+  ok(closed.includes("router.push('/purchase-confirm')"));
   // カレンダーの導線
   const cal = read('src/app/(tabs)/(records)/calendar/index.tsx');
   ok(/\{proPlusEntryVisible && \([\s\S]*?\/proplus\/schedule/.test(cal));
-  // 設定の Pro+ の節（行はすべて同じ判定の中）
+  // 設定の Pro+ の節は無い（UX-02 U9b）。残る「Pro+のデータを削除」は入口の判定の中
   const settings = read('src/app/settings.tsx');
-  const i = settings.indexOf("{proPlusAccess !== 'hidden' && (");
-  const j = settings.indexOf('</SettingSection>', i);
-  ok(i > 0 && j > i);
-  const section = settings.slice(i, j);
-  for (const route of ['/proplus/map', '/proplus/schedule', '/proplus/ai-translate', '/proplus/plans', "'/proplus'"]) ok(section.includes(route), route);
+  ok(settings.includes("{proPlusAccess !== 'hidden' && proPlusDelete.visible && <SettingRow label={t('proplus.dataDelete.row')} onPress={proPlusDelete.run} />}"));
+  ok(!/'\/proplus|title="Pro\+"/.test(settings));
   // Pro+ の画面群は入口の判定が 'hidden' なら最初の画面へ戻す（ディープリンクでも本番で開けない）
-  ok(/if \(access === 'hidden'\) return <Redirect href="\/" \/>;/.test(read('src/app/proplus/_layout.tsx')));
+  ok(/if \(access === 'hidden'\) return <ForwardToTab href="\/" \/>;/.test(read('src/app/proplus/_layout.tsx')));
 });
 
 const TOOL_KEYS = ['notes', 'packing', 'shopping', 'reminders', 'attachments', 'search'];
 
-test('機能一覧から開く画面は実在する（機能の鍵で引く：地図・予定・メモなど・AI テキスト・AI 音声）', () => {
-  const compare = read('src/components/proplus/plan-compare.tsx');
-  const m = /PRO_PLUS_FEATURE_ROUTES: Readonly<Record<ProPlusFeatureKey, Href>> = \{([\s\S]*?)\n\};/.exec(compare.replaceAll('\r\n', '\n'));
-  ok(m);
-  const routes = Object.fromEntries([...m[1].matchAll(/^\s+(\w+): (?:\{ pathname: )?'([^']+)'/gm)].map((x) => [x[1], x[2]]));
-  deepEqual(routes, {
-    map: '/proplus/map', schedule: '/proplus/schedule', notes: '/proplus/notes', packing: '/proplus/lists', shopping: '/proplus/lists',
-    reminders: '/proplus/reminders', attachments: '/proplus/attachments', search: '/proplus/search', aiText: '/proplus/ai-translate', aiVoice: '/proplus/ai-translate',
-  });
-  for (const r of Object.values(routes)) ok(existsSync(new URL(`src/app${r}.tsx`, root)), r);
-});
-
 test('新しい文言に料金・枠の数値を書かない（4言語）', () => {
-  const keys = ['proplusCallout.title', 'proplusCallout.body', 'proplusCallout.devNote', 'proplusCallout.button', 'proplusHome.section.features', 'proplusHome.compare', 'proplusHome.intro', 'proplusHome.introAllAvailable', 'proplusCallout.bodyAllAvailable', 'proplusPlans.hero.bodyNoAi', 'proplusPlans.hero.bodyTextOnly', 'calendar.proPlusSchedule', 'proplusPlans.badge.devMock', 'settings.row.proPlus'];
+  const keys = ['proplusCallout.title', 'proplusCallout.body', 'proplusCallout.devNote', 'proplusCallout.button', 'proplusCallout.bodyAllAvailable', 'proplusPlans.hero.bodyNoAi', 'proplusPlans.hero.bodyTextOnly', 'calendar.proPlusSchedule', 'proplusPlans.badge.devMock'];
   for (const [lang, dict] of Object.entries(DICTIONARIES)) {
     for (const k of keys) {
       const v = dict[k];
@@ -116,7 +106,7 @@ test('「開発用の模擬」の条件は AI の中継の選び方（getAiGatew
 });
 
 test('Free・Pro の時の Pro+ の案内からプラン画面へ移れる（行き止まりにしない・監査 S1）', () => {
-  ok(/access === 'read_only' \|\| access === 'upsell'[\s\S]*?router\.push\('\/proplus\/plans'\)/.test(read('src/components/proplus/proplus-ui.tsx')));
+  ok(/access === 'read_only' \|\| access === 'upsell'[\s\S]*?router\.push\('\/pro'\)/.test(read('src/components/proplus/proplus-ui.tsx')));
 });
 
 test('戻る：入れ子の Stack の最初の画面だけ独自の戻るボタン。戻り先は履歴があれば直前、無ければ近い下タブ（2026-12-02 実機）', async () => {

@@ -44,15 +44,3 @@ export type NoTripGuide = { readonly messageKey: MessageKey; readonly actions: r
 export function noTripGuide(): NoTripGuide {
   return { messageKey: NO_TRIP_MESSAGE_KEY, actions: NO_TRIP_ACTIONS };
 }
-
-/**
- * Pro+ のホームが上に案内を出すか。**使用中の旅行が無い時だけ**（`activeTripId === null`）真。あれば偽（何も出さない）。出す物は `noTripGuide()`（各画面の `noTrip` の枝と同じ案内）。
- *
- * 「門の読み込みが終わった時だけ」は、この関数の入力ではなく**構造**で守る：ホーム（`app/proplus/index.tsx`）は `ProPlusTripGate` の中（`app/proplus/_layout.tsx`）にあり、
- * 門は `tripGateView(status) === 'content'`（読み込み済み）になるまで画面を描かない（読み込み中・読めなかった時は「読み込み中」「読めなかった」だけ）。
- * なのでホームが描かれた時点で、使用中の旅行の読み込みは終わっている（`none`＝使用中の旅行が無い、のまま）。ホームから `useTripBoot` を呼ばない（門だけが呼ぶ）。
- * 旅行の ID は `useTripStore((s) => s.activeTrip)` を**読むだけ**で渡す（選ばない・書かない）。
- */
-export function showHomeNoTripGuide(activeTripId: number | null): boolean {
-  return activeTripId === null;
-}

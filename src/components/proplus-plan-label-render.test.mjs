@@ -103,7 +103,14 @@ function world(a, lang, old) {
     '@/theme/tokens': { color: new Proxy({}, { get: (_, k) => k }), radius: {}, shadow: {} },
     '@/utils/history-date-core': historyDate,
   };
-  const part = (path) => load(path, stubs, old ? before(path) : undefined);
+  // `/pro` は公開の門が閉の版の画面を見る（UX-02 U10。門が開の時はプランの画面＝`plans-screen-render`）。閉の時、直前までの版の案内は何も描かない
+  const proStubs = {
+    '@/components/proplus/plan-compare': { ProPlusPlanCallout: () => null },
+    '@/components/proplus/proplus-back-button': { ProPlusBackButton: () => null },
+    '@/hooks/use-proplus': { useProPlusEntryVisible: () => false },
+    './proplus/plans': { default: () => null },
+  };
+  const part = (path) => load(path, path === 'app/pro.tsx' ? { ...stubs, ...proStubs } : stubs, old ? before(path) : undefined);
   return { t, presses, pushed, alerts, styles, titles, part };
 }
 
@@ -212,7 +219,7 @@ test('現在のプラン：Pro+ の確認中は札も読み上げも Pro+ で、
   }
 });
 
-test('Pro の画面：Pro+ は題・札・中身の文・期間が Pro+ で、Pro+ との違いの案内を出さない。ボタンと行き先は今と同じ', async () => {
+test('Pro の画面（門が閉の版の画面）：Pro+ は題・札・中身の文・期間が Pro+ で、Pro+ との違いの案内を出さない。ボタンと行き先は今と同じ', async () => {
   for (const lang of LANGS) {
     for (const a of PRO_PLUS) {
       const { t } = world(a, lang);
@@ -230,7 +237,7 @@ test('Pro の画面：Pro+ は題・札・中身の文・期間が Pro+ で、Pr
       deepEqual(out.titles, [t('nav.proPlus')], where);
       equal(t('nav.proPlus'), `${t('app.name')} Pro+`, where);
       const pro = await proScreen({ ...a, tier: 'pro' }, lang);
-      ok(segments(pro.text).includes('CALLOUT'), where);
+      ok(!segments(pro.text).includes('CALLOUT'), where);
       deepEqual(out.presses, pro.presses, where);
       deepEqual(pro.titles, [t('nav.pro')], where);
       deepEqual(out.styles, pro.styles, where);
@@ -384,7 +391,7 @@ function realWorld(customerInfo, { restoreTo = null, lang = 'ja' } = {}) {
     '@/lib/dev-plan-override-core': load('lib/dev-plan-override-core.ts'),
   });
   const router = { push: (to) => pushed.push(to), back: () => {}, replace: (to) => pushed.push(to) };
-  const ui = { GhostButton: button, PrimaryButton: button, ErrorMessage: () => null };
+  const ui = { GhostButton: button, PrimaryButton: button, SecondaryButton: button, ErrorMessage: () => null };
   const stubs = {
     'expo-router': { router, Redirect: () => null, Stack: { Screen: ({ options }) => (titles.push(options.title), null) } },
     'react-native': rn,
@@ -396,7 +403,10 @@ function realWorld(customerInfo, { restoreTo = null, lang = 'ja' } = {}) {
     '@/config/feature-flags': { SHOW_PRO: true, SHOW_PRO_PLUS: true, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false },
     '@/config/limits': { FREE_LIMITS: { saves: 10, trips: 1 } },
     '@/hooks/use-purchases': hooks,
-    '@/hooks/use-proplus': { useProPlusFeatures: () => ({ features: [], comparison: [], hasAi: false }), useProPlusSimulated: () => false, useRightsSettled: () => true, useRightsState: () => 'settled', useRetryRights: () => ({ busy: false, retry() {} }) },
+    '@/components/navigation/open-tab': { openTab: () => {} },
+    '@/components/proplus/proplus-back-button': { ProPlusBackButton: () => null },
+    './proplus/plans': { default: () => null },
+    '@/hooks/use-proplus': { useProPlusEntryVisible: () => false, useProPlusFeatures: () => ({ features: [], comparison: [], hasAi: false }), useProPlusSimulated: () => false, useRightsSettled: () => true, useRightsState: () => 'settled', useRetryRights: () => ({ busy: false, retry() {} }) },
     '@/i18n': { useT: () => t },
     '@/lib/plan-change-core': changeCore,
     '@/lib/plan-tier': planTierModule,

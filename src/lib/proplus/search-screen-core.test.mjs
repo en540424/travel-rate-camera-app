@@ -395,7 +395,7 @@ test('辞書：proplus.search.* の全キーが13言語にある・補間名が 
     ...Object.values(S.SEARCH_GROUP_HEADINGS), ...Object.values(S.SEARCH_NOTICE_KEYS),
     'proplus.search.scope.trip', 'proplus.search.scope.unknownTrip', 'proplus.search.group.count', 'proplus.search.group.countMore', 'proplus.search.more', 'proplus.search.more.unknown',
     'proplus.search.history.scanCapped', 'proplus.search.history.failed', 'proplus.search.searching', 'proplus.search.empty.title', 'proplus.search.empty.body',
-    'proplus.search.prompt.title', 'proplus.search.prompt.body', 'proplus.search.field.label', 'proplus.search.field.placeholder', 'proplus.search.title', 'proplus.search.home.value',
+    'proplus.search.prompt.title', 'proplus.search.prompt.body', 'proplus.search.field.label', 'proplus.search.field.placeholder', 'proplus.search.title',
   ];
   for (const k of usedByCore) assert.ok(SEARCH_KEYS.includes(k), `ja にキーがある: ${k}`);
   const ONE = new Set(['en', 'de', 'es', 'it', 'pt', 'fr']);
