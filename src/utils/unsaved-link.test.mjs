@@ -1008,29 +1008,76 @@ test('削除が失敗した後のリンクは、捨てない', async () => {
   equal(app.focused(), '(tabs)/translation');
 });
 
-for (const [name, returned] of [['離れたまま', false], ['失敗の前に編集画面へ戻る', true]]) {
-  test(`保存の途中に下タブで「破棄」し、保存が失敗（${name}）：下書きは残り、次の下タブも聞く`, async () => {
-    await editing();
-    await type('書きかけ');
-    const editor = frontKey();
-    const held = gate();
-    world.memoHold = held.promise;
-    world.memoFails = true;
-    await tap('itemEdit.save.action');
-    await app.press('tabs.converter');
-    await answer('destructive');
-    if (returned) await app.press('tabs.records');
-    await app.act(() => held.release());
-    equal(field('memo', editor).value, '書きかけ');
-    let count = alerts();
-    await app.press('tabs.camera');
-    equal(alerts(), count + 1);
-    equal(device.alerts.at(-1).title, 'itemEdit.alert.discard.title');
-    await answer('cancel');
-    if (!returned) return;
-    count = alerts();
-    await app.router('back');
-    equal(alerts(), count + 1, '戻るも聞く');
-    await answer('cancel');
-  });
+/** 保存の途中に下タブで「破棄」して離れ、保存が失敗する所まで。`returned`＝失敗の前に編集画面へ戻る */
+async function failedAfterTabDiscard(returned) {
+  await editing();
+  await type('書きかけ');
+  const editor = frontKey();
+  const held = gate();
+  world.memoHold = held.promise;
+  world.memoFails = true;
+  await tap('itemEdit.save.action');
+  await app.press('tabs.converter');
+  await answer('destructive');
+  if (returned) await app.press('tabs.records');
+  await app.act(() => held.release());
+  equal(field('memo', editor).value, '書きかけ');
+  return editor;
 }
+/** 編集画面に居る所から、下タブを押すと聞く（「続ける」で残り、書きかけはそのまま） */
+async function tabAsks(editor) {
+  const count = alerts();
+  await app.press('tabs.camera');
+  equal(alerts(), count + 1);
+  equal(device.alerts.at(-1).title, 'itemEdit.alert.discard.title');
+  await answer('cancel');
+  equal(frontKey(), editor);
+  equal(field('memo', editor).value, '書きかけ');
+}
+
+test('保存の途中に下タブで「破棄」し、離れたまま保存が失敗：下タブで聞かずに編集画面へ戻れて、そこから下タブを押すと聞く', async () => {
+  const editor = await failedAfterTabDiscard(false);
+  const count = alerts();
+  await app.press('tabs.camera');
+  await app.press('tabs.records');
+  equal(alerts(), count, '離れている間の下タブは聞かない');
+  equal(frontKey(), editor);
+  equal(field('memo', editor).value, '書きかけ');
+  await tabAsks(editor);
+});
+
+test('保存の途中に下タブで「破棄」し、離れたまま保存が失敗：リンクは離れている間も聞く', async () => {
+  const editor = await failedAfterTabDiscard(false);
+  const count = alerts();
+  await open('x/translate');
+  equal(alerts(), count + 1);
+  await answer('cancel');
+  equal(field('memo', editor).value, '書きかけ');
+});
+
+test('保存の途中に下タブで「破棄」し、失敗の前に編集画面へ戻る：下タブも戻るも聞く', async () => {
+  const editor = await failedAfterTabDiscard(true);
+  equal(frontKey(), editor);
+  await tabAsks(editor);
+  const count = alerts();
+  await app.router('back');
+  equal(alerts(), count + 1);
+  await answer('cancel');
+});
+
+test('保存の途中に下タブで「破棄」して戻る（保存はまだ途中）：数え直さず、下タブは聞かない', async () => {
+  await editing();
+  await type('書きかけ');
+  const held = gate();
+  world.memoHold = held.promise;
+  await tap('itemEdit.save.action');
+  await app.press('tabs.converter');
+  await answer('destructive');
+  await app.press('tabs.records');
+  const count = alerts();
+  await app.press('tabs.camera');
+  equal(alerts(), count);
+  // 後片付け：戻る先の無い `router.back` を避けるため、失敗させて終える
+  world.memoFails = true;
+  await app.act(() => held.release());
+});
