@@ -115,7 +115,12 @@ test('契約の有無を言う画面の文は、権利の確認が済んでか�
   const read = (p) => readFileSync(new URL(`../../app/proplus/${p}.tsx`, import.meta.url), 'utf8');
   assert.match(read('reminders'), /rings\.ringsOff && <Notice contract>/);
   assert.match(read('plans'), /\{rights !== 'settled' \? \(\s*<View style=\{styles\.currentCard\}>/);
-  assert.match(read('index'), /onPress=\{rights === 'checking' \? undefined : \(\) => router\.push\('\/proplus\/plans'\)\}/);
+  // 確認中・確かめられない間は、Pro+ の購入を始めない（UX-02 U10）
+  assert.match(read('plans'), /disabled=\{action\.disabled \|\| \(action\.kind === 'purchase' && rights !== 'settled'\)\}/);
+  // Pro+ のホームは無くなった（U9b）。プランへの道は設定の「現在のプラン」のカード：確認中・確かめられない間は押せない（動きは plans-screen-render が見る）
+  const card = readFileSync(new URL('../../components/domain/CurrentPlanCard.tsx', import.meta.url), 'utf8');
+  assert.match(card, /const canNavigate = !checking && !failed;/);
+  assert.match(card, /onPress=\{canNavigate \? \(\) => router\.push\('\/pro'\) : undefined\}\s*disabled=\{!canNavigate\}/);
 });
 
 test('題の欠けた予定：検索・通知の予約・Watch とウィジェットの写し・重複の確認が落ちず、ほかの操作の後も保存できる', async () => {
