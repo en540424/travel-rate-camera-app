@@ -146,6 +146,12 @@ export function openPlaceDraft(place: Place | null, picked: { lat: number; lng: 
   };
 }
 
+/** 下書きが同じか（追加の画面で「何も打っていない」かを比べる）。見える値だけを比べる（座標の種類・リンクの案内の出し方は数えない） */
+export function samePlaceDraft(a: PlaceDraft, b: PlaceDraft): boolean {
+  return a.name === b.name && a.memo === b.memo && a.lat === b.lat && a.lng === b.lng
+    && (a.linkText ?? '') === (b.linkText ?? '') && (a.linkPick ?? null) === (b.linkPick ?? null);
+}
+
 /** 下書きを変える（入力・地図・現在地は全部これを通る）。**触れない時は変えない**（見るだけで、どこかの部品から値が変わらないように） */
 export function applyPlaceDraftPatch(draft: PlaceDraft, patch: Partial<PlaceDraft>, fieldsEditable: boolean): PlaceDraft {
   return fieldsEditable ? { ...draft, ...patch } : draft;

@@ -18,7 +18,7 @@
  *   使用中と違う旅行へ追加する時は、上に「旅行『…』を開いています」。旅行の行は読むだけ（`useOpenedTrip`）。旅行が無くても場所を追加できるのは、引数が無い時だけ
  */
 import { router, useLocalSearchParams } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 
 import { MapCanvas } from '@/components/proplus/map-canvas';
@@ -49,6 +49,7 @@ import {
   applyPlaceDraftPatch, blurredLinkPatch, chosenCoord, clearedLinkPatch, coordNoteKey, linkRecordOf, livePlaceById, manualCoordPatch, openPlaceDraft, parsePlaceEntryParams, pickedCoordPatch,
   pastedLinkPatch, placeDraftPin, placeFormControls, placeLinkedHistoryIds, placeLinkView, placeOtherPins, resolvePlaceEdit, buildPlaceRecordsView,
   type PlaceDraft,
+  samePlaceDraft,
 } from '@/lib/proplus/places-screen-core';
 import { placeForRecord } from '@/lib/proplus/places-core';
 import { placeEventsSection } from '@/lib/proplus/schedule-nav-core';
@@ -144,7 +145,7 @@ export default function PlaceEditScreen() {
           notice={state.notice}
           banner={opened.banner}
           flow={flow}
-          onTyped={() => setTypedPin(settledPin)}
+          onTyped={(dirty) => setTypedPin(dirty ? settledPin : null)}
         />
       );
   }
@@ -166,7 +167,7 @@ type FormProps = {
   banner: OpenedTripBanner;
   flow: ApplyFlow;
   /** 欄・札で値を入れた */
-  onTyped: () => void;
+  onTyped: (dirty: boolean) => void;
 };
 
 function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistoryId, editable, notice, banner, flow, onTyped }: FormProps) {
@@ -189,8 +190,20 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
   const noContract = useNoContract();
   // 追加の途中で残した下書きは、前のデータが無い人（案内だけの権利）にも文字だけで見せる
   const plain = lapsed || (mode === 'create' && noContract);
-  const typed = () => { if (mode === 'create' && controls.fieldsEditable) onTyped(); };
+  // 開いた時の形（地図で選んだ座標を含む）と、いちばん新しい下書き（描き直しを挟まずに入力が続いても、古い下書きと比べない）。現在地を待っている間は、届く座標があるので残す
+  const [blank] = useState(draft);
+  const latest = useRef(draft);
+  // 待っている現在地の数（2 回押せる）
+  const locating = useRef(0);
+  // このフォームが載っている間だけ真。畳まれた後に届いた結果で、今のフォームの印を消さない
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
+  const typed = () => { if (mode === 'create' && controls.fieldsEditable) onTyped(locating.current > 0 || !samePlaceDraft(latest.current, blank)); };
   const set = (patch: Partial<PlaceDraft>) => {
+    latest.current = applyPlaceDraftPatch(latest.current, patch, controls.fieldsEditable);
     // 欄を離れた・保存を押した時の印だけの変更は、入力に数えない
     if (Object.keys(patch).some((k) => k !== 'linkChecked')) typed();
     setDraft((d) => applyPlaceDraftPatch(d, patch, controls.fieldsEditable));
@@ -229,14 +242,20 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
 
   function fillHere() {
     // 押した時に入力に数える。結果はフォームが畳まれた後に届く事があるので、結果の側は `set`（親へ知らせる）を通さない
+    locating.current += 1;
     typed();
     location.locate((outcome) => {
+      locating.current -= 1;
       if (outcome.kind === 'found') {
+        // 比べる側にも座標が入った事を残す（値は「空でない」事だけを使う）
+        latest.current = applyPlaceDraftPatch(latest.current, { coordSource: 'device_gps', lat: String(outcome.lat), lng: String(outcome.lng) }, true);
         setDraft((d) => applyPlaceDraftPatch(d, { lat: outcome.lat.toFixed(6), lng: outcome.lng.toFixed(6), coordSource: 'device_gps' }, controls.fieldsEditable));
         setPickedOnMap(false);
         setMapEpoch((n) => n + 1);
       } else {
         Alert.alert(t(outcome.title), t(outcome.body));
+        // 何も打っていなくて、ほかに待つ物も無ければ、残す物は無い
+        if (alive.current && locating.current === 0 && samePlaceDraft(latest.current, blank)) onTyped(false);
       }
     });
   }
@@ -317,9 +336,9 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
               <FormInput plain={plain} label={t('proplus.mapLink.label')} value={draft.linkText ?? ''} accessibilityLabel={t('proplus.mapLink.label')}
                 onChangeText={(v) => set({ linkText: v, linkChecked: false, linkNotice: null })}
                 // 手で貼った時も、欄を離れたら 1 つのリンクは取り込んで入力欄を空にする（URL の文字を残さない）。打っている途中では畳まない
-                onBlur={() => setDraft((d) => applyPlaceDraftPatch(d, blurredLinkPatch(d), controls.fieldsEditable))}
+                onBlur={() => { latest.current = applyPlaceDraftPatch(latest.current, blurredLinkPatch(latest.current), controls.fieldsEditable); setDraft((d) => applyPlaceDraftPatch(d, blurredLinkPatch(d), controls.fieldsEditable)); }}
                 multiline autoCapitalize="none" autoCorrect={false} inputAccessoryViewID={KEYBOARD_BAR_ID} />
-              <MapLinkPasteButton onPaste={(text) => { typed(); const at = receivedAt(); setDraft((d) => applyPlaceDraftPatch(d, pastedLinkPatch(d, text, at, storedLink), controls.fieldsEditable)); }} />
+              <MapLinkPasteButton onPaste={(text) => { const at = receivedAt(); latest.current = applyPlaceDraftPatch(latest.current, pastedLinkPatch(latest.current, text, at, storedLink), controls.fieldsEditable); typed(); setDraft((d) => applyPlaceDraftPatch(d, pastedLinkPatch(d, text, at, storedLink), controls.fieldsEditable)); }} />
             </>
           ) : (
             <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.mapLink.label')}</ThemedText>

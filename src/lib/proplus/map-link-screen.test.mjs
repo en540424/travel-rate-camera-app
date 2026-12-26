@@ -220,9 +220,10 @@ test('画面の結線：クリップボードを読む関数は使わない・ho
   assert.ok(code(HOOK).includes('openableMapUrl(place)).then('));
   // 欄を離れた時・貼った時は、今の下書きから決めて、書ける時だけ変える
   const edit = code('src/app/proplus/place-edit.tsx');
-  assert.ok(edit.includes('onBlur={() => setDraft((d) => applyPlaceDraftPatch(d, blurredLinkPatch(d), controls.fieldsEditable))}'));
-  assert.ok(edit.includes('onPaste={(text) => { typed(); const at = receivedAt(); setDraft((d) => applyPlaceDraftPatch(d, pastedLinkPatch(d, text, at, storedLink), controls.fieldsEditable)); }}'));
-  assert.ok(edit.includes('onPaste={(text) => { typed(); const at = receivedAt(); setDraft('));
+  assert.ok(edit.includes('onBlur={() => { latest.current = applyPlaceDraftPatch(latest.current, blurredLinkPatch(latest.current), controls.fieldsEditable); setDraft((d) => applyPlaceDraftPatch(d, blurredLinkPatch(d), controls.fieldsEditable)); }}'));
+  assert.ok(edit.includes('onPaste={(text) => { const at = receivedAt(); latest.current = applyPlaceDraftPatch(latest.current, pastedLinkPatch(latest.current, text, at, storedLink), controls.fieldsEditable); typed(); setDraft((d) => applyPlaceDraftPatch(d, pastedLinkPatch(d, text, at, storedLink), controls.fieldsEditable)); }}'));
+  // 貼った後の下書きを先に作ってから、入力の印を付ける（`typed()`）
+  assert.ok(edit.includes('onPaste={(text) => { const at = receivedAt(); latest.current = applyPlaceDraftPatch(latest.current, pastedLinkPatch(latest.current, text, at, storedLink), controls.fieldsEditable); typed(); setDraft('));
   assert.ok(edit.includes('{controls.fieldsEditable && draft.linkNotice != null && <ThemedText style={pp.muted}>{t(draft.linkNotice)}</ThemedText>}'));
   assert.ok(edit.includes('set({ linkText: v, linkChecked: false, linkNotice: null })'));
   assert.ok(edit.includes("{controls.fieldsEditable && draft.linkNotice === 'proplus.mapLink.pasteKept' && draft.linkBurst?.http === true && <ThemedText style={pp.muted}>{t('proplus.mapLink.http')}</ThemedText>}"));
@@ -295,6 +296,7 @@ function rig() {
         return [s[i], (next) => { s[i] = typeof next === 'function' ? next(s[i]) : next; }];
       },
       useRef(init) { const [s, i] = slot(() => ({ current: init })); return s[i]; },
+      useEffect() {},
     },
     instance(Component, props) {
       const own = [];

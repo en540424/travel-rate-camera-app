@@ -45,6 +45,7 @@ import {
   eventFormTripRoute, eventLengthLine, eventNeedsZoneCheck, eventPreviousZones, eventSaveWarnings, eventTripRange, eventZoneCheckAlert, GOOGLE_CALENDAR_FAILED_KEY, liveEventById, openEventDraft, resolveEventEdit, showEndZone, todayLocalDate,
   zoneCandidates,
   type EventDraft,
+  sameEventDraft,
 } from '@/lib/proplus/events-screen-core';
 import {
   initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin, type OpenedTripBanner, type OpenedTripLoad,
@@ -141,7 +142,7 @@ export default function EventEditScreen() {
           banner={opened.banner}
           openedLoad={loadedTrip}
           flow={flow}
-          onTyped={() => setTypedPin(settledPin)}
+          onTyped={(dirty) => setTypedPin(dirty ? settledPin : null)}
         />
       );
   }
@@ -162,7 +163,7 @@ type FormProps = {
   openedLoad: OpenedTripLoad;
   flow: ApplyFlow;
   /** 欄・札で値を入れた */
-  onTyped: () => void;
+  onTyped: (dirty: boolean) => void;
 };
 
 function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editable, notice, banner, openedLoad, flow, onTyped }: FormProps) {
@@ -193,13 +194,17 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
   const noContract = useNoContract();
   // 追加の途中で残した下書きは、前のデータが無い人（案内だけの権利）にも文字だけで見せる
   const plain = lapsed || (mode === 'create' && noContract);
-  const typed = () => { if (mode === 'create' && controls.fieldsEditable) onTyped(); };
+  // 開いた時の形（「何も打っていない」かを比べる）と、いちばん新しい下書き（描き直しを挟まずに入力が続いても、古い下書きと比べない）
+  const [blank] = useState(draft);
+  const latest = useRef(draft);
+  const typed = () => { if (mode === 'create' && controls.fieldsEditable) onTyped(!sameEventDraft(latest.current, blank)); };
   // 時刻帯が「この端末」の既定のままの新しい予定は、保存の前に 1 回確かめる（H-X87）。開いた時に決め、欄か札で時刻帯を変えたら聞かない
   const [deviceZoneDefault] = useState(() => eventId === null && eventLastTz(data.events, tripId) === undefined);
   const zoneChosen = useRef(false);
   const tzInput = useRef<{ focus(): void } | null>(null);
   const set = (patch: Partial<EventDraft>) => {
     if (patch.tz !== undefined) zoneChosen.current = true;
+    latest.current = applyEventDraftPatch(latest.current, patch, controls.fieldsEditable);
     typed();
     setDraft((d) => applyEventDraftPatch(d, patch, controls.fieldsEditable));
   };

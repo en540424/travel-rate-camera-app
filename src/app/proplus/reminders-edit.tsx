@@ -13,7 +13,7 @@
  * - **対象（予定・項目）が消えたリマインダーは、画面が「対象なし」へ直さない**。選び直すまで保存を押せない（削除・完了は押せる）
  */
 import { useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, ScrollView, Switch, View } from 'react-native';
 
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
@@ -166,6 +166,8 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
   const [draft, setDraft] = useState<ReminderDraft>(() => original ?? newReminderDraft({ state: data, tripId, defaults }));
   // 開いた時の形（追加で「何も打っていない」かを比べる）
   const [blank] = useState(draft);
+  // いちばん新しい下書き。描き直しを挟まずに入力が続いても、印は古い下書きと比べない
+  const latest = useRef(draft);
   // 見るだけの時に内容を文字で出すための行（開いた時の値）
   const [summary] = useState(() => openReminderRow({ reminderId, state: data, now }));
 
@@ -179,7 +181,8 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
   const kept = mode === 'create' && !controls.fieldsEditable;
   // 全部消して初めの形に戻ったら、残す下書きは無い
   const set = (patch: Partial<ReminderDraft>) => {
-    if (mode === 'create' && controls.fieldsEditable) onTyped(!sameReminderDraft(applyReminderDraftPatch(draft, patch, true), blank));
+    latest.current = applyReminderDraftPatch(latest.current, patch, controls.fieldsEditable);
+    if (mode === 'create' && controls.fieldsEditable) onTyped(!sameReminderDraft(latest.current, blank));
     setDraft((d) => applyReminderDraftPatch(d, patch, controls.fieldsEditable));
   };
   const preview = previewReminderFire({ draft, state: data, tripId, now });

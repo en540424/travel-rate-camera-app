@@ -149,7 +149,7 @@ async function screen(file, s) {
     '@/components/proplus/assist-entry': { AssistEntry: nothing },
     '@/components/proplus/no-trip-guide': { NoTripGuide: nothing },
     '@/components/proplus/map-canvas': { MapCanvas: nothing },
-    '@/components/proplus/map-link-paste-button': { MapLinkPasteButton: nothing },
+    '@/components/proplus/map-link-paste-button': { MapLinkPasteButton: ({ onPaste }) => { s.paste = onPaste; return null; } },
     '@/components/proplus/proplus-ui': await loadReal('components/proplus/proplus-ui.tsx', {
       'expo-router': { router: { push() {} }, useIsFocused: () => true },
       'react-native': rn,
@@ -418,7 +418,7 @@ test('追加（場所）：「現在地を入れる」を押しただけでも�
 
 test('追加の途中の下書き：場所のリンクの貼り付けも入力に数える', () => {
   const src = readFileSync(new URL('../app/proplus/place-edit.tsx', import.meta.url), 'utf8');
-  ok(/onPaste=\{\(text\) => \{ typed\(\);/.test(src));
+  ok(/onPaste=\{\(text\) => \{ [^\n]*latest\.current = [^\n]*pastedLinkPatch[^\n]*; typed\(\); setDraft\(/.test(src));
 });
 
 // ─── fix2（まだ追加していない事の 1 文・場所と位置の欄の名前・経路の切り替え） ───
@@ -513,4 +513,145 @@ test('小-2：読むだけの画面の場所・位置の見出しに「任意」
     await v.r.unmount();
     for (const [lang, dict] of Object.entries(DICTIONARIES)) ok(typeof dict[name] === 'string' && !/[(（]/.test(dict[name]), `${lang} ${name}`);
   }
+});
+
+for (const [file, field, memo] of [['event-edit', 'proplus.event.title.label', 'proplus.place.memo.label'], ['place-edit', 'proplus.place.name.label', 'proplus.place.memo.label']]) {
+  test(`追加（${file}）：打って全部消してから切れたら案内だけ。描き直しを挟まない入力でも打った文は残る`, async () => {
+    const v = await screen(file, { access: 'full', create: true });
+    await v.r.act(() => v.inputs.get(t(field)).onChangeText('書きかけ'));
+    await v.r.act(() => v.inputs.get(t(field)).onChangeText(''));
+    await v.set({ access: 'read_only' });
+    equal(v.inputs.size, 0, [...v.inputs.keys()].join('|'));
+    await v.r.unmount();
+    const together = async (pairs) => {
+      const w = await screen(file, { access: 'full', create: true });
+      await w.r.act(() => {
+        const calls = pairs.map(([label, text]) => [w.inputs.get(t(label)).onChangeText, text]);
+        for (const [call, text] of calls) call(text);
+      });
+      await w.set({ access: 'read_only' });
+      return w;
+    };
+    const kept = await together([[field, '書きかけ'], [memo, '']]);
+    equal(kept.inputs.get(t(field))?.value, '書きかけ');
+    ok(kept.r.text().split('|').includes(t(NOT_ADDED)));
+    await kept.r.unmount();
+    const gone = await together([[field, '書きかけ'], [field, '']]);
+    equal(gone.inputs.size, 0, [...gone.inputs.keys()].join('|'));
+    await gone.r.unmount();
+  });
+}
+
+test('追加（予定）：日付だけ変えたら残る。始めの日付へ戻したら案内だけ', async () => {
+  const DATE = t('proplus.event.date.label');
+  const v = await screen('event-edit', { access: 'full', create: true });
+  const first = v.inputs.get(DATE).value;
+  await v.r.act(() => v.inputs.get(DATE).onChangeText('2027-02-03'));
+  await v.set({ access: 'read_only' });
+  equal(v.inputs.get(t('proplus.event.date.name'))?.value, '2027-02-03', [...v.inputs.keys()].join('|'));
+  await v.set({ access: 'full' });
+  await v.r.act(() => v.inputs.get(DATE).onChangeText(first));
+  await v.set({ access: 'read_only' });
+  equal(v.inputs.size, 0, [...v.inputs.keys()].join('|'));
+  await v.r.unmount();
+});
+
+test('追加（場所）：地図で選んだ座標つきで開いた時は、その座標との差で決める', async () => {
+  const s = () => ({ access: 'full', create: true, params: { lat: '35.1', lng: '139.1' } });
+  const NAME = t('proplus.place.name.label');
+  const v = await screen('place-edit', s());
+  await v.r.act(() => v.inputs.get(NAME).onChangeText('書きかけ'));
+  await v.r.act(() => v.inputs.get(NAME).onChangeText(''));
+  await v.set({ access: 'read_only' });
+  equal(v.inputs.size, 0, [...v.inputs.keys()].join('|'));
+  await v.r.unmount();
+});
+
+test('追加（場所）：現在地を取れなかった時は、何も打っていなければ案内だけ。取っている間に打って消しても、届く座標は残る', async () => {
+  const FILL = t('proplus.place.fillHere');
+  const NAME = t('proplus.place.name.label');
+  const s = { access: 'full', create: true };
+  const v = await screen('place-edit', s);
+  await v.r.act(() => s.presses[FILL]());
+  await v.r.act(() => s.located({ kind: 'denied', title: 'common.cancel', body: 'common.cancel' }));
+  await v.set({ access: 'read_only' });
+  equal(v.inputs.size, 0, [...v.inputs.keys()].join('|'));
+  await v.r.unmount();
+  const s2 = { access: 'full', create: true };
+  const w = await screen('place-edit', s2);
+  await w.r.act(() => s2.presses[FILL]());
+  await w.r.act(() => w.inputs.get(NAME).onChangeText('書きかけ'));
+  await w.r.act(() => w.inputs.get(NAME).onChangeText(''));
+  await w.set({ access: 'read_only' });
+  ok(w.inputs.size > 0, '座標を待っている間に畳んだ');
+  // 座標が届いた後に打って消しても、座標が在るので残る
+  await w.set({ access: 'full' });
+  await w.r.act(() => s2.located({ kind: 'found', lat: 35.5, lng: 139.5 }));
+  await w.r.act(() => w.inputs.get(NAME).onChangeText('もう一度'));
+  await w.r.act(() => w.inputs.get(NAME).onChangeText(''));
+  await w.set({ access: 'read_only' });
+  ok(w.inputs.size > 0, '座標が在るのに畳んだ');
+  await w.r.unmount();
+});
+
+test('追加（場所）：地図のリンクを貼っただけでも入力に数える。「リンクを消す」で始めの形へ戻したら案内だけ', async () => {
+  const s = { access: 'full', create: true };
+  const v = await screen('place-edit', s);
+  await v.r.act(() => s.paste('https://maps.apple.com/?ll=35.1,139.1'));
+  await v.set({ access: 'read_only' });
+  ok(v.inputs.size > 0, '貼ったリンクごと畳んだ');
+  await v.set({ access: 'full' });
+  await v.r.act(() => s.presses[t('proplus.mapLink.clear')]());
+  await v.set({ access: 'read_only' });
+  equal(v.inputs.size, 0, [...v.inputs.keys()].join('|'));
+  await v.r.unmount();
+});
+
+const DENIED = { kind: 'denied', title: 'common.cancel', body: 'common.cancel' };
+
+test('追加（場所）：畳まれた古いフォームへ現在地の失敗が後から届いても、今のフォームの打った文は残る', async () => {
+  const NAME = t('proplus.place.name.label');
+  const FILL = t('proplus.place.fillHere');
+  for (const [label, away, back] of [['経路が替わる', { params: { tripId: '1' } }, {}], ['保存の結果が不明で外れて戻る', { saveUnknown: true }, { saveUnknown: false }]]) {
+    const s = { access: 'full', create: true };
+    const v = await screen('place-edit', s);
+    await v.r.act(() => s.presses[FILL]());
+    const late = s.located;
+    await v.set(away);
+    await v.set(back);
+    equal(v.inputs.get(NAME)?.value, '', `${label}：新しいフォームになっていない`);
+    await v.r.act(() => v.inputs.get(NAME).onChangeText('書きかけ'));
+    await v.r.act(() => late(DENIED));
+    await v.set({ access: 'read_only' });
+    equal(v.inputs.get(NAME)?.value, '書きかけ', `${label}：${v.r.text()}`);
+    await v.r.unmount();
+  }
+});
+
+test('追加（場所）：現在地を 2 回押して 1 回目が失敗しても、待っている間は畳まない', async () => {
+  const FILL = t('proplus.place.fillHere');
+  const s = { access: 'full', create: true };
+  const v = await screen('place-edit', s);
+  await v.r.act(() => s.presses[FILL]());
+  const first = s.located;
+  await v.r.act(() => s.presses[FILL]());
+  const second = s.located;
+  await v.r.act(() => first(DENIED));
+  await v.set({ access: 'read_only' });
+  ok(v.inputs.size > 0, '2 回目を待っている間に畳んだ');
+  await v.r.act(() => second(DENIED));
+  await v.r.unmount();
+});
+
+test('追加（場所）：打ってから現在地を待つ間に契約が切れ、現在地が失敗しても、打った文は残る', async () => {
+  const NAME = t('proplus.place.name.label');
+  const s = { access: 'full', create: true };
+  const v = await screen('place-edit', s);
+  await v.r.act(() => v.inputs.get(NAME).onChangeText('書きかけ'));
+  await v.r.act(() => s.presses[t('proplus.place.fillHere')]());
+  await v.set({ access: 'read_only' });
+  await v.r.act(() => s.located(DENIED));
+  await v.set({ access: 'read_only' }); // 欄の控えを、失敗の後の描画で取り直す
+  equal(v.inputs.get(NAME)?.value, '書きかけ', v.r.text());
+  await v.r.unmount();
 });
