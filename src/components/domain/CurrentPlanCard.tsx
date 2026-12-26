@@ -13,7 +13,7 @@ import { color, radius, shadow } from '@/theme/tokens';
 const PRO_PLUS_OPEN = SHOW_PRO_PLUS || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA;
 
 /**
- * 設定トップ最下部の「現在のプラン」表示。
+ * 設定の一番上の「現在のプラン」表示。
  * 無料/Proとも同じ黒カード（既存の黒ヒーローカード資産＝pro.tsxのヒーロー・settings.tsxの
  * 「現在の旅行」カードと同じ color.dark / proGoldB / heroBtn 相当のトークンの組み合わせ）を使い、
  * 状態だけを切り替える。カード自体の外観（黒・角丸・影）は無料/Proで変えない。
