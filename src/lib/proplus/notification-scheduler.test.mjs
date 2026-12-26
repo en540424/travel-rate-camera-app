@@ -875,3 +875,116 @@ test('出ている通知：消している途中で全部の削除が来たら�
   await removal;
   assert.deepEqual([await running, w.count('dismiss'), w.count('schedule'), [...w.shown]], [false, 1, 0, [osId('old2')]]);
 });
+
+// ─── 削除が割り込んだら降りる ─────────────────────────────────────────────────────────
+
+const run = (w) => w.drive(w.scheduler.sync(w.env.kv, w.facts));
+const remove = (w, id) => w.engine.apply((s, c) => Reminders.deleteReminder(s, id, c));
+
+/** `id` への呼び出し（`op`）を止め、その間に削除の口を呼んでから、`settle` で結果を返す */
+async function interrupt(w, op, id, settle) {
+  const gate = deferred();
+  const real = w.port[op];
+  let held = false;
+  w.port[op] = (x) => ((x.id ?? x) === id ? ((held = true), gate.promise) : real(x));
+  w.calls.length = 0;
+  const job = w.scheduler.sync(w.env.kv, w.facts);
+  await flush();
+  assert.equal(held, true);
+  const port = w.scheduler.cancel([]);
+  gate[settle](settle === 'reject' ? new Error('x') : undefined);
+  await w.drive(job);
+  await w.drive(port);
+}
+
+/** 50 件の予約と、早い 16 件の追加。外れる 16 件は取り消せないので、15 件目からは枠を空ける（最初の相手は ids[33]） */
+async function crowded(t) {
+  const { w, ids } = await full(t);
+  await addMany(w, 16, 1, 0.01);
+  w.fail.cancel = new Set(ids.slice(34).map(osId));
+  return { w, ids };
+}
+
+test('削除が割り込んだら、枠を空ける相手を次へ進めない', async (t) => {
+  const { w, ids } = await crowded(t);
+  await interrupt(w, 'cancel', osId(ids[33]), 'reject');
+  assert.equal(w.count(`cancel ${osId(ids[32])}`), 0);
+});
+
+test('削除が割り込んだら、枠を空けた後の予約をしない', async (t) => {
+  const { w, ids } = await crowded(t);
+  await interrupt(w, 'cancel', osId(ids[33]), 'resolve');
+  assert.equal(w.count('schedule'), 14);
+});
+
+test('削除が割り込んだら、置き換えに失敗した古い予約を取り消しに行かない', async (t) => {
+  const { w, ids } = await full(t);
+  await w.engine.apply((s, c) => Reminders.updateReminder(s, ids[0], { title: 'new' }, c));
+  await interrupt(w, 'schedule', osId(ids[0]), 'reject');
+  assert.equal(w.count('cancel'), 0);
+});
+
+// ─── 鳴り残り（消した・契約が切れた後も OS に在る予約）の上限 ──────────────────────────
+
+test('取り消しの 1 件が返らず予約も返らなくても、ほかの消した物は予約を待たずに取り消す', async (t) => {
+  const { w, ids } = await full(t);
+  const gone = ids.slice(0, 20);
+  for (const id of gone) await remove(w, id);
+  await addMany(w, 20, 1, 0.01);
+  w.hang.cancel = new Set([gone.map(osId).sort()[0]]);
+  w.hang.schedule = true;
+  w.calls.length = 0;
+  const job = w.scheduler.sync(w.env.kv, w.facts);
+  await flush();
+  await w.tick(N.NOTIFICATION_CALL_TIMEOUT_MS);
+  assert.deepEqual([w.count('cancel'), gone.filter((id) => w.os.has(osId(id))).length], [20, 1]);
+  await w.drive(job);
+});
+
+/** 返らない形ごとに、1 回目の同期の後と、やり直し 3 回の後の数を数える */
+const SHAPES = { head: (i) => i === 0, all: () => true, alternate: (i) => i % 2 === 0 };
+const SCENES = {
+  readOnly: async (w, ids) => {
+    w.engine.setAccess('read_only');
+    return ids;
+  },
+  deleteAll: async (w, ids) => {
+    for (const id of ids) await remove(w, id);
+    return ids;
+  },
+  deleteAndAdd: async (w, ids) => {
+    for (const id of ids.slice(0, 20)) await remove(w, id);
+    await addMany(w, 20, 1, 0.01);
+    return ids.slice(0, 20);
+  },
+  deleteAndAddFailing: async (w, ids) => {
+    for (const id of ids.slice(0, 20)) await remove(w, id);
+    await addMany(w, 5, 1, 0.01);
+    w.fail.schedule = true;
+    return ids.slice(0, 20);
+  },
+};
+/** 今のコードで数えた値（これより増やさない） */
+const LEFT_MAX = {
+  head: { readOnly: 1, deleteAll: 1, deleteAndAdd: 1, deleteAndAddFailing: 1 },
+  all: { readOnly: 50, deleteAll: 50, deleteAndAdd: 20, deleteAndAddFailing: 20 },
+  alternate: { readOnly: 25, deleteAll: 25, deleteAndAdd: 10, deleteAndAddFailing: 10 },
+};
+
+test('返らない形ごとの鳴り残りは、上限を超えない（契約切れ・全部消した・削除と新しい予約）', async (t) => {
+  for (const [shape, hangs] of Object.entries(SHAPES)) {
+    for (const [scene, change] of Object.entries(SCENES)) {
+      await t.test(`${shape} ${scene}`, async (t) => {
+        const { w, ids } = await full(t);
+        const unwanted = await change(w, ids);
+        w.hang.cancel = new Set(unwanted.map(osId).sort().filter((_, i) => hangs(i)));
+        const max = LEFT_MAX[shape][scene];
+        for (let i = 0; i < 4; i++) {
+          await run(w);
+          const left = unwanted.filter((id) => w.os.has(osId(id))).length;
+          if (i === 0 || i === 3) assert.ok(left <= max, `${left} > ${max}`);
+        }
+      });
+    }
+  }
+});
