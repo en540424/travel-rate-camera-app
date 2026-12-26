@@ -1,0 +1,92 @@
+/**
+ * 記録タブの 3 つの面（履歴・カレンダー・分析）の一番上（UX-02 U5）。題「記録」と、面を替える 3 つの区切り。
+ * 読み直しの回数を変えないため、旅行や記録の hook は呼ばない。見た目は履歴の候補等の区切りと同じ値。
+ */
+import { useNavigation } from 'expo-router';
+import { TabActions } from 'expo-router/react-navigation';
+import { StyleSheet, TouchableOpacity, View } from 'react-native';
+
+import { ThemedText } from '@/components/themed-text';
+import { type MessageKey, useT } from '@/i18n';
+import { color, radius, shadow } from '@/theme/tokens';
+import type { RecordsFace } from '@/utils/records-tab-core';
+import { triggerTabScrollReset } from '@/utils/tab-scroll-reset';
+
+const FACES: { face: RecordsFace; labelKey: MessageKey }[] = [
+  { face: 'history', labelKey: 'history.title' },
+  { face: 'calendar', labelKey: 'calendar.backTitle' },
+  { face: 'analytics', labelKey: 'analytics.title' },
+];
+
+export function RecordsHeader({ face }: { face: RecordsFace }) {
+  const t = useT();
+  const navigation = useNavigation();
+
+  // 同じ面は先頭へ戻すだけ。違う面は、行き先を先頭にしてから替える（別の下タブを押した時と同じ）。
+  // `router.navigate` は使わない（引数の `screen` が付いて、行き先で開いていた詳細が崩れる）
+  function press(next: RecordsFace) {
+    triggerTabScrollReset(next);
+    if (next !== face) navigation.dispatch(TabActions.jumpTo(next));
+  }
+
+  return (
+    <View style={styles.block}>
+      <ThemedText style={styles.title} accessibilityRole="header">
+        {t('tabs.records')}
+      </ThemedText>
+      <View style={styles.segment} accessibilityRole="tablist">
+        {FACES.map((item) => {
+          const active = item.face === face;
+          return (
+            <TouchableOpacity
+              key={item.face}
+              style={[styles.segmentBtn, active && styles.segmentBtnActive]}
+              onPress={() => press(item.face)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              hitSlop={{ top: 3, bottom: 3 }}
+              activeOpacity={0.8}>
+              <ThemedText
+                style={[styles.segmentText, active && styles.segmentTextActive]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}>
+                {t(item.labelKey)}
+              </ThemedText>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  block: { gap: 10 },
+  title: {
+    fontSize: 23,
+    fontWeight: '700',
+    color: color.text,
+    letterSpacing: -0.5,
+    lineHeight: 29,
+  },
+  segment: {
+    flexDirection: 'row',
+    backgroundColor: color.line2,
+    borderRadius: radius.chip,
+    padding: 3,
+    gap: 3,
+  },
+  segmentBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    alignItems: 'center',
+    borderRadius: 8,
+  },
+  segmentBtnActive: {
+    backgroundColor: color.card,
+    ...shadow.card,
+  },
+  segmentText: { fontSize: 12.5, fontWeight: '600', color: color.muted },
+  segmentTextActive: { color: color.text, fontWeight: '700' },
+});

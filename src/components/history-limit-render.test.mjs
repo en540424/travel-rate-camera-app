@@ -70,6 +70,7 @@ async function mount(groups, { extraCount = 0 } = {}) {
     'react-native-safe-area-context': { SafeAreaView: host('safe') },
     '@/components/themed-text': { ThemedText: host('text') },
     '@/components/domain': { CurrencyFlagImage: () => null },
+    '@/components/domain/RecordsHeader': { RecordsHeader: () => null },
     '@/components/ui': { EmptyState: ({ title }) => h('empty', null, title) },
     '@/components/resilient-photo': { ResilientPhoto: () => null },
     '@/config/categories': categories,

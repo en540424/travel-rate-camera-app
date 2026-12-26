@@ -115,6 +115,8 @@ export function currentRoutes() {
     else if (key.endsWith('(tabs)/_layout'))
       routes[key] = load(`app/${file}`, {
         'expo-router': expoRouter,
+        'expo-router/react-navigation': reactNavigation,
+        '@/utils/records-tab-core': load('utils/records-tab-core.ts'),
         'expo-symbols': { SymbolView: empty },
         'react-native': rn(),
         '@/i18n': { useT: () => (k) => k },
@@ -132,10 +134,8 @@ export function currentRoutes() {
 
 const tab = (name, title = name, extra = {}) => h(Tabs.Screen, { key: name, name, options: { title, ...extra } });
 
-/** 記録タブの中の 3 つの面（計画の U5 の 1 のとおり） */
-function RecordsLayout() {
-  return h(Tabs, { tabBar: () => null, backBehavior: 'none', screenOptions: { headerShown: false } }, tab('history'), tab('calendar'), tab('analytics'));
-}
+/** 記録タブの中の 3 つの面。本物の `(records)/_layout.tsx` */
+const recordsLayout = () => load('app/(tabs)/(records)/_layout.tsx', { 'expo-router': expoRouter });
 const faceStack = () => h(Stack, { screenOptions: { headerShown: false } }, ['index', 'item-detail', 'item-edit'].map((name) => h(Stack.Screen, { key: name, name })));
 const fiveTabs = () =>
   h(Tabs, { screenOptions: { headerShown: false } }, tab('index', 'tabs.camera'), tab('translation', 'tabs.translation'), tab('converter', 'tabs.converter'), tab('(records)', 'tabs.records'), tab('trip', 'tabs.trip'));
@@ -152,7 +152,7 @@ export function fiveTabRoutes(override = {}) {
     '+native-intent': nativeIntent(),
     _layout: rootLayout(),
     '(tabs)/_layout': fiveTabs,
-    '(tabs)/(records)/_layout': RecordsLayout,
+    '(tabs)/(records)/_layout': recordsLayout(),
     '(tabs)/(records)/history/_layout': faceStack,
     '(tabs)/(records)/calendar/_layout': { default: faceStack, unstable_settings: { anchor: 'index' } },
     'proplus/_layout': proPlusLayout(),

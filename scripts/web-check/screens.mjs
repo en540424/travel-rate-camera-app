@@ -46,9 +46,9 @@ const CORE = [
   // カメラは Web だけの別の実装（`index.web.tsx`）。実機の画面の確かめにはならない
   tab('camera-web', 'index', [k('app.name'), NAMES.liveTrip.long]),
   tab('converter', 'converter', [k('converter.title.convert')]),
-  tab('history', '(records)/history/index', [k('history.summary.remainingBudget'), NAMES.record.long]),
-  tab('calendar', '(records)/calendar/index', [k('calendar.title')]),
-  tab('analytics', '(records)/analytics', [k('analytics.summary.purchasedTotal'), k('analytics.chartTitle.year')]),
+  tab('history', '(records)/history/index', [k('tabs.records'), k('history.summary.remainingBudget'), NAMES.record.long]),
+  tab('calendar', '(records)/calendar/index', [k('tabs.records'), k('calendar.title')]),
+  tab('analytics', '(records)/analytics', [k('tabs.records'), k('analytics.summary.purchasedTotal'), k('analytics.chartTitle.year')]),
   tab('settings', 'settings', [k('settings.title'), NAMES.liveTrip.long]),
   top('rate-setup', 'settings.row.rateSetup', [k('rateSetup.hero.label')]),
   top('data-management', 'settings.row.dataManagement', [k('dataManagement.note.local.title')]),

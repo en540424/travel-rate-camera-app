@@ -1,0 +1,129 @@
+/**
+ * UX-02 U5：記録タブの上の段（本物の `RecordsHeader`）を、本物の expo-router の入れ子で描いて押す。
+ * 13 言語の語・選択の印・面の切り替え（`jumpTo`。開いていた詳細は残る）・読み直しが 1 回。
+ */
+import { deepEqual, equal, ok } from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { register } from 'node:module';
+import { afterEach, test } from 'node:test';
+
+import { expoRouter, h, Host, load, React, reactNavigation, require, startApp } from '../../tools/test-helpers/expo-router-app.mjs';
+import { currentRoutes, scrollReset } from '../../tools/test-helpers/expo-router-routes.mjs';
+
+register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
+const { DICTIONARIES } = await import('../i18n/dict/index.ts');
+const { translate } = await import('../i18n/i18n-core.ts');
+
+const language = { current: 'ja' };
+const rn = require('react-native');
+/** 面ごとの区切りの部品（最後に描いた物を、語の順で） */
+const drawn = new Map();
+const Page = React.createContext('');
+function TouchableOpacity(props) {
+  const face = React.useContext(Page);
+  const list = drawn.get(face) ?? drawn.set(face, new Map()).get(face);
+  list.set(props.children.props.children, props);
+  return h('v', null, props.children);
+}
+const { RecordsHeader } = load('components/domain/RecordsHeader.tsx', {
+  'expo-router': expoRouter,
+  'expo-router/react-navigation': reactNavigation,
+  'react-native': { StyleSheet: rn.StyleSheet, TouchableOpacity, View: Host },
+  '@/components/themed-text': { ThemedText: Host },
+  '@/i18n': { useT: () => (key) => translate(DICTIONARIES, language.current, key) },
+  '@/theme/tokens': load('theme/tokens.ts'),
+  '@/utils/tab-scroll-reset': scrollReset,
+});
+
+const FACES = ['history', 'calendar', 'analytics'];
+const LABEL_KEYS = ['history.title', 'calendar.backTitle', 'analytics.title'];
+const front = (face) => `(tabs)/(records)/${face}${face === 'analytics' ? '' : '/index'}`;
+
+let app;
+const loads = [];
+afterEach(async () => {
+  await app?.close();
+  app = undefined;
+  language.current = 'ja';
+  loads.length = 0;
+  drawn.clear();
+});
+
+const facePage = (face) =>
+  function Face() {
+    expoRouter.useFocusEffect(require('react').useCallback(() => void loads.push(face), []));
+    return h(Page.Provider, { value: face }, h(RecordsHeader, { face }));
+  };
+
+async function start() {
+  const routes = currentRoutes();
+  for (const face of FACES) routes[`(tabs)/(records)/${face}${face === 'analytics' ? '' : '/index'}`] = facePage(face);
+  app = await startApp(routes);
+  await app.press('tabs.records');
+}
+/** `face` の画面の区切り（3 つ） */
+const segments = (face) => [...drawn.get(face).values()];
+const word = (p) => p.children.props.children;
+const selected = (list) => list.map((p) => p.accessibilityState.selected);
+
+test('13 言語とも、3 つの区切りはその言語の語。選んでいる面だけが selected', async () => {
+  for (const lang of Object.keys(DICTIONARIES)) {
+    language.current = lang;
+    await start();
+    deepEqual(segments('history').map(word), LABEL_KEYS.map((k) => DICTIONARIES[lang][k]), lang);
+    deepEqual(selected(segments('history')), [true, false, false], lang);
+    ok(app.text().includes(DICTIONARIES[lang]['tabs.records']), lang);
+    await app.close();
+    app = undefined;
+    drawn.clear();
+  }
+  equal(Object.keys(DICTIONARIES).length, 13);
+});
+
+test('区切りを押すと面が替わる。行き先を先頭へ戻し、読み直しは 1 回。同じ面は先頭へ戻すだけ', async () => {
+  await start();
+  const reset = [];
+  const off = FACES.map((face) => scrollReset.registerTabScrollReset(face, () => reset.push(face)));
+  const press = (face, i) => app.act(() => segments(face)[i].onPress());
+  loads.length = 0;
+
+  await press('history', 1);
+  equal(app.focused(), front('calendar'));
+  deepEqual([reset.splice(0), loads.splice(0)], [['calendar'], ['calendar']]);
+  deepEqual(selected(segments('calendar')), [false, true, false]);
+
+  await press('calendar', 1);
+  equal(app.focused(), front('calendar'));
+  deepEqual([reset.splice(0), loads.splice(0)], [['calendar'], []]);
+
+  await press('calendar', 2);
+  equal(app.focused(), front('analytics'));
+  deepEqual([reset.splice(0), loads.splice(0)], [['analytics'], ['analytics']]);
+
+  await press('analytics', 0);
+  equal(app.focused(), front('history'));
+  deepEqual([reset.splice(0), loads.splice(0)], [['history'], ['history']]);
+  off.forEach((remove) => remove());
+});
+
+test('面を替えても、行き先で開いていた詳細は残る（`router.navigate` ではなく `jumpTo`）', async () => {
+  await start();
+  await app.press('tabs.records');
+  await app.act(() => segments('history')[1].onPress());
+  await app.router('push', '/calendar/item-detail');
+  // 詳細の上には区切りが無いので、外の道で履歴の面へ
+  await app.router('navigate', '/history');
+  equal(app.focused(), front('history'));
+  await app.act(() => segments('history')[1].onPress());
+  equal(app.focused(), '(tabs)/(records)/calendar/item-detail');
+  equal(app.tabs().length, 1);
+});
+
+/** 上の試験の面は代役。本物の面に上の段が在る事は、ここで見る（消えた面からは、ほかの面へ行けなくなる） */
+test('本物の面の置き場所：履歴は 2 か所（一覧の見出し・旅行なし）、カレンダーと分析は 1 か所。詳細と編集には置かない', () => {
+  const faces = (path) => [...readFileSync(new URL(`../app/(tabs)/(records)/${path}`, import.meta.url), 'utf8').matchAll(/<RecordsHeader face="(\w+)" \/>/g)].map((m) => m[1]);
+  deepEqual(faces('history/index.tsx'), ['history', 'history']);
+  deepEqual(faces('calendar/index.tsx'), ['calendar']);
+  deepEqual(faces('analytics.tsx'), ['analytics']);
+  for (const path of ['history/item-detail.tsx', 'history/item-edit.tsx', 'calendar/item-detail.tsx', 'calendar/item-edit.tsx']) deepEqual(faces(path), [], path);
+});

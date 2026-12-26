@@ -18,19 +18,17 @@ const en = (key, params) => translate(DICTIONARIES, 'en', key, params);
 
 // ─── 下タブ：ラベルだけをキーにする（数・順・name・表示条件は不変）──────────────
 
-test('下タブ：7つの name と順は従来どおりで、ラベルは tabs.* のキー（ja は従来の表示）', () => {
+test('下タブ：5 つの name と順（UX-02 U5）。ラベルと読み上げの順は tabs.* のキー', () => {
   const tabs = src('../app/(tabs)/_layout.tsx');
-  const screens = [...tabs.matchAll(/<Tabs\.Screen\s+name="([^"]+)"\s+options=\{\{\s+title: t\('([^']+)'\)/g)].map((m) => [m[1], m[2]]);
+  const screens = [...tabs.matchAll(/<Tabs\.Screen\s+name="([^"]+)"\s+options=\{\{\s+\.\.\.tabName\(t\('([^']+)'\), (\d)\)/g)].map((m) => [m[1], m[2], Number(m[3])]);
   deepEqual(screens, [
-    ['index', 'tabs.camera'],
-    ['translation', 'tabs.translation'],
-    ['converter', 'tabs.converter'],
-    ['(records)/history', 'tabs.history'],
-    ['(records)/calendar', 'tabs.calendar'],
-    ['(records)/analytics', 'tabs.analytics'],
-    ['settings', 'tabs.settings'],
+    ['index', 'tabs.camera', 1],
+    ['translation', 'tabs.translation', 2],
+    ['converter', 'tabs.converter', 3],
+    ['(records)', 'tabs.records', 4],
+    ['settings', 'tabs.settings', 5],
   ]);
-  deepEqual(screens.map(([, k]) => ja(k)), ['カメラ', '翻訳', '換算', '履歴', 'カレンダー', '分析', '設定']);
+  deepEqual(screens.map(([, k]) => ja(k)), ['カメラ', '翻訳', '換算', '記録', '設定']);
   // 翻訳タブは iOS 以外では出さない条件が残っている
   ok(tabs.includes("...(Platform.OS !== 'ios' ? { href: null } : {})"));
   ok(tabs.includes('const t = useT();'));
@@ -404,7 +402,7 @@ test('下タブの表示条件：href の指定は翻訳タブの1か所だけ�
   equal((code.match(/href:/g) ?? []).length, 1);
   ok(code.includes("...(Platform.OS !== 'ios' ? { href: null } : {}),"));
   const icons = [...code.matchAll(/name="([a-z()/]+)"[\s\S]*?<TabIcon[\s\S]*?name=\{\{ ios: '([^']+)'/g)].map((m) => [m[1], m[2]]);
-  deepEqual(icons, [["index","camera"],["translation","character.bubble"],["converter","arrow.left.arrow.right"],["(records)/history","clock"],["(records)/calendar","calendar"],["(records)/analytics","chart.bar"],["settings","gearshape"]]);
+  deepEqual(icons, [["index","camera"],["translation","character.bubble"],["converter","arrow.left.arrow.right"],["(records)","clock"],["settings","gearshape"]]);
 });
 
 // ─── G3：Pro+ の予定（schedule・event-edit）─────────────────────────────────

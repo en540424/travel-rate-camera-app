@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
+import { RecordsHeader } from '@/components/domain/RecordsHeader';
 import { EmptyState } from '@/components/ui';
 import { ResilientPhoto } from '@/components/resilient-photo';
 import { CATEGORIES, normalizeCategoryId, type CategoryId } from '@/config/categories';
@@ -198,6 +199,7 @@ export default function HistoryScreen() {
 
   const listHeader = activeTrip && (
     <View style={styles.headerBlock}>
+      <RecordsHeader face="history" />
       <View style={styles.titleRow}>
         <ThemedText style={styles.title} numberOfLines={1}>
           {activeTrip.name}
@@ -326,7 +328,7 @@ export default function HistoryScreen() {
       <View style={styles.screen}>
         <SafeAreaView style={styles.safe} edges={['top']}>
           <View style={styles.noTripTitleRow}>
-            <ThemedText style={styles.title}>{t('history.title')}</ThemedText>
+            <RecordsHeader face="history" />
           </View>
           <View style={styles.noTripWrap}>
             <EmptyState

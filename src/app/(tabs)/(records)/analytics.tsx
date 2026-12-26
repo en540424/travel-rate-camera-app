@@ -11,6 +11,7 @@ import {
   OtherHomeTotals,
   SpendBarChart,
 } from '@/components/domain';
+import { RecordsHeader } from '@/components/domain/RecordsHeader';
 import { aggregateByCategory } from '@/config/categories';
 import { SHOW_PRO } from '@/config/feature-flags';
 import type { CurrencyCode } from '@/constants/currencies';
@@ -260,9 +261,7 @@ export default function AnalyticsScreen() {
           contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}>
 
-          <View style={styles.header}>
-            <ThemedText style={styles.screenTitle}>{t('analytics.title')}</ThemedText>
-          </View>
+          <RecordsHeader face="analytics" />
 
           {/* 期間切替（今日／月／年） */}
           <View style={styles.periodSwitch} accessibilityRole="tablist">
@@ -405,15 +404,6 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     paddingBottom: 96,
     gap: 14,
-  },
-
-  header: { paddingBottom: 2 },
-  screenTitle: {
-    fontSize: 22,
-    lineHeight: 28,
-    fontWeight: '700',
-    color: color.text,
-    letterSpacing: -0.3,
   },
 
   // ── 期間切替 ──

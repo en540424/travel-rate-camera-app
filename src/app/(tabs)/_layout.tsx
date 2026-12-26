@@ -1,11 +1,13 @@
 import { Tabs } from 'expo-router';
+import { Label, StackActions } from 'expo-router/react-navigation';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { Alert, Platform, StyleSheet, type ColorValue } from 'react-native';
 
 import { DT } from '@/constants/designTokens';
 import { useT } from '@/i18n';
-import { color } from '@/theme/tokens';
+import { color, typography } from '@/theme/tokens';
 import { useUnsavedChangesStore } from '@/stores/unsaved-changes-store';
+import { RECORDS_ROUTE, recordsFront } from '@/utils/records-tab-core';
 import { triggerTabScrollReset } from '@/utils/tab-scroll-reset';
 
 type IconName = NonNullable<SymbolViewProps['name']>;
@@ -14,12 +16,36 @@ function TabIcon({ name, color }: { name: IconName; color: ColorValue }) {
   return <SymbolView name={name} tintColor={color} size={24} />;
 }
 
+/**
+ * 下タブの字（iPhone だけ）。ライブラリの字と同じ形（10pt・medium・中央・1 行・拡大しない）で、入らない語だけ 0.8 まで縮める
+ * （幅 320 の独 Umrechnen・伊 Fotocamera・尼 Terjemahan）
+ */
+function TabLabel({ color, children }: { color: ColorValue; children: string }) {
+  return (
+    <Label tintColor={color} style={styles.tabLabel} allowFontScaling={false} adjustsFontSizeToFit minimumFontScale={0.8}>
+      {children}
+    </Label>
+  );
+}
+
+/** 下タブの数（読み上げの「5 個中」） */
+const TAB_COUNT = 5;
+
+/**
+ * 字を関数にすると、ライブラリの iOS の読み上げ「名前, tab, n of m」が付かないので、同じ形を付ける。
+ * iPhone 以外は今のまま（Web の横並びの字の形を変えない）
+ */
+function tabName(title: string, position: number) {
+  return Platform.OS === 'ios' ? { title, tabBarAccessibilityLabel: `${title}, tab, ${position} of ${TAB_COUNT}` } : { title };
+}
+
 export default function TabsLayout() {
   const t = useT();
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
+        ...(Platform.OS === 'ios' ? { tabBarLabel: TabLabel } : {}),
         tabBarActiveTintColor: DT.colors.primary,
         // 視認性改善（2段階目）: textMuted(#9CA3AF)→textSecondary(#6B7280)でも
         // Human実機評価で「まだ背景と同化する」との指摘があったため、黒(textPrimary)には
@@ -40,8 +66,12 @@ export default function TabsLayout() {
       screenListeners={({ navigation, route }) => ({
         tabPress: (e) => {
           if (!useUnsavedChangesStore.getState().hasUnsavedChanges) {
-            // 登録簿のキーは面の名前だけ（`(records)/history` → `history`）
-            triggerTabScrollReset(route.name.slice(route.name.lastIndexOf('/') + 1));
+            if (route.name === RECORDS_ROUTE) {
+              const { face, popKey } = recordsFront(navigation.getState(), route.key);
+              // 中の Stack は、すぐ上の親（中の Tabs）の tabPress しか聞かない。選んでいる時だけ、一覧へ戻す
+              if (navigation.isFocused() && popKey) navigation.dispatch({ ...StackActions.popToTop(), target: popKey });
+              triggerTabScrollReset(face);
+            } else triggerTabScrollReset(route.name);
             return;
           }
           e.preventDefault();
@@ -69,7 +99,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: t('tabs.camera'),
+          ...tabName(t('tabs.camera'), 1),
           tabBarIcon: ({ color }) => (
             <TabIcon color={color} name={{ ios: 'camera', android: 'photo_camera', web: 'photo_camera' }} />
           ),
@@ -86,7 +116,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="translation"
         options={{
-          title: t('tabs.translation'),
+          ...tabName(t('tabs.translation'), 2),
           tabBarIcon: ({ color }) => (
             // `character.bubble`はSF Symbols 2.2 = iOS 14.5+。
             // deployment targetが16.4（podspecでTranslationをweak link）のため、
@@ -99,7 +129,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="converter"
         options={{
-          title: t('tabs.converter'),
+          ...tabName(t('tabs.converter'), 3),
           tabBarIcon: ({ color }) => (
             <TabIcon
               color={color}
@@ -109,36 +139,18 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="(records)/history"
+        name="(records)"
         options={{
-          title: t('tabs.history'),
+          ...tabName(t('tabs.records'), 4),
           tabBarIcon: ({ color }) => (
             <TabIcon color={color} name={{ ios: 'clock', android: 'history', web: 'history' }} />
           ),
         }}
       />
       <Tabs.Screen
-        name="(records)/calendar"
-        options={{
-          title: t('tabs.calendar'),
-          tabBarIcon: ({ color }) => (
-            <TabIcon color={color} name={{ ios: 'calendar', android: 'calendar_month', web: 'calendar_month' }} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="(records)/analytics"
-        options={{
-          title: t('tabs.analytics'),
-          tabBarIcon: ({ color }) => (
-            <TabIcon color={color} name={{ ios: 'chart.bar', android: 'bar_chart', web: 'bar_chart' }} />
-          ),
-        }}
-      />
-      <Tabs.Screen
         name="settings"
         options={{
-          title: t('tabs.settings'),
+          ...tabName(t('tabs.settings'), 5),
           tabBarIcon: ({ color }) => (
             <TabIcon color={color} name={{ ios: 'gearshape', android: 'settings', web: 'settings' }} />
           ),
@@ -147,3 +159,8 @@ export default function TabsLayout() {
     </Tabs>
   );
 }
+
+const styles = StyleSheet.create({
+  // `alignSelf` は、縮める幅をタブの幅にするため
+  tabLabel: { fontSize: typography.overline.fontSize, fontWeight: '500', alignSelf: 'stretch' },
+});

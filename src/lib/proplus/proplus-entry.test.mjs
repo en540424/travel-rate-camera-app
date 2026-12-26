@@ -158,9 +158,9 @@ test('普段の画面の Pro+ の入口（カレンダー・履歴・記録の�
   ok(/\{proPlusEntryVisible && \(\s*<ProPlusShortcut[\s\S]*?\/proplus\/map/.test(hist));
   const detail = read('src/app/(tabs)/(records)/history/item-detail.tsx');
   ok(/\{proPlusEntryVisible && <RecordPlaceRow /.test(detail));
-  // 下タブは増やさない（7つのまま）
+  // 下タブは増やさない（UX-02 U5 から 5 つ）
   const tabs = read('src/app/(tabs)/_layout.tsx');
-  equal((tabs.match(/<Tabs\.Screen\b/g) ?? []).length, 7);
+  equal((tabs.match(/<Tabs\.Screen\b/g) ?? []).length, 5);
 });
 
 test('地図の長押し：Pro+ の時だけ受け付け、長押しだけでは保存しない（確認のカード → 場所の追加の画面）', () => {
