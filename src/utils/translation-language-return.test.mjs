@@ -1,0 +1,369 @@
+/**
+ * 翻訳の言語の選択から戻る道。**本物の expo-router・本物の `translation.tsx`・本物の `use-photo-translation.ts`** を描く。
+ * 代役は、端末の口・翻訳と音声の service・末端の部品。以前は `router.navigate` で `(tabs)` がもう 1 枚でき、翻訳の画面が新しく始まっていた。
+ * 今は同じ画面へ戻るので、残る物（入力・写真・入力方法）と、残してはいけない物（前の訳・前の言語の音声の失敗）を見る。
+ *
+ * **native のホストが付くまでの時間は代役**（実物は画面に載った時＝`didMoveToWindow` で登録され、描いた後になりうる。代役は `HOST_ATTACH_MS` 後に付き、
+ * 付いていない間の翻訳は `host_unavailable`）。本当の長さは実機で確かめる。
+ */
+import { deepEqual, equal, ok } from 'node:assert/strict';
+import { register } from 'node:module';
+import { afterEach, beforeEach, test } from 'node:test';
+
+import { React, device, h, Host, load, mounted, require, startApp } from '../../tools/test-helpers/expo-router-app.mjs';
+import { currentRoutes, page, selectable } from '../../tools/test-helpers/expo-router-routes.mjs';
+
+register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
+const [liveCore, photoCore, textCore, speechLocales, languageNames] = await Promise.all(
+  ['../lib/live-text-core.ts', '../lib/photo-translation-core.ts', '../lib/text-translation-core.ts', '../config/speech-locales.ts', '../config/translation-language-names.ts'].map((path) => import(path)),
+);
+
+/** 画面の外の世界（試験ごとに作り直す） */
+let world;
+const freshWorld = () => ({
+  host: 0,
+  hostNeverAttaches: false,
+  sceneError: null,
+  text: [],
+  holdText: false,
+  scene: [],
+  speech: { sessions: [], aborts: 0, permission: { status: 'granted' } },
+  input: null,
+  buttons: {},
+  photo: null,
+  camera: [],
+  cameraMounted: 0,
+});
+
+/** 写真翻訳の呼び先の代役：ホストが付いていない間は、本物と同じ `host_unavailable` */
+const sceneService = {
+  getCachedSceneTranslation: () => undefined,
+  getScenePairAvailability: async () => 'installed',
+  translateSceneTexts: async ({ texts, sourceLanguage, targetLanguage }) => {
+    const attached = world.host > 0;
+    world.scene.push({ pair: `${sourceLanguage}>${targetLanguage}`, attached });
+    if (world.sceneError) return { status: 'failed', translations: new Map(), errorCode: world.sceneError };
+    if (!attached) return { status: 'failed', translations: new Map(), errorCode: 'host_unavailable' };
+    return { status: 'done', translations: new Map(texts.map((text) => [text, `${targetLanguage}:${text}`])) };
+  },
+};
+
+const empty = () => null;
+const HOST_ATTACH_MS = 80;
+const wait = (ms) => app.act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+function translationScreen() {
+  const rn = require('react-native');
+  const usePhotoTranslation = load('hooks/use-photo-translation.ts', {
+    '@/lib/live-text-core': liveCore,
+    '@/lib/photo-translation-core': photoCore,
+    '@/lib/photo-text-recognition': { recognizePhotoText: async (_, source) => ({ status: 'recognized', lines: [{ text: source === 'th' ? 'ทางออก' : 'exit', box: { x: 0.1, y: 0.1, width: 0.2, height: 0.05 } }] }) },
+    '@/lib/scene-translation-service': sceneService,
+    '@/utils/extract-prices': { extractPriceCandidates: () => [] },
+    'expo-file-system/legacy': { cacheDirectory: null },
+  });
+  const button = ({ title, onPress, disabled }) => {
+    world.buttons[title] = { onPress, disabled };
+    return h('v', null, title);
+  };
+  return load('app/(tabs)/translation.tsx', {
+    'expo-image-picker': { launchImageLibraryAsync: async () => ({ canceled: false, assets: [{ uri: 'file:///cache/menu.jpg' }] }) },
+    'expo-router': require('expo-router/build/index.js'),
+    'expo-symbols': { SymbolView: empty },
+    'react-native': {
+      ActivityIndicator: Host, Alert: rn.Alert, Linking: rn.Linking, Platform: rn.Platform, Pressable: rn.Pressable, ScrollView: Host, StyleSheet: rn.StyleSheet, View: Host,
+      TextInput: (props) => ((world.input = props), h('v', null, props.value)),
+    },
+    'react-native-safe-area-context': require('react-native-safe-area-context'),
+    '@/components/themed-text': { ThemedText: Host },
+    '@/components/live-text/LiveTextScanner': { isLiveTextPlatformSupported: true },
+    '@/components/live-text/LiveTranslationCamera': {
+      LiveTranslationCamera: ({ sourceLanguage, targetLanguage }) => {
+        world.camera.push(`${sourceLanguage}>${targetLanguage}`);
+        React.useEffect(() => {
+          world.cameraMounted += 1;
+          return () => void (world.cameraMounted -= 1);
+        }, []);
+        return null;
+      },
+    },
+    '@/components/live-text/LocalLanguageRow': { LocalLanguageRow: empty },
+    '@/components/live-text/PhotoTranslationPanel': { PhotoTranslationPanel: (props) => ((world.photo = props), null) },
+    '@/components/live-text/PhotoZoomViewer': { PhotoZoomViewer: empty },
+    // native のホストは、描いた少し後に付き、外した時に外れる
+    '@/components/translation-host': {
+      isTranslationPlatformSupported: true,
+      TranslationHost: ({ active }) => {
+        React.useLayoutEffect(() => {
+          if (!active) return undefined;
+          const owner = world;
+          let attached = false;
+          const timer = setTimeout(() => {
+            if (owner.hostNeverAttaches) return;
+            attached = true;
+            owner.host += 1;
+          }, HOST_ATTACH_MS);
+          return () => {
+            clearTimeout(timer);
+            if (attached) owner.host -= 1;
+          };
+        }, [active]);
+        return null;
+      },
+    },
+    '@/components/ui': { EmptyState: empty, ErrorMessage: ({ message }) => h('v', null, message), GhostButton: button, PrimaryButton: button, SectionCard: Host, Toast: empty },
+    '@/components/domain/VoiceSelectSheet': { VoiceSelectSheet: empty },
+    '@/hooks/use-announce': { Announce: empty },
+    '@/lib/photo-translation-core': photoCore,
+    '@/config/speech-locales': speechLocales,
+    '@/config/translation-language-names': languageNames,
+    '@/hooks/use-photo-translation': usePhotoTranslation,
+    '@/hooks/use-screen-translation': { useScreenTranslation: () => SCREEN },
+    '@/lib/translation-notice-core': { noticeText: () => '', tabFallbackNotice: () => null },
+    '@/lib/translation-plan-core': { resolveTabInitialLanguages: () => INITIAL, tabEnvironmentView: (environment) => environment },
+    '@/utils/conversion-display-core': { planConversionDisplay: () => null, shownConversion: () => null },
+    '@/lib/photo-zoom-core': { openPhotoViewerUri: () => null, shouldReopenPhotoViewer: () => false },
+    '@/hooks/use-trips': { useTrips: () => ({ activeTrip: null }) },
+    '@/lib/speech-recognition-service': {
+      abortRecognition: async () => void (world.speech.aborts += 1),
+      getSpeechRecognitionEnvironment: async () => ({ available: true, supportedLocales: ['en-US', 'th-TH', 'ko-KR', 'ja-JP'], supportsOnDevice: false }),
+      requestSpeechPermissions: async () => world.speech.permission,
+      startRecognition: async (params, callbacks) => (world.speech.sessions.push({ locale: params.locale, callbacks }), true),
+      stopRecognition: async () => {},
+    },
+    '@/lib/speech-synthesis-service': { getSpeechSynthesisEnvironment: async () => ({ voices: [] }), speakText: async () => 'started', stopSpeaking: async () => {} },
+    '@/lib/text-translation-core': textCore,
+    '@/lib/text-translation-service': {
+      translateFreeText: ({ text, sourceLanguage, targetLanguage, generation }) => {
+        const result = { generation, status: 'done', translatedText: `訳(${sourceLanguage}>${targetLanguage}):${text}` };
+        return world.holdText ? new Promise((resolve) => (world.releaseText = () => resolve(result))) : Promise.resolve(result);
+      },
+    },
+    '@/lib/tts-voice-preferences': { getVoicePreferences: async () => ({}), setVoicePreference: async () => {} },
+    '@/hooks/use-active-trip-rate': { useActiveTripRate: () => null },
+    '@/i18n': { useT: () => (key) => key },
+    '@/theme/tokens': load('theme/tokens.ts'),
+  }).default;
+}
+const INITIAL = { source: 'en', target: 'ja' };
+const SCREEN = { screen: { target: { language: 'ja' }, plan: null }, environment: { osSupported: true, supportedLanguages: ['en', 'ja', 'th', 'ko'] }, reloadSupportedLanguages: () => {}, localLanguage: null, chooseLocalLanguage: () => {} };
+
+let app;
+beforeEach(() => {
+  world = freshWorld();
+  selectable.languages = ['th', 'ko', 'en', 'ja'];
+});
+afterEach(async () => {
+  const closing = app;
+  app = undefined;
+  await closing?.close();
+});
+const start = async (options) => {
+  app = await startApp({ ...currentRoutes(), '(tabs)/translation': page('(tabs)/translation', translationScreen()) }, options);
+  if (!options) await app.press('tabs.translation');
+  return app;
+};
+
+const textOf = (node) => (typeof node === 'string' ? node : Array.isArray(node) ? node.map(textOf).join('|') : textOf(node?.props?.children ?? ''));
+/** 中の文字で、押せる所を 1 つ選ぶ */
+function pressable(label) {
+  const found = device.pressables.filter((p) => {
+    const words = !p['aria-label'] && textOf(p.children).split('|');
+    // 翻訳の画面の言語の欄は、下に符号（`th`）も出る。言語の選択の行と取り違えない
+    return words && words.includes(label) && (label.startsWith('translation.') || !words.some((word) => word.startsWith('translation.lang.')));
+  });
+  equal(found.length, 1, `「${label}」を押せる所が ${found.length} 個`);
+  return found[0];
+}
+const tap = (label) => app.act(() => pressable(label).onPress());
+const openSelect = (field) => tap(`translation.lang.${field}`);
+const pick = async (field, code) => {
+  await openSelect(field);
+  await tap(code);
+};
+/** 画面の言語の欄の下の符号 */
+const languages = () => ['source', 'target'].map((field) => textOf(pressable(`translation.lang.${field}`).children).split('|').at(-1));
+const type = (value) => app.act(() => world.input.onChangeText(value));
+// 結果を待たせる組があるので、押した後の約束は待たない
+const translate = () => app.act(() => void world.buttons['translation.translate'].onPress());
+/** `(tabs)`・翻訳の画面が 1 枚のまま、翻訳の画面が前 */
+function single(label = '') {
+  equal(app.tabs().length, 1, `${label}(tabs)：${app.stack().join(' > ')}`);
+  equal(mounted.get('(tabs)/translation'), 1, `${label}翻訳の画面の数`);
+  equal(app.focused(), '(tabs)/translation', label);
+}
+
+test('① 選んで戻ると同じ画面：入力中の文は残り、前の訳は消える。次の訳は新しい言語', async () => {
+  await start();
+  await type('hello');
+  await translate();
+  ok(app.text().includes('訳(en>ja):hello'));
+  await pick('target', 'th');
+  single();
+  equal(world.input.value, 'hello');
+  ok(!app.text().includes('訳(en>ja)'), '⑤ 前の言語の訳が残っている');
+  await translate();
+  ok(app.text().includes('訳(en>th):hello'));
+});
+
+test('②③ 元と先を続けて選ぶ・同じ言語をもう一度選ぶ：届き、触っていない側は残る', async () => {
+  await start();
+  await type('hello');
+  await pick('source', 'th');
+  deepEqual(languages(), ['th', 'ja']);
+  await pick('target', 'ko');
+  deepEqual(languages(), ['th', 'ko']);
+  await translate();
+  // 同じ言語をもう一度：届いた事は、訳が消える事で分かる
+  await pick('target', 'ko');
+  deepEqual(languages(), ['th', 'ko']);
+  ok(!app.text().includes('訳(th>ko)'), '2 回目の同じ選択が届いていない');
+  await pick('target', 'en');
+  await pick('target', 'ko');
+  deepEqual(languages(), ['th', 'ko']);
+  equal(world.input.value, 'hello');
+  single();
+});
+
+test('② 選ばずに戻る：言語も訳もそのまま', async () => {
+  await start();
+  await type('hello');
+  await translate();
+  await openSelect('target');
+  await app.router('back');
+  single();
+  deepEqual(languages(), ['en', 'ja']);
+  ok(app.text().includes('訳(en>ja):hello'));
+});
+
+test('③ 選んだ後の入れ替え・タブの行き来・root の画面の開け閉めで、前の選択は当て直されない', async () => {
+  await start();
+  await pick('target', 'th');
+  await app.act(() => device.pressables.find((p) => p.accessibilityLabel === 'translation.lang.swap').onPress());
+  deepEqual(languages(), ['th', 'en']);
+  await app.press('tabs.camera');
+  await app.press('tabs.translation');
+  deepEqual(languages(), ['th', 'en']);
+  await app.router('push', '/help');
+  await app.router('back');
+  deepEqual(languages(), ['th', 'en']);
+  single();
+});
+
+test('④ 離れる前の翻訳の結果は、戻った後に出ない', async () => {
+  await start();
+  await type('hello');
+  world.holdText = true;
+  await translate();
+  await pick('target', 'th');
+  await app.act(() => world.releaseText());
+  ok(!app.text().includes('訳(en>ja)'));
+});
+
+test('④ 音声認識中に言語を選ぶ：破棄され、戻った画面は止まった形。次の開始は新しい言語で 1 回', async () => {
+  await start();
+  await tap('translation.mic.start');
+  equal(world.speech.sessions.length, 1);
+  const aborts = world.speech.aborts;
+  await pick('source', 'th');
+  ok(world.speech.aborts > aborts, '離れる時に破棄していない');
+  equal(world.speech.sessions.length, 1, '勝手に始め直している');
+  await tap('translation.mic.start');
+  equal(world.speech.sessions.length, 2);
+  equal(world.speech.sessions[1].locale.slice(0, 2), 'th');
+});
+
+test('④ カメラの入力方法：選んでいる間はカメラが外れ、戻ると 1 つだけ、新しい言語で付く', async () => {
+  await start();
+  await tap('translation.mode.camera');
+  equal(world.cameraMounted, 1);
+  await openSelect('target');
+  equal(world.cameraMounted, 0, '言語の選択の間もカメラが動いている');
+  await tap('th');
+  equal(world.cameraMounted, 1);
+  equal(world.camera.at(-1), 'en>th');
+});
+
+/** 写真の入力方法で写真を 1 枚訳した所まで進む */
+async function photoReady() {
+  await start();
+  await tap('translation.mode.photo');
+  await wait(HOST_ATTACH_MS * 2);
+  await app.act(() => world.photo.onPickPhoto());
+  equal(world.photo.state.phase, 'done');
+  equal(world.photo.state.blocks[0].translated, 'ja:exit');
+  world.scene = [];
+}
+
+for (const [field, pair, translated] of [['target', 'en>th', 'th:exit'], ['source', 'th>ja', 'ja:ทางออก']]) {
+  test(`①⑤ 写真の入力方法で ${field} を替える：同じ写真のまま新しい言語で訳し直す（戻った直後はホストが付いていなくても、失敗の形にならない）`, async () => {
+    await photoReady();
+    await pick(field, 'th');
+    await wait(700);
+    equal(world.photo.state.uri, 'file:///cache/menu.jpg');
+    equal(world.photo.state.phase, 'done');
+    equal(world.photo.state.errorCode, null, `失敗の形：${JSON.stringify(world.scene)}`);
+    equal(world.photo.state.blocks[0].translated, translated);
+    deepEqual(world.scene.map((call) => [call.pair, call.attached]), [[pair, false], [pair, true]], '送り直しは 1 回だけ');
+  });
+}
+
+test('写真：ホストが付かないままなら、1 回だけ送り直して失敗の形になる', async () => {
+  await photoReady();
+  world.hostNeverAttaches = true;
+  await pick('target', 'th');
+  await wait(700);
+  equal(world.photo.state.phase, 'done');
+  equal(world.photo.state.errorCode, 'host_unavailable');
+  equal(world.scene.length, 2);
+});
+
+test('写真：ホスト以外の失敗は、送り直さない', async () => {
+  await photoReady();
+  world.sceneError = 'translation_failed';
+  await pick('target', 'th');
+  await wait(700);
+  equal(world.photo.state.errorCode, 'translation_failed');
+  equal(world.scene.length, 1);
+});
+
+test('写真：送り直しを待つ間にもう一度言語を替えたら、古い言語では送り直さない', async () => {
+  await photoReady();
+  await pick('target', 'th');
+  await wait(HOST_ATTACH_MS * 2);
+  await app.act(() => device.pressables.find((p) => p.accessibilityLabel === 'translation.lang.swap').onPress());
+  await wait(700);
+  equal(world.scene.filter((call) => call.pair === 'en>th').length, 1, JSON.stringify(world.scene));
+  equal(world.photo.state.errorCode, null);
+});
+
+test('⑤ 前の言語の音声の失敗は、言語を選ぶと消える。権限の知らせは残る', async () => {
+  await start();
+  await tap('translation.mic.start');
+  await app.act(() => world.speech.sessions[0].callbacks.onError('language_not_supported'));
+  ok(app.text().includes('translation.speechError.languageNotSupported'));
+  await pick('source', 'th');
+  ok(!app.text().includes('translation.speechError.languageNotSupported'), '前の言語の失敗が残っている');
+
+  world.speech.permission = { status: 'denied', canAskAgain: false };
+  await tap('translation.mic.start');
+  await pick('source', 'ko');
+  ok(app.text().includes('translation.speechError.permissionDenied'), '権限の知らせは言語に関係ないので残る');
+});
+
+test('直に開かれて下に `(tabs)` が無い：選ぶと翻訳の画面が 1 枚で開き、言語が入る', async () => {
+  await start({ url: 'travelratecameraapp:///translation-language-select?field=source&current=en&other=ja' });
+  deepEqual(app.stack(), ['translation-language-select']);
+  await tap('th');
+  deepEqual(app.stack(), ['(tabs)']);
+  single();
+  deepEqual(languages(), ['th', 'ja']);
+});
+
+test('行を続けて 2 回押しても、画面は 1 枚で、何も落ちない', async () => {
+  await start();
+  await openSelect('target');
+  const row = pressable('th');
+  await app.act(() => (row.onPress(), row.onPress()));
+  single();
+  deepEqual(languages(), ['en', 'th']);
+});

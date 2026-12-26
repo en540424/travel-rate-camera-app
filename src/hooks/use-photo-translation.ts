@@ -44,7 +44,7 @@ export type { PhotoBlockTranslation } from '@/lib/photo-translation-core';
 /** 1枚の写真から翻訳するまとまりの上限（極端に文字の多い写真で固まらないように） */
 const MAX_BLOCKS = 60;
 
-/** 翻訳ホストを作り直してから送り直すまでの待ち（新しいホストがnativeへ登録されるのを待つ） */
+/** 翻訳ホストを作り直した後・付く前に送った後の、送り直すまでの待ち（ホストがnativeへ登録されるのを待つ） */
 const HOST_RESET_SETTLE_MS = 300;
 
 export type PhotoTranslationState =
@@ -213,16 +213,22 @@ export function usePhotoTranslation({
       // まとまりごとに順番に送る（同時に複数送らない）。終わったまとまりから表示する
       let errorCode: MemoTranslationErrorCode | null = null;
       const stoppedSources = new Set<string>();
+      // 言語の選択から戻った直後は、翻訳ホストがまだ native へ登録されていない事がある。1 回の run で 1 回だけ、少し待って送り直す
+      let hostRetried = false;
       for (const chunk of chunks) {
         // 失敗した翻訳元の残りは送らない（ダウンロード案内を閉じた後、まとまりの数だけ案内が出直さないように）
         if (stoppedSources.has(chunk.sourceLanguage)) continue;
         armStallHint();
-        const result = await translateSceneTexts({
-          texts: chunk.texts,
-          sourceLanguage: chunk.sourceLanguage,
-          targetLanguage: target,
-        });
+        const request = { texts: chunk.texts, sourceLanguage: chunk.sourceLanguage, targetLanguage: target };
+        let result = await translateSceneTexts(request);
         if (!isCurrent()) return;
+        if (result.errorCode === 'host_unavailable' && !hostRetried) {
+          hostRetried = true;
+          await new Promise((resolve) => setTimeout(resolve, HOST_RESET_SETTLE_MS));
+          if (!isCurrent()) return;
+          result = await translateSceneTexts(request);
+          if (!isCurrent()) return;
+        }
         current = applyPhotoChunkTranslations(current, chunk.sourceLanguage, result.translations);
         if (result.status !== 'done') {
           stoppedSources.add(chunk.sourceLanguage);

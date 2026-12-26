@@ -1,0 +1,279 @@
+/**
+ * UX-02 U1：下タブ 5 つの入れ子（root の Stack →（tabs）→（records）→ Stack）の道を、**本物の expo-router** で確かめる（N1〜N12）。
+ * 土台は `tools/test-helpers/expo-router-app.mjs`（偽物は端末の口と native の画面の入れ物だけ）。下タブは本物の `BottomTabBar` のボタンを押す。
+ * N1〜N11 は計画の形（`fiveTabRoutes`）。N12 は今の `src/app` の形と計画の形の両方で、**今の動きを記録する**。
+ */
+import { deepEqual, equal, ok } from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { afterEach, test } from 'node:test';
+
+import { device, expoRouter, h, Host, load, mounted, require, startApp } from '../../tools/test-helpers/expo-router-app.mjs';
+import { currentRoutes, fiveTabRoutes, navigations, page, reactNavigation, received } from '../../tools/test-helpers/expo-router-routes.mjs';
+
+const { TabActions } = reactNavigation;
+const source = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+
+let app;
+const start = async (routes = fiveTabRoutes(), options) => (app = await startApp(routes, options));
+afterEach(async () => {
+  const closing = app;
+  app = undefined;
+  await closing?.close();
+});
+
+/** どの組でも見る 3 つ：`(tabs)` の数・前の画面・始めの `(tabs)` が作り直されていない事（`key`） */
+function expect(front, key, label = front) {
+  equal(app.tabs().length, 1, `(tabs) は 1 枚：${label}（${app.stack().join(' > ')}）`);
+  if (key) equal(app.tabs()[0].key, key, `(tabs) を作り直さない：${label}`);
+  equal(app.focused(), front, label);
+  ok((mounted.get('(tabs)/index') ?? 0) <= 1, `カメラは 1 つまで：${label}`);
+}
+const RECORDS = '(tabs)/(records)';
+const front = (face, screen = 'index') => `${RECORDS}/${face}/${screen}`;
+/** 面の区切りを押す（計画の U5 の 4：`jumpTo`）。今の面の画面の navigation から送る */
+const jump = (from, to) => app.act(() => navigations.get(`${RECORDS}/${from}/index`).dispatch(TabActions.jumpTo(to)));
+
+test('N1：記録を初めて押すと履歴の一覧', async () => {
+  await start();
+  const key = app.tabs()[0].key;
+  await app.press('tabs.records');
+  expect(front('history'), key);
+});
+
+test('N2：`/history` へ移る → 面をカレンダーに → カメラ → 「記録」はカレンダーに戻る（前の `screen: history` は、もう一度効かない）', async () => {
+  await start();
+  const key = app.tabs()[0].key;
+  await app.router('navigate', '/history');
+  expect(front('history'), key);
+  await jump('history', 'calendar');
+  await app.press('tabs.camera');
+  expect('(tabs)/index', key);
+  equal(app.route('(tabs)', '(records)').params.screen, 'history', '前の引数は route に残っている（それでも効かない事を見る組）');
+  await app.press('tabs.records');
+  expect(front('calendar'), key);
+});
+
+test('N3：カレンダーの詳細を開く → カメラ → 「記録」は詳細のまま', async () => {
+  await start();
+  const key = app.tabs()[0].key;
+  await app.press('tabs.records');
+  await jump('history', 'calendar');
+  await app.router('push', '/calendar/item-detail');
+  await app.press('tabs.camera');
+  await app.press('tabs.records');
+  expect(front('calendar', 'item-detail'), key);
+});
+
+test('N4：履歴の詳細を開いたまま面を替えて戻すと、詳細が残る', async () => {
+  await start();
+  const key = app.tabs()[0].key;
+  await app.press('tabs.records');
+  await app.router('push', '/history/item-detail');
+  await app.act(() => navigations.get(front('history', 'item-detail')).dispatch(TabActions.jumpTo('calendar')));
+  expect(front('calendar'), key);
+  await jump('calendar', 'history');
+  expect(front('history', 'item-detail'), key);
+});
+
+test('N5：カレンダーの面の「戻る」は履歴へ行かない（`backBehavior: none`）。下タブの既定どおりカメラへ', async () => {
+  await start();
+  const key = app.tabs()[0].key;
+  await app.press('tabs.records');
+  await jump('history', 'calendar');
+  await app.router('back');
+  expect('(tabs)/index', key);
+});
+
+test('N6：設定（root）の上で `dismissTo(/trip)` は、設定を閉じて旅行タブ', async () => {
+  await start();
+  const key = app.tabs()[0].key;
+  await app.press('tabs.converter');
+  await app.router('navigate', '/settings');
+  await app.router('navigate', '/settings');
+  deepEqual(app.stack(), ['(tabs)', 'settings'], '歯車を 2 回でも設定は 1 枚');
+  await app.router('dismissTo', '/trip');
+  deepEqual(app.stack(), ['(tabs)']);
+  expect('(tabs)/trip', key);
+});
+
+test('N7：`/proplus` は旅行タブへ転送。`/proplus/schedule` から `/proplus` へ置き換えても同じで、`proplus` は残らない', async () => {
+  await start();
+  const key = app.tabs()[0].key;
+  await app.router('navigate', '/settings');
+  await app.router('push', '/proplus');
+  deepEqual(app.stack(), ['(tabs)']);
+  expect('(tabs)/trip', key);
+
+  await app.press('tabs.camera');
+  await app.router('push', '/proplus/schedule');
+  deepEqual(app.stack(), ['(tabs)', 'proplus']);
+  await app.router('replace', '/proplus');
+  deepEqual(app.stack(), ['(tabs)']);
+  expect('(tabs)/trip', key);
+});
+
+test('N8：閉じた状態から `/proplus` だけで開く → `(tabs)` が 1 枚で旅行タブ', async () => {
+  await start(fiveTabRoutes(), { url: 'travelratecameraapp:///proplus' });
+  deepEqual(app.stack(), ['(tabs)']);
+  expect('(tabs)/trip');
+});
+
+test('N9：旅行の一覧の `dismissAll()` → `navigate(/history)` は履歴の一覧', async () => {
+  ok(source('app/trip-list.tsx').includes("router.dismissAll(); router.navigate('/history');"), 'trip-list の呼び方が変わった');
+  for (const below of [[], ['/settings']]) {
+    await start();
+    const key = app.tabs()[0].key;
+    for (const href of [...below, '/trip-list']) await app.router('push', href);
+    await app.act(() => {
+      expoRouter.router.dismissAll();
+      expoRouter.router.navigate('/history');
+    });
+    deepEqual(app.stack(), ['(tabs)']);
+    expect(front('history'), key);
+    await app.close();
+    app = undefined;
+  }
+});
+
+test('N10：旅行の完全削除の RESET（本物の `trip-delete.tsx`）は「タブ → 旅行一覧」', async () => {
+  let settle;
+  let pressRow;
+  const rn = require('react-native');
+  const { useTripDelete } = load('components/trip-delete.tsx', {
+    'expo-router': expoRouter,
+    'react-native': { ...rn, Platform: { OS: 'ios' }, View: Host, Pressable: ({ onPress }) => ((pressRow = onPress), h('btn', null, 'ROW')), ActivityIndicator: Host, StyleSheet: { create: (o) => o, absoluteFill: {} }, Alert: rn.Alert, BackHandler: rn.BackHandler, Keyboard: rn.Keyboard, AccessibilityInfo: rn.AccessibilityInfo },
+    '@/components/themed-text': { ThemedText: Host },
+    '@/hooks/use-hard-delete-db': { useHardDeleteDb: () => ({}) },
+    '@/hooks/use-proplus': { useProPlusEntryVisible: () => false },
+    '@/hooks/use-purchases': { useIsPro: () => true },
+    '@/i18n': { useT: () => (key) => key },
+    '@/lib/hard-delete/trip-delete': { readTripRecordCount: async () => 0, tripDeleteFor: () => ({ deleteTrip: () => new Promise((resolve) => (settle = resolve)) }) },
+    '@/lib/hard-delete/trip-delete-screen-core': load('lib/hard-delete/trip-delete-screen-core.ts'),
+    '@/lib/trip-csv-export': {},
+    '@/stores/deleted-trips-store': load('stores/deleted-trips-store.ts'),
+    '@/stores/proplus-store': { useProPlusStore: { getState: () => ({ loadStatus: { status: 'empty' }, data: {} }) } },
+    '@/theme/tokens': { color: {}, spacing: {}, typography: { bodyLg: {} } },
+  });
+  const Edit = () => {
+    const del = useTripDelete({ reload: async () => {} });
+    return h('v', null, del.row({ id: 7, name: 'A', archived_at: null }), del.overlay);
+  };
+  await start(fiveTabRoutes({ 'trip-edit': page('trip-edit', Edit) }));
+  await app.press('tabs.records');
+  await app.router('push', '/trip-list');
+  await app.router('push', '/trip-edit');
+  const keys = () => app.root().routes.filter((r) => r.name === '(tabs)' || r.name === 'trip-list').map((r) => r.key);
+  const before = keys();
+  const button = (text) => device.alerts.at(-1).buttons.find((b) => b.text === text);
+  await app.act(() => pressRow());
+  await app.act(() => button('hardDelete.next').onPress());
+  await app.act(() => button('hardDelete.trip.confirm').onPress());
+  await app.act(() => settle({ kind: 'done', droppedPhotos: 0, left: [] }));
+  deepEqual(app.stack(), ['(tabs)', 'trip-list']);
+  deepEqual(keys(), before, 'タブと一覧は作り直さない');
+  equal(app.focused(app.tabs()[0].state), '(records)/history/index', '下のタブの中も変わらない');
+});
+
+test('N11：起動中に外の道（`/x/calendar`・`/calendar`）が届くと、カレンダーの面', async () => {
+  const cases = [
+    ['下タブの中（カメラ）', []],
+    ['面は履歴の詳細', ['/history', '/history/item-detail']],
+    ['root の画面が上に在る', ['/settings']],
+    ['Pro+ の画面が 2 枚上に在る', ['/proplus/schedule', '/proplus/lists']],
+  ];
+  for (const link of ['travelratecameraapp://x/calendar', 'travelratecameraapp:///calendar']) {
+    for (const [label, before] of cases) {
+      await start();
+      const key = app.tabs()[0].key;
+      for (const href of before) await app.router('push', href);
+      await app.open(link);
+      deepEqual(app.stack(), ['(tabs)'], `${link}・${label}`);
+      expect(front('calendar'), key, `${link}・${label}`);
+      await app.close();
+      app = undefined;
+    }
+  }
+});
+
+/**
+ * N12：今から在る「root の画面から下タブの中へ」の呼び方。`asIs` は製品のとおり（`code` がそのまま在る事を確かめてから送る）。
+ * `open` は、その画面を開くまで。`depth` は `proplus` の Stack の枚数
+ */
+const handoff = { pathname: '/', params: { memo: 'm' } };
+const openPro = (screen) => async (depth) => {
+  await app.press('tabs.converter');
+  if (depth === 2) await app.router('push', '/proplus/schedule');
+  await app.router('push', `/proplus/${screen}`);
+};
+const picked = { pathname: '/translation', params: { picked: 'th', field: 'source', other: 'ja' } };
+const N12 = [
+  {
+    label: '買い物リストの「記録として保存」',
+    code: ['app/proplus/lists.tsx', 'router.navigate(internalHref(h));'],
+    core: ['lib/proplus/lists-screen-core.ts', "export const RECORD_SAVE_PATHNAME = '/' as const;"],
+    depths: [1, 2],
+    open: openPro('lists'),
+    href: handoff,
+    asIs: () => app.router('navigate', handoff),
+    result: '(tabs)/index',
+    /** `[(tabs) の数（製品のとおり・dismissTo・dismissAll+navigate）]` を depth ごとに */
+    counts: { 1: [2, 1, 1], 2: [2, 1, 2] },
+  },
+  {
+    label: 'AI 翻訳の「翻訳を開く」',
+    code: ['app/proplus/ai-translate.tsx', "router.push('/translation')"],
+    depths: [1, 2],
+    open: openPro('ai-translate'),
+    href: '/translation',
+    asIs: () => app.router('push', '/translation'),
+    result: '(tabs)/translation',
+    counts: { 1: [2, 1, 1], 2: [2, 1, 2] },
+  },
+  {
+    label: '翻訳の言語の選択（本物の画面の行を押す）',
+    code: ['app/translation-language-select.tsx', "router.dismissTo({ pathname: '/translation', params: { picked: code, field, other } });"],
+    depths: [1],
+    open: async () => {
+      await app.press('tabs.translation');
+      await app.router('push', { pathname: '/translation-language-select', params: { field: 'source', current: 'en', other: 'ja' } });
+    },
+    href: picked,
+    asIs: () => app.act(() => device.pressables.find((p) => p.accessibilityState?.selected === false && typeof p.style === 'function').onPress()),
+    result: '(tabs)/translation',
+    counts: { 1: [1, 1, 1] },
+    params: picked.params,
+  },
+];
+const WAYS = [
+  ['製品のとおり', (entry) => entry.asIs()],
+  ['dismissTo', (entry) => app.router('dismissTo', entry.href)],
+  ['dismissAll + navigate', (entry) => app.act(() => (expoRouter.router.dismissAll(), expoRouter.router.navigate(entry.href)))],
+];
+
+for (const [tree, routes] of [['今の形', currentRoutes], ['計画の形', fiveTabRoutes]]) {
+  for (const entry of N12) {
+    test(`N12（${tree}）：${entry.label}の \`(tabs)\` の数を記録する`, async () => {
+      for (const [path, text] of [entry.code, ...(entry.core ? [entry.core] : [])]) ok(source(path).includes(text), `${path} の呼び方が変わった`);
+      for (const depth of entry.depths) {
+        for (const [i, [way, run]] of WAYS.entries()) {
+          const label = `${way}・proplus ${depth} 枚`;
+          await start(routes());
+          await entry.open(depth);
+          const key = app.tabs()[0].key;
+          received.translation = null;
+          await run(entry);
+          equal(app.tabs().length, entry.counts[depth][i], `${label}：${app.stack().join(' > ')}`);
+          equal(app.tabs()[0].key, key, `${label}：始めの (tabs) は下に残る`);
+          equal(app.focused(), entry.result, label);
+          if (entry.params) {
+            deepEqual(received.translation, entry.params, `${label}：引数が翻訳の画面へ届く`);
+            // 2 枚の時は翻訳の画面も 2 つ（入力中の文は下の古い画面に残る）
+            equal(mounted.get('(tabs)/translation'), entry.counts[depth][i], `${label}：翻訳の画面の数`);
+          }
+          await app.close();
+          app = undefined;
+        }
+      }
+    });
+  }
+}

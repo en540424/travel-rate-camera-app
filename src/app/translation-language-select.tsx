@@ -55,8 +55,10 @@ export default function TranslationLanguageSelectScreen() {
 
   function pick(code: string) {
     // 選択値はroute paramsで翻訳画面へ返す。翻訳画面側で消費後にクリアする。
-    // otherは入る時に受け取った値をそのまま持ち帰る（上部コメント参照）
-    router.navigate({ pathname: '/translation', params: { picked: code, field, other } });
+    // otherは入る時に受け取った値をそのまま持ち帰る（上部コメント参照）。
+    // `dismissTo`＝開いた元の翻訳画面へ戻る（`navigate` だと下タブがもう1枚でき、翻訳画面が新しく始まって入力中の文が下に残る）。
+    // 直に開かれて下に下タブが無い時は、この画面が翻訳画面に置き換わる
+    router.dismissTo({ pathname: '/translation', params: { picked: code, field, other } });
   }
 
   return (
