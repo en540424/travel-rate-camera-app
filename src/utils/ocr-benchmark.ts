@@ -18,7 +18,8 @@ export type VisionOcrBenchmarkArmId =
   | 'vision_zh_hant_en'
   | 'vision_ja_en'
   | 'vision_auto'
-  | 'vision_zh_hant_ja';
+  | 'vision_zh_hant_ja'
+  | 'vision_ar_en';
 
 export type VisionOcrBenchmarkArmDefinition = {
   id: VisionOcrBenchmarkArmId;
@@ -78,6 +79,9 @@ export const EXTRA_BENCHMARK_ARMS: VisionOcrBenchmarkArmDefinition[] = [
     options: { languages: ['zh-Hant', 'ja-JP'] },
     note: '公式仕様上の可否が不明な組み合わせ。正常動作/エラー/指定無視/精度劣化のどれになるかを実機で確認する。',
   },
+  // アラビア文字を試すのはこの画面だけ（H-X79）。製品の認識の言語（config/ocr-languages.ts）には入れない。
+  // 端末の Vision がこの名前を受けるかは公式の文書で確かめられていないので、「まとめて実行」で出る supportedLanguages と、失敗の時の文で見る
+  { id: 'vision_ar_en', label: '[AR] Vision: ar-SA + en-US', kind: 'extra', engine: 'vision', options: { languages: ['ar-SA', 'en-US'] } },
 ];
 
 export type VisionOcrBenchmarkResult = {
