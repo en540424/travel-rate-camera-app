@@ -53,7 +53,7 @@ export function PhotoChangeSheet({ visible, onClose, hasPhoto, onTakePhoto, onPi
   }
 
   return (
-    <ActionSheet visible={visible} onClose={onClose} onDismiss={handleDismiss}>
+    <ActionSheet visible={visible} onClose={onClose} onDismiss={handleDismiss} scroll>
       <ThemedText style={styles.title}>{t('photoChangeSheet.title')}</ThemedText>
       <ThemedText style={styles.subtitle}>{t('photoChangeSheet.subtitle')}</ThemedText>
 

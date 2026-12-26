@@ -871,7 +871,7 @@ const styles = StyleSheet.create({
   toggleTextCandidate: { color: color.candidateText },
   toggleTextPurchased: { color: color.purchasedText, fontWeight: '800' },
   saveBtn: {
-    height: 52,
+    minHeight: 52,
     borderRadius: radius.button,
     backgroundColor: color.primary,
     alignItems: 'center',

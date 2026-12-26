@@ -134,6 +134,7 @@ export default function DataManagementScreen() {
           <SettingSection title={t('dataManagement.section.export')}>
             <SettingRow
               label={t('dataManagement.export.button')}
+              wrapLabel
               badge={isPro ? undefined : 'Pro'}
               onPress={handleExportCsv}
             />
@@ -146,12 +147,14 @@ export default function DataManagementScreen() {
             <SettingSection title={t('dataManagement.csvFormat.title')}>
               <SettingRow
                 label={t('dataManagement.csvFormat.comma')}
+                wrapLabel
                 value={csvFormat === 'comma' ? '✓' : undefined}
                 selected={csvFormat === 'comma'}
                 onPress={() => chooseCsvFormat('comma')}
               />
               <SettingRow
                 label={t('dataManagement.csvFormat.semicolon')}
+                wrapLabel
                 value={csvFormat === 'semicolon' ? '✓' : undefined}
                 selected={csvFormat === 'semicolon'}
                 onPress={() => chooseCsvFormat('semicolon')}
@@ -164,7 +167,7 @@ export default function DataManagementScreen() {
         {/* 危険な操作。使用中の旅行が無い時は出さない（全部を消すのは下の「すべてのデータを削除」だけ） */}
         {activeTrip != null && (
           <SettingSection title={t('dataManagement.section.danger')}>
-            <SettingRow label={t('dataManagement.clear.row.trip')} danger onPress={handleClearAll} />
+            <SettingRow label={t('dataManagement.clear.row.trip')} danger wrapLabel onPress={handleClearAll} />
           </SettingSection>
         )}
 

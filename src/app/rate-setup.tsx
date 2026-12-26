@@ -509,7 +509,7 @@ const styles = StyleSheet.create({
   previewTo: { fontSize: 15, lineHeight: 20, fontWeight: '700', color: color.text, fontVariant: ['tabular-nums'] },
   note: { fontSize: 12, fontWeight: '500', color: color.primary, paddingHorizontal: 4 },
   footer: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 28, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.line2, backgroundColor: color.card },
-  saveBtn: { height: 52, borderRadius: radius.button, backgroundColor: color.primary, alignItems: 'center', justifyContent: 'center', ...shadow.cta },
+  saveBtn: { minHeight: 52, borderRadius: radius.button, backgroundColor: color.primary, alignItems: 'center', justifyContent: 'center', ...shadow.cta },
   saveBtnDisabled: { backgroundColor: '#EEF1F0', shadowOpacity: 0, elevation: 0 },
   saveBtnText: { fontSize: 16, fontWeight: '700', color: '#FFFFFF' },
   saveBtnTextDisabled: { color: '#A6AEAB' },

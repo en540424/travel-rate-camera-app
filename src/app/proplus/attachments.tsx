@@ -21,6 +21,7 @@ import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
+import { useStackWhenWrapped } from '@/hooks/use-stack-when-wrapped';
 import { useT } from '@/i18n';
 import { ownerAddParams, parseRouteOwner, resolveAttachmentTarget } from '@/lib/proplus/attachment-owner-core';
 import {
@@ -33,6 +34,7 @@ import { formatDisplayNumberText } from '@/utils/format';
 
 export default function AttachmentsScreen() {
   const t = useT();
+  const addStack = useStackWhenWrapped([t('proplus.attachments.add.image'), t('proplus.attachments.add.url')]);
   const access = useProPlusAccess();
   const { tripId: tripParam, owner: ownerParam } = useLocalSearchParams<{ tripId?: string | string[]; owner?: string | string[] }>();
   const { data, loadStatus, deleteIncomplete, saveUnknown, source } = useProPlusData();
@@ -113,9 +115,9 @@ export default function AttachmentsScreen() {
       {view.subtitle === null && opened.name !== null && <ThemedText style={pp.muted}>{t('proplus.attachments.subtitle', { name: opened.name })}</ThemedText>}
       {view.subtitle !== null && <ThemedText style={pp.muted}>{t(view.subtitle.key, view.subtitle.params)}</ThemedText>}
       {view.showAdd && (
-        <View style={pp.rowButtons}>
-          <PrimaryButton title={t('proplus.attachments.add.image')} onPress={openImageAdd} disabled={view.addBlock !== null} style={{ flex: 1 }} />
-          <PrimaryButton title={t('proplus.attachments.add.url')} onPress={openUrlAdd} disabled={view.addBlock !== null} style={{ flex: 1 }} />
+        <View style={[pp.rowButtons, addStack.rowStyle]}>
+          <PrimaryButton title={t('proplus.attachments.add.image')} onPress={openImageAdd} disabled={view.addBlock !== null} style={addStack.buttonStyle({ flex: 1 })} onTitleLayout={addStack.onTitleLayout} />
+          <PrimaryButton title={t('proplus.attachments.add.url')} onPress={openUrlAdd} disabled={view.addBlock !== null} style={addStack.buttonStyle({ flex: 1 })} onTitleLayout={addStack.onTitleLayout} />
         </View>
       )}
       {view.addBlock !== null && <Notice>{t(view.limit.blockKeys[view.addBlock], attachmentBlockParams(view.limit, view.addBlock))}</Notice>}

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Modal, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useT } from '@/i18n';
@@ -25,6 +25,8 @@ export interface ActionSheetProps {
    */
   avoidKeyboard?: boolean;
   style?: StyleProp<ViewStyle>;
+  /** 中身が画面より高い時だけスクロールする（中に自分のスクロールを持たないシート） */
+  scroll?: boolean;
 }
 
 /** ボトムシート（操作/確認/上限/OCR）。上端radius22・shadow.sheet・背面dim */
@@ -37,6 +39,7 @@ export function ActionSheet({
   onDismiss,
   avoidKeyboard = false,
   style,
+  scroll = false,
 }: ActionSheetProps) {
   const insets = useSafeAreaInsets();
   const t = useT();
@@ -53,9 +56,22 @@ export function ActionSheet({
           style={[StyleSheet.absoluteFill, dimmed && styles.backdropDimmed]}
           onPress={closeOnBackdropPress ? onClose : undefined}
         />
-        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, spacing.lg) }, style]}>
-          {children}
-        </View>
+        {scroll ? (
+          // 余白は中身の側に置く（外に置くと、主ボタンの影がスクロールの端で切れる）
+          <View style={[styles.sheet, styles.sheetScroll, { marginTop: insets.top }, style]}>
+            <ScrollView
+              style={styles.scroll}
+              contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}
+              alwaysBounceVertical={false}
+              keyboardShouldPersistTaps="handled">
+              {children}
+            </ScrollView>
+          </View>
+        ) : (
+          <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, spacing.lg) }, style]}>
+            {children}
+          </View>
+        )}
       </Root>
     </Modal>
   );
@@ -76,5 +92,18 @@ const styles = StyleSheet.create({
     paddingTop: spacing.lg,
     paddingHorizontal: spacing.xl,
     ...shadow.sheet,
+  },
+  sheetScroll: {
+    flexShrink: 1,
+    paddingTop: 0,
+    paddingHorizontal: 0,
+  },
+  scroll: {
+    flexGrow: 0,
+    flexShrink: 1,
+  },
+  scrollContent: {
+    paddingTop: spacing.lg,
+    paddingHorizontal: spacing.xl,
   },
 });

@@ -18,6 +18,7 @@ const budgetCore = await import('../utils/budget-core.ts');
 const categories = await import('../config/categories.ts');
 const historyDate = await import('../utils/history-date-core.ts');
 const homeCore = await import('../utils/home-currency-core.ts');
+const textFit = await import('../utils/text-fit.ts');
 
 const t = (key, params) => (params ? `${key}${JSON.stringify(params)}` : key);
 const note = (shown, total) => `tripRecords.limitNote${JSON.stringify({ shown, total })}`;
@@ -63,6 +64,7 @@ async function mount(groups, { extraCount = 0 } = {}) {
         return h('list', null, ListHeaderComponent, data.length === 0 ? ListEmptyComponent : null);
       },
       Pressable: host('pressable'), View: host('view'), StyleSheet: { create: (o) => o },
+      useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1 }),
       TouchableOpacity: ({ children, onPress }) => (log.press.set(firstText(children), onPress), h('btn', null, children)),
     },
     'react-native-safe-area-context': { SafeAreaView: host('safe') },
@@ -88,6 +90,7 @@ async function mount(groups, { extraCount = 0 } = {}) {
     '@/utils/history-date-core': historyDate,
     '@/utils/locale-date-core': { formatClockTime: () => '' },
     '@/utils/home-currency-core': homeCore,
+    '@/utils/text-fit': textFit,
     '@/utils/tab-scroll-reset': { registerTabScrollReset: () => () => {} },
     '@/utils/trip-stats': { getTripStatsForDisplay: (totals) => ({ ...totals, remainingBudget: 0 }) },
   }).default;

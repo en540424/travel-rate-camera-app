@@ -35,6 +35,7 @@ async function shown(source, lang = 'ja') {
     '@/components/ui/SectionCard': { SectionCard: host('card') },
     '@/hooks/use-opened-trip': { useOpenedTrip: () => undefined },
     '@/hooks/use-proplus': { useProPlusAccess: () => 'full', useProPlusData: () => store },
+    '@/hooks/use-stack-when-wrapped': { useStackWhenWrapped: () => ({ rowStyle: null, buttonStyle: (s) => s, onTitleLayout: () => {} }) },
     '@/i18n': { useT: () => t },
     ...REAL,
     '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: { id: 7, name: 'x', ended_at: null } }) },

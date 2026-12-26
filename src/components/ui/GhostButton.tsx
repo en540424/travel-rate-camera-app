@@ -31,11 +31,11 @@ export function GhostButton({ title, onPress, tone = 'default', disabled = false
       accessibilityState={{ disabled }}
       style={({ pressed }) => [
         styles.base,
-        { height: button.ghost.height },
+        { minHeight: button.ghost.height },
         pressed && !disabled && styles.pressed,
         style,
       ]}>
-      <Text style={[styles.label, { color: disabled ? color.faint2 : TONE_COLOR[tone] }]} numberOfLines={1}>
+      <Text style={[styles.label, { color: disabled ? color.faint2 : TONE_COLOR[tone] }]} numberOfLines={2}>
         {title}
       </Text>
     </Pressable>
@@ -47,6 +47,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 12,
+    paddingVertical: 4,
   },
   pressed: {
     opacity: 0.6,
@@ -54,5 +55,6 @@ const styles = StyleSheet.create({
   label: {
     ...typography.bodyLg,
     fontWeight: '600',
+    textAlign: 'center',
   },
 });

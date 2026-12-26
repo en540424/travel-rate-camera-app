@@ -34,6 +34,305 @@ const source = (path, old) => (old ? show(BEFORE, path)
 /** 直した部品・核。直す前の画面には、直す前の物を読ませる */
 const CHANGED = ['components/proplus/proplus-ui.tsx', 'lib/proplus/places-screen-core.ts', 'hooks/use-proplus.ts'];
 
+/** H-X72（文字が切れる所の直し）で変えた行の塊 [今, 前]。前の版と比べる時は、ここだけを戻す（1 か所ずつ完全一致。ほかの行の比べは弱めない） */
+const HX72 = {
+  "app/proplus/map.tsx": [
+    [[
+      "import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';",
+      "import { useStackWhenWrapped } from '@/hooks/use-stack-when-wrapped';",
+      "import { useTripRecords } from '@/hooks/use-trip-records';",
+    ], [
+      "import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';",
+      "import { useTripRecords } from '@/hooks/use-trip-records';",
+    ]],
+    [[
+      "  const t = useT();",
+      "  const draftStack = useStackWhenWrapped([t('proplus.map.draft.cancel'), t('proplus.map.draft.use')]);",
+      "  const mapStack = useStackWhenWrapped([t('proplus.map.here'), t('proplus.map.add')]);",
+      "  const access = useProPlusAccess();",
+    ], [
+      "  const t = useT();",
+      "  const access = useProPlusAccess();",
+    ]],
+    [[
+      "          <ThemedText style={pp.muted}>{t('proplus.map.draft.body', { lat: coordText(draft.lat), lng: coordText(draft.lng) })}</ThemedText>",
+      "          <View style={[pp.rowButtons, draftStack.rowStyle]}>",
+      "            <SecondaryButton title={t('proplus.map.draft.cancel')} onPress={() => setDraft(null)} style={draftStack.buttonStyle({ flex: 1 })} onTitleLayout={draftStack.onTitleLayout} />",
+      "            <PrimaryButton title={t('proplus.map.draft.use')} onPress={registerDraft} style={draftStack.buttonStyle({ flex: 1 })} onTitleLayout={draftStack.onTitleLayout} />",
+      "          </View>",
+    ], [
+      "          <ThemedText style={pp.muted}>{t('proplus.map.draft.body', { lat: coordText(draft.lat), lng: coordText(draft.lng) })}</ThemedText>",
+      "          <View style={pp.rowButtons}>",
+      "            <SecondaryButton title={t('proplus.map.draft.cancel')} onPress={() => setDraft(null)} style={{ flex: 1 }} />",
+      "            <PrimaryButton title={t('proplus.map.draft.use')} onPress={registerDraft} style={{ flex: 1 }} />",
+      "          </View>",
+    ]],
+    [[
+      "      )}",
+      "      <View style={[pp.rowButtons, mapStack.rowStyle]}>",
+      "        <SecondaryButton title={locating ? t('proplus.map.locating') : t('proplus.map.here')} onPress={locate} disabled={locating} style={mapStack.buttonStyle({ flex: 1 })} onTitleLayout={locating ? undefined : mapStack.onTitleLayout} />",
+      "        {editable && <PrimaryButton title={t('proplus.map.add')} onPress={() => router.push({ pathname: '/proplus/place-edit', params: addParams })} style={mapStack.buttonStyle({ flex: 1 })} onTitleLayout={mapStack.onTitleLayout} />}",
+      "      </View>",
+    ], [
+      "      )}",
+      "      <View style={pp.rowButtons}>",
+      "        <SecondaryButton title={locating ? t('proplus.map.locating') : t('proplus.map.here')} onPress={locate} disabled={locating} style={{ flex: 1 }} />",
+      "        {editable && <PrimaryButton title={t('proplus.map.add')} onPress={() => router.push({ pathname: '/proplus/place-edit', params: addParams })} style={{ flex: 1 }} />}",
+      "      </View>",
+    ]],
+  ],
+  "app/(tabs)/history/index.tsx": [
+    [[
+      "import { useCallback, useEffect, useMemo, useRef, useState } from 'react';",
+      "import { FlatList, Pressable, StyleSheet, TouchableOpacity, View, useWindowDimensions } from 'react-native';",
+      "import { SafeAreaView } from 'react-native-safe-area-context';",
+    ], [
+      "import { useCallback, useEffect, useMemo, useRef, useState } from 'react';",
+      "import { FlatList, Pressable, StyleSheet, TouchableOpacity, View } from 'react-native';",
+      "import { SafeAreaView } from 'react-native-safe-area-context';",
+    ]],
+    [[
+      "import { getTripStatsForDisplay } from '@/utils/trip-stats';",
+      "import { AMOUNT_BOXES, cardInnerWidth, MIN_AMOUNT_SCALE, shrinkFloorWidth } from '@/utils/text-fit';",
+      "",
+    ], [
+      "import { getTripStatsForDisplay } from '@/utils/trip-stats';",
+      "",
+    ]],
+    [[
+      "  const t = useT();",
+      "  const { fontScale, width } = useWindowDimensions();",
+      "  const language = useAppLanguage();",
+    ], [
+      "  const t = useT();",
+      "  const language = useAppLanguage();",
+    ]],
+    [[
+      "",
+      "  const budgetText = tripBudgetJpy > 0 ? formatHomeAmount(stats.remainingBudget, homeCurrency) : t('history.summary.unset');",
+      "  // 一覧は新しい順に上限の件数まで（`useHistory`）。切れている時の件数は、合計の金額と同じ全件から出す。",
+    ], [
+      "",
+      "  // 一覧は新しい順に上限の件数まで（`useHistory`）。切れている時の件数は、合計の金額と同じ全件から出す。",
+    ]],
+    [[
+      "        <View style={styles.summaryRow}>",
+      "          <View style={[styles.budgetCol, { minWidth: shrinkFloorWidth(budgetText, styles.budgetValue.fontSize, fontScale, cardInnerWidth(width, ...AMOUNT_BOXES.historySummary)) }]}>",
+      "            <ThemedText style={styles.budgetLabel}>{t('history.summary.remainingBudget')}</ThemedText>",
+      "            <ThemedText style={styles.budgetValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={MIN_AMOUNT_SCALE}>",
+      "              {budgetText}",
+      "            </ThemedText>",
+    ], [
+      "        <View style={styles.summaryRow}>",
+      "          <View style={styles.budgetCol}>",
+      "            <ThemedText style={styles.budgetLabel}>{t('history.summary.remainingBudget')}</ThemedText>",
+      "            <ThemedText style={styles.budgetValue} numberOfLines={1}>",
+      "              {tripBudgetJpy > 0 ? formatHomeAmount(stats.remainingBudget, homeCurrency) : t('history.summary.unset')}",
+      "            </ThemedText>",
+    ]],
+    [[
+      "    justifyContent: 'space-between',",
+      "    flexWrap: 'wrap',",
+      "    gap: 12,",
+      "    rowGap: 8,",
+      "  },",
+      "  budgetCol: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },",
+      "  budgetLabel: {",
+    ], [
+      "    justifyContent: 'space-between',",
+      "    gap: 12,",
+      "  },",
+      "  budgetCol: { flexShrink: 1 },",
+      "  budgetLabel: {",
+    ]],
+    [[
+      "  statusTotals: {",
+      "    marginLeft: 'auto',",
+      "    alignItems: 'flex-end',",
+    ], [
+      "  statusTotals: {",
+      "    alignItems: 'flex-end',",
+    ]],
+  ],
+  "app/(tabs)/calendar/index.tsx": [
+    [["import { Alert, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ImageStyle, type StyleProp } from 'react-native';"], ["import { Alert, Platform, Pressable, ScrollView, StyleSheet, View, type ImageStyle, type StyleProp } from 'react-native';"]],
+    [['export default function CalendarScreen() {', '  const { fontScale } = useWindowDimensions();'], ['export default function CalendarScreen() {']],
+    [[
+      "                                    <View style={styles.cardTop}>",
+      "                                      <View style={[styles.cardFlagCol, { height: (isDomesticRecord(item) ? 24 : 49) * fontScale }]}>",
+      "                                        <View style={styles.cardFlagBadge}>",
+    ], [
+      "                                    <View style={styles.cardTop}>",
+      "                                      <View style={styles.cardLeft}>",
+      "                                        <View style={styles.cardFlagBadge}>",
+    ]],
+    [[
+      "                                        </View>",
+      "                                      </View>",
+      "                                      {/* 「外貨＋レート」と「金額＋バッジ」の 2 行。行ごとに、入らない時だけ右が下へ回る。",
+      "                                          削除ボタンはここには置かず、下のメモ行の右端に配置する。 */}",
+      "                                      <View style={styles.cardLines}>",
+      "                                        <View style={styles.cardLine}>",
+      "                                          {isDomesticRecord(item) ? (",
+      "                                            <ThemedText",
+      "                                              style={[",
+      "                                                styles.cardJpy,",
+      "                                                isPurchased && styles.cardJpyPurchased,",
+      "                                              ]}>",
+      "                                              {formatHomeAmount(item.jpy_amount, item.home_currency)}",
+      "                                            </ThemedText>",
+      "                                          ) : (",
+      "                                            <ThemedText style={styles.cardForeign}>",
+    ], [
+      "                                        </View>",
+      "                                        <View style={styles.cardAmounts}>",
+      "                                          {!isDomesticRecord(item) && (",
+      "                                            <ThemedText style={styles.cardForeign}>",
+    ]],
+    [[
+      "                                          )}",
+      "                                          <ThemedText style={[styles.cardRate, styles.cardLineEnd]} numberOfLines={1}>",
+      "                                            {formatTripRate(item.rate_used, item.currency, item.home_currency, rateLabels)}",
+      "                                          </ThemedText>",
+      "                                        </View>",
+      "                                        <View style={styles.cardLine}>",
+      "                                          {!isDomesticRecord(item) && (",
+      "                                            <ThemedText",
+      "                                              style={[",
+      "                                                styles.cardJpy,",
+      "                                                isPurchased && styles.cardJpyPurchased,",
+      "                                              ]}>",
+      "                                              {t('calendar.amountApprox', { amount: formatHomeAmount(item.jpy_amount, item.home_currency) })}",
+      "                                            </ThemedText>",
+      "                                          )}",
+      "                                          <Pressable",
+      "                                            style={[",
+      "                                              styles.badge,",
+      "                                              isPurchased && styles.badgePurchased,",
+      "                                              styles.cardBadgeEnd,",
+      "                                            ]}",
+      "                                            onPress={() =>",
+      "                                              togglePurchased(item.id, item.is_purchased ?? 0)",
+      "                                            }",
+      "                                            accessibilityRole=\"button\"",
+      "                                            hitSlop={8}>",
+      "                                            <ThemedText",
+      "                                              style={[",
+      "                                                styles.badgeText,",
+      "                                                isPurchased && styles.badgeTextPurchased,",
+      "                                              ]}>",
+      "                                              {isPurchased ? t('calendar.badge.purchased') : t('converter.status.candidate')}",
+      "                                            </ThemedText>",
+      "                                          </Pressable>",
+      "                                        </View>",
+      "                                      </View>",
+    ], [
+      "                                          )}",
+      "                                          <ThemedText",
+      "                                            style={[",
+      "                                              styles.cardJpy,",
+      "                                              isPurchased && styles.cardJpyPurchased,",
+      "                                            ]}>",
+      "                                            {isDomesticRecord(item)",
+      "                                              ? formatHomeAmount(item.jpy_amount, item.home_currency)",
+      "                                              : t('calendar.amountApprox', { amount: formatHomeAmount(item.jpy_amount, item.home_currency) })}",
+      "                                          </ThemedText>",
+      "                                        </View>",
+      "                                      </View>",
+      "                                      {/* レート（補助情報）と購入済み/候補バッジだけを右側で縦にまとめる。",
+      "                                          削除ボタンはここには置かず、下のメモ行の右端に配置する",
+      "                                          （メモの有無で縦に段が増減しないように、上段はこの2つで完結させる）。 */}",
+      "                                      <View style={styles.cardTopRight}>",
+      "                                        <ThemedText style={styles.cardRate} numberOfLines={1}>",
+      "                                          {formatTripRate(item.rate_used, item.currency, item.home_currency, rateLabels)}",
+      "                                        </ThemedText>",
+      "                                        <Pressable",
+      "                                          style={[",
+      "                                            styles.badge,",
+      "                                            isPurchased && styles.badgePurchased,",
+      "                                          ]}",
+      "                                          onPress={() =>",
+      "                                            togglePurchased(item.id, item.is_purchased ?? 0)",
+      "                                          }",
+      "                                          accessibilityRole=\"button\"",
+      "                                          hitSlop={8}>",
+      "                                          <ThemedText",
+      "                                            style={[",
+      "                                              styles.badgeText,",
+      "                                              isPurchased && styles.badgeTextPurchased,",
+      "                                            ]}>",
+      "                                            {isPurchased ? t('calendar.badge.purchased') : t('converter.status.candidate')}",
+      "                                          </ThemedText>",
+      "                                        </Pressable>",
+      "                                      </View>",
+    ]],
+    [[
+      "  todayBubble: {",
+      "    minWidth: 18,",
+      "    minHeight: 18,",
+      "    borderRadius: 9,",
+    ], [
+      "  todayBubble: {",
+      "    width: 18,",
+      "    height: 18,",
+      "    borderRadius: 9,",
+    ]],
+    [[
+      "    alignItems: 'flex-start',",
+      "    gap: 8,",
+      "  },",
+      "  // 旗は金額の 2 行（国内の記録は 1 行）の中ほど。高さは行の高さ×文字の大きさ（標準で 49 と 24）",
+      "  cardFlagCol: { justifyContent: 'center' },",
+      "  cardLines: { flex: 1, gap: 1 },",
+      "  // 金額が入らない時は、右の物が下の段の右端へ回る（重ねない）",
+      "  cardLine: {",
+      "    flexDirection: 'row',",
+      "    flexWrap: 'wrap',",
+      "    alignItems: 'flex-start',",
+      "    justifyContent: 'space-between',",
+      "  },",
+      "  cardLineEnd: { marginLeft: 'auto' },",
+      "  cardBadgeEnd: { marginLeft: 'auto', marginTop: 2 },",
+      "  cardFlagBadge: {",
+    ], [
+      "    alignItems: 'flex-start',",
+      "    justifyContent: 'space-between',",
+      "    gap: 8,",
+      "  },",
+      "  cardLeft: {",
+      "    flexDirection: 'row',",
+      "    alignItems: 'center',",
+      "    gap: 8,",
+      "    flex: 1,",
+      "  },",
+      "  // レート（補助情報）＋購入済み/候補バッジの右上スタック。",
+      "  // flex指定なし（内容幅のみ）にすることで、cardLeftのflex:1が金額表示を優先し、",
+      "  // 金額が長くても崩れないようにする。",
+      "  cardTopRight: {",
+      "    alignItems: 'flex-end',",
+      "    gap: 3,",
+      "    flexShrink: 0,",
+      "  },",
+      "  cardFlagBadge: {",
+    ]],
+    [[
+      "  },",
+      "  cardForeign: {",
+    ], [
+      "  },",
+      "  cardAmounts: { gap: 1 },",
+      "  cardForeign: {",
+    ]],
+  ],
+};
+function withoutHx72(path, code) {
+  return (HX72[path] ?? []).reduce((text, [after, before]) => {
+    const block = `\n${after.join('\n')}\n`;
+    equal(text.split(block).length, 2, `${path}: H-X72 の塊が 1 か所に当たらない: ${after[1]}`);
+    return text.replace(block, () => `\n${before.join('\n')}\n`);
+  }, code);
+}
+
 /** `path` の画面を読み込む。代役に無い取り込みは本物（直した物は `old` に合わせたソース）を使う */
 async function loadScreen(path, stubs, old) {
   const text = source(path, old);
@@ -80,7 +379,8 @@ function drawScreen(file, o, old = NOW_OLD) {
     ...(file === 'map' ? { requireOverrides: MAP_OVERRIDES } : {}), ...o,
   };
   // 代役の JSX の組み立て関数は `h`。地図の記録の行の引数 `h` と重なるので、名前を替えて読む
-  const text = source(`app/proplus/${file}.tsx`, old).replace('shown.map((h, i)', 'shown.map((row, i)').replace('key={h.id} record={h}', 'key={row.id} record={row}');
+  const path = `app/proplus/${file}.tsx`;
+  const text = (old || process.env.SHAPE_REF ? source(path, old) : withoutHx72(path, source(path, old))).replace('shown.map((h, i)', 'shown.map((row, i)').replace('key={h.id} record={h}', 'key={row.id} record={row}');
   // 入れ子の中の関数（`action.onPress` など）は、比べる前に落とす
   return JSON.parse(JSON.stringify(expand(mountScreen(text, state).render())));
 }
@@ -432,7 +732,8 @@ const withoutHx86 = (path, code) => (path === 'app/(tabs)/history/index.tsx'
 
 test('履歴とカレンダーは、カードの説明だけをその hook の文にする', () => {
   for (const [path, key] of [['app/(tabs)/history/index.tsx', 'history.proPlusMap.body'], ['app/(tabs)/calendar/index.tsx', 'calendar.proPlus.body']]) {
-    const text = withoutHx86(path, source(path, NOW_OLD));
+    const now = NOW_OLD || process.env.SHAPE_REF ? source(path, NOW_OLD) : withoutHx72(path, source(path, NOW_OLD));
+    const text = withoutHx86(path, now);
     ok(text.includes(`const proPlusBodyKey = useProPlusShortcutBodyKey('${key}');`), path);
     ok(text.includes('body={t(proPlusBodyKey)}'), path);
     // ほかの行は直す前と同じ

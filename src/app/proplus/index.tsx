@@ -68,12 +68,12 @@ export default function ProPlusHome() {
       {/* 保存した件数（今までの行。地図・予定へ直接） */}
       <SectionCard padding={0}>
         <SettingRow label={t('proplus.feature.map.title')} value={t('proplus.home.placeCount', { count: places })} onPress={() => router.push('/proplus/map')} />
-        <SettingRow label={t('proplus.feature.schedule.title')} value={inTrip ? t('proplus.home.eventCount', { count: events }) : undefined} onPress={() => router.push('/proplus/schedule')} />
+        <SettingRow label={t('proplus.feature.schedule.title')} wrapLabel value={inTrip ? t('proplus.home.eventCount', { count: events }) : undefined} onPress={() => router.push('/proplus/schedule')} />
         <SettingRow label={t('proplus.notes.title')} value={inTrip ? t('proplus.notes.home.count', { count: countLiveNotes(shown) }) : undefined} onPress={() => router.push('/proplus/notes')} />
         <SettingRow label={t('proplus.lists.packing.title')} value={inTrip ? t('proplus.lists.home.count', { count: countLiveListItems(shown, 'packing') }) : undefined} onPress={() => router.push({ pathname: '/proplus/lists', params: { kind: 'packing' } })} />
         <SettingRow label={t('proplus.lists.shopping.title')} value={inTrip ? t('proplus.lists.home.count', { count: countLiveListItems(shown, 'shopping') }) : undefined} onPress={() => router.push({ pathname: '/proplus/lists', params: { kind: 'shopping' } })} />
         <SettingRow label={t('proplus.reminders.title')} value={inTrip ? t('proplus.reminders.home.count', { count: countLiveReminders(shown) }) : undefined} onPress={() => router.push('/proplus/reminders')} />
-        <SettingRow label={t('proplus.attachments.title')} value={inTrip ? t('proplus.attachments.home.count', { count: countLiveAttachments(shown) }) : undefined} onPress={() => router.push('/proplus/attachments')} />
+        <SettingRow label={t('proplus.attachments.title')} wrapLabel value={inTrip ? t('proplus.attachments.home.count', { count: countLiveAttachments(shown) }) : undefined} onPress={() => router.push('/proplus/attachments')} />
         <SettingRow label={t('proplus.search.title')} value={t('proplus.search.home.value')} onPress={() => router.push('/proplus/search')} />
       </SectionCard>
       {/* 3プランの比較・購入・アップグレード・復元・現在の契約。既存のProの利用者のアップグレードもここから */}

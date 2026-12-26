@@ -104,6 +104,7 @@ function commonStubs(w) {
   const rn = {
     Alert,
     Platform: { OS: 'ios' },
+    useWindowDimensions: () => ({ width: 393, height: 852, fontScale: 1 }),
     View: host('view'),
     ScrollView: host('scroll'),
     FlatList: ({ data, renderItem, ListHeaderComponent }) =>
@@ -151,6 +152,7 @@ function commonStubs(w) {
     '@/utils/money-core': { joinSymbolAndAmount: String },
     '@/utils/rate-source-core': { recordRateSourceRowText: () => null },
     '@/utils/tab-scroll-reset': { registerTabScrollReset: () => () => {} },
+    '@/utils/text-fit': { AMOUNT_BOXES: { historySummary: [430, 60], itemDetailHero: [480, 36], tripListActive: [480, 68] }, cardInnerWidth: () => 0, MIN_AMOUNT_SCALE: 0.6, shrinkFloorWidth: () => 0 },
     '@/utils/resolve-image-uri': resolveImageUri,
     get '@/hooks/use-discard-unsaved-photo'() {
       return load('hooks/use-discard-unsaved-photo.ts', {

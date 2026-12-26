@@ -295,6 +295,7 @@ export default function SettingsScreen() {
               />
               <SettingRow
                 label={t('settings.row.rateSetup')}
+                wrapLabel
                 value={activeTrip && !isDomesticTrip(activeTrip) && resolvedRate != null && resolvedRate.rate > 0 ? formatShortRate(resolvedRate.rate, activeTrip.base_currency, homeCurrency, rateLabels, rateSource) : undefined}
                 onPress={() => router.push('/rate-setup')}
               />
@@ -309,7 +310,7 @@ export default function SettingsScreen() {
                 onPress={() => router.push('/currency-select')}
               />
               {/* 為替の自動取得（W-10c）。この環境で取得を使え・出所が設定されていて・Pro 以上の時だけ出す（それ以外は今までと同じ行だけ） */}
-              {fxEntryVisible && <SettingRow label={t('fx.settings.title')} onPress={() => router.push('/fx-settings')} />}
+              {fxEntryVisible && <SettingRow label={t('fx.settings.title')} wrapLabel onPress={() => router.push('/fx-settings')} />}
             </SettingSection>
             <ThemedText style={styles.groupCaption}>
               {t('settings.tripRate.caption')}
@@ -320,6 +321,7 @@ export default function SettingsScreen() {
           <SettingSection title={t('settings.section.data')}>
             <SettingRow
               label={t('settings.row.dataManagement')}
+              wrapLabel
               value={t('settings.row.savedCount', { count: totalCount })}
               onPress={() => router.push('/data-management')}
             />

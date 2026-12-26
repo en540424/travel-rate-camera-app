@@ -19,6 +19,8 @@ export interface SettingRowProps {
   busy?: boolean;
   /** 長い値の時、題を切らずに値の側を折り返す（どちらも切らない） */
   shrinkValue?: boolean;
+  /** 長い題の時だけ題を折り返す（値は今の幅のまま。入る行は見た目が変わらない） */
+  wrapLabel?: boolean;
   /** 押すと下に開く行：開いているかを読み上げへ渡す */
   expanded?: boolean;
   /** 並びの中から 1 つ選ぶ行：選ばれているかを読み上げへ渡す */
@@ -26,7 +28,7 @@ export interface SettingRowProps {
 }
 
 /** 設定・データ管理の1行（左ラベル / 右に値・バッジ・シェブロン）。SettingSection 内で使用。 */
-export function SettingRow({ label, value, badge, icon, onPress, danger, busy = false, shrinkValue = false, expanded, selected }: SettingRowProps) {
+export function SettingRow({ label, value, badge, icon, onPress, danger, busy = false, shrinkValue = false, wrapLabel = false, expanded, selected }: SettingRowProps) {
   return (
     <Pressable
       onPress={onPress}
@@ -35,7 +37,7 @@ export function SettingRow({ label, value, badge, icon, onPress, danger, busy = 
       accessibilityState={busy ? { busy: true, disabled: true } : expanded !== undefined ? { expanded } : selected === undefined ? undefined : { selected }}
       style={({ pressed }) => [styles.row, pressed && onPress != null && styles.pressed]}>
       {icon != null && <View style={styles.icon}>{icon}</View>}
-      <ThemedText style={[styles.label, shrinkValue && styles.labelWhole, danger && styles.labelDanger]} numberOfLines={shrinkValue ? undefined : 1}>
+      <ThemedText style={[styles.label, shrinkValue && styles.labelWhole, danger && styles.labelDanger]} numberOfLines={shrinkValue || wrapLabel ? undefined : 1}>
         {label}
       </ThemedText>
       <View style={[styles.right, shrinkValue && styles.rightShrink]}>

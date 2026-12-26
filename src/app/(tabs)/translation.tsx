@@ -1389,7 +1389,7 @@ const styles = StyleSheet.create({
   },
 
   // 読み上げ・コピーを横並びにする（専用stopボタンは増やさずアイコンをtoggleする）
-  resultActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  resultActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   speakBtnActive: { backgroundColor: color.primary, borderColor: color.primary },
   speakBtnTextActive: { color: '#fff' },
   ttsNote: { fontSize: 12, fontWeight: '500', color: color.muted },

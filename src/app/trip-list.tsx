@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
@@ -16,6 +16,7 @@ import { formatHomeAmount } from '@/utils/format';
 import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { useStaleOk } from '@/hooks/use-active-trip-rate';
 import { tripShortRateText } from '@/utils/trip-rate-text';
+import { AMOUNT_BOXES, cardInnerWidth, MIN_AMOUNT_SCALE, shrinkFloorWidth } from '@/utils/text-fit';
 import { type TypedTranslator, useT } from '@/i18n';
 
 function monthLabel(t: TripRow, tr: TypedTranslator): string {
@@ -28,6 +29,7 @@ export default function TripListScreen() {
   const { activeTrip, switchTrip, endCurrentAndSwitchTrip, isReadOnlyTrip } = useTrips();
   // このファイルでは旅行の行を `t` と呼ぶ箇所が多い（TripRow）ため、翻訳関数は `tr`
   const tr = useT();
+  const { fontScale, width } = useWindowDimensions();
   const rateLabels = useRateLabels();
   // 集計は表示用2000件ではなくSQL集計（totalsByTrip）を使う。残り予算＝予算−購入済み（候補は差し引かない）
   const { tripMap, totalsByTrip, reload } = useAllHistory();
@@ -130,13 +132,13 @@ export default function TripListScreen() {
                 </View>
               </View>
               <View style={styles.budgetRow}>
-                <View>
+                <View style={[styles.budgetMain, { minWidth: shrinkFloorWidth(active.budget_jpy > 0 ? formatHomeAmount(remaining, tripHomeCurrency(active)) : tr('trip.budgetUnset'), styles.budgetValue.fontSize, fontScale, cardInnerWidth(width, ...AMOUNT_BOXES.tripListActive)) }]}>
                   <ThemedText style={styles.budgetLabel}>{tr('history.summary.remainingBudget')}</ThemedText>
                   <ThemedText
                     style={styles.budgetValue}
                     numberOfLines={1}
                     adjustsFontSizeToFit
-                    minimumFontScale={0.6}>
+                    minimumFontScale={MIN_AMOUNT_SCALE}>
                     {active.budget_jpy > 0 ? formatHomeAmount(remaining, tripHomeCurrency(active)) : tr('trip.budgetUnset')}
                   </ThemedText>
                 </View>
@@ -269,10 +271,11 @@ const styles = StyleSheet.create({
   usingBadge: { backgroundColor: color.primaryAccent, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 },
   usingBadgeText: { fontSize: 11, fontWeight: '700', color: color.dark },
   activeRate: { fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: color.primaryAccent, fontVariant: ['tabular-nums'] },
-  budgetRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
+  budgetRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', rowGap: 6 },
+  budgetMain: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
   budgetLabel: { fontSize: 12, fontWeight: '700', color: color.primaryAccent, marginBottom: 2 },
   budgetValue: { fontSize: 30, lineHeight: 36, fontWeight: '700', color: '#FFFFFF', letterSpacing: -0.4, fontVariant: ['tabular-nums'] },
-  budgetMeta: { alignItems: 'flex-end', gap: 2 },
+  budgetMeta: { alignItems: 'flex-end', gap: 2, marginLeft: 'auto' },
   budgetMetaText: { fontSize: 12, fontWeight: '500', color: color.darkSub, fontVariant: ['tabular-nums'] },
   statBoxes: { flexDirection: 'row', gap: 10 },
   statBox: { flex: 1, borderRadius: radius.chip, paddingVertical: 10, paddingHorizontal: 12, gap: 2 },

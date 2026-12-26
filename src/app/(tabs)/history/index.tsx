@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -28,6 +28,7 @@ import { formatClockTime } from '@/utils/locale-date-core';
 import { isDomesticRecord, normalizeHomeCurrency, tripHomeCurrency } from '@/utils/home-currency-core';
 import { registerTabScrollReset } from '@/utils/tab-scroll-reset';
 import { getTripStatsForDisplay } from '@/utils/trip-stats';
+import { AMOUNT_BOXES, cardInnerWidth, MIN_AMOUNT_SCALE, shrinkFloorWidth } from '@/utils/text-fit';
 
 // 履歴メイン画面 v4（design 濃いタブ「履歴」/ history-v4-main）。
 // 上のすべて/候補/購入済みで絞り込み、残り予算を主役に、購入済み（ティール）・
@@ -61,6 +62,7 @@ function openDetail(id: number) {
 
 export default function HistoryScreen() {
   const t = useT();
+  const { fontScale, width } = useWindowDimensions();
   const language = useAppLanguage();
   const rateLabels = useRateLabels();
   // 下タブでこのタブ（履歴）を押した時（＝タブ切替で入ってきた時）だけ先頭へ戻す。
@@ -95,6 +97,7 @@ export default function HistoryScreen() {
     [budgetTotals, tripBudgetJpy, activeTrip?.id, activeTrip?.target_currency],
   );
 
+  const budgetText = tripBudgetJpy > 0 ? formatHomeAmount(stats.remainingBudget, homeCurrency) : t('history.summary.unset');
   // 一覧は新しい順に上限の件数まで（`useHistory`）。切れている時の件数は、合計の金額と同じ全件から出す。
   // 上限まで読んでいない時は切れていない（行と件数の読みの間に保存が挟まっても、知らせを出さない）
   const truncated = history.length >= HISTORY_LIST_LIMIT && totalCount > history.length;
@@ -211,10 +214,10 @@ export default function HistoryScreen() {
           購入済み/候補は全面色ではなく、薄い背景の小さなチップで軽くアクセントを付ける程度に留める。 */}
       <View style={styles.summaryCard}>
         <View style={styles.summaryRow}>
-          <View style={styles.budgetCol}>
+          <View style={[styles.budgetCol, { minWidth: shrinkFloorWidth(budgetText, styles.budgetValue.fontSize, fontScale, cardInnerWidth(width, ...AMOUNT_BOXES.historySummary)) }]}>
             <ThemedText style={styles.budgetLabel}>{t('history.summary.remainingBudget')}</ThemedText>
-            <ThemedText style={styles.budgetValue} numberOfLines={1}>
-              {tripBudgetJpy > 0 ? formatHomeAmount(stats.remainingBudget, homeCurrency) : t('history.summary.unset')}
+            <ThemedText style={styles.budgetValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={MIN_AMOUNT_SCALE}>
+              {budgetText}
             </ThemedText>
           </View>
           <View style={styles.statusTotals}>
@@ -435,9 +438,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
     gap: 12,
+    rowGap: 8,
   },
-  budgetCol: { flexShrink: 1 },
+  budgetCol: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
   budgetLabel: {
     fontSize: 12,
     fontWeight: '700',
@@ -454,6 +459,7 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   statusTotals: {
+    marginLeft: 'auto',
     alignItems: 'flex-end',
     gap: 6,
   },
