@@ -33,7 +33,7 @@ import test from 'node:test';
 
 import { FROZEN_HOOK_BODIES } from './hook-frozen-bodies.mjs';
 import { frozenBodyViolations, FROZEN_HOOK_PATHS, normalizedStatements } from './hook-freeze.mjs';
-import { bannedIdentifierViolations, bootCurrencyViolations, dbUseViolations, effectDependencyNames, importAllowViolations, importedBindings, routerCallViolations } from './static-ast-rules.mjs';
+import { bannedIdentifierViolations, bootCurrencyViolations, dbUseViolations, effectDependencyNames, importAllowViolations, importedBindings, openTabViolations, routerCallViolations } from './static-ast-rules.mjs';
 import { allowListViolations, applyFlowHookViolations, ATTACHMENT_ALLOW_PATHS, EDIT_ALLOW_PATHS, flowRunCount, flowScreenPaths, LIST_PIN_SCREENS, listPinOptionsOf, listPinViolations, listSources, OPENED_TRIP_ALLOW_PATHS, proplusScreenViolations, READ_ONLY_SCREEN_PATHS, readOnlyScreenViolations, readSource, SEARCH_IMPORT_ALLOW, stripComments } from './proplus-static-sources.mjs';
 
 const EXPECTED_RUNS = {
@@ -958,6 +958,51 @@ const ATT_DETAIL = 'src/app/proplus/attachments-detail.tsx';
 const ATT_LIST = 'src/app/proplus/attachments.tsx';
 const ATT_IMAGE_HOOK = 'src/hooks/use-attachment-image-add.ts';
 const ATT_OPEN_HOOK = 'src/hooks/use-open-attachment-url.ts';
+
+/** 下タブの中に実在する画面の道（`openTab` に直に書いてよい行き先） */
+const tabPaths = () =>
+  new Set(
+    fs.readdirSync('src/app/(tabs)', { recursive: true })
+      .map((f) => String(f).replaceAll('\\', '/'))
+      .filter((f) => f.endsWith('.tsx') && !/(^|\/)_layout/.test(f))
+      .map((f) => `/${f.replace(/(\.(web|ios|android|native))?\.tsx$/, '').split('/').filter((s) => !/^\(.*\)$/.test(s) && s !== 'index').join('/')}`),
+  );
+
+test('P4b：Pro+ の画面と部品の `openTab` は、下タブの中の道の直書きと、リストの画面の `openTab(internalHref(h))` 1 回だけ', () => {
+  const paths = tabPaths();
+  assert.deepEqual(['/', '/translation', '/trip', '/history'].filter((x) => !paths.has(x)), []);
+  assert.equal(paths.has('/settings'), false);
+  for (const dir of ['src/app/proplus', 'src/components/proplus']) {
+    for (const n of fs.readdirSync(dir).filter((x) => x.endsWith('.tsx'))) {
+      const lists = dir === 'src/app/proplus' && n === 'lists.tsx';
+      assert.deepEqual(openTabViolations(codeOf(`${dir}/${n}`), paths, { handoff: lists }, n), [], `${dir}/${n}`);
+    }
+  }
+  const IMPORT = "import { openTab } from '@/components/navigation/open-tab';\n";
+  const HREF = "import { internalHref } from '@/lib/proplus/screen-flow-core';\n";
+  const check = (src, handoff = false) => openTabViolations(src, paths, { handoff });
+  assert.deepEqual(check(`${IMPORT}openTab('/translation'); openTab('/trip'); openTab('/');`), []);
+  assert.deepEqual(check(`${IMPORT}${HREF}openTab(internalHref(h));`, true), []);
+  for (const src of [
+    "openTab('/settings');", "openTab('mailto:x');", 'openTab(href);', "openTab('/trip' as never);", "openTab(('mailto:?body=' + text) as never);",
+    'openTab(`/translation`);', "openTab('/tr' + 'ip');", "openTab({ pathname: '/trip' });", "openTab('/trip', x);", 'openTab();',
+    "const go = openTab; go('/trip');", 'run(openTab);', "openTab.call(null, '/trip');", "const openTab = router.push; openTab('/trip');", 'openTab(internalHref(h));',
+  ]) assert.ok(check(IMPORT + HREF + src).length > 0, src);
+  assert.ok(check(`${IMPORT}${HREF}openTab(internalHref(h)); openTab(internalHref(h));`, true).length > 0, '1 回だけ');
+  assert.ok(check(`${IMPORT}${HREF}openTab(internalHref(other));`, true).length > 0);
+  assert.ok(check(`${IMPORT}openTab(internalHref(h));`, true).length > 0, '本物の internalHref だけ');
+  for (const src of [
+    "import { openTab as go } from '@/components/navigation/open-tab';", "import * as nav from '@/components/navigation/open-tab';",
+    "import nav from '@/components/navigation/open-tab';", "export { openTab as go } from '@/components/navigation/open-tab';",
+    "import { router as openTab } from 'expo-router'; openTab('/trip');",
+  ]) assert.ok(check(src).length > 0, src);
+  // 実物への壊し方（検品の 2 つと、別名の import・テンプレート）
+  const ai = codeOf('src/app/proplus/ai-translate.tsx');
+  assert.ok(openTabViolations(`${ai}\nconst go = openTab; go(('mailto:?body=' + text) as never);`, paths).length > 0);
+  assert.ok(openTabViolations(`${codeOf('src/app/proplus/trip-hub.tsx')}\n${IMPORT}openTab(href);`, paths).length > 0);
+  assert.ok(openTabViolations(ai.replace('{ openTab }', '{ openTab as go }'), paths).length > 0);
+  assert.ok(openTabViolations(ai.replace("openTab('/translation')", 'openTab(`/translation`)'), paths).length > 0);
+});
 
 test('P4b：Pro+ の画面の router の呼び出しは、back・canGoBack か、アプリの中のパスのリテラル・{ pathname: リテラル, params }・internalHref(…) だけ（全画面と Pro+ の部品）', () => {
   const dir = 'src/app/proplus';

@@ -4,6 +4,7 @@
  * 偽物は、store・権利・読み方・置き場・`useFocusEffect`・見た目の土台だけ。
  */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { register } from 'node:module';
 import { test } from 'node:test';
 
@@ -68,9 +69,12 @@ function memoryKv(initial = null) {
  * @param {object} o `plan`・`data`・`rights`・`gate`（公開の門）・`kv`・`loadStatus`・`activeTripId`・`failRead`
  * 旅行タブ（本物の `trip.tsx`）を描く
  */
+/** UX-02 U9a の直前の版の旅行タブ（虫眼鏡が無い） */
+const BEFORE_U9A = execFileSync('git', ['show', '1a5d44f4:src/app/(tabs)/trip.tsx'], { encoding: 'utf8' });
+
 async function mount(o = {}) {
   const { saveUnknown = false, qa = false, devPreview = false, planNotice = null, assistant = true, slow = null, plan = 'free', data = EMPTY_PROPLUS_STATE_V2, rights = 'settled', gate = true, kv = memoryKv(), loadStatus = { status: 'ok' }, activeTripId = 7, startsOn = null } = o;
-  const log = { loads: 0, tripReads: [], sections: 0, pushes: [], press: new Map(), seen: [], retries: 0 };
+  const log = { searches: 0, loads: 0, tripReads: [], sections: 0, pushes: [], press: new Map(), seen: [], retries: 0 };
   const world = { failRead: o.failRead ?? false, slow };
   const purchases = create(() => ({ ...RIGHTS[rights], planTier: plan, isPro: plan !== 'free' }));
   const files = create(() => ({
@@ -156,6 +160,14 @@ async function mount(o = {}) {
     '@/stores/trip-store': { useTripStore: trips },
   });
   const none = () => null;
+  // 虫眼鏡（UX-02 U9a）は本物。描いた押せる所を数える
+  const search = load('components/domain/ProPlusSearchButton.tsx', {
+    ...common,
+    'react-native': { ...rn, TouchableOpacity: () => { log.searches += 1; return h('view', null, '(虫眼鏡)\n'); } },
+    'expo-symbols': { SymbolView: none },
+    '@/hooks/use-proplus': useProplus,
+    '@/lib/proplus/proplus-access-core': await import('../lib/proplus/proplus-access-core.ts'),
+  });
   const screen = load('app/(tabs)/trip.tsx', {
     ...common,
     'react-native-safe-area-context': { SafeAreaView: View },
@@ -164,6 +176,7 @@ async function mount(o = {}) {
     '@/components/domain/ActiveTripSwitchSheets': { ActiveTripSwitchSheets: none },
     '@/components/domain/CurrentTripCard': { CurrentTripCard: () => h('view', null, '(カード)\n') },
     '@/components/domain/SettingsGearButton': { SettingsGearButton: none },
+    '@/components/domain/ProPlusSearchButton': search,
     '@/components/proplus/trip-tab-plus': { TripTabPlus: () => { log.sections += 1; return h(plus.TripTabPlus); } },
     '@/hooks/use-active-trip-switch': { useActiveTripSwitch: () => ({ trips: [], setShowSwitch: none }) },
     '@/hooks/use-active-trip-rate': { useActiveTripRate: () => null },
@@ -176,7 +189,7 @@ async function mount(o = {}) {
     '@/utils/home-currency-core': { isDomesticTrip: () => false, tripHomeCurrency: () => 'JPY' },
     '@/utils/rate-source-core': { rateFormatSource: () => null },
     '@/utils/tab-scroll-reset': { registerTabScrollReset: () => () => {} },
-  }).default;
+  }, o.tripText).default;
 
   focused.clear();
   const app = await render(h(screen));
@@ -208,7 +221,12 @@ test('公開の門が閉：部品を置かず、Pro+ の保存・紹介の印・
       await app.refocus();
       assert.deepEqual([app.log.sections, app.log.loads, app.kv.reads, app.log.tripReads.length], [0, 0, 0, 0], label);
       assert.equal(app.text(), `${t('tabs.trip')}|(カード)\n|[${t('settings.section.tripRate')}]\n`, label);
+      assert.equal(app.log.searches, 0, label);
+      const current = app.text();
       await app.close();
+      const before = await mount({ gate: false, plan, data, rights, loadStatus, tripText: BEFORE_U9A });
+      assert.equal(before.text(), current, `直前の版と同じ：${label}`);
+      await before.close();
     }
   }
 });
@@ -221,6 +239,9 @@ test('公開の門が開：同じ数え方で、部品は 1 つ・読みが在�
   const text = app.text();
   assert.ok(text.indexOf('(カード)') < text.indexOf(UPSELL) && text.indexOf(UPSELL) < text.indexOf(`[${t('settings.section.tripRate')}]`), text);
   await app.close();
+  const pro = await mount({ plan: 'pro_plus', data: DATA });
+  assert.ok(pro.log.searches >= 1 && pro.text().includes('(虫眼鏡)'), '門が開の Pro+ では虫眼鏡が出る（上の 0 が空振りでない）');
+  await pro.close();
 });
 
 test('帯と紹介の数：権利 × 確認の状態 × 閉じた／閉じていない', async () => {

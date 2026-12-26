@@ -34,6 +34,8 @@ export async function makeSettingsEnv(scn = {}, options = {}) {
     'react-native-safe-area-context': comps('SafeAreaView'),
     // 旅行タブの右上の歯車は印だけ
     '@/components/domain/SettingsGearButton': comps('SettingsGearButton'),
+    // 虫眼鏡（UX-02 U9a）は、公開の門が閉の時と同じ「何も描かない」（中身は proplus-new-entries-render.test.mjs）
+    '@/components/domain/ProPlusSearchButton': { ProPlusSearchButton: () => null },
     // 旅行タブの Pro+ の区画（UX-02 U8b）は印だけ（中身は trip-tab-plus-render.test.mjs）
     '@/components/proplus/trip-tab-plus': comps('TripTabPlus'),
     '@/components/ui': comps('SettingRow', 'SettingSection'),

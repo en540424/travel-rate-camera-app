@@ -488,9 +488,9 @@ test('B3a-16 リストの一覧の画面：kind・scope・tripId を取る・日
   assert.match(code, /const addParams = routeTripParams\(route\);/);
   assert.match(code, /router\.push\(\{ pathname: '\/proplus\/lists-copy', params: addParams \}\)/);
   // 記録として保存：保存の画面（カメラのタブ）を開く1か所。画面へ渡すのは核が作った値だけ。別の旅行へ書く道を出さないのは核（openedListActions）
-  assert.equal((code.match(/router\.navigate\(/g) ?? []).length, 1);
-  assert.match(code, /router\.navigate\(internalHref\(h\)\)/);
-  assert.equal((code.match(/router\.(?:push|navigate|replace)\(/g) ?? []).length, 4);
+  assert.equal((code.match(/\bopenTab\(/g) ?? []).length, 1);
+  assert.match(code, /openTab\(internalHref\(h\)\)/);
+  assert.equal((code.match(/router\.(?:push|navigate|replace)\(/g) ?? []).length, 3);
   assert.match(code, /\{view\.showCopy && <SecondaryButton/, '写す入口は view（核）の結果だけ');
 });
 
@@ -543,15 +543,15 @@ const GOOD_LISTS = [
   "const c = () => router.push({ pathname: '/proplus/lists-copy', params: addParams });",
   // 期待の変更の理由（H-X25 5-B B3b の検品の直し）：例外が通る形を `const openSave = (h: RecordSaveHandoff) => …` の中の1回だけに絞った（`h` を別の物にした呼び出しを止める）。
   // 以前は名前の決まっていない `const d = (h: …) => …` でも通った
-  'const openSave = (h: RecordSaveHandoff) => router.navigate(internalHref(h));',
+  'const openSave = (h: RecordSaveHandoff) => openTab(internalHref(h));',
 ].join('\n');
 const LISTS_OPT = { listsActions: true };
 
-test('B3a-S1 listPin の追加の規則（リストの一覧）：良い例は通り、1か所ずつ違反を入れると止まる。例外（保存の画面を開く navigate）はリストの一覧だけ', () => {
+test('B3a-S1 listPin の追加の規則（リストの一覧）：良い例は通り、1か所ずつ違反を入れると止まる。例外（保存の画面を開く openTab）はリストの一覧だけ', () => {
   const ok = (code, opts) => assert.deepEqual(listPinViolations(code, opts), [], code);
   const bad = (code, why, opts = LISTS_OPT) => assert.ok(listPinViolations(code, opts).length > 0, why);
   ok(GOOD_LISTS, LISTS_OPT);
-  // 例外はリストの一覧だけ：他の画面（既定の規則）では、案内の形も保存の画面を開く navigate も止まる
+  // 例外はリストの一覧だけ：他の画面（既定の規則）では、案内の形も保存の画面を開く openTab も止まる
   bad(GOOD_LISTS, 'リストの一覧の形は、他の画面の規則では通らない', {});
   assert.deepEqual(listPinOptionsOf('src/app/proplus/lists.tsx'), { listsActions: true });
   for (const p of ['src/app/proplus/notes.tsx', 'src/app/proplus/reminders.tsx', 'src/app/proplus/lists-copy.tsx', 'src/app/proplus/lists-edit.tsx']) {
@@ -559,12 +559,12 @@ test('B3a-S1 listPin の追加の規則（リストの一覧）：良い例は�
   }
   // PP-07：添付の一覧だけ、持ち主を引き継ぐ引数の関数を求める
   assert.deepEqual(listPinOptionsOf('src/app/proplus/attachments.tsx'), { listsActions: false, ownerParams: true });
-  // 保存の画面を開く navigate は `internalHref(h)` の形だけ（push・replace・別の引数・文字列は止める）
-  bad(GOOD_LISTS.replace('router.navigate(internalHref(h))', 'router.push(internalHref(h))'), 'push では許さない');
-  bad(GOOD_LISTS.replace('router.navigate(internalHref(h))', 'router.replace(internalHref(h))'), 'replace では許さない');
-  bad(GOOD_LISTS.replace('router.navigate(internalHref(h))', 'router.navigate(internalHref(other))'), 'h 以外の引数は許さない');
-  bad(GOOD_LISTS.replace('router.navigate(internalHref(h))', "router.navigate('/proplus/lists-edit')"), '文字列の行き先は許さない');
-  bad(GOOD_LISTS.replace('router.navigate(internalHref(h))', "router.navigate({ pathname: '/proplus/lists-edit' })"), '引数なしの追加は許さない');
+  // 保存の画面を開く openTab は `internalHref(h)` の形だけ（push・replace・別の引数・文字列は止める）
+  bad(GOOD_LISTS.replace('openTab(internalHref(h))', 'router.push(internalHref(h))'), 'push では許さない');
+  bad(GOOD_LISTS.replace('openTab(internalHref(h))', 'router.replace(internalHref(h))'), 'replace では許さない');
+  bad(GOOD_LISTS.replace('openTab(internalHref(h))', 'openTab(internalHref(other))'), 'h 以外の引数は許さない');
+  bad(GOOD_LISTS.replace('openTab(internalHref(h))', "openTab('/proplus/lists-edit')"), '文字列の行き先は許さない');
+  bad(GOOD_LISTS.replace('openTab(internalHref(h))', "openTab({ pathname: '/proplus/lists-edit' })"), '引数なしの追加は許さない');
   // 状態の決めへ案内の種類（openedBanner）を渡す：渡さない・別の値は止める（終了した旅行でも写す・別の旅行でも記録として保存が出る）
   bad(GOOD_LISTS.replace(', openedBanner: opened.banner', ''), 'openedBanner を渡さない');
   bad(GOOD_LISTS.replace('openedBanner: opened.banner', 'openedBanner: undefined'), 'openedBanner を空にする');
@@ -601,10 +601,10 @@ test('B3a-S2 listPin の規則を、実際の3画面（リマインダー・添�
   assert.ok(OPENED_TRIP_ALLOW_PATHS.includes(PATHS.copy), '写す画面も許可リスト');
   assert.deepEqual(allowListViolations(CODE.copy, PATHS.copy), []);
   assert.deepEqual(proplusScreenViolations(CODE.copy), []);
-  // lists.tsx の例外（保存の画面を開く navigate）は、この画面だけ：同じ行は他の画面では止まる
+  // lists.tsx の例外（保存の画面を開く openTab）は、この画面だけ：同じ行は他の画面では止まる
   assert.ok(listPinViolations(CODE.lists, {}).length > 0, 'リストの一覧の形は、既定の規則では通らない（例外を他の画面へ広げない）');
-  assert.ok(listPinViolations(CODE.reminders.replace("router.push({ pathname: '/proplus/reminders-edit', params: { id } })", 'router.navigate(internalHref(h))'), {}).length > 0, 'リマインダーの一覧に保存の画面の navigate を足せない');
-  assert.ok(listPinViolations(CODE.reminders.replace("router.push({ pathname: '/proplus/reminders-edit', params: { id } })", 'router.navigate(internalHref(h))'), LISTS_OPT).length > 0, '例外を有効にしても、リマインダーの一覧は他の規則（案内の形）で止まる');
+  assert.ok(listPinViolations(CODE.reminders.replace("router.push({ pathname: '/proplus/reminders-edit', params: { id } })", 'openTab(internalHref(h))'), {}).length > 0, 'リマインダーの一覧に保存の画面の openTab を足せない');
+  assert.ok(listPinViolations(CODE.reminders.replace("router.push({ pathname: '/proplus/reminders-edit', params: { id } })", 'openTab(internalHref(h))'), LISTS_OPT).length > 0, '例外を有効にしても、リマインダーの一覧は他の規則（案内の形）で止まる');
   const mutate = (key, from, to) => {
     assert.equal(CODE[key].split(from).length - 1, 1, `${key}: 入れ替え元が1回ある：${from}`);
     return CODE[key].replace(from, () => to);
@@ -641,7 +641,7 @@ test('B3a-S2 listPin の規則を、実際の3画面（リマインダー・添�
   bad('lists', ', openedBanner: opened.banner', '', '案内の種類を状態へ渡さない（終了した旅行でも写す入口が出る）');
   bad('lists', 'openedTripBannerMessage(listsOpenedBanner(screen.scope, opened.banner))', 'openedTripBannerMessage(opened.banner)', '日常の買い物にも案内を出す');
   bad('lists', 'tripId: listTripId, openedGate', 'tripId: activeTripId, openedGate', '一覧の旅行を使用中の旅行にする');
-  bad('lists', 'router.navigate(internalHref(h))', "router.navigate('/(tabs)')", '保存の画面を開く navigate を文字列にする');
-  bad('lists', 'router.navigate(internalHref(h))', 'router.push(internalHref(h))', '保存の画面を開く道を push にする');
+  bad('lists', 'openTab(internalHref(h))', "openTab('/(tabs)')", '保存の画面を開く openTab を文字列にする');
+  bad('lists', 'openTab(internalHref(h))', 'router.push(internalHref(h))', '保存の画面を開く道を push にする');
   bad('lists', "{ name: opened.name ?? '' }", '{ name: activeTrip?.name ?? \'\' }', '題を使用中の旅行の名前にする');
 });

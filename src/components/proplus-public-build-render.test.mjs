@@ -302,6 +302,7 @@ async function aiScreen(build, gateway) {
     '@/components/themed-text': { ThemedText: host('text') },
     '@/components/ui/GhostButton': part('GhostButton'),
     '@/components/ui/PrimaryButton': part('PrimaryButton'),
+    '@/components/navigation/open-tab': { openTab() {} },
     '@/components/ui/SecondaryButton': part('SecondaryButton'),
     '@/components/ui/SectionCard': { SectionCard: host('card') },
     '@/hooks/use-announce': { Announce: () => null },

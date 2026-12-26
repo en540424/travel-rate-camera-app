@@ -406,6 +406,9 @@ function loadGuard(alerts) {
   const module = loadExports(GUARD_SRC, {
     'expo-router': { useNavigation: () => ({ isFocused: () => screenState.focused, dispatch: (a) => dispatched.push(a) }) },
     'expo-router/react-navigation': { usePreventRemove: (active, callback) => calls.push({ active, callback }) },
+    // 描かずに呼ぶので、外れた後の確かめ（unmount の後始末）は動かない。本物の動きは `src/utils/records-tab-nested.test.mjs`
+    react: { useRef: (current) => ({ current }), useEffect: () => {} },
+    '@/stores/record-name-handoff': { recordNameDropper: () => () => {} },
     'react-native': { Alert: { alert: (...a) => alerts.push(a) } },
     '@/i18n': { useT: () => t },
     // 外からのリンク向けの登録（描かずに呼ぶので、ここでは何もしない。動きは `src/utils/unsaved-link.test.mjs`）
@@ -478,7 +481,7 @@ test('戻る時の確認のボタンの文：渡した画面だけ替わる（�
   assert.equal(g.dispatched.length, 1);
 });
 
-test('戻る時の確認の「破棄」：元の source はそのまま。前面でない時は流さない', () => {
+test('戻る時の確認の「破棄」：元の source はそのまま。聞いた後で前面でなくなった時は流さない。前面でない時に聞いた移りは流す', () => {
   const alerts = [];
   const g = loadGuard(alerts);
   g.module.useDiscardGuard(true, KEYS);
@@ -486,9 +489,12 @@ test('戻る時の確認の「破棄」：元の source はそのまま。前面
   const pop = { type: 'POP', payload: { count: 1 }, source: 'import-key', target: 'stack-key' };
   discard(pop);
   assert.deepEqual(g.dispatched, [pop]);
+  g.calls[0].callback({ data: { action: pop } });
   g.screenState.focused = false;
+  alerts.at(-1)[2][1].onPress();
+  assert.equal(g.dispatched.length, 1, '前面で聞いた後、前面でなくなったら何もしない');
   discard(pop);
-  assert.equal(g.dispatched.length, 1, '2 つ重なった確認の 2 つ目は、もう前面でないので何もしない');
+  assert.equal(g.dispatched.length, 2, '上の画面から下タブへ移る時（聞いた時に前面でない）');
 });
 
 test('戻る時の確認の前提（本物の StackRouter）：直接開いた時の replace は、source が無ければ効き、画面の key が付くと変わらない', () => {

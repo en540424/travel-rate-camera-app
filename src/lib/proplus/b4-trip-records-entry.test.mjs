@@ -259,7 +259,7 @@ test('B4-S3 手入力の「記録を追加」：B6 の画面ができるまで�
 /** 実物（リストの一覧）の、保存の画面を開く1行。この行の前へ、悪い書き方を1文足す */
 const LISTS_PATH = 'src/app/proplus/lists.tsx';
 const LISTS_CODE = stripComments(readRepo(LISTS_PATH));
-const NAVIGATE_LINE = '    router.navigate(internalHref(h));';
+const NAVIGATE_LINE = '    openTab(internalHref(h));';
 const withBefore = (stmt) => LISTS_CODE.replace(NAVIGATE_LINE, `    ${stmt}\n${NAVIGATE_LINE}`);
 const LISTS_OPTS = listPinOptionsOf(LISTS_PATH);
 

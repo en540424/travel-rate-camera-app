@@ -6,6 +6,7 @@ import { useNavigation } from 'expo-router';
 import { TabActions } from 'expo-router/react-navigation';
 import { StyleSheet, TouchableOpacity, View } from 'react-native';
 
+import { ProPlusSearchButton } from '@/components/domain/ProPlusSearchButton';
 import { SettingsGearButton } from '@/components/domain/SettingsGearButton';
 import { ThemedText } from '@/components/themed-text';
 import { type MessageKey, useT } from '@/i18n';
@@ -36,6 +37,7 @@ export function RecordsHeader({ face }: { face: RecordsFace }) {
         <ThemedText style={styles.title} accessibilityRole="header">
           {t('tabs.records')}
         </ThemedText>
+        <ProPlusSearchButton />
         <SettingsGearButton />
       </View>
       <View style={styles.segment} accessibilityRole="tablist">

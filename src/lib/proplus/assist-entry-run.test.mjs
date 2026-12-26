@@ -114,6 +114,7 @@ function common(world) {
     },
     '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' },
     '@/stores/record-name-handoff': { putRecordName() {} },
+    '@/components/navigation/open-tab': { openTab() {} },
     '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: world.activeTrip }) },
     '@/theme/tokens': { spacing: {} },
   };

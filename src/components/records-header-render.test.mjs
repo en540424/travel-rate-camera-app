@@ -44,7 +44,24 @@ const gear = load('components/domain/SettingsGearButton.tsx', {
   '@/i18n': { useT: () => (key) => translate(DICTIONARIES, language.current, key) },
   '@/theme/tokens': load('theme/tokens.ts'),
 });
+/** 虫眼鏡（本物の `ProPlusSearchButton`）。権利は試験が替える（始めは公開の門が閉＝何も描かない） */
+const rights = { current: 'hidden' };
+const searches = new Map();
+function SearchTouchable(props) {
+  searches.set(React.useContext(Page), props);
+  return h('v', null, props.children);
+}
+const search = load('components/domain/ProPlusSearchButton.tsx', {
+  'expo-router': expoRouter,
+  'expo-symbols': { SymbolView: () => null },
+  'react-native': { StyleSheet: rn.StyleSheet, TouchableOpacity: SearchTouchable },
+  '@/hooks/use-proplus': { useProPlusAccess: () => rights.current },
+  '@/i18n': { useT: () => (key) => translate(DICTIONARIES, language.current, key) },
+  '@/lib/proplus/proplus-access-core': load('lib/proplus/proplus-access-core.ts'),
+  '@/theme/tokens': load('theme/tokens.ts'),
+});
 const { RecordsHeader } = load('components/domain/RecordsHeader.tsx', {
+  '@/components/domain/ProPlusSearchButton': search,
   '@/components/domain/SettingsGearButton': gear,
   'expo-router': expoRouter,
   'expo-router/react-navigation': reactNavigation,
@@ -68,6 +85,8 @@ afterEach(async () => {
   loads.length = 0;
   drawn.clear();
   gears.clear();
+  searches.clear();
+  rights.current = 'hidden';
 });
 
 const facePage = (face) =>
@@ -174,6 +193,26 @@ test('UX-02 U7a：3 つの面の題の右に歯車。2 回押しても設定は 
     await app.act(() => gears.get(face).onPress());
     await app.act(() => gears.get(face).onPress());
     deepEqual(app.stack(), ['(tabs)', 'settings'], face);
+    await app.router('back');
+    equal(app.focused(), front(face), face);
+  }
+});
+
+test('UX-02 U9a：虫眼鏡は、門が閉の間はどの面にも出ない。出る時は 2 回押しても検索は 1 枚で、戻ると同じ面', async () => {
+  await start();
+  equal(searches.size, 0);
+  await app.close();
+  app = undefined;
+  rights.current = 'full';
+  await start();
+  for (const face of FACES) {
+    if (face !== 'history') await app.router('navigate', `/${face}`);
+    equal(searches.get(face).accessibilityLabel, DICTIONARIES.ja['proplus.search.title'], face);
+    await app.act(() => searches.get(face).onPress());
+    await app.act(() => searches.get(face).onPress());
+    deepEqual(app.stack(), ['(tabs)', 'proplus'], face);
+    equal(app.route('proplus').state.routes.length, 1, face);
+    equal(app.focused(), 'proplus/search', face);
     await app.router('back');
     equal(app.focused(), front(face), face);
   }

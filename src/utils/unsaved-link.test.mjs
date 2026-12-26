@@ -565,7 +565,7 @@ test('下タブは、戻せない画面（記録の追加・取り込み）の�
 const guarded = (ctl) => {
   const guard = load(
     'hooks/use-discard-guard.ts',
-    screenHook({ 'expo-router': expoRouter, 'expo-router/react-navigation': reactNavigation, 'react-native': rn, '@/i18n': { useT: () => t }, '@/lib/discard-confirm': shared.confirm }),
+    screenHook({ 'expo-router': expoRouter, 'expo-router/react-navigation': reactNavigation, 'react-native': rn, '@/i18n': { useT: () => t }, '@/lib/discard-confirm': shared.confirm, '@/stores/record-name-handoff': { recordNameDropper: () => () => {} } }),
   );
   return function Guarded() {
     const [active, setActive] = React.useState(false);

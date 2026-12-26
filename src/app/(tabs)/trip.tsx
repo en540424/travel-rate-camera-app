@@ -10,6 +10,7 @@ import { ThemedText } from '@/components/themed-text';
 import { SettingRow, SettingSection } from '@/components/ui';
 import { ActiveTripSwitchSheets } from '@/components/domain/ActiveTripSwitchSheets';
 import { CurrentTripCard } from '@/components/domain/CurrentTripCard';
+import { ProPlusSearchButton } from '@/components/domain/ProPlusSearchButton';
 import { SettingsGearButton } from '@/components/domain/SettingsGearButton';
 import { TripTabPlus } from '@/components/proplus/trip-tab-plus';
 import { useActiveTripSwitch } from '@/hooks/use-active-trip-switch';
@@ -65,6 +66,7 @@ export default function TripScreen() {
         <ScrollView ref={scrollRef} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <View style={styles.titleRow}>
             <ThemedText style={styles.title} accessibilityRole="header">{t('tabs.trip')}</ThemedText>
+            <ProPlusSearchButton />
             <SettingsGearButton />
           </View>
 

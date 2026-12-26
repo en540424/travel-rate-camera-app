@@ -7,10 +7,12 @@ import { deepEqual, equal, ok } from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { afterEach, test } from 'node:test';
 
-import { device, expoRouter, h, Host, load, mounted, require, startApp, store } from '../../tools/test-helpers/expo-router-app.mjs';
+import { device, expoRouter, h, Host, load, mounted, React, require, startApp, store } from '../../tools/test-helpers/expo-router-app.mjs';
 import { currentRoutes, fiveTabRoutes, navigations, page, reactNavigation, received, scrollReset, shared } from '../../tools/test-helpers/expo-router-routes.mjs';
 
 const { TabActions } = reactNavigation;
+/** 本物の移り方の部品（`components/navigation/open-tab.ts`） */
+const { openTab } = load('components/navigation/open-tab.ts', { 'expo-router': expoRouter });
 const source = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
 let app;
@@ -196,7 +198,8 @@ test('N11：起動中に外の道（`/x/calendar`・`/calendar`）が届くと�
 });
 
 /**
- * N12：今から在る「root の画面から下タブの中へ」の呼び方。`asIs` は製品のとおり（`code` がそのまま在る事を確かめてから送る）。
+ * N12：「root の画面から下タブの中へ」の呼び方。`asIs` は製品のとおり（`code` がそのまま在る事を確かめてから送る。買い物リストと AI 翻訳は本物の `openTab`。
+ * U9a の前は `navigate`・`push` で `(tabs)` が 2 枚になった）。
  * `open` は、その画面を開くまで。`depth` は `proplus` の Stack の枚数
  */
 const handoff = { pathname: '/', params: { memo: 'm' } };
@@ -209,25 +212,25 @@ const picked = { pathname: '/translation', params: { picked: 'th', field: 'sourc
 const N12 = [
   {
     label: '買い物リストの「記録として保存」',
-    code: ['app/proplus/lists.tsx', 'router.navigate(internalHref(h));'],
+    code: ['app/proplus/lists.tsx', 'openTab(internalHref(h));'],
     core: ['lib/proplus/lists-screen-core.ts', "export const RECORD_SAVE_PATHNAME = '/' as const;"],
     depths: [1, 2],
     open: openPro('lists'),
     href: handoff,
-    asIs: () => app.router('navigate', handoff),
+    asIs: () => app.act(() => openTab(handoff)),
     result: '(tabs)/index',
     /** `[(tabs) の数（製品のとおり・dismissTo・dismissAll+navigate）]` を depth ごとに */
-    counts: { 1: [2, 1, 1], 2: [2, 1, 2] },
+    counts: { 1: [1, 1, 1], 2: [1, 1, 2] },
   },
   {
     label: 'AI 翻訳の「翻訳を開く」',
-    code: ['app/proplus/ai-translate.tsx', "router.push('/translation')"],
+    code: ['app/proplus/ai-translate.tsx', "openTab('/translation')"],
     depths: [1, 2],
     open: openPro('ai-translate'),
     href: '/translation',
-    asIs: () => app.router('push', '/translation'),
+    asIs: () => app.act(() => openTab('/translation')),
     result: '(tabs)/translation',
-    counts: { 1: [2, 1, 1], 2: [2, 1, 2] },
+    counts: { 1: [1, 1, 1], 2: [1, 1, 2] },
   },
   {
     label: '翻訳の言語の選択（本物の画面の行を押す）',
@@ -277,6 +280,287 @@ for (const [tree, routes] of [['今の形', currentRoutes], ['計画の形', fiv
     });
   }
 }
+
+// ─── UX-02 U9a：`openTab`（買い物リストの「記録として保存」・AI 翻訳の「翻訳を開く」）───
+
+const TARGETS = [
+  ['買い物リストの「記録として保存」', 'lists', handoff, '(tabs)/index'],
+  ['AI 翻訳の「翻訳を開く」', 'ai-translate', '/translation', '(tabs)/translation'],
+];
+
+test('U9a：AI 翻訳の「翻訳を開く」は 2 か所とも `openTab`（`router` で下タブの翻訳へ行く所は無い）', () => {
+  const screen = source('app/proplus/ai-translate.tsx');
+  equal(screen.split("openTab('/translation')").length - 1, 2);
+  equal(/router\.\w+\(\s*'\/translation'/.test(screen), false);
+});
+
+test('U9a：どの下タブから開いても、proplus が 1 枚でも 2 枚でも、`(tabs)` は 1 枚のまま', async () => {
+  for (const [label, screen, href, result] of TARGETS) {
+    for (const from of ['tabs.camera', 'tabs.translation', 'tabs.records', 'tabs.trip']) {
+      for (const before of [[], ['/proplus/schedule']]) {
+        await start(currentRoutes());
+        const key = app.tabs()[0].key;
+        await app.press(from);
+        for (const h2 of [...before, `/proplus/${screen}`]) await app.router('push', h2);
+        await app.act(() => openTab(href));
+        deepEqual(app.stack(), ['(tabs)'], `${label}・${from}・${before.length + 1} 枚`);
+        expect(result, key, `${label}・${from}`);
+        await app.close();
+        app = undefined;
+      }
+    }
+  }
+});
+
+test('U9a：閉じた状態から Pro+ の画面だけで開いて（下に `(tabs)` が無い）押しても、`(tabs)` は 1 枚', async () => {
+  for (const [label, screen, href, result] of TARGETS) {
+    await start(currentRoutes(), { url: `travelratecameraapp:///proplus/${screen}` });
+    deepEqual(app.stack(), ['proplus'], label);
+    await app.act(() => openTab(href));
+    deepEqual(app.stack(), ['(tabs)'], label);
+    expect(result, undefined, label);
+    await app.close();
+    app = undefined;
+  }
+});
+
+test('U9a：記録タブに残した編集の画面は、`openTab` で閉じない（未保存の旗もそのまま）。面の前の引数も効き直さない', async () => {
+  for (const [label, screen, href, result] of TARGETS) {
+    await start(currentRoutes());
+    const key = app.tabs()[0].key;
+    await app.router('navigate', '/history');
+    await jump('history', 'calendar');
+    await app.router('push', '/calendar/item-detail');
+    await app.router('push', '/calendar/item-edit');
+    const records = () => JSON.stringify(app.route('(tabs)', '(records)').state.routes.map((r) => [r.key, r.state?.routes.map((x) => x.key)]));
+    const before = records();
+    await app.press('tabs.trip');
+    shared.unsaved.useUnsavedChangesStore.getState().setHasUnsavedChanges(true);
+    await app.router('push', `/proplus/${screen}`);
+    await app.act(() => openTab(href));
+    expect(result, key, label);
+    equal(records(), before, `${label}：記録タブの中は同じ`);
+    equal(shared.unsaved.useUnsavedChangesStore.getState().hasUnsavedChanges, true, label);
+    equal(device.alerts.length, 0, label);
+    shared.unsaved.useUnsavedChangesStore.getState().setHasUnsavedChanges(false);
+    await app.press('tabs.records');
+    expect(front('calendar', 'item-edit'), key, label);
+    await app.close();
+    app = undefined;
+  }
+});
+
+test('U9a：「記録として保存」の名前は 1 回だけ届き、換算の画面の書きかけは残る（本物の受け口）', async () => {
+  const core = load('utils/record-name-handoff-core.ts', { './memo-text': load('utils/memo-text.ts') });
+  const store = load('stores/record-name-handoff.ts', { '@/utils/record-name-handoff-core': core });
+  for (const [from, typed] of [['tabs.camera', '昼食'], ['tabs.camera', ''], ['tabs.converter', '']]) {
+    const got = [];
+    let camera;
+    const Camera = () => {
+      const [amount, setAmount] = React.useState('');
+      const [memo, setMemo] = React.useState('');
+      camera = { amount, memo, setAmount, setMemo };
+      expoRouter.useFocusEffect(
+        React.useCallback(() => {
+          const name = store.takeRecordName();
+          if (name === null) return;
+          got.push(name);
+          setMemo((cur) => core.applyHandoffToMemo(cur, name));
+        }, []),
+      );
+      return null;
+    };
+    const routes = currentRoutes();
+    routes['(tabs)/index'] = page('(tabs)/index', Camera);
+    await start(routes);
+    const key = app.tabs()[0].key;
+    await app.act(() => (camera.setAmount('1200'), camera.setMemo(typed)));
+    await app.press(from);
+    await app.router('push', '/proplus/lists');
+    await app.act(() => {
+      store.putRecordName('牛乳');
+      openTab(handoff);
+    });
+    expect('(tabs)/index', key, from);
+    deepEqual(got, ['牛乳'], from);
+    deepEqual([camera.amount, camera.memo], ['1200', typed || '牛乳'], from);
+    equal(mounted.get('(tabs)/index'), 1);
+    await app.press('tabs.trip');
+    await app.press('tabs.camera');
+    deepEqual(got, ['牛乳'], `${from}：戻っても入り直さない`);
+    await app.close();
+    app = undefined;
+  }
+});
+
+test('U9a：翻訳タブの打ちかけの文と言語の選択は、AI 翻訳へ行って「翻訳を開く」で戻っても残る', async () => {
+  let tab;
+  const Draft = () => {
+    const [text, setText] = React.useState('');
+    const [language, setLanguage] = React.useState('en');
+    tab = { text, language, setText, setLanguage };
+    return null;
+  };
+  const routes = currentRoutes();
+  routes['(tabs)/translation'] = page('(tabs)/translation', Draft);
+  await start(routes);
+  const key = app.tabs()[0].key;
+  await app.press('tabs.translation');
+  await app.act(() => (tab.setText('打ちかけ'), tab.setLanguage('th')));
+  await app.router('navigate', '/proplus/ai-translate');
+  await app.router('navigate', '/proplus/ai-translate');
+  deepEqual(app.stack(), ['(tabs)', 'proplus']);
+  equal(app.route('proplus').state.routes.length, 1, '2 回押しても AI 翻訳は 1 枚');
+  await app.act(() => openTab('/translation'));
+  expect('(tabs)/translation', key);
+  deepEqual([tab.text, tab.language], ['打ちかけ', 'th']);
+  equal(mounted.get('(tabs)/translation'), 1);
+});
+
+/** 本物の名前の置き場（`record-name-handoff`） */
+const nameStore = () =>
+  load('stores/record-name-handoff.ts', {
+    '@/utils/record-name-handoff-core': load('utils/record-name-handoff-core.ts', { './memo-text': load('utils/memo-text.ts') }),
+  });
+
+/**
+ * 相談の答えの画面の代わりに、本物の `useDiscardGuard` を持つ画面を `proplus/assist` に置いて起こす。
+ * 確認と名前の置き場は本物。`asked` を渡すと、確認の代わりに「破棄」の関数を残す（番号の守りが無い形で、hook の守りだけを見る）
+ */
+async function guardedAssist({ asked } = {}) {
+  const routes = currentRoutes();
+  const names = nameStore();
+  const { useDiscardGuard } = load('hooks/use-discard-guard.ts', {
+    'expo-router': expoRouter,
+    'expo-router/react-navigation': reactNavigation,
+    '@/hooks/use-unsaved-screen': { useUnsavedScreen: () => {} },
+    '@/i18n': { useT: () => (key) => key },
+    '@/lib/discard-confirm': asked ? { confirmDiscard: (_, run) => asked.push(run) } : shared.confirm,
+    '@/stores/record-name-handoff': names,
+  });
+  const Draft = () => {
+    useDiscardGuard(true, { title: 'a', body: 'b' });
+    return null;
+  };
+  routes['proplus/assist'] = page('proplus/assist', Draft);
+  await start(routes);
+  return names;
+}
+const answer = (style) => app.act(() => device.alerts.at(-1).buttons.find((b) => b.style === style).onPress());
+/** `proplus` の Stack の画面の名前の並び */
+const proPlus = () => app.route('proplus')?.state?.routes.map((r) => r.name) ?? [];
+/** 相談の答え → リストの画面 →「記録として保存」（リストの画面の `openSave` と同じ 2 手） */
+async function saveFromLists(names) {
+  await app.router('push', '/proplus/assist');
+  await app.router('push', '/proplus/lists');
+  await app.act(() => {
+    names.putRecordName('m');
+    openTab(handoff);
+  });
+}
+
+test('U9a：下に未保存の確認を持つ画面（相談の答えの画面など）が在る時は、黙って閉じない。「破棄」で保存の画面へ移り、名前は 1 回だけ届く', async () => {
+  const names = await guardedAssist();
+  await saveFromLists(names);
+  equal(device.alerts.length, 1, '確認を出す');
+  deepEqual(app.stack(), ['(tabs)', 'proplus'], '確認の前は何も閉じない');
+  equal(app.focused(), 'proplus/lists');
+  await answer('destructive');
+  deepEqual([app.stack(), app.focused()], [['(tabs)'], '(tabs)/index']);
+  equal(mounted.get('proplus/assist') ?? 0, 0, '相談の答えの画面は外れる');
+  equal(device.alerts.length, 1, '確認は 1 回だけ');
+  equal(names.takeRecordName(), 'm');
+  equal(names.takeRecordName(), null);
+});
+
+test('U9a：「続ける」（と、答えずに閉じた）なら買い物の画面のまま。渡した名前は残さない（後でカメラへ行っても、押していない名前が入らない）', async () => {
+  for (const close of [() => answer('cancel'), () => app.act(() => device.alerts.at(-1).options.onDismiss())]) {
+    const names = await guardedAssist();
+    await saveFromLists(names);
+    await close();
+    deepEqual([proPlus(), app.focused()], [['assist', 'lists'], 'proplus/lists']);
+    equal(names.takeRecordName(), null);
+    await app.close();
+  }
+  app = undefined;
+});
+
+test('U9a：確認が答えなしに消えた後、もう一度「記録として保存」→「破棄」：名前が入る。そこで「続ける」なら残らない', async () => {
+  for (const [style, after, name] of [['destructive', ['(tabs)'], 'm'], ['cancel', ['(tabs)', 'proplus'], null]]) {
+    const names = await guardedAssist();
+    await saveFromLists(names);
+    await app.act(() => {
+      names.putRecordName('m');
+      openTab(handoff);
+    });
+    equal(device.alerts.length, 2, '前の確認は答えないまま、新しい確認');
+    await answer(style);
+    deepEqual(app.stack(), after);
+    equal(names.takeRecordName(), name);
+    await app.close();
+  }
+  app = undefined;
+});
+
+test('戻る時の確認：戻る・`router.replace`・スワイプの形の `POP` は、「破棄」で 1 画面だけ', async () => {
+  const swipe = () => {
+    const stack = app.route('proplus').state;
+    return app.act(() => navigations.get('proplus/assist').dispatch({ type: 'POP', payload: { count: 1 }, source: stack.routes.at(-1).key, target: stack.key }));
+  };
+  for (const [leave, after] of [
+    [() => app.router('back'), ['trip-hub', 'lists']],
+    [() => app.router('replace', '/proplus/schedule'), ['trip-hub', 'lists', 'schedule']],
+    [swipe, ['trip-hub', 'lists']],
+  ]) {
+    await guardedAssist();
+    for (const name of ['trip-hub', 'lists', 'assist']) await app.router('push', `/proplus/${name}`);
+    await leave();
+    equal(device.alerts.length, 1);
+    deepEqual(proPlus(), ['trip-hub', 'lists', 'assist']);
+    await answer('destructive');
+    deepEqual(proPlus(), after);
+    await app.close();
+  }
+  app = undefined;
+});
+
+test('戻る時の確認：2 つ重なって両方で破棄しても、2 画面戻らない', async () => {
+  const asked = [];
+  await guardedAssist({ asked });
+  for (const name of ['trip-hub', 'lists', 'assist']) await app.router('push', `/proplus/${name}`);
+  await app.router('back');
+  await app.router('back');
+  equal(asked.length, 2);
+  await app.act(() => asked[0]());
+  await app.act(() => asked[1]());
+  deepEqual(proPlus(), ['trip-hub', 'lists']);
+});
+
+test('戻る時の確認：聞いている間に別の画面が上に載ったら、古い「戻る」は流さない（載った画面を閉じない）', async () => {
+  await guardedAssist();
+  await app.router('push', '/proplus/assist');
+  await app.router('back');
+  await app.router('push', '/proplus/lists');
+  await answer('destructive');
+  deepEqual([proPlus(), app.focused()], [['assist', 'lists'], 'proplus/lists']);
+});
+
+test('戻る時の確認：画面が `proplus` の Stack ごと外れた後の古い「破棄」は、何も閉じない', async () => {
+  const asked = [];
+  await guardedAssist({ asked });
+  await app.router('push', '/proplus/assist');
+  await app.router('push', '/proplus/lists');
+  await app.act(() => openTab(handoff));
+  await app.router('back');
+  await app.router('back');
+  equal(asked.length, 2, '[0] は下タブへの移り（前面でない時）、[1] は戻る');
+  await app.act(() => asked[0]());
+  deepEqual(app.stack(), ['(tabs)']);
+  await app.router('push', '/settings');
+  await app.act(() => asked[0]());
+  await app.act(() => asked[1]());
+  deepEqual([app.stack(), app.focused()], [['(tabs)', 'settings'], 'settings']);
+});
 
 // ─── UX-02 U2・U5：今の製品の形（`currentRoutes`。`(tabs)` と `(records)` の `_layout` は本物） ───
 
