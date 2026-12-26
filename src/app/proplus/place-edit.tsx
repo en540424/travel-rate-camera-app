@@ -86,6 +86,8 @@ export default function PlaceEditScreen() {
   const openedTripId = settledPin.tripId;
   // 追加の欄に何か入れた時の固定（契約が切れても、入力のあるフォームは畳まない）
   const [typedPin, setTypedPin] = useState<OpenedPin | null>(null);
+  // 経路が別の旅行へ替わったら、入力の印も消す（元の経路へ戻っても、空のフォームを出し直さない）
+  if (typedPin !== null && typedPin.key !== settledPin.key) setTypedPin(null);
   // 流れ（門・忙しい印・理由・削除中の印）は、フォームを畳む側（この親）が持つ。削除を保存している間は場所が一度「無い」状態になるが、
   // `flow.deleting` を状態の決めへ渡してフォームを畳まず、失敗の理由を残す。戻り先（一覧を経ずに直接開かれた時だけ使う）にも経路の旅行を持たせる
   const flow = useApplyFlow({ fallback: { pathname: '/proplus/map', params: routeTripParams(route) } });
@@ -302,6 +304,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
           {t('proplus.place.linkFromRecord', { memo: linkRecord.memo || t('proplus.place.record.noMemo'), amount: formatHomeAmount(linkRecord.jpy_amount, linkRecord.home_currency) })}
         </ThemedText>
       )}
+      {mode === 'create' && plain && <Notice>{t('proplus.edit.notAdded')}</Notice>}
       <FormInput plain={plain} label={t('proplus.place.name.label')} value={draft.name} onChangeText={(v) => set({ name: v })} editable={controls.fieldsEditable} placeholder={t('proplus.place.name.placeholder')} maxLength={60} returnKeyType="done" inputAccessoryViewID={KEYBOARD_BAR_ID} />
       <FormInput plain={plain} label={t('proplus.place.memo.label')} value={draft.memo} onChangeText={(v) => set({ memo: v })} editable={controls.fieldsEditable} placeholder={t('proplus.place.memo.placeholder')} multiline inputAccessoryViewID={KEYBOARD_BAR_ID} />
       {(controls.fieldsEditable || link.app !== null) && (
@@ -334,7 +337,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
           {controls.fieldsEditable && <ThemedText style={pp.muted}>{t('proplus.mapLink.note.place')}</ThemedText>}
         </>
       )}
-      <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.place.coord.heading')}</ThemedText>
+      <ThemedText style={pp.h2} accessibilityRole="header">{t(plain ? 'proplus.place.coord.name' : 'proplus.place.coord.heading')}</ThemedText>
       {/* 地図を長押しして位置を選ぶ（選んだ地点は青いピン）。保存は下の「追加」「保存」を押した時だけ */}
       <MapCanvas
         key={mapEpoch}

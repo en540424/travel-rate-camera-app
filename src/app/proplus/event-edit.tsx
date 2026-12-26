@@ -77,6 +77,8 @@ export default function EventEditScreen() {
   const openedTripId = settledPin.tripId;
   // 追加の欄に何か入れた時の固定（契約が切れても、入力のあるフォームは畳まない）
   const [typedPin, setTypedPin] = useState<OpenedPin | null>(null);
+  // 経路が別の旅行へ替わったら、入力の印も消す（元の経路へ戻っても、空のフォームを出し直さない）
+  if (typedPin !== null && typedPin.key !== settledPin.key) setTypedPin(null);
   // 流れ（門・忙しい印・理由・削除中の印）は、フォームを畳む側（この親）が持つ。削除を保存している間は予定が一度「無い」状態になるが、
   // `flow.deleting` を状態の決めへ渡してフォームを畳まず、失敗の理由を残す。戻り先（一覧を経ずに直接開かれた時だけ使う）にも経路の旅行を持たせる
   const flow = useApplyFlow({ fallback: { pathname: '/proplus/schedule', params: routeTripParams(route) } });
@@ -295,6 +297,7 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
       {otherTrip !== null && openedBanner === null && (
         <Notice>{otherTrip.name !== null ? t('proplus.event.edit.otherTrip', { name: otherTrip.name }) : t('proplus.event.edit.otherTripUnknown')}</Notice>
       )}
+      {mode === 'create' && plain && <Notice>{t('proplus.edit.notAdded')}</Notice>}
       <FormInput plain={plain} label={t('proplus.event.title.label')} value={draft.title} onChangeText={(v) => set({ title: v })} editable={controls.fieldsEditable} placeholder={t('proplus.event.title.placeholder')} maxLength={80} returnKeyType="done" inputAccessoryViewID={KEYBOARD_BAR_ID} />
       {plain ? (
         <>
@@ -341,7 +344,7 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
       {length !== null && <ThemedText style={pp.muted}>{length}</ThemedText>}
       {places.length > 0 && (
         <>
-          <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.event.place.heading')}</ThemedText>
+          <ThemedText style={pp.h2} accessibilityRole="header">{t(plain ? 'proplus.event.place.name' : 'proplus.event.place.heading')}</ThemedText>
           {plain ? (
             <ThemedText>{chosenPlace ? chosenPlace.name.trim() || t('proplus.place.record.move.unnamed') : t('proplus.event.place.none')}</ThemedText>
           ) : (
