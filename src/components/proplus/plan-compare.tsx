@@ -126,7 +126,7 @@ export function ProPlusPlanCallout() {
       {/* 公開前の間だけ（本番で Pro+ を出したら消える＝固定の「開発中」の文を出し続けない・監査 nit） */}
       {!SHOW_PRO_PLUS && <ThemedText style={styles.calloutBody}>{t('proplusCallout.devNote')}</ThemedText>}
       <PlanComparisonTable rows={comparison} />
-      <GhostButton title={t('proplusCallout.button')} tone="primary" onPress={() => router.push('/proplus/plans')} />
+      <GhostButton title={t('proplusCallout.button')} tone="primary" onPress={() => router.push('/pro')} />
     </View>
   );
 }

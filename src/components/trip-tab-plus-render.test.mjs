@@ -277,7 +277,7 @@ test('無料の人：紹介の行はプランへ。行も大きい 1 枚も出�
   assert.equal(app.intros(), 1);
   assert.ok(!app.text().includes(t('proplus.feature.schedule.title') + '=') && !app.text().includes(t('nav.tripRecords')), app.text());
   await app.tap(INTRO);
-  assert.deepEqual(app.log.pushes, ['/proplus/plans']);
+  assert.deepEqual(app.log.pushes, ['/pro']);
   await app.tap(t('common.close'));
   assert.equal(app.intros(), 0);
   assert.equal(app.kv.value, '[7]');

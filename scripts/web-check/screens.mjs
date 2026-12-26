@@ -35,7 +35,7 @@ const PROPLUS = [
   { name: 'assist', file: 'assist', query: live, titleKey: 'proplus.assist.title', expect: [{ key: 'proplus.assist.intro.heading' }] },
   { name: 'search', file: 'search', query: {}, titleKey: 'proplus.search.title', expect: [{ key: 'proplus.search.prompt.title' }] },
   { name: 'ai-translate', file: 'ai-translate', query: {}, titleKey: 'proplus.compare.aiTranslate', expect: [{ key: 'aiTranslate.text.heading' }] },
-  { name: 'plans', file: 'plans', query: {}, titleKey: 'nav.proplus.plans', expect: [{ key: 'proplusPlans.section.compare' }] },
+  { name: 'plans', file: 'plans', query: {}, titleKey: 'nav.plans', expect: [{ key: 'proplusPlans.section.compare' }] },
 ];
 
 const k = (key, params) => ({ key, params });

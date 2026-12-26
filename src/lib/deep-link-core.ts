@@ -62,7 +62,7 @@ export const EXTERNAL_ROUTES: readonly ExternalRoute[] = [
   { path: 'translate', to: '/translation', fixedQuery: '', proPlus: false, query: [] },
   { path: 'history', to: '/history', fixedQuery: '', proPlus: false, query: [] },
   { path: 'calendar', to: '/calendar', fixedQuery: '', proPlus: false, query: [] },
-  { path: 'plans', to: '/proplus/plans', fixedQuery: '', proPlus: true, query: [] },
+  { path: 'plans', to: '/pro', fixedQuery: '', proPlus: true, query: [] },
   { path: 'trip/schedule', to: '/proplus/schedule', fixedQuery: '', proPlus: true, query: ['date', 'event'] },
   // 共有メニューの受け箱の確認（PP-09-C）。中身は受け取らず、画面が受け箱から読む
   { path: 'trip/import', to: '/proplus/import', fixedQuery: 'from=share', proPlus: true, query: [] },

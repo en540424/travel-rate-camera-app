@@ -161,7 +161,9 @@ export function shapeRows(shape, screens) {
     }
     // Pro+ を開けた形の機種変更の案内は Pro+ も言う（`app/purchase-restore.tsx`）
     const restore = shape !== 'P0' && s.name === 'purchase-restore' ? { expect: [k('purchaseRestore.button'), k('purchaseRestore.bodyProPlus')] } : {};
-    rows.push({ ...s, ...o, ...restore, shape, forbid: [...DEV_FORBID, ...AI_FORBID, ...(o.forbid ?? [])], forbidControls: o.forbidControls ?? [] });
+    // Pro+ の公開の門が開の `/pro` はプランの画面（UX-02 U10）
+    const plans = shape !== 'P0' && s.name === 'pro' ? { titleKey: 'nav.plans', expect: [k('plan.restore'), k('proplusPlans.section.compare')] } : {};
+    rows.push({ ...s, ...o, ...restore, ...plans, shape, forbid: [...DEV_FORBID, ...AI_FORBID, ...(o.forbid ?? [])], forbidControls: o.forbidControls ?? [] });
   }
   return { rows, skipped };
 }

@@ -44,13 +44,18 @@ test('新しい入口はすべて Pro+ の入口の判定を通る（ソース�
   ok(/export function useProPlusEntryVisible\(\): boolean \{\s*return useProPlusAccess\(\) !== 'hidden';/.test(hooks));
   const compare = read('src/components/proplus/plan-compare.tsx');
   ok(/export function ProPlusPlanCallout\(\) \{[\s\S]*?const visible = useProPlusEntryVisible\(\);[\s\S]*?if \(!visible\) return null;/.test(compare));
-  // Pro の画面は callout だけを足す（Pro の購入のボタン・処理は今のまま）
-  for (const f of ['src/app/pro.tsx', 'src/app/pro-features.tsx']) {
-    const src = read(f);
-    ok(src.includes('<ProPlusPlanCallout />'), f);
-    ok(!/proplus\/plans|useProPlusAccess|useProPlusEntryVisible/.test(src.replace(/import[^\n]*\n/g, '')), `${f} は判定を自分で持たない`);
-  }
-  ok(read('src/app/pro.tsx').includes("router.push('/purchase-confirm')"));
+  // 比較の画面は callout だけを足す（判定は callout の中）
+  const features = read('src/app/pro-features.tsx');
+  ok(features.includes('<ProPlusPlanCallout />'));
+  ok(!/proplus\/plans|useProPlusAccess|useProPlusEntryVisible/.test(features.replace(/import[^\n]*\n/g, '')), 'pro-features は判定を自分で持たない');
+  // プランの画面（UX-02 U10）：門の判定は入口の 1 か所だけ。閉の版の画面（`ProOnlyScreen`）には Pro+ の物を置かない
+  const pro = read('src/app/pro.tsx').replaceAll('\r\n', '\n').replace(/import[^\n]*\n/g, '');
+  ok(/const plusOpen = useProPlusEntryVisible\(\);[\s\S]*?return plusOpen \? <PlansWithHeader \/> : <ProOnlyScreen \/>;/.test(pro));
+  deepEqual(pro.match(/useProPlusAccess|useProPlusEntryVisible/g), ['useProPlusEntryVisible']);
+  const closed = pro.slice(pro.indexOf('function ProOnlyScreen'));
+  ok(closed.length > 500);
+  ok(!/ProPlusPlanCallout|ProPlusPlansScreen|proplus\/plans|plans\.proCta/.test(closed), '閉の版の画面に Pro+ の物がある');
+  ok(closed.includes("router.push('/purchase-confirm')"));
   // カレンダーの導線
   const cal = read('src/app/(tabs)/(records)/calendar/index.tsx');
   ok(/\{proPlusEntryVisible && \([\s\S]*?\/proplus\/schedule/.test(cal));
@@ -113,7 +118,7 @@ test('「開発用の模擬」の条件は AI の中継の選び方（getAiGatew
 });
 
 test('Free・Pro の時の Pro+ の案内からプラン画面へ移れる（行き止まりにしない・監査 S1）', () => {
-  ok(/access === 'read_only' \|\| access === 'upsell'[\s\S]*?router\.push\('\/proplus\/plans'\)/.test(read('src/components/proplus/proplus-ui.tsx')));
+  ok(/access === 'read_only' \|\| access === 'upsell'[\s\S]*?router\.push\('\/pro'\)/.test(read('src/components/proplus/proplus-ui.tsx')));
 });
 
 test('戻る：入れ子の Stack の最初の画面だけ独自の戻るボタン。戻り先は履歴があれば直前、無ければ近い下タブ（2026-12-02 実機）', async () => {

@@ -242,7 +242,7 @@ test('紹介の「×」：画面を開いている間だけ閉じる（押すと
   const s = await mount({ access: 'upsell' });
   const upsell = `${t('proplus.hub.upsell')} ›`;
   await s.tap(upsell);
-  assert.deepEqual(s.log.pushes, ['/proplus/plans']);
+  assert.deepEqual(s.log.pushes, ['/pro']);
   await s.tap(t('common.close'));
   assert.ok(!s.text().includes(t('proplus.hub.upsell')));
   await s.rerender();

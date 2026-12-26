@@ -1,11 +1,12 @@
 /**
- * Pro+ のプランと購入（3プランの比較・月額／年額・アップグレード・購入・復元・現在の契約）。
+ * プランの画面（3プランの比較・月額／年額・アップグレード・購入・復元・現在の契約）。`/pro`（Pro+ の公開の門が開の時）と `/proplus/plans` が同じ部品を出す。
  *
- * - 入口は `proplus/_layout.tsx` の下：公開フラグが無効（本番の既定）なら、どのプランでもこの画面へ来られない
+ * - 公開フラグが無効（本番の既定）なら、どのプランでもこの画面は出ない（`/proplus/plans` は `proplus/_layout.tsx` が戻し、`/pro` は Pro だけの画面を出す）
+ * - 契約が無いと言い切れる人にだけ、Pro の購入の道（今の `/purchase-confirm`）も出す
  * - 価格は StoreKit の表示値だけ（コードに持たない）。Pro+ の商品が取れない時は購入ボタンを無効にし、理由を分けて案内する
  * - 購入の成否は「Pro+ の Entitlement が付いたか」（`resolveTierPurchaseOutcome`）。付かなければ完了と見せない
  * - 「契約中か」は本物の CustomerInfo（`planTier`）で見る。development build の「契約を装う」（`DEV_PRO_PLUS_PREVIEW`）は使わない
- * - 既存の Pro の購入画面（`pro.tsx`・`purchase-confirm.tsx`）・復元画面は変えない
+ * - Pro の購入の画面（`purchase-confirm.tsx`）・復元画面は変えない
  * 状態と文言の判定は `lib/proplus/proplus-purchase-core.ts`（純粋関数・テストあり）。
  */
 import { router } from 'expo-router';
@@ -14,10 +15,11 @@ import { Alert, Linking, Pressable, ScrollView, StyleSheet, View } from 'react-n
 import type { PurchasesPackage } from 'react-native-purchases';
 
 import { ThemedText } from '@/components/themed-text';
-import { ErrorMessage, GhostButton, PrimaryButton } from '@/components/ui';
+import { ErrorMessage, GhostButton, PrimaryButton, SecondaryButton } from '@/components/ui';
 import { EXTERNAL_LINKS } from '@/config/external-links';
 import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_AI_ASSISTANT, SHOW_ITINERARY_IMPORT } from '@/config/feature-flags';
 import { DevPlanNotice } from '@/components/domain/DevPlanSection';
+import { openTab } from '@/components/navigation/open-tab';
 import { PlanComparisonTable, ProPlusFeatureList } from '@/components/proplus/plan-compare';
 import { useProPlusFeatures, useProPlusSimulated, useRetryRights, useRightsState } from '@/hooks/use-proplus';
 import { usePlanTier, useProPlanDetails, useProPlusOffering, usePurchases } from '@/hooks/use-purchases';
@@ -146,7 +148,7 @@ export default function ProPlusPlansScreen() {
           <View style={[styles.resultCard, result.tone === 'complete' && styles.resultCardComplete]}>
             <ThemedText style={styles.resultTitle}>{result.title}</ThemedText>
             <ThemedText style={styles.resultBody}>{result.body}</ThemedText>
-            {result.tone === 'complete' && <PrimaryButton title={t('proplusPlans.result.useFeatures')} onPress={() => router.replace('/proplus')} />}
+            {result.tone === 'complete' && <PrimaryButton title={t('proplusPlans.result.useFeatures')} onPress={() => openTab('/trip')} />}
           </View>
         )}
 
@@ -230,6 +232,10 @@ export default function ProPlusPlansScreen() {
 
         <View style={styles.actions}>
           <PrimaryButton title={action.label} onPress={handleAction} loading={isPurchasing} disabled={action.disabled} />
+          {/* 権利の確認が済むまでは契約中の人も free に見えるので、`settled` の時だけ */}
+          {rights === 'settled' && planTier === 'free' && (
+            <SecondaryButton title={t('plans.proCta')} onPress={() => router.push('/purchase-confirm')} disabled={isPurchasing || isRestoring} />
+          )}
           {planTier === 'pro_plus' && (
             <GhostButton title={t('proplusPlans.changeToPro')} onPress={() => openUrl(t, manageLabel, manageUrl)} />
           )}

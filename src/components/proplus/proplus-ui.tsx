@@ -25,7 +25,7 @@ export function AccessNotice({ access, blocked }: { access: ProPlusAccess; block
     return (
       <View style={styles.notice}>
         <ThemedText style={styles.noticeText}>{t(access === 'read_only' ? 'proplus.ui.access.readOnly' : 'proplus.ui.access.upsell')}</ThemedText>
-        <Pressable onPress={() => router.push('/proplus/plans')} accessibilityRole="button" hitSlop={6}>
+        <Pressable onPress={() => router.push('/pro')} accessibilityRole="button" hitSlop={6}>
           <ThemedText style={styles.noticeLink}>{t('nav.proplus.plans')} ›</ThemedText>
         </Pressable>
       </View>

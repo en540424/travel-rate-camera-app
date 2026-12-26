@@ -30,7 +30,7 @@ export type HubHref =
   | { pathname: '/proplus/reminders'; params: { tripId: string } }
   | { pathname: '/proplus/assist'; params: { tripId: string } }
   | { pathname: '/proplus/lists'; params: { kind: 'shopping'; scope: 'daily' } }
-  | '/proplus/plans'
+  | '/pro'
   /** 使用中の旅行が無い時の旅行タブの地図の行（全部の場所・UX-02 U9b） */
   | '/proplus/map';
 
@@ -395,7 +395,7 @@ export function buildTripHubScreen(i: HubScreenInput): HubScreen {
     ready ? todayOf(i, base, ready) : null,
     ready ? packingOf(i, base, ready) : null,
     moneyOf(i, base),
-    plus.kind === 'upsell' && !i.introHidden ? { kind: 'intro', text: t('proplus.hub.upsell'), href: '/proplus/plans' } : null,
+    plus.kind === 'upsell' && !i.introHidden ? { kind: 'intro', text: t('proplus.hub.upsell'), href: '/pro' } : null,
     rowsOf(i, base),
   ];
   return { kind: 'trip', tripId: base.trip.id, accessNotice, blocked, saveUnknown, sections: sections.filter((x): x is HubSection => x !== null) };

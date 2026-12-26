@@ -1,18 +1,20 @@
-import { Redirect, router, Stack } from 'expo-router';
-import { Alert, Linking, ScrollView, StyleSheet, View } from 'react-native';
+import { Redirect, router, Stack, useNavigation } from 'expo-router';
+import { Alert, Linking, ScrollView, StyleSheet, View, type ColorValue } from 'react-native';
 
 import { DevPlanNotice } from '@/components/domain/DevPlanSection';
-import { ProPlusPlanCallout } from '@/components/proplus/plan-compare';
+import { ProPlusBackButton } from '@/components/proplus/proplus-back-button';
 import { ThemedText } from '@/components/themed-text';
 import { GhostButton, PrimaryButton } from '@/components/ui';
 import { EXTERNAL_LINKS } from '@/config/external-links';
 import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_PRO, SHOW_PRO_PLUS } from '@/config/feature-flags';
 import { FREE_LIMITS } from '@/config/limits';
+import { useProPlusEntryVisible } from '@/hooks/use-proplus';
 import { usePlanTier, usePurchases, useProPlanDetails } from '@/hooks/use-purchases';
 import { type MessageKey, type Params, type TypedTranslator, useT } from '@/i18n';
 import { contractPeriod } from '@/lib/proplus/proplus-purchase-core';
 import { color, radius, shadow } from '@/theme/tokens';
 import { deviceOffsetMinutesAt, isoToLocalDateKey } from '@/utils/history-date-core';
+import ProPlusPlansScreen from './proplus/plans';
 
 /** Pro+ の画面の入口が在る版か。閉じている版では、Pro+ の人にも使える物だけ（Pro の文）を書く */
 const PRO_PLUS_OPEN = SHOW_PRO_PLUS || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA;
@@ -53,17 +55,46 @@ const FEATURES: Feature[] = [
   },
 ];
 
+/**
+ * プランの画面（UX-02 U10）。Pro+ の公開の門が開なら 3 プランの画面（`/proplus/plans` と同じ部品）、閉なら Pro だけの画面。
+ * 門は公開フラグで決まり、起動中は変わらない
+ */
 export default function ProScreen() {
+  const plusOpen = useProPlusEntryVisible();
+  // SHOW_PRO が false の間は、ルート直接アクセス（ディープリンク等）でも購入画面へ進めないようガードする（P0-02）
+  if (!SHOW_PRO) {
+    return <Redirect href="/settings" />;
+  }
+  return plusOpen ? <PlansWithHeader /> : <ProOnlyScreen />;
+}
+
+/**
+ * 3 プランの画面と上の帯。この画面が root の一番下（リンクで直接開いた）の時は標準の戻るが出ないので、
+ * `/proplus/plans` と同じ戻るボタン（戻れなければ旅行タブへ）を出す
+ */
+function PlansWithHeader() {
+  const t = useT();
+  const bottom = useNavigation().getState()?.routes[0]?.name === 'pro';
+  return (
+    <>
+      <Stack.Screen
+        options={{
+          title: t('nav.plans'),
+          ...(bottom ? { headerLeft: ({ tintColor }: { tintColor?: ColorValue }) => <ProPlusBackButton routeName="plans" tintColor={tintColor} /> } : {}),
+        }}
+      />
+      <ProPlusPlansScreen />
+    </>
+  );
+}
+
+/** Pro+ の公開の門が閉の版の画面（今の公開の形）。`SHOW_PRO` の確かめは `ProScreen` が済ませている */
+function ProOnlyScreen() {
   const t = useT();
   // Hooksは早期returnより前に呼ぶ（SHOW_PRO=falseでも呼び出し順を変えない）
   const { isPro, isInitialized, isLoading, monthlyPackage, annualPackage } = usePurchases();
   const { planPeriod, productTier, productPeriod, expirationDate, willRenew, managementURL } = useProPlanDetails();
   const isProPlus = usePlanTier() === 'pro_plus';
-
-  // SHOW_PRO が false の間は、ルート直接アクセス（ディープリンク等）でも購入画面へ進めないようガードする（P0-02）
-  if (!SHOW_PRO) {
-    return <Redirect href="/settings" />;
-  }
 
   const priceLoading = !isInitialized || isLoading;
   const priceText = priceLoading
@@ -125,9 +156,6 @@ export default function ProScreen() {
             <GhostButton title={t('plan.restore')} onPress={() => router.push('/purchase-restore')} />
             <GhostButton title={t('common.back')} onPress={() => router.back()} />
           </View>
-
-          {/* Pro の契約中も Pro+ との違いを見られる（Pro+ の入口が有効な Build だけ）。Pro+ の契約者には出さない */}
-          {!isProPlus && <ProPlusPlanCallout />}
         </ScrollView>
       </View>
     );
@@ -183,9 +211,6 @@ export default function ProScreen() {
           <GhostButton title={t('plan.restore')} onPress={() => router.push('/purchase-restore')} />
           <GhostButton title={t('plan.later')} onPress={() => router.back()} />
         </View>
-
-        {/* Free・Pro・Pro+ の違い（Pro+ の入口が有効な Build だけ。本番は何も描かない。Pro の購入のボタンの位置を変えないよう最後に置く・監査 S3） */}
-        <ProPlusPlanCallout />
       </ScrollView>
     </View>
   );

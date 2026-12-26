@@ -107,7 +107,9 @@ function world(build, gateway, old = false, lang = 'ja', extraFlags = {}, rights
     'expo-router': { router },
     'react-native': { ...rn, Linking: {} },
     '@/components/themed-text': { ThemedText: ({ style, children }) => { texts.push({ style, text: [children].flat().join('') }); return h('text', null, children); } },
-    '@/components/ui': { ErrorMessage: ({ message }) => h('error', null, message), GhostButton: button, PrimaryButton: button },
+    // `SecondaryButton` は無料の人の Pro の道（UX-02 U10）。直前の版に無いので、比べる中身には出さない（出る事は `plans-screen-render`）
+    '@/components/ui': { ErrorMessage: ({ message }) => h('error', null, message), GhostButton: button, PrimaryButton: button, SecondaryButton: () => null },
+    '@/components/navigation/open-tab': { openTab: () => {} },
     '@/config/external-links': { EXTERNAL_LINKS: {} },
     '@/config/feature-flags': flags,
     '@/components/domain/DevPlanSection': { DevPlanNotice: () => null },

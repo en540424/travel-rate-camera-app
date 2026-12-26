@@ -1,0 +1,294 @@
+/**
+ * UX-02 U10：プランの画面を 1 つに。本物の `pro.tsx`・`proplus/plans.tsx`・`plan-compare.tsx`・`use-proplus.ts`・`CurrentPlanCard.tsx` を描く。
+ * - 公開の門が閉（今の公開の形）の `/pro` は、直前の版（`f6381551`）と、文・様式・押せる物・読み上げ・行き先・帯の題が全部同じ
+ * - 門が開の `/pro` はプランの画面。無料の人にだけ Pro と Pro+ の 2 つの道。復元・自動更新の説明・規約・プライバシーは、どの形でも在る
+ */
+import { deepEqual, equal, ok } from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { register } from 'node:module';
+import { test } from 'node:test';
+
+import { h, host, load, render } from '../../tools/test-helpers/mini-render.mjs';
+
+register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
+const { DICTIONARIES } = await import('../i18n/dict/index.ts');
+const { createTranslator } = await import('../i18n/i18n-core.ts');
+const accessCore = await import('../lib/proplus/proplus-access-core.ts');
+const permissionsCore = await import('../lib/proplus/proplus-permissions-core.ts');
+const rightsCore = await import('../lib/rights-settled-core.ts');
+
+const BEFORE = 'f6381551';
+const before = (path) => execFileSync('git', ['show', `${BEFORE}:src/${path}`], { encoding: 'utf8', maxBuffer: 1 << 24 });
+const LANGS = Object.keys(DICTIONARIES);
+const tierCore = load('lib/plan-tier-core.ts');
+const planTierModule = load('lib/plan-tier.ts', {
+  '@/config/revenuecat': { REVENUECAT_ENTITLEMENT_ID: 'pro', REVENUECAT_PRO_PLUS_ENTITLEMENT_ID: 'pro_plus' },
+  '@/lib/plan-tier-core': tierCore,
+});
+const historyDate = load('utils/history-date-core.ts');
+const purchaseCore = load('lib/proplus/proplus-purchase-core.ts');
+const changeCore = load('lib/plan-change-core.ts');
+
+/**
+ * 契約の形。`isPro`・`tier` は store の値（確認中・確かめられないは、契約の情報が無いので無料に見える）。
+ * `loading`・`initialized`・`info`・`error` が確認の形、`hasData` は端末の Pro+ のデータ
+ */
+const account = (tier, extra = {}) => ({ tier, period: tier === 'free' ? null : 'annual', initialized: true, loading: false, info: true, error: null, hasData: false, price: true, ...extra });
+const FORMS = {
+  無料: account('free'),
+  Pro: account('pro'),
+  'Pro+': account('pro_plus', { hasData: true }),
+  見るだけ: account('free', { hasData: true }),
+  // 有効な権利が無いので、無料と同じ形（期限の切れた契約は権利に残らない）
+  期限切れ: account('free'),
+  確認中: account('free', { loading: true, info: false }),
+  確かめられない: account('free', { info: false, error: 'x' }),
+};
+/** 門が閉で比べる組：上の形に、月額・価格なし・確認の途中の組を足す */
+const CLOSED_CASES = [
+  ...Object.values(FORMS),
+  account('pro', { period: 'monthly' }),
+  account('pro_plus', { period: null }),
+  account('free', { price: false }),
+  account('free', { initialized: false, info: false }),
+  account('pro', { loading: true }),
+  account('pro_plus', { error: 'x' }),
+];
+
+/** `open` は公開の門。`old` は直す前の版を読む */
+function world(a, lang, { open, old = false } = {}) {
+  const t = createTranslator(DICTIONARIES, lang);
+  const presses = [];
+  const pushed = [];
+  const styles = [];
+  const titles = [];
+  const opened = [];
+  const press = (label, onPress, more = {}) => presses.push({ label, onPress, ...more });
+  const button = (kind) => ({ title, onPress, disabled, loading }) => {
+    press(title, onPress, { kind, disabled: !!disabled, loading: !!loading });
+    return h('button', null, title);
+  };
+  const rn = {
+    Alert: { alert: () => {} },
+    Linking: {},
+    View: host('view'),
+    ScrollView: host('scroll'),
+    StyleSheet: { create: (s) => s, hairlineWidth: 1 },
+    Pressable: ({ onPress, accessibilityLabel, accessibilityRole, disabled, children }) => {
+      const child = [children?.props?.children].flat().join('');
+      press(accessibilityLabel ?? child, onPress, { accessibilityRole, disabled: !!disabled });
+      return h('pressable', null, typeof children === 'function' ? children({ pressed: false }) : children);
+    },
+  };
+  const router = { push: (to) => pushed.push(to), back: () => pushed.push('back'), replace: (to) => pushed.push(`replace ${to}`) };
+  const flags = { SHOW_PRO: true, SHOW_PRO_PLUS: false, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: open };
+  const pkg = a.price ? { product: { priceString: '¥1', introPrice: null } } : null;
+  const purchases = {
+    usePurchases: () => ({
+      isPro: a.tier !== 'free', planTier: a.tier, isInitialized: a.initialized, isLoading: a.loading, error: a.error,
+      monthlyPackage: pkg, annualPackage: pkg, isPurchasing: !!a.purchasing, isRestoring: !!a.restoring,
+      purchase: async () => ({ status: 'cancelled' }), restore: async () => ({ status: 'error' }), refreshCustomerInfo: () => {},
+    }),
+    useProPlanDetails: () => ({
+      planPeriod: a.tier === 'pro' ? a.period : null,
+      productTier: a.tier === 'free' || a.period == null ? null : a.tier,
+      productPeriod: a.tier === 'free' ? null : a.period,
+      expirationDate: a.tier === 'free' ? null : '2027-01-15T00:00:00Z',
+      willRenew: a.tier === 'free' ? null : true,
+      managementURL: null,
+    }),
+    usePlanTier: () => a.tier,
+    useHasTier: (required) => tierCore.isTierAtLeast(a.tier, required),
+    useProPlusOffering: () => ({ isConfigured: true, isInitialized: a.initialized, state: a.price ? 'loaded' : 'error', monthly: pkg, annual: pkg, refresh: async () => {} }),
+  };
+  const i18n = { useT: () => t };
+  const theme = { color: new Proxy({}, { get: (_, key) => key }), radius: {}, shadow: {} };
+  const rightsState = { isInitialized: a.initialized, isLoading: a.loading, customerInfo: a.info ? {} : null, isConfigured: true };
+  const proPlus = load('hooks/use-proplus.ts', {
+    'expo-router': {},
+    'react-native': rn,
+    '@/config/ai-gateway': { AI_CONVERSATION_READY: false },
+    '@/config/ai-gateway-resolved': { RESOLVED_AI_GATEWAY_URL: null },
+    '@/config/feature-flags': flags,
+    '@/config/limits': { FREE_LIMITS: { saves: 10, trips: 1 } },
+    '@/i18n': i18n,
+    '@/hooks/use-purchases': purchases,
+    '@/lib/dev-plan-override': { useDevPlanOverride: () => null },
+    '@/lib/proplus/proplus-access-core': accessCore,
+    '@/lib/proplus/proplus-boot-core': { shouldLoadOnScreenOpen: () => false },
+    '@/lib/proplus/proplus-permissions-core': permissionsCore,
+    '@/lib/proplus/proplus-purchase-core': purchaseCore,
+    '@/lib/proplus/proplus-store-core': { hasAnyProPlusData: () => a.hasData },
+    '@/lib/rights-settled-core': rightsCore,
+    '@/stores/proplus-store': { useProPlusStore: (pick) => pick({ data: {}, loadStatus: { status: 'ok' } }) },
+    '@/stores/purchases-store': { usePurchasesStore: (pick) => pick(rightsState) },
+  });
+  const ui = {
+    ThemedText: ({ style, children }) => {
+      styles.push(style);
+      return h('text', null, children);
+    },
+  };
+  const uiButtons = { GhostButton: button('ghost'), PrimaryButton: button('primary'), SecondaryButton: button('secondary'), ErrorMessage: ({ message }) => h('error', null, message) };
+  const expoRouter = {
+    router,
+    Redirect: ({ href }) => h('redirect', null, href),
+    Stack: { Screen: ({ options }) => (titles.push(options.title), null) },
+    useNavigation: () => ({ getState: () => ({ routes: [{ name: '(tabs)' }] }) }),
+  };
+  const common = {
+    'expo-router': expoRouter,
+    'react-native': rn,
+    '@/components/themed-text': ui,
+    '@/components/ui': uiButtons,
+    '@/components/domain/DevPlanSection': { DevPlanNotice: () => null },
+    '@/config/external-links': { EXTERNAL_LINKS: { terms: 'T', privacyPolicy: 'P' } },
+    '@/config/feature-flags': flags,
+    '@/config/limits': { FREE_LIMITS: { saves: 10, trips: 1 } },
+    '@/hooks/use-purchases': purchases,
+    '@/hooks/use-proplus': proPlus,
+    '@/i18n': i18n,
+    '@/theme/tokens': theme,
+  };
+  const source = (path) => (old ? before(path) : undefined);
+  const compare = load('components/proplus/plan-compare.tsx', { ...common, '@/lib/proplus/screen-flow-core': { internalHref: (x) => x } }, source('components/proplus/plan-compare.tsx'));
+  const stubs = {
+    ...common,
+    '@/components/proplus/plan-compare': compare,
+    '@/components/proplus/proplus-back-button': { ProPlusBackButton: () => null },
+    '@/components/navigation/open-tab': { openTab: (href) => opened.push(href) },
+    '@/lib/plan-change-core': changeCore,
+    '@/lib/plan-tier': planTierModule,
+    '@/lib/proplus/proplus-purchase-core': purchaseCore,
+    '@/utils/history-date-core': historyDate,
+  };
+  const plans = () => load('app/proplus/plans.tsx', stubs, source('app/proplus/plans.tsx'));
+  const pro = () => load('app/pro.tsx', old ? stubs : { ...stubs, './proplus/plans': plans() }, source('app/pro.tsx'));
+  const card = () => load('components/domain/CurrentPlanCard.tsx', { ...common, '@/lib/proplus/proplus-purchase-core': purchaseCore });
+  return { t, presses, pushed, styles, titles, opened, pro, plans, card };
+}
+
+/** 描いて、押せる物を順に押した行き先まで。`skip` は押さない物（URL を開く・購入する） */
+async function draw(w, View, { pressAll = true } = {}) {
+  const r = await render(h(View));
+  const text = r.text();
+  // 描いた時点の様式・題を残す（押した後の描き直しは数えない）
+  const styles = [...w.styles];
+  const titles = [...w.titles];
+  const presses = [];
+  for (const { onPress, ...rest } of [...w.presses]) {
+    const at = w.pushed.length;
+    if (pressAll && !rest.disabled && rest.accessibilityRole !== 'link' && rest.label !== w.t('pro.manage.button')) await r.act(() => onPress?.());
+    presses.push({ ...rest, to: w.pushed.slice(at) });
+  }
+  await r.unmount();
+  return { text, presses, styles, titles };
+}
+const drawPro = async (a, lang, options) => {
+  const w = world(a, lang, options);
+  return { ...(await draw(w, w.pro().default)), t: w.t };
+};
+const segments = (text) => text.split('|');
+const label = (presses, text) => presses.find((p) => p.label === text);
+const proPath = (out) => label(out.presses, out.t('plans.proCta'));
+
+test('門が閉の /pro は、直前の版と全部同じ（13 言語 × 契約の形）。Pro+ の語・プランの表は出ない', async () => {
+  for (const lang of LANGS) {
+    for (const a of CLOSED_CASES) {
+      const where = `${lang} ${JSON.stringify(a)}`;
+      const { t, ...now } = await drawPro(a, lang, { open: false });
+      const { t: _, ...old } = await drawPro(a, lang, { open: false, old: true });
+      deepEqual(now, old, where);
+      ok(now.text.includes(t('plan.restore')), where);
+      ok(!now.text.includes(t('proplusPlans.section.compare')), where);
+      ok(!now.text.includes(t('plans.proCta')), where);
+    }
+  }
+});
+
+test('門が開の /pro はプランの画面（3 プランの表・題は「プラン」）。/proplus/plans と同じ中身', async () => {
+  for (const lang of LANGS) {
+    for (const [name, a] of Object.entries(FORMS)) {
+      const where = `${lang} ${name}`;
+      const out = await drawPro(a, lang, { open: true });
+      const { t } = out;
+      for (const key of ['proplusPlans.hero.title', 'proplusPlans.section.compare', 'proplusPlans.section.features']) ok(segments(out.text).includes(t(key)), `${where}: ${key}`);
+      deepEqual(out.titles, [t('nav.plans')], where);
+      const w = world(a, lang, { open: true });
+      const plans = await draw(w, w.plans().default);
+      equal(out.text, plans.text, where);
+      deepEqual(out.presses, plans.presses, where);
+    }
+  }
+});
+
+test('どの形でも、復元・自動更新の説明・規約・プライバシーが在る（App Review 3.1.2）', async () => {
+  for (const lang of LANGS) {
+    for (const [name, a] of Object.entries({ ...FORMS, 価格なし: account('free', { price: false }) })) {
+      const where = `${lang} ${name}`;
+      const out = await drawPro(a, lang, { open: true });
+      const { t } = out;
+      ok(segments(out.text).includes(t('purchaseConfirm.autoRenew.note')), where);
+      ok(label(out.presses, t('plan.restore')) && !label(out.presses, t('plan.restore')).disabled, `${where}: 復元`);
+      for (const key of ['purchaseConfirm.legal.terms', 'purchaseConfirm.legal.privacy']) equal(label(out.presses, t(key))?.accessibilityRole, 'link', `${where}: ${key}`);
+    }
+  }
+});
+
+test('Pro の購入の道は、契約が無いと言い切れる人にだけ。行き先は今の Pro の購入の画面', async () => {
+  for (const lang of LANGS) {
+    for (const [name, a] of Object.entries(FORMS)) {
+      const where = `${lang} ${name}`;
+      const out = await drawPro(a, lang, { open: true });
+      if (['無料', '見るだけ', '期限切れ'].includes(name)) {
+        const cta = proPath(out);
+        deepEqual([cta?.kind, cta?.disabled, cta?.to], ['secondary', false, ['/purchase-confirm']], where);
+        // Pro+ の購入のボタンの下
+        const at = out.presses.findIndex((p) => p.kind === 'primary');
+        equal(out.presses[at + 1], cta, where);
+      } else {
+        equal(proPath(out), undefined, where);
+        ok(!out.presses.some((p) => p.to.includes('/purchase-confirm')), where);
+      }
+    }
+  }
+});
+
+test('契約中の人の道：Pro は Pro+ の購入だけ、Pro+ は管理。確認中・確かめられないは契約を言い切らない', async () => {
+  const lang = 'ja';
+  const t = createTranslator(DICTIONARIES, lang);
+  const pro = await drawPro(FORMS.Pro, lang, { open: true });
+  ok(label(pro.presses, t('proplus.action.label.upgrade.annual', { price: '¥1' })));
+  ok(label(pro.presses, t('pro.manage.button')));
+  const plus = await drawPro(FORMS['Pro+'], lang, { open: true });
+  ok(label(plus.presses, t('proplus.action.same'))?.disabled);
+  ok(label(plus.presses, t('pro.manage.button')));
+  ok(label(plus.presses, t('proplusPlans.changeToPro')));
+  ok(!plus.presses.some((p) => p.to.includes('/purchase-confirm')));
+  for (const name of ['確認中', '確かめられない']) {
+    const out = await drawPro(FORMS[name], lang, { open: true });
+    ok(!segments(out.text).includes(t('proplusPlans.current.title', { plan: t('proplus.compare.free') })), name);
+    ok(segments(out.text).includes(t(name === '確認中' ? 'currentPlan.checking' : 'currentPlan.failed.title')), name);
+  }
+});
+
+test('購入・復元の途中は、Pro の道も押せない', async () => {
+  for (const extra of [{ purchasing: true }, { restoring: true }]) {
+    const out = await drawPro(account('free', extra), 'ja', { open: true });
+    equal(proPath(out)?.disabled, true, JSON.stringify(extra));
+  }
+});
+
+test('設定の「現在のプラン」から /pro へ：確認中・確かめられない間はカードは押せない（今のまま）。ほかの 5 つの形は押せる', async () => {
+  for (const [name, a] of Object.entries(FORMS)) {
+    const w = world(a, 'ja', { open: true });
+    const out = await draw(w, w.card().CurrentPlanCard);
+    const cardPress = out.presses[0];
+    if (name === '確認中') deepEqual([cardPress.disabled, cardPress.to], [true, []], name);
+    else if (name === '確かめられない') {
+      // 「確かめられない」＝カードでは `error` が在る形。押せるのは「再試行」だけ
+      deepEqual([cardPress.disabled, out.presses.map((p) => p.to)], [true, [[], []]], name);
+      ok(label(out.presses, w.t('currentPlan.retry')), name);
+    } else deepEqual([cardPress.disabled, cardPress.to], [false, ['/pro']], name);
+  }
+});

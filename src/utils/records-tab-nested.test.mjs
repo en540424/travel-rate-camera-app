@@ -7,7 +7,7 @@ import { deepEqual, equal, ok } from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { afterEach, test } from 'node:test';
 
-import { device, expoRouter, h, Host, load, mounted, React, require, startApp, store } from '../../tools/test-helpers/expo-router-app.mjs';
+import { device, expoRouter, h, Host, load, mounted, React, require, screen, startApp, store } from '../../tools/test-helpers/expo-router-app.mjs';
 import { currentRoutes, fiveTabRoutes, navigations, page, reactNavigation, received, scrollReset, shared } from '../../tools/test-helpers/expo-router-routes.mjs';
 
 const { TabActions } = reactNavigation;
@@ -924,4 +924,218 @@ test('U7a：設定は開くたびに作り直す（件数は開き直すと読�
   ok(settingsRoute().key !== first, '前の画面を使い回さない');
   await app.router('back');
   equal(app.focused(), '(tabs)/trip');
+});
+
+// ─── UX-02 U10：プランの画面を 1 つに（本物の `pro.tsx`・`proplus/plans.tsx`）───
+
+/** 本物の 2 画面を入れた道。`buttons` は描いたボタンの押す物（名前 → onPress）。購入は成功を返す */
+function planRoutes() {
+  const routes = withSettings();
+  const buttons = new Map();
+  function Button({ title, onPress }) {
+    React.useEffect(() => void buttons.set(title, onPress));
+    return h('b', null, title);
+  }
+  const t = (key) => key;
+  const theme = load('theme/tokens.ts');
+  const rn = require('react-native');
+  const empty = () => null;
+  const openTabModule = load('components/navigation/open-tab.ts', { 'expo-router': expoRouter });
+  const common = {
+    'expo-router': expoRouter,
+    'react-native': rn,
+    '@/components/themed-text': { ThemedText: Host },
+    '@/components/ui': { GhostButton: Button, PrimaryButton: Button, SecondaryButton: Button, ErrorMessage: empty },
+    '@/components/domain/DevPlanSection': { DevPlanNotice: empty },
+    '@/config/external-links': { EXTERNAL_LINKS: {} },
+    '@/config/feature-flags': { SHOW_PRO: true, SHOW_PRO_PLUS: true, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false },
+    '@/config/limits': { FREE_LIMITS: { saves: 10, trips: 1 } },
+    '@/i18n': { useT: () => t },
+    '@/theme/tokens': theme,
+  };
+  const pkg = { product: { priceString: '¥1' } };
+  const purchases = {
+    usePurchases: () => ({ isPro: false, isPurchasing: false, isRestoring: false, purchase: async () => ({ status: 'success' }) }),
+    usePlanTier: () => 'free',
+    useProPlanDetails: () => ({}),
+    useProPlusOffering: () => ({ isConfigured: true, isInitialized: true, state: 'loaded', monthly: pkg, annual: pkg }),
+  };
+  const proPlus = {
+    useProPlusEntryVisible: () => true,
+    useProPlusFeatures: () => ({ features: [], comparison: [], hasAi: false }),
+    useProPlusSimulated: () => false,
+    useRightsState: () => 'settled',
+    useRetryRights: () => ({ busy: false, retry() {} }),
+  };
+  const plans = load('app/proplus/plans.tsx', {
+    ...common,
+    '@/components/navigation/open-tab': openTabModule,
+    '@/components/proplus/plan-compare': { PlanComparisonTable: empty, ProPlusFeatureList: empty },
+    '@/hooks/use-proplus': proPlus,
+    '@/hooks/use-purchases': purchases,
+    '@/lib/plan-change-core': load('lib/plan-change-core.ts'),
+    '@/lib/plan-tier': { getPlanTier: () => 'free' },
+    '@/lib/proplus/proplus-purchase-core': { ...load('lib/proplus/proplus-purchase-core.ts'), describePurchaseResult: () => ({ tone: 'complete', title: 'done', body: 'done' }) },
+    '@/utils/history-date-core': {},
+  });
+  const { internalHref } = load('lib/proplus/screen-flow-core.ts');
+  const { ProPlusBackButton } = load('components/proplus/proplus-back-button.tsx', {
+    ...common,
+    'expo-router/react-navigation': reactNavigation,
+    '@/lib/proplus/proplus-nav-core': load('lib/proplus/proplus-nav-core.ts'),
+    '@/lib/proplus/screen-flow-core': { internalHref },
+  });
+  const pro = load('app/pro.tsx', {
+    ...common,
+    '@/components/proplus/proplus-back-button': { ProPlusBackButton },
+    '@/hooks/use-proplus': proPlus,
+    '@/hooks/use-purchases': purchases,
+    '@/lib/proplus/proplus-purchase-core': load('lib/proplus/proplus-purchase-core.ts'),
+    '@/utils/history-date-core': {},
+    './proplus/plans': plans,
+  });
+  routes.pro = screen('pro', pro.default);
+  routes['proplus/plans'] = screen('proplus/plans', plans.default);
+  return { routes, buttons };
+}
+const press = (buttons, title) => app.act(() => buttons.get(title)());
+/** 独自の戻る（`ProPlusBackButton`）を押す */
+async function pressPlansBack() {
+  const element = headerBack()({});
+  const inner = element.type(element.props);
+  equal(inner.type, reactNavigation.HeaderBackButton);
+  await app.act(() => inner.props.onPress());
+}
+/** 購入して、結果の「Pro+の機能を使う」を押す */
+async function buyAndUse(buttons) {
+  await press(buttons, 'purchaseConfirm.buy.annual');
+  await press(buttons, 'proplusPlans.result.useFeatures');
+}
+
+test('U10：`/pro` と `/proplus/plans` は、同じ題で、下タブの上では標準の戻る', async () => {
+  const { routes } = planRoutes();
+  await start(routes);
+  for (const href of ['/pro', '/proplus/plans']) {
+    await app.router('push', href);
+    equal(header().title, 'nav.plans', href);
+    if (href === '/pro') equal(headerBack(), undefined, href);
+    await app.router('back');
+    deepEqual(app.stack(), ['(tabs)'], href);
+  }
+});
+
+test('U10：閉じた状態から `/x/plans`・`/pro`・`/proplus/plans` で開いても行き止まりでない。戻ると旅行タブで `(tabs)` は 1 枚', async () => {
+  for (const [link, name] of [['travelratecameraapp://x/plans', 'pro'], ['travelratecameraapp:///pro', 'pro'], ['travelratecameraapp:///proplus/plans', 'proplus']]) {
+    const { routes } = planRoutes();
+    await start(routes, { url: link });
+    deepEqual(app.stack(), [name], link);
+    ok(headerBack(), `戻るボタン：${link}`);
+    // 上に画面を載せて戻っても残る
+    await app.router('push', '/purchase-confirm');
+    await app.router('back');
+    if (name === 'pro') await pressPlansBack();
+    else {
+      // `proplus` の Stack の独自の戻るは、この土台では空の代役（本物の戻り先は `proPlusExitFallback('plans')`）
+      await app.close();
+      app = undefined;
+      continue;
+    }
+    deepEqual(app.stack(), ['(tabs)'], link);
+    expect('(tabs)/trip');
+    await app.close();
+    app = undefined;
+  }
+});
+
+test('U10：起動中の `/x/plans` は、今の画面の上にプランの画面。戻ると元のタブ', async () => {
+  const { routes } = planRoutes();
+  await start(routes);
+  const key = app.tabs()[0].key;
+  await app.press('tabs.converter');
+  await app.open('travelratecameraapp://x/plans');
+  deepEqual(app.stack(), ['(tabs)', 'pro']);
+  equal(headerBack(), undefined);
+  await app.router('back');
+  expect('(tabs)/converter', key);
+});
+
+test('U10：「Pro+の機能を使う」は旅行タブ。`(tabs)` は 1 枚で、戻ってもプランの画面に戻らない', async () => {
+  for (const below of [['/settings', '/pro'], ['/pro'], ['/trip-create', '/pro'], ['/trip-list', '/trip-edit', '/pro'], ['/proplus/schedule', '/pro'], ['/proplus/plans']]) {
+    const { routes, buttons } = planRoutes();
+    await start(routes);
+    const key = app.tabs()[0].key;
+    for (const href of below) await app.router('push', href);
+    await buyAndUse(buttons);
+    deepEqual(app.stack(), ['(tabs)'], below.join(' '));
+    expect('(tabs)/trip', key, below.join(' '));
+    await app.close();
+    app = undefined;
+  }
+  // 下に `(tabs)` が無い（閉じた状態からリンクで開いた）
+  const { routes, buttons } = planRoutes();
+  await start(routes, { url: 'travelratecameraapp://x/plans' });
+  await buyAndUse(buttons);
+  deepEqual(app.stack(), ['(tabs)']);
+  expect('(tabs)/trip');
+});
+
+test('U10：下に未保存の確認を持つ画面が在る時の「Pro+の機能を使う」は、確認を出す。「続ける」なら何も閉じず、「破棄」で旅行タブ', async () => {
+  for (const [style, after] of [['cancel', ['(tabs)', 'proplus', 'pro']], ['destructive', ['(tabs)']]]) {
+    const { routes, buttons } = planRoutes();
+    const { useDiscardGuard } = load('hooks/use-discard-guard.ts', {
+      'expo-router': expoRouter,
+      'expo-router/react-navigation': reactNavigation,
+      '@/hooks/use-unsaved-screen': { useUnsavedScreen: () => {} },
+      '@/i18n': { useT: () => (key) => key },
+      '@/lib/discard-confirm': shared.confirm,
+      '@/stores/record-name-handoff': nameStore(),
+    });
+    routes['proplus/assist'] = page('proplus/assist', () => (useDiscardGuard(true, { title: 'a', body: 'b' }), null));
+    await start(routes);
+    await app.router('push', '/proplus/assist');
+    await app.router('push', '/pro');
+    await buyAndUse(buttons);
+    equal(device.alerts.length, 1, '確認を出す');
+    deepEqual(app.stack(), ['(tabs)', 'proplus', 'pro'], '確認の前は何も閉じない');
+    await answer(style);
+    deepEqual(app.stack(), after, style);
+    await app.close();
+    app = undefined;
+  }
+});
+
+test('U10：プランの画面の「Proの購入へ進む」→ 完了の 3 つの出口は、どれも行き止まりが無く `(tabs)` は 1 枚', async () => {
+  const code = source('app/purchase-complete.tsx');
+  const confirm = source('app/purchase-confirm.tsx');
+  ok(confirm.includes("router.replace('/purchase-complete');"), 'purchase-confirm の呼び方が変わった');
+  const exits = [
+    ["router.dismissAll(); router.navigate('/');", () => (expoRouter.router.dismissAll(), expoRouter.router.navigate('/'))],
+    ["router.dismissAll(); router.navigate('/settings');", () => (expoRouter.router.dismissAll(), expoRouter.router.navigate('/settings'))],
+    ['onPress={() => router.dismissAll()}', () => expoRouter.router.dismissAll()],
+  ];
+  for (const url of [null, 'travelratecameraapp://x/plans']) {
+    for (const [text, leave] of exits) {
+      ok(code.includes(text), `purchase-complete の呼び方が変わった：${text}`);
+      const { routes, buttons } = planRoutes();
+      await start(routes, url ? { url } : undefined);
+      if (!url) for (const href of ['/settings', '/pro']) await app.router('push', href);
+      await press(buttons, 'plans.proCta');
+      equal(app.focused(), 'purchase-confirm');
+      await app.router('replace', '/purchase-complete');
+      await app.act(leave);
+      ok(app.tabs().length <= 1, `(tabs) は 1 枚まで：${text}（${app.stack().join(' > ')}）`);
+      // 残った画面から下タブまで戻れる
+      for (let i = 0; i < 4 && app.stack().at(-1) !== '(tabs)'; i += 1) {
+        const left = headerBack();
+        if (!left) await app.router('back');
+        else if (app.focused() === 'settings') await pressHeaderBack();
+        else await pressPlansBack();
+      }
+      equal(app.stack().at(-1), '(tabs)', `${url} ${text}（${app.stack().join(' > ')}）`);
+      equal(app.tabs().length, 1, text);
+      ok((mounted.get('(tabs)/index') ?? 0) <= 1, 'カメラは 1 つまで');
+      await app.close();
+      app = undefined;
+    }
+  }
 });

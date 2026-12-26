@@ -227,7 +227,7 @@ const MUTANTS = [
   { id: "AW02-33 固定のクエリ（kind）を落とす", file: DEEP, find: "const query: string[] = route.fixedQuery ? [route.fixedQuery] : [];", replace: "const query: string[] = [];", tests: [DEEPT] },
   { id: "AW02-34 値の無いキーも URL に入れる", file: DEEP, find: "if (value) query.push(", replace: "if (true) query.push(", tests: [DEEPT] },
   { id: "AW02-35 クエリの区切りを変える", file: DEEP, find: "`${route.to}?${query.join('&')}`", replace: "`${route.to}?${query.join(',')}`", tests: [DEEPT] },
-  { id: "AW02-36 表：plans を Pro+ でなくする", file: DEEP, find: "{ path: 'plans', to: '/proplus/plans', fixedQuery: '', proPlus: true,", replace: "{ path: 'plans', to: '/proplus/plans', fixedQuery: '', proPlus: false,", tests: [DEEPT] },
+  { id: "AW02-36 表：plans を Pro+ でなくする", file: DEEP, find: "{ path: 'plans', to: '/pro', fixedQuery: '', proPlus: true,", replace: "{ path: 'plans', to: '/pro', fixedQuery: '', proPlus: false,", tests: [DEEPT] },
   { id: "AW02-37 表：reminders を Pro+ でなくする", file: DEEP, find: "{ path: 'trip/reminders', to: '/proplus/reminders', fixedQuery: '', proPlus: true,", replace: "{ path: 'trip/reminders', to: '/proplus/reminders', fixedQuery: '', proPlus: false,", tests: [DEEPT] },
   { id: "AW02-38 表：translate の行き先を変える", file: DEEP, find: "{ path: 'translate', to: '/translation',", replace: "{ path: 'translate', to: '/',", tests: [DEEPT] },
   { id: "AW02-39 表：schedule の読めるキーから event を外す", file: DEEP, find: "query: ['date', 'event'] },", replace: "query: ['date'] },", tests: [DEEPT] },

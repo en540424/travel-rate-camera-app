@@ -280,7 +280,7 @@ test('無料・Pro（upsell）：お金の主役・紹介 1 行・行は旅行�
   const s = screen({ access: 'upsell', data: data({ events: [ev('a', '13:00')] }) });
   assert.deepEqual(kinds(s), ['head', 'money', 'intro', 'rows']);
   assert.deepEqual(head(s).hero, { kind: 'money', label: '残り予算', value: '¥48,800', big: true, sub: '予算 ¥50,000', href: null });
-  assert.equal(part(s, 'intro').href, '/proplus/plans');
+  assert.equal(part(s, 'intro').href, '/pro');
   assert.deepEqual(keys(s), ['records']);
   assert.ok(!allText(s).includes('予定a'));
   assert.equal(part(screen({ access: 'upsell', introHidden: true }), 'intro'), undefined);
