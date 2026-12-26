@@ -34,7 +34,7 @@ const STARVED = state([...many(2, 50, '05'), ...many(1, 2, '10')]);
 const OVER = state(many(1, 51, '05'));
 const TRIP = { id: 1, name: '旅', started_at: '2026-12-01', ended_at: '2026-12-20', archived_at: null };
 
-async function open(data) {
+async function open(data, permission = 'granted') {
   const w = { rows: new Map(), permission: null };
   const component = load('app/proplus/reminders.tsx', {
     ...REAL,
@@ -59,7 +59,9 @@ async function open(data) {
     '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: TRIP }) },
   }).default;
   const app = await render(h(component));
-  return { w, app, permit: (p) => app.act(() => w.permission(p)) };
+  const permit = (p) => app.act(() => w.permission(p));
+  if (permission !== null) await permit(permission);
+  return { w, app, permit };
 }
 const overflow = (count) => t('proplus.reminders.next.overflow', { limit: 50, count });
 const MARK = t('proplus.reminders.row.unscheduled');
@@ -70,6 +72,8 @@ test('画面：1 件も予約に入らない旅行でも、上限の文と件数
   assert.ok(s.app.text().includes(t('proplus.reminders.next.none')));
   assert.ok(s.app.text().includes(overflow(2)), s.app.text());
   assert.deepEqual(marked(s.w), ['t1-0', 't1-1']);
+  // 印は補足の先頭（2 行の末尾で切れない）
+  assert.ok(s.w.rows.get('t1-0').startsWith(MARK), s.w.rows.get('t1-0'));
   await s.app.unmount();
 });
 
@@ -80,10 +84,10 @@ test('画面：予約に入らない行だけに印を付ける', async () => {
   await s.app.unmount();
 });
 
-test('画面：通知の許可が無い間は、上限の文も行の印も出さない。許可されたら出る', async () => {
-  const s = await open(STARVED);
-  for (const p of ['denied', 'undetermined']) {
-    await s.permit(p);
+test('画面：通知の許可を読む前と、許可が無い間は、上限の文も行の印も出さない。許可されたら出る', async () => {
+  const s = await open(STARVED, null);
+  for (const p of [null, 'denied', 'undetermined']) {
+    if (p !== null) await s.permit(p);
     assert.equal(s.app.text().includes(overflow(2)), false, p);
     assert.deepEqual(marked(s.w).length > 0 && s.w.rows.get('t1-0').includes(MARK), false, p);
   }

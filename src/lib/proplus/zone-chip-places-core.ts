@@ -2,6 +2,8 @@
  * 予定の時刻帯の欄の「地名の候補の札」だけに使う表（H-X87）。旅程の取り込みの根拠の判定（`itinerary-zone-core.ts` の `PLACES`）には使わない。
  * - 語は `fold` した後の形（小文字・NFKC）で書き、`|` で並べるだけにする（試験が 1 語ずつ確かめる。かっこなどの正規表現の記号は使わない）
  * - 打った字の全部が語と一致した時だけ札が出る
+ * - 同じ字で 2 つの土地に当たる地名のうち、両方の札が自然な物（オークランド・圣地亚哥・スペイン）は 2 つの行に書く。そうでない物は載せない
+ * - ニュージーランドは、国だが本土の時刻帯を出す
  * - 時刻帯が 2 つ以上ある国（米国・カナダ・豪州・ロシア・ブラジル・メキシコ・インドネシア・ポルトガルなど）と、2 つ以上の土地に当たる地名
  *   （Portland・San Jose・Birmingham・Santiago・Georgia・Valencia・Naples・ワシントンだけ など）は載せない
  */
@@ -11,7 +13,7 @@ export const CHIP_PLACES: readonly [RegExp, string][] = [
   // 韓国・台湾・中国・香港のまわり
   [/釜山|プサン|済州|済州島|busan|pusan|jeju|부산|제주|제주도|济州|濟州|ปูซาน|เชจู/, 'Asia/Seoul'],
   [/高雄|台中|台南|臺中|臺南|kaohsiung|taichung|tainan|가오슝|타이중|ไทเป|เกาสง/, 'Asia/Taipei'],
-  [/広州|深圳|大連|青島|西安|成都|杭州|蘇州|廈門|アモイ|桂林|guangzhou|shenzhen|dalian|qingdao|xian|chengdu|hangzhou|suzhou|xiamen|guilin|广州|大连|青岛|苏州|厦门|광저우|선전|칭다오/, 'Asia/Shanghai'],
+  [/広州|深圳|大連|西安|成都|杭州|蘇州|廈門|アモイ|桂林|guangzhou|shenzhen|dalian|qingdao|xian|chengdu|hangzhou|suzhou|xiamen|guilin|广州|大连|青岛|苏州|厦门|광저우|선전|칭다오/, 'Asia/Shanghai'],
   [/マカオ|澳門|澳门|macau|macao|마카오|มาเก๊า/, 'Asia/Macau'],
   // 東南アジア
   [/プーケット|チェンマイ|パタヤ|クラビ|サムイ島|アユタヤ|phuket|chiang mai|pattaya|krabi|koh samui|ayutthaya|普吉|普吉岛|普吉島|清迈|清邁|芭堤雅|푸껫|푸켓|치앙마이|파타야|ภูเก็ต|เชียงใหม่|พัทยา|กระบี่|เกาะสมุย/, 'Asia/Bangkok'],
@@ -88,11 +90,11 @@ export const CHIP_PLACES: readonly [RegExp, string][] = [
   [/マルタ|マルタ島|malta|马耳他|馬爾他|몰타/, 'Europe/Malta'],
   [/モスクワ|moscow|莫斯科|모스크바/, 'Europe/Moscow'],
   // 南北アメリカ
-  [/マンハッタン|ボストン|ワシントンdc|フィラデルフィア|オーランド|マイアミ|アトランタ|manhattan|boston|washington dc|washington d\.c\.|philadelphia|orlando|miami|atlanta|波士顿|波士頓|华盛顿特区|华盛顿|華盛頓|迈阿密|邁阿密|奥兰多|奧蘭多|보스턴|마이애미|올랜도|นิวยอร์ก/, 'America/New_York'],
+  [/マンハッタン|ボストン|ワシントンdc|フィラデルフィア|オーランド|マイアミ|アトランタ|manhattan|boston|washington dc|washington d\.c\.|philadelphia|orlando|miami|atlanta|波士顿|波士頓|华盛顿特区|迈阿密|邁阿密|奥兰多|奧蘭多|보스턴|마이애미|올랜도|นิวยอร์ก/, 'America/New_York'],
   [/シカゴ|ニューオーリンズ|ヒューストン|ダラス|chicago|new orleans|houston|dallas|芝加哥|休斯敦|休士頓|达拉斯|達拉斯|시카고|휴스턴|ชิคาโก/, 'America/Chicago'],
   [/デンバー|denver|丹佛|덴버/, 'America/Denver'],
   [/フェニックス|セドナ|phoenix|sedona|凤凰城|鳳凰城|피닉스/, 'America/Phoenix'],
-  [/サンフランシスコ|シアトル|ラスベガス|サンディエゴ|ロス|san francisco|seattle|las vegas|san diego|旧金山|舊金山|西雅图|西雅圖|拉斯维加斯|拉斯維加斯|圣地亚哥|샌프란시스코|시애틀|라스베이거스|샌디에이고|ซานฟรานซิสโก|ลอสแอนเจลิส|ลาสเวกัส/, 'America/Los_Angeles'],
+  [/サンフランシスコ|シアトル|ラスベガス|サンディエゴ|ロス|san francisco|seattle|las vegas|san diego|旧金山|舊金山|西雅图|西雅圖|拉斯维加斯|拉斯維加斯|圣地亚哥|샌프란시스코|시애틀|라스베이거스|샌디에이고|聖地牙哥|オークランド|奥克兰|奧克蘭|오클랜드|โอ๊คแลนด์|ซานฟรานซิสโก|ลอสแอนเจลิส|ลาสเวกัส/, 'America/Los_Angeles'],
   [/アンカレッジ|アラスカ州アンカレッジ|anchorage|安克雷奇|앵커리지/, 'America/Anchorage'],
   [/バンクーバー|vancouver|温哥华|溫哥華|밴쿠버|แวนคูเวอร์/, 'America/Vancouver'],
   [/トロント|ナイアガラ|toronto|niagara falls|多伦多|多倫多|토론토|โตรอนโต/, 'America/Toronto'],
@@ -105,4 +107,30 @@ export const CHIP_PLACES: readonly [RegExp, string][] = [
   [/コロンビア|ボゴタ|colombia|bogota|bogotá|哥伦比亚|哥倫比亞|콜롬비아/, 'America/Bogota'],
   [/アルゼンチン|ブエノスアイレス|argentina|buenos aires|阿根廷|布宜诺斯艾利斯|아르헨티나|부에노스아이레스/, 'America/Argentina/Buenos_Aires'],
   [/リオデジャネイロ|サンパウロ|rio de janeiro|sao paulo|são paulo|里约热内卢|里約熱內盧|圣保罗|聖保羅|리우데자네이루|상파울루/, 'America/Sao_Paulo'],
+  // 13 の表示言語の呼び方の足し
+  [/东京|tokio|tóquio|오사카|โอซาก้า|교토|kioto|quioto|เกียวโต/, 'Asia/Tokyo'],
+  [/seúl|séoul|seul|โซล/, 'Asia/Seoul'],
+  [/taipéi|taipeh|taipé|đài bắc/, 'Asia/Taipei'],
+  [/shanghái|xangai|เซี่ยงไฮ้|thượng hải|pekín|pékin|peking|pechino|pequim|ปักกิ่ง|bắc kinh/, 'Asia/Shanghai'],
+  [/hồng kông/, 'Asia/Hong_Kong'],
+  [/ma cao|makau/, 'Asia/Macau'],
+  [/bangcoc|กรุงเทพฯ|băng cốc/, 'Asia/Bangkok'],
+  [/singapura/, 'Asia/Singapore'],
+  [/河内|河內|하노이|hanói|hanoï|ฮานอย|ho chi minh city|胡志明市|호치민|ciudad ho chi minh|hô chi minh-ville|ho-chi-minh-stadt|cidade de ho chi minh|โฮจิมินห์|thành phố hồ chí minh|kota ho chi minh/, 'Asia/Ho_Chi_Minh'],
+  [/manille/, 'Asia/Manila'],
+  [/estambul|istambul/, 'Europe/Istanbul'],
+  [/el cairo|le caire|kairo|il cairo/, 'Africa/Cairo'],
+  [/luân đôn/, 'Europe/London'],
+  [/rô-ma|venesia/, 'Europe/Rome'],
+  [/馬德里|madri/, 'Europe/Madrid'],
+  [/柏林|berlín|berlino|berlim|เบอร์ลิน|慕尼黑|múnich|monaco di baviera|munique/, 'Europe/Berlin'],
+  [/빈|viên|wina/, 'Europe/Vienna'],
+  [/amsterdã/, 'Europe/Amsterdam'],
+  [/zúrich|zurigo|zurique|ซูริก/, 'Europe/Zurich'],
+  [/los ángeles/, 'America/Los_Angeles'],
+  [/hawái|hawaï|havaí/, 'Pacific/Honolulu'],
+  [/ニュージーランド|new zealand|新西兰|紐西蘭|뉴질랜드|nueva zelanda|nouvelle-zélande|neuseeland|nuova zelanda|nova zelândia|นิวซีแลนด์|selandia baru/, 'Pacific/Auckland'],
+  // 2 つの土地に当たる地名の、もう一方
+  [/圣地亚哥|聖地牙哥/, 'America/Santiago'],
+  [/スペイン|西班牙|스페인|สเปน|españa|spain|espagne|spanien|spagna|espanha|spanyol|tây ban nha/, 'Atlantic/Canary'],
 ];

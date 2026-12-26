@@ -101,8 +101,8 @@ export default function RemindersScreen() {
   };
 
   const banner = openedTripBannerMessage(opened.banner);
-  const noPermission = permission === 'denied' || permission === 'undetermined';
-  const waiting = !noPermission && (rings.kind === 'next' || rings.kind === 'none') ? rings : null;
+  // 許可を読み終わる前と、許可が無い間は出さない
+  const waiting = permission === 'granted' && (rings.kind === 'next' || rings.kind === 'none') ? rings : null;
   return (
     <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
       <AccessNotice access={access} />
@@ -144,7 +144,7 @@ function ReminderRows({ items, unscheduledIds, flow, onOpen }: { items: Reminder
     <SectionCard>
       {items.map(({ row, done }) => (
         <View key={row.reminder.id}>
-          <Row title={row.reminder.title} sub={joinSubParts(reminderPartTexts(row.parts, t).concat(unscheduledIds.includes(row.reminder.id) ? [t('proplus.reminders.row.unscheduled')] : []), t)} onPress={() => onOpen(row.reminder.id)} />
+          <Row title={row.reminder.title} sub={joinSubParts((unscheduledIds.includes(row.reminder.id) ? [t('proplus.reminders.row.unscheduled')] : []).concat(reminderPartTexts(row.parts, t)), t)} onPress={() => onOpen(row.reminder.id)} />
           {done !== null && (
             <View style={[pp.chips, { paddingVertical: 8 }]}>
               <Chip

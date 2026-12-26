@@ -1475,7 +1475,7 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.event.error.endTimeRequiredSwitch': 'Jika mengisi tanggal selesai atau zona waktu selesai, isi juga jam selesai. Jika jamnya belum ditentukan, jadikan acara seharian (pilih “Seharian”)',
   'proplus.event.error.startTimeRequired': 'Hanya jam selesai yang terisi. Isi jam mulai, atau hapus jam selesai',
   'proplus.event.error.endBeforeStartHint': 'Waktu selesai lebih awal dari waktu mulai. Jika selesai di hari berikutnya, isi tanggal selesai. Jika waktu di tempat tujuan berbeda, isi zona waktu selesai',
-  'proplus.event.error.endTzInvalid': 'Zona waktu selesai tidak valid',
+  'proplus.event.error.endTzInvalid': 'Zona waktu selesai tidak valid (contoh: Europe/Paris)',
   'proplus.event.allDayUntil': 'Seharian (sampai {date})',
   'proplus.event.endZoned': '{end} ({zone})',
   'proplus.event.continuing.heading': 'Acara yang sedang berlangsung',

@@ -1477,7 +1477,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.event.error.endTimeRequiredSwitch': 'Khi nhập ngày kết thúc hoặc múi giờ kết thúc, hãy nhập cả giờ kết thúc. Nếu chưa định giờ, hãy đặt là sự kiện cả ngày (chọn “Cả ngày”)',
   'proplus.event.error.startTimeRequired': 'Mới chỉ có giờ kết thúc. Hãy nhập giờ bắt đầu hoặc xóa giờ kết thúc',
   'proplus.event.error.endBeforeStartHint': 'Giờ kết thúc trước giờ bắt đầu. Nếu kết thúc vào ngày sau, hãy nhập ngày kết thúc. Nếu nơi đến dùng giờ khác, hãy nhập múi giờ kết thúc',
-  'proplus.event.error.endTzInvalid': 'Múi giờ kết thúc không hợp lệ',
+  'proplus.event.error.endTzInvalid': 'Múi giờ kết thúc không hợp lệ (ví dụ: Europe/Paris)',
   'proplus.event.allDayUntil': 'Cả ngày (đến {date})',
   'proplus.event.endZoned': '{end} ({zone})',
   'proplus.event.continuing.heading': 'Sự kiện đang diễn ra',

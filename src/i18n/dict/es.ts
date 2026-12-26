@@ -1478,7 +1478,7 @@ export const es: Record<MessageKey, DictValue> = {
   'proplus.event.error.endTimeRequiredSwitch': 'Para indicar la fecha de fin o la zona horaria de fin, escribe también la hora de fin. Si no hay hora fija, haz que el evento sea de todo el día (elige «Todo el día»)',
   'proplus.event.error.startTimeRequired': 'Solo está la hora de fin. Escribe la hora de inicio o borra la de fin',
   'proplus.event.error.endBeforeStartHint': 'El fin es anterior al inicio. Si termina otro día, escribe la fecha de fin. Si en el destino la hora es distinta, escribe la zona horaria de fin',
-  'proplus.event.error.endTzInvalid': 'La zona horaria de fin no es válida',
+  'proplus.event.error.endTzInvalid': 'La zona horaria de fin no es válida (ejemplo: Europe/Paris)',
   'proplus.event.allDayUntil': 'Todo el día (hasta {date})',
   'proplus.event.endZoned': '{end} ({zone})',
   'proplus.event.continuing.heading': 'Eventos en curso',

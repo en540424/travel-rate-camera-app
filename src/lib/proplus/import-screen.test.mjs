@@ -746,6 +746,28 @@ test('画面：経路で開いた旅行へ追加する。from=map は予定を�
   assert.equal(s.runs[0].opts.requireTripId, 7);
 });
 
+test('画面：時刻帯の確かめの「このまま保存」は、重複の確かめを飛ばさない', () => {
+  const dup = { id: 'e', tripId: 1, kind: 'meal', title: '店', startsLocal: '2026-12-08', endsLocal: null, tz: 'Asia/Tokyo', allDay: true, placeId: null, memo: '', createdAt: '', updatedAt: '', deletedAt: null };
+  const s = screen();
+  s.paste(G);
+  s.input('proplus.place.name.label').props.onChangeText('店');
+  s.tree();
+  // 確認の欄を出した後に、同じ予定が入った
+  s.state.data = { events: [dup], places: [] };
+  s.addButton().props.onPress();
+  s.keepZone();
+  assert.equal(s.runs.length, 0);
+  assert.equal(s.alerts[0][0], t('proplus.event.duplicate.title'));
+});
+
+test('画面：時刻帯の案内は、見るだけの間は出さない', () => {
+  const s = screen();
+  s.paste(G);
+  assert.ok(s.texts().includes(t('proplus.event.tz.hint')));
+  s.state.access = 'read_only';
+  assert.equal(s.texts().includes(t('proplus.event.tz.hint')), false);
+});
+
 test('画面：同じ予定があれば聞く（押しただけでは保存しない）・期間の外は知らせる', () => {
   const dup = { id: 'e', tripId: 1, kind: 'meal', title: '店', startsLocal: '2026-12-08', endsLocal: null, tz: 'Asia/Tokyo', allDay: true, placeId: null, memo: '', createdAt: '', updatedAt: '', deletedAt: null };
   const s = screen({ data: { events: [dup], places: [] } });

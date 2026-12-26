@@ -1475,7 +1475,7 @@ export const de: Record<MessageKey, DictValue> = {
   'proplus.event.error.endTimeRequiredSwitch': 'Wenn du ein Enddatum oder eine End-Zeitzone angibst, gib auch die Endzeit ein. Ohne feste Uhrzeit mach den Termin ganztägig (wähle „Ganztägig“)',
   'proplus.event.error.startTimeRequired': 'Nur die Endzeit ist ausgefüllt. Gib eine Beginnzeit ein oder lösche die Endzeit',
   'proplus.event.error.endBeforeStartHint': 'Das Ende liegt vor dem Beginn. Endet der Termin an einem späteren Tag, gib das Enddatum ein. Gilt am Zielort eine andere Uhrzeit, gib die End-Zeitzone ein',
-  'proplus.event.error.endTzInvalid': 'Die Zeitzone am Ende ist ungültig',
+  'proplus.event.error.endTzInvalid': 'Die Zeitzone am Ende ist ungültig (Beispiel: Europe/Paris)',
   'proplus.event.allDayUntil': 'Ganztägig (bis {date})',
   'proplus.event.endZoned': '{end} ({zone})',
   'proplus.event.continuing.heading': 'Laufende Termine',

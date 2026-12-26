@@ -1478,7 +1478,7 @@ export const ja = {
   'proplus.event.error.endTimeRequiredSwitch': '終了日や終了のタイムゾーンを入れる時は、終了の時刻も入れてください。時刻を決めない時は、終日の予定にしてください（「終日」を選びます）',
   'proplus.event.error.startTimeRequired': '終了の時刻だけが入っています。開始の時刻を入れるか、終了の時刻を消してください',
   'proplus.event.error.endBeforeStartHint': '終了が開始より前です。翌日以降に終わる時は終了日を、到着地の時刻が違う時は終了のタイムゾーンを入れてください',
-  'proplus.event.error.endTzInvalid': '終了のタイムゾーンが不正です',
+  'proplus.event.error.endTzInvalid': '終了のタイムゾーンが不正です（例：Europe/Paris）',
   'proplus.event.allDayUntil': '終日（{date}まで）',
   'proplus.event.endZoned': '{end}（{zone}）',
   'proplus.event.continuing.heading': '続いている予定',

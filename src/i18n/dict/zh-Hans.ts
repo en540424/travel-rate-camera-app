@@ -1475,7 +1475,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'proplus.event.error.endTimeRequiredSwitch': '填写结束日期或结束时区时，请同时填写结束时间。不确定时间时请设为全天日程（选择“全天”）',
   'proplus.event.error.startTimeRequired': '只填写了结束时间。请填写开始时间，或清除结束时间',
   'proplus.event.error.endBeforeStartHint': '结束时间早于开始时间。若在之后的日期结束，请填写结束日期；若到达地时间不同，请填写结束时区',
-  'proplus.event.error.endTzInvalid': '结束时区无效',
+  'proplus.event.error.endTzInvalid': '结束时区无效（例：Europe/Paris）',
   'proplus.event.allDayUntil': '全天（至 {date}）',
   'proplus.event.endZoned': '{end}（{zone}）',
   'proplus.event.continuing.heading': '进行中的日程',

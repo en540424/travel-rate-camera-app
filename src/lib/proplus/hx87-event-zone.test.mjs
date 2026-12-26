@@ -44,13 +44,28 @@ test('地名の候補：13 言語の入力の見本に書いた地名は、そ�
   }
 });
 
-test('札だけの表：全部の語が、打つとその時刻帯 1 つだけになる。時刻帯は Intl と保存の検査が受ける名前', () => {
+/** 2 つの土地に当たる地名（手で書く）：両方の札を出す */
+const TWO = [
+  [['オークランド', '奥克兰', '奧克蘭', '오클랜드', 'โอ๊คแลนด์'], ['America/Los_Angeles', 'Pacific/Auckland']],
+  [['圣地亚哥', '聖地牙哥'], ['America/Los_Angeles', 'America/Santiago']],
+  [['スペイン', '西班牙', '스페인', 'สเปน', 'spain', 'españa', 'espagne', 'spanien', 'spagna', 'espanha', 'spanyol', 'tây ban nha'], ['Atlantic/Canary', 'Europe/Madrid']],
+];
+const TWO_LANDS = new Set(TWO.flatMap(([words]) => words));
+
+test('2 つの土地に当たる地名は、両方の札を出す。自然でない物は出さない', () => {
+  for (const [words, zones] of TWO) for (const word of words) assert.deepEqual(zoneCandidates(word).sort(), zones, word);
+  for (const word of ['青島', '华盛顿', '華盛頓']) assert.deepEqual(zoneCandidates(word), [], word);
+  assert.deepEqual(zoneCandidates('青岛'), ['Asia/Shanghai']);
+});
+
+test('札だけの表：全部の語が、打つとその時刻帯 1 つだけになる（上の 2 つの土地の物を除く）。時刻帯は Intl と保存の検査が受ける名前', () => {
   for (const [re, zone] of CHIP_PLACES) {
     assert.ok(isValidTimeZone(zone), zone);
     assert.doesNotThrow(() => new Intl.DateTimeFormat('en-US', { timeZone: zone }), zone);
     for (const word of re.source.replace(/\\\./g, '.').split('|')) {
       assert.equal(fold(word), word, `fold の後の形で書く：${word}`);
-      assert.deepEqual(zoneCandidates(word), [zone], word);
+      if (TWO_LANDS.has(word)) assert.ok(zoneCandidates(word).includes(zone), word);
+      else assert.deepEqual(zoneCandidates(word), [zone], word);
     }
   }
 });
@@ -234,4 +249,59 @@ test('FormInput は、入力の位置を移すための参照を入力の欄へ�
   const app = await render(h(FormInput, { label: 'x', value: '', onChangeText() {}, inputRef }));
   assert.equal(inputRef.current?.tagName, 'TEXTINPUT');
   await app.unmount();
+});
+
+/** 代表の行き先（手で書く）。時刻帯|ja|en|zh-Hans|zh-Hant|ko|es|fr|de|it|pt|th|vi|id の順の呼び方 */
+const PLACES_BY_LANGUAGE = [
+  'Asia/Tokyo|東京|Tokyo|东京|東京|도쿄|Tokio|Tokyo|Tokio|Tokyo|Tóquio|โตเกียว|Tokyo|Tokyo',
+  'Asia/Tokyo|大阪|Osaka|大阪|大阪|오사카|Osaka|Osaka|Osaka|Osaka|Osaka|โอซาก้า|Osaka|Osaka',
+  'Asia/Tokyo|京都|Kyoto|京都|京都|교토|Kioto|Kyoto|Kyoto|Kyoto|Quioto|เกียวโต|Kyoto|Kyoto',
+  'Asia/Seoul|ソウル|Seoul|首尔|首爾|서울|Seúl|Séoul|Seoul|Seul|Seul|โซล|Seoul|Seoul',
+  'Asia/Seoul|釜山|Busan|釜山|釜山|부산|Busan|Busan|Busan|Busan|Busan|ปูซาน|Busan|Busan',
+  'Asia/Taipei|台北|Taipei|台北|台北|타이베이|Taipéi|Taipei|Taipeh|Taipei|Taipé|ไทเป|Đài Bắc|Taipei',
+  'Asia/Shanghai|上海|Shanghai|上海|上海|상하이|Shanghái|Shanghai|Shanghai|Shanghai|Xangai|เซี่ยงไฮ้|Thượng Hải|Shanghai',
+  'Asia/Shanghai|北京|Beijing|北京|北京|베이징|Pekín|Pékin|Peking|Pechino|Pequim|ปักกิ่ง|Bắc Kinh|Beijing',
+  'Asia/Hong_Kong|香港|Hong Kong|香港|香港|홍콩|Hong Kong|Hong Kong|Hongkong|Hong Kong|Hong Kong|ฮ่องกง|Hồng Kông|Hong Kong',
+  'Asia/Macau|マカオ|Macau|澳门|澳門|마카오|Macao|Macao|Macau|Macao|Macau|มาเก๊า|Ma Cao|Makau',
+  'Asia/Bangkok|バンコク|Bangkok|曼谷|曼谷|방콕|Bangkok|Bangkok|Bangkok|Bangkok|Bangcoc|กรุงเทพฯ|Băng Cốc|Bangkok',
+  'Asia/Bangkok|プーケット|Phuket|普吉岛|普吉島|푸껫|Phuket|Phuket|Phuket|Phuket|Phuket|ภูเก็ต|Phuket|Phuket',
+  'Asia/Singapore|シンガポール|Singapore|新加坡|新加坡|싱가포르|Singapur|Singapour|Singapur|Singapore|Singapura|สิงคโปร์|Singapore|Singapura',
+  'Asia/Ho_Chi_Minh|ハノイ|Hanoi|河内|河內|하노이|Hanói|Hanoï|Hanoi|Hanoi|Hanói|ฮานอย|Hà Nội|Hanoi',
+  'Asia/Ho_Chi_Minh|ホーチミン|Ho Chi Minh City|胡志明市|胡志明市|호치민|Ciudad Ho Chi Minh|Hô Chi Minh-Ville|Ho-Chi-Minh-Stadt|Ho Chi Minh|Cidade de Ho Chi Minh|โฮจิมินห์|Thành phố Hồ Chí Minh|Kota Ho Chi Minh',
+  'Asia/Ho_Chi_Minh|ダナン|Da Nang|岘港|峴港|다낭|Da Nang|Da Nang|Da Nang|Da Nang|Da Nang|ดานัง|Đà Nẵng|Da Nang',
+  'Asia/Kuala_Lumpur|クアラルンプール|Kuala Lumpur|吉隆坡|吉隆坡|쿠알라룸푸르|Kuala Lumpur|Kuala Lumpur|Kuala Lumpur|Kuala Lumpur|Kuala Lumpur|กัวลาลัมเปอร์|Kuala Lumpur|Kuala Lumpur',
+  'Asia/Manila|マニラ|Manila|马尼拉|馬尼拉|마닐라|Manila|Manille|Manila|Manila|Manila|มะนิลา|Manila|Manila',
+  'Asia/Makassar|バリ島|Bali|巴厘岛|峇里島|발리|Bali|Bali|Bali|Bali|Bali|บาหลี|Bali|Bali',
+  'Asia/Kathmandu|ネパール|Nepal|尼泊尔|尼泊爾|네팔|Nepal|Népal|Nepal|Nepal|Nepal|เนปาล|Nepal|Nepal',
+  'Asia/Dubai|ドバイ|Dubai|迪拜|杜拜|두바이|Dubái|Dubaï|Dubai|Dubai|Dubai|ดูไบ|Dubai|Dubai',
+  'Europe/Istanbul|イスタンブール|Istanbul|伊斯坦布尔|伊斯坦堡|이스탄불|Estambul|Istanbul|Istanbul|Istanbul|Istambul|อิสตันบูล|Istanbul|Istanbul',
+  'Africa/Cairo|カイロ|Cairo|开罗|開羅|카이로|El Cairo|Le Caire|Kairo|Il Cairo|Cairo|ไคโร|Cairo|Kairo',
+  'Europe/Paris|パリ|Paris|巴黎|巴黎|파리|París|Paris|Paris|Parigi|Paris|ปารีส|Paris|Paris',
+  'Europe/London|ロンドン|London|伦敦|倫敦|런던|Londres|Londres|London|Londra|Londres|ลอนดอน|Luân Đôn|London',
+  'Europe/Rome|ローマ|Rome|罗马|羅馬|로마|Roma|Rome|Rom|Roma|Roma|โรม|Rô-ma|Roma',
+  'Europe/Rome|ミラノ|Milan|米兰|米蘭|밀라노|Milán|Milan|Mailand|Milano|Milão|มิลาน|Milan|Milan',
+  'Europe/Rome|ベネチア|Venice|威尼斯|威尼斯|베네치아|Venecia|Venise|Venedig|Venezia|Veneza|เวนิส|Venice|Venesia',
+  'Europe/Madrid|バルセロナ|Barcelona|巴塞罗那|巴塞隆納|바르셀로나|Barcelona|Barcelone|Barcelona|Barcellona|Barcelona|บาร์เซโลนา|Barcelona|Barcelona',
+  'Europe/Madrid|マドリード|Madrid|马德里|馬德里|마드리드|Madrid|Madrid|Madrid|Madrid|Madri|มาดริด|Madrid|Madrid',
+  'Europe/Berlin|ベルリン|Berlin|柏林|柏林|베를린|Berlín|Berlin|Berlin|Berlino|Berlim|เบอร์ลิน|Berlin|Berlin',
+  'Europe/Berlin|ミュンヘン|Munich|慕尼黑|慕尼黑|뮌헨|Múnich|Munich|München|Monaco di Baviera|Munique|มิวนิก|Munich|Munich',
+  'Europe/Vienna|ウィーン|Vienna|维也纳|維也納|빈|Viena|Vienne|Wien|Vienna|Viena|เวียนนา|Viên|Wina',
+  'Europe/Amsterdam|アムステルダム|Amsterdam|阿姆斯特丹|阿姆斯特丹|암스테르담|Ámsterdam|Amsterdam|Amsterdam|Amsterdam|Amsterdã|อัมสเตอร์ดัม|Amsterdam|Amsterdam',
+  'Europe/Zurich|チューリッヒ|Zurich|苏黎世|蘇黎世|취리히|Zúrich|Zurich|Zürich|Zurigo|Zurique|ซูริก|Zurich|Zurich',
+  'Europe/Prague|プラハ|Prague|布拉格|布拉格|프라하|Praga|Prague|Prag|Praga|Praga|ปราก|Praha|Praha',
+  'America/New_York|ニューヨーク|New York|纽约|紐約|뉴욕|Nueva York|New York|New York|New York|Nova York|นิวยอร์ก|New York|New York',
+  'America/Los_Angeles|ロサンゼルス|Los Angeles|洛杉矶|洛杉磯|로스앤젤레스|Los Ángeles|Los Angeles|Los Angeles|Los Angeles|Los Angeles|ลอสแอนเจลิส|Los Angeles|Los Angeles',
+  'Pacific/Honolulu|ハワイ|Hawaii|夏威夷|夏威夷|하와이|Hawái|Hawaï|Hawaii|Hawaii|Havaí|ฮาวาย|Hawaii|Hawaii',
+  'Australia/Sydney|シドニー|Sydney|悉尼|雪梨|시드니|Sídney|Sydney|Sydney|Sydney|Sydney|ซิดนีย์|Sydney|Sydney',
+  'Pacific/Auckland|ニュージーランド|New Zealand|新西兰|紐西蘭|뉴질랜드|Nueva Zelanda|Nouvelle-Zélande|Neuseeland|Nuova Zelanda|Nova Zelândia|นิวซีแลนด์|New Zealand|Selandia Baru',
+];
+
+test('代表の行き先は、13 言語のどの呼び方でも、その時刻帯の札が出る', () => {
+  const miss = [];
+  for (const line of PLACES_BY_LANGUAGE) {
+    const [zone, ...words] = line.split('|');
+    assert.equal(words.length, Object.keys(DICTIONARIES).length, line);
+    for (const w of words) if (!zoneCandidates(w).includes(zone)) miss.push(`${w} → ${zone}`);
+  }
+  assert.deepEqual(miss, []);
 });
