@@ -50,7 +50,7 @@ test('S-1 理由・知らせ・断り・開始の失敗の全部の値に、13�
   const core = 'lib/ai/ai-conversation-core.ts';
   const tables = [
     [S.END_REASON_KEYS, unionOf(core, 'ConversationEndReason'), 13],
-    [S.ISSUE_KEYS, unionOf(core, 'ConversationIssue'), 12],
+    [S.ISSUE_KEYS, unionOf(core, 'ConversationIssue'), 13],
     [S.NOTICE_KEYS, unionOf(core, 'ConversationNotice'), 8],
     [S.REFUSAL_KEYS, unionOf(core, 'ConversationListenRefusal'), 5],
     [S.START_FAILURE_KEYS, unionOf('lib/ai/ai-voice-recognition-core.ts', 'StrictStartFailure'), 7],
@@ -187,6 +187,10 @@ test('S-6 上限の文は「使い切った」と書かない（原価の上限�
   assert.equal(view(ended({ reason: 'error', code: 'provider_error' })).recovery.kind, 'retry');
   assert.equal(view(ended({ reason: 'unavailable', issue: 'mic_denied' })).recovery.kind, 'settings');
   assert.ok(view(ended({ reason: 'unavailable', issue: 'mic_denied' })).error.includes('マイク'));
+  const off = view(ended({ reason: 'unavailable', issue: 'speech_unavailable' }));
+  assert.equal(off.recovery.kind, 'settings');
+  assert.ok(off.error.includes('音声入力'), off.error);
+  assert.ok(!off.error.includes('許可'), off.error);
 });
 
 test('S-7 始められない：公開フラグが偽・Pro+ が無い・中継が未設定・使えない組・同意の前', () => {

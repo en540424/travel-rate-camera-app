@@ -111,7 +111,7 @@ export type ConversationEndReason =
 
 /** 端末側の理由（中継の語彙ではない） */
 export type ConversationIssue =
-  | 'disabled' | 'language_pair' | 'no_language_available' | 'mic_denied' | 'audio_unavailable' | 'recognition_network'
+  | 'disabled' | 'language_pair' | 'no_language_available' | 'mic_denied' | 'speech_unavailable' | 'audio_unavailable' | 'recognition_network'
   /** 接続できない（通信の断か、中継が接続の前に断ったかは端末から区別できない） */
   | 'cannot_connect'
   /** 中継が同意の版を断った・始める前の照会の版の一覧に無い（端末では同意済み＝アプリが古い）。端末の中の同意の検査には付けない */
@@ -772,6 +772,7 @@ function apply(d: Draft, e: ConversationEvent): void {
       const t = s.turn;
       if (t.kind !== 'mic' || t.mic !== e.mic) return;
       if (e.code === 'permission_denied') return finish(d, 'unavailable', { issue: 'mic_denied', sendStop: true });
+      if (e.code === 'service_unavailable') return finish(d, 'unavailable', { issue: 'speech_unavailable', sendStop: true });
       // 端末内の指定では出ないはずの通信の失敗：外へ出る道に入った疑いがあるので、会話を終える
       if (e.code === 'network') return finish(d, 'unavailable', { issue: 'recognition_network', sendStop: true });
       // 聞き取れた文が既にある時の「声が無い」は、普通の終わりとして送る

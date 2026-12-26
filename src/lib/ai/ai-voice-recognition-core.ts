@@ -233,6 +233,8 @@ export async function runStrictRecognitionStart(
 /** 画面が扱う認識のエラー。**どれも、再び始める・別の方式へ移る理由にしない**（入口は error の後に `start` を呼ばない） */
 export type StrictRecognitionErrorCode =
   | 'permission_denied'
+  /** `service-not-allowed`：許可は在るが認識を使えない（Siri か音声入力が切・資産が無い・認識器が使えない。`speech-recognition-service.ts` の同じ名前の注） */
+  | 'service_unavailable'
   /** native が locale を認識できない（端末内のモデルが無い場合を含む）。設定でのダウンロードの案内だけを出す（自動でサーバーの認識にしない） */
   | 'language_not_supported'
   | 'no_speech'
@@ -248,8 +250,9 @@ export type StrictRecognitionErrorCode =
 export function normalizeStrictRecognitionError(nativeCode: unknown): StrictRecognitionErrorCode {
   switch (nativeCode) {
     case 'not-allowed':
-    case 'service-not-allowed':
       return 'permission_denied';
+    case 'service-not-allowed':
+      return 'service_unavailable';
     case 'language-not-supported':
       return 'language_not_supported';
     case 'no-speech':

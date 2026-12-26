@@ -585,6 +585,7 @@ export const de: Record<MessageKey, DictValue> = {
   'translation.error.hostUnavailable': 'Die Übersetzung konnte nicht gestartet werden. Bitte versuche es erneut.',
   'translation.error.failed': 'Übersetzung nicht möglich. Prüfe deine Verbindung und versuche es erneut.',
   'translation.speechError.permissionDenied': 'Der Zugriff auf Mikrofon und Spracherkennung ist nicht erlaubt. Bitte erlaube ihn in den Einstellungen.',
+  'translation.speechError.serviceUnavailable': 'Die Spracheingabe ist gerade nicht verfügbar. Prüfe in den Geräteeinstellungen, ob die Diktierfunktion (oder Siri) aktiviert ist, und versuche es erneut.',
   'translation.speechError.promptDenied': 'Erlaube den Zugriff auf Mikrofon und Spracherkennung, um die Spracheingabe zu nutzen.',
   'translation.speechError.network': 'Die Sprache konnte nicht erkannt werden, weil keine Verbindung besteht. Versuche es bitte an einem Ort mit besserem Empfang erneut.',
   'translation.speechError.noSpeech': 'Die Sprache wurde nicht erkannt. Bitte versuche es erneut.',

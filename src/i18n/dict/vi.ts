@@ -587,6 +587,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'translation.error.hostUnavailable': 'Không thể bắt đầu dịch. Vui lòng thử lại.',
   'translation.error.failed': 'Không thể dịch. Hãy kiểm tra kết nối rồi thử lại.',
   'translation.speechError.permissionDenied': 'Chưa được phép dùng micrô và nhận dạng giọng nói. Hãy cho phép trong Cài đặt.',
+  'translation.speechError.serviceUnavailable': 'Hiện không dùng được nhập bằng giọng nói. Hãy kiểm tra trong cài đặt thiết bị xem Đọc chính tả (hoặc Siri) đã bật chưa, rồi thử lại.',
   'translation.speechError.promptDenied': 'Hãy cho phép dùng micrô và nhận dạng giọng nói để dùng nhập bằng giọng nói.',
   'translation.speechError.network': 'Không thể nhận dạng giọng nói vì không có kết nối. Hãy thử lại ở nơi sóng tốt hơn.',
   'translation.speechError.noSpeech': 'Không nhận dạng được giọng nói. Vui lòng thử lại.',

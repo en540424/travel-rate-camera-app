@@ -23,15 +23,28 @@
  * 同時に1つだけ通す門。`enter()` が false なら、すでに動いているので何もしない。**同期**で切り替わるので、再描画の前に2回目が来ても通らない
  * （`useState` の `busy` は再描画まで古いままで、続けて2回押すと2回通ってしまう）。画面は `useRef` に持ち、**描画中には触らず、押された時の処理の中でだけ**使う
  */
-export type BusyGate = { enter: () => boolean; exit: () => void };
+export type BusyGate = {
+  enter: () => boolean;
+  exit: () => void;
+  /** 旅行の確かめ・保存が流れている間だけ真。門は、前面でない間の成功では閉じたままなので、保存の途中の印には `running` を使う */
+  running: () => boolean;
+  /** 保存の結果が出た */
+  settle: () => void;
+};
 
 export function createBusyGate(): BusyGate {
   let held = false;
+  let writing = false;
   return {
     enter: () => {
       if (held) return false;
       held = true;
+      writing = true;
       return true;
+    },
+    running: () => writing,
+    settle: () => {
+      writing = false;
     },
     exit: () => {
       held = false;
@@ -232,6 +245,7 @@ export async function runApplyFlow(d: ApplyFlowDeps): Promise<FlowAction | 'busy
   } catch {
     outcome = { action: 'failed', errors: failureLines(undefined, d.fallbackError) };
   }
+  d.gate.settle();
   const stays = (a: FlowAction) => a === 'done' || a === 'failed';
   if (stays(outcome.action)) d.gate.exit(); // 道具を呼ぶ前に開ける（道具が投げても閉じたままにならない）
   const guarded = (f: (() => void) | undefined) => {

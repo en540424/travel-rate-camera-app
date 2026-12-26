@@ -173,7 +173,7 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
   const guard = itineraryLeaveGuard(itinerary.screen, importLeaveNeedsConfirm(draft, flow.busy), flow.busy, itinerary.reading);
   // 共有の 1 件を開いて何も変えていない間は聞かない（戻っても受け箱に残る）
   const untouched = sharedWaiting && !retyped && !edited && !flow.busy && !itinerary.reading && itinerary.screen.review === null;
-  useDiscardGuard(guard.active && !untouched, guard.keys, onDiscard);
+  useDiscardGuard(guard.active && !untouched, guard.keys, onDiscard, flow.isRunning);
   const touched = edited || retyped || itinerary.reading || itinerary.screen.review !== null;
   useEffect(() => {
     if (touched) onTouched(true);

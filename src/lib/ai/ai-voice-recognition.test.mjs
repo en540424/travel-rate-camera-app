@@ -245,7 +245,7 @@ test('R-23 error の後に始め直さない：native のどのエラーでも s
     ['unknown', 'failed'],
     ['network', 'network'],
     ['not-allowed', 'permission_denied'],
-    ['service-not-allowed', 'permission_denied'],
+    ['service-not-allowed', 'service_unavailable'],
     ['no-speech', 'no_speech'],
     ['audio-capture', 'audio_capture'],
     ['interrupted', 'interrupted'],

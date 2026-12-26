@@ -42,6 +42,7 @@ export const ISSUE_KEYS: Record<ConversationIssue, MessageKey> = {
   no_language_available: 'aiTranslate.conv.issue.noLanguage',
   // 翻訳の画面の音声入力と同じ文（マイクと音声認識のどちらを断られても）
   mic_denied: 'translation.speechError.permissionDenied',
+  speech_unavailable: 'translation.speechError.serviceUnavailable',
   audio_unavailable: 'aiTranslation.voiceIssue.audioUnavailable',
   recognition_network: 'aiTranslate.conv.issue.recognitionNetwork',
   cannot_connect: 'aiTranslate.conv.issue.cannotConnect',
@@ -87,7 +88,7 @@ type Recovery = AiErrorInfo['recovery'] | 'open_settings';
 
 const ISSUE_RECOVERY: Record<ConversationIssue, Recovery> = {
   disabled: 'use_device_translation', language_pair: 'use_device_translation', no_language_available: 'use_device_translation',
-  mic_denied: 'open_settings', audio_unavailable: 'use_device_translation', recognition_network: 'use_device_translation',
+  mic_denied: 'open_settings', speech_unavailable: 'open_settings', audio_unavailable: 'use_device_translation', recognition_network: 'use_device_translation',
   cannot_connect: 'use_device_translation', update_required: 'use_device_translation', busy_wait: 'none',
   permission_timeout: 'none', last_reply_missing: 'none', languages_lost: 'use_device_translation',
 };

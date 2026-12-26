@@ -585,6 +585,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'translation.error.hostUnavailable': '无法开始翻译。请重试。',
   'translation.error.failed': '无法翻译。请检查网络连接后重试。',
   'translation.speechError.permissionDenied': '未允许使用麦克风和语音识别。请在“设置”中允许。',
+  'translation.speechError.serviceUnavailable': '目前无法使用语音输入。请在设备设置中确认“听写”（或 Siri）已开启，然后重试。',
   'translation.speechError.promptDenied': '允许使用麦克风和语音识别后，才能使用语音输入。',
   'translation.speechError.network': '无法联网，所以未能识别语音。请在信号良好的地方重试。',
   'translation.speechError.noSpeech': '无法识别语音。请重试。',

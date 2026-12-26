@@ -242,12 +242,13 @@ function AssistBody({ tripId, banner, onRetry, entry, onEntry }: BodyProps) {
   const { lost } = assistant;
   useEffect(() => { if (!saveUnknown && !lost) clearErrors(); }, [saveUnknown, lost, clearErrors]);
 
-  // 保存の途中は、離れる確認を重ねない
+  // 保存の途中は、離れる確認を重ねない（途中の印だけを伝える＝外からのリンクで画面を外さない）
+  const { isRunning } = flow;
   useDiscardGuard(assistant.needsLeaveConfirm && !busy, leaveKeys(stage.at), () => {
     // 外からのリンクで「破棄」して画面が残る時：送っている間は待つのをやめてから、最初の画面へ
     assistant.release();
     reset();
-  });
+  }, () => isRunning() || assistant.recordBusy);
 
   function reset() {
     // 記録へ書いた後は、本体を作り直して読み直す（分類別の合計が、書く前の値のまま答えに出ないように）

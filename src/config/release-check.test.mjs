@@ -846,3 +846,29 @@ test('値札の読み取りの入口：実物の extract-prices.ts は固定の�
   put(side, 'src/utils/extract-prices.native.ts', '');
   match(compareScope(side).problems.join('\n'), /extract-prices\.native\.ts/);
 });
+
+test('プッシュ通知の印（aps-environment）：署名の権利の形があれば不合格。プロファイルだけは参考。文字の名前だけでは落とさない', () => {
+  const KEY = '<key>aps-environment</key>';
+  const signed = '<key>application-identifier</key>';
+  const plist = info({ CFBundleExecutable: 'app' });
+  const check = (files, over = {}) => inspect(ipa({ plist, extra: files, ...over }));
+  const bad = check([[`${APP}app`, `junk${signed}${KEY}<string>production</string>`]]);
+  match(bad.problems.join(), /aps-environment/);
+  equal(bad.problems.length, 1);
+  // expo-application などは、プロファイルを読むために名前の文字を持つ
+  const ok1 = check([[`${APP}app`, `junk aps-environment junk${signed}`]]);
+  deepEqual(ok1.problems, []);
+  ok(!ok1.notes.join().includes('aps-environment'), ok1.notes.join());
+  const profile = check([[`${APP}app`, signed], [`${APP}embedded.mobileprovision`, `junk${KEY}junk`]]);
+  deepEqual(profile.problems, []);
+  match(profile.notes.join(), /embedded\.mobileprovision.*aps-environment/);
+  const unreadable = check([[`${APP}app`, 'no entitlements here']]);
+  deepEqual(unreadable.problems, []);
+  match(unreadable.notes.join(), /aps-environment.*確かめていません/);
+  match(check([]).notes.join(), /aps-environment.*確かめていません/);
+  // 拡張の実行ファイルも見る
+  const appex = `${APP}PlugIns/Share.appex/`;
+  const [path, text] = ext(appex, SHARE, { CFBundleExecutable: 'Share' });
+  const withShare = inspect(ipa({ plist, extra: [[path, text], [`${appex}Share`, `${signed}${KEY}`], [`${APP}app`, signed]] }), allowing(SHARE));
+  match(withShare.problems.join(), /aps-environment.*Share\.appex\/Share/);
+});

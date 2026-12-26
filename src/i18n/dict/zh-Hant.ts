@@ -585,6 +585,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'translation.error.hostUnavailable': '無法開始翻譯。請再試一次。',
   'translation.error.failed': '無法翻譯。請檢查網路連線後再試一次。',
   'translation.speechError.permissionDenied': '尚未允許使用麥克風與語音辨識。請至「設定」中允許。',
+  'translation.speechError.serviceUnavailable': '目前無法使用語音輸入。請在裝置設定中確認「聽寫」（或 Siri）已開啟，然後再試一次。',
   'translation.speechError.promptDenied': '允許使用麥克風與語音辨識後，即可使用語音輸入。',
   'translation.speechError.network': '因無法連線，無法辨識語音。請在訊號較佳的地方再試一次。',
   'translation.speechError.noSpeech': '無法辨識語音。請再試一次。',

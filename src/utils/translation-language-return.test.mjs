@@ -362,6 +362,18 @@ test('⑤ 前の言語の音声の失敗は、言語を選ぶと消える。権�
   ok(app.text().includes('translation.speechError.permissionDenied'), '権限の知らせは言語に関係ないので残る');
 });
 
+test('端末の音声入力が使えない（`service-not-allowed`）は、許可の文にせず、使えない文と「設定を開く」を出す', async () => {
+  const { normalizeRecognitionError } = load('lib/speech-recognition-service.ts', { 'react-native': { Platform: { OS: 'ios' } }, './speech-transcript-accumulator': {} });
+  equal(normalizeRecognitionError('service-not-allowed'), 'service_unavailable');
+  equal(normalizeRecognitionError('not-allowed'), 'permission_denied');
+  await start();
+  await tap('translation.mic.start');
+  await app.act(() => world.speech.sessions[0].callbacks.onError(normalizeRecognitionError('service-not-allowed')));
+  ok(app.text().includes('translation.speechError.serviceUnavailable'), app.text());
+  ok(!app.text().includes('translation.speechError.permissionDenied'));
+  ok(app.text().includes('translation.openSettings'));
+});
+
 test('直に開かれて下に `(tabs)` が無い：選ぶと翻訳の画面が 1 枚で開き、言語が入る', async () => {
   await start({ url: 'travelratecameraapp:///translation-language-select?field=source&current=en&other=ja' });
   deepEqual(app.stack(), ['translation-language-select']);

@@ -585,6 +585,7 @@ export const id: Record<MessageKey, DictValue> = {
   'translation.error.hostUnavailable': 'Tidak dapat memulai terjemahan. Coba lagi.',
   'translation.error.failed': 'Tidak dapat menerjemahkan. Periksa koneksi lalu coba lagi.',
   'translation.speechError.permissionDenied': 'Akses mikrofon dan pengenalan ucapan tidak diizinkan. Izinkan di Pengaturan.',
+  'translation.speechError.serviceUnavailable': 'Input suara sedang tidak dapat digunakan. Pastikan Dikte (atau Siri) aktif di pengaturan perangkat, lalu coba lagi.',
   'translation.speechError.promptDenied': 'Izinkan akses mikrofon dan pengenalan ucapan untuk memakai input suara.',
   'translation.speechError.network': 'Ucapan tidak dapat dikenali karena tidak ada koneksi. Coba lagi di tempat dengan sinyal yang lebih baik.',
   'translation.speechError.noSpeech': 'Ucapan tidak dapat dikenali. Coba lagi.',

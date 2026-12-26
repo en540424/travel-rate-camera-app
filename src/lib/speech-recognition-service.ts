@@ -60,6 +60,12 @@ function loadNative(): Promise<SpeechRecognitionNative | null> {
 export type SpeechRecognitionErrorCode =
   /** マイク/音声認識の権限が無い。設定アプリへの導線を出す */
   | 'permission_denied'
+  /**
+   * 認識そのものを使えない（`service-not-allowed`）。iOS は許可の無い時にこのコードを出さない（許可は `not-allowed`）：
+   * Siri か音声入力が切（201）・言語の資産が無い（102）・認識器がいま使えない、の 3 つが混ざる。許可の文にしない。
+   * Android は許可が無い時にこのコードを出すが、この app の音声入力は iOS だけ
+   */
+  | 'service_unavailable'
   /** ネットワーク起因（server認識時にオフライン等） */
   | 'network'
   /** 声を検出できなかった・一致なし */
@@ -80,8 +86,9 @@ export type SpeechRecognitionErrorCode =
 export function normalizeRecognitionError(nativeCode: string): SpeechRecognitionErrorCode {
   switch (nativeCode) {
     case 'not-allowed':
-    case 'service-not-allowed':
       return 'permission_denied';
+    case 'service-not-allowed':
+      return 'service_unavailable';
     case 'network':
       return 'network';
     case 'no-speech':

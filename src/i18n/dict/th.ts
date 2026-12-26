@@ -585,6 +585,7 @@ export const th: Record<MessageKey, DictValue> = {
   'translation.error.hostUnavailable': 'เริ่มการแปลไม่ได้ โปรดลองอีกครั้ง',
   'translation.error.failed': 'แปลไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง',
   'translation.speechError.permissionDenied': 'ยังไม่ได้อนุญาตให้ใช้ไมโครโฟนและการรู้จำเสียงพูด โปรดอนุญาตในการตั้งค่า',
+  'translation.speechError.serviceUnavailable': 'ขณะนี้ใช้การป้อนด้วยเสียงไม่ได้ โปรดตรวจสอบในการตั้งค่าของอุปกรณ์ว่าเปิดการป้อนตามคำบอก (หรือ Siri) อยู่ แล้วลองอีกครั้ง',
   'translation.speechError.promptDenied': 'อนุญาตให้ใช้ไมโครโฟนและการรู้จำเสียงพูดเพื่อใช้การป้อนด้วยเสียง',
   'translation.speechError.network': 'รู้จำเสียงไม่ได้เพราะไม่มีการเชื่อมต่อ โปรดลองอีกครั้งในที่ที่สัญญาณดีกว่า',
   'translation.speechError.noSpeech': 'รู้จำเสียงพูดไม่ได้ โปรดลองอีกครั้ง',

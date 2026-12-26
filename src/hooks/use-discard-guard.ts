@@ -8,6 +8,7 @@
  * - 「続ける」なら移らなかったので、「記録として保存」で渡す途中の名前を捨てる（後でカメラへ行った時に入らないように）
  * 外からのリンクは上を通らないので、`useUnsavedScreen` にも登録する。`discard` は、リンクの「破棄」で画面が残る時に入力を始めの形へ戻す。
  * 確認は `confirmDiscard` を通す（リンクの確認と 2 枚にしない）。
+ * `holding` は保存の途中の印（`useUnsavedScreen` と同じ）。確認は出さず、外からのリンクと下タブの積み直しから画面を外させない。
  * この hook の本文は `hook-frozen-bodies.mjs` と文ごとに比べて固定している。
  */
 import { useNavigation } from 'expo-router';
@@ -18,7 +19,7 @@ import { useT, type MessageKey } from '@/i18n';
 import { confirmDiscard } from '@/lib/discard-confirm';
 import { recordNameDropper } from '@/stores/record-name-handoff';
 
-export function useDiscardGuard(active: boolean, keys: { title: MessageKey; body: MessageKey; keep?: MessageKey; leave?: MessageKey }, discard?: () => void): void {
+export function useDiscardGuard(active: boolean, keys: { title: MessageKey; body: MessageKey; keep?: MessageKey; leave?: MessageKey }, discard?: () => void, holding?: () => boolean): void {
   const t = useT();
   const navigation = useNavigation();
   const inStack = useRef(true);
@@ -28,7 +29,7 @@ export function useDiscardGuard(active: boolean, keys: { title: MessageKey; body
       inStack.current = false;
     };
   }, []);
-  useUnsavedScreen(active, { discard });
+  useUnsavedScreen(active, { discard, holding });
   usePreventRemove(active, ({ data }) => {
     // 戻る時は画面が外れるので、入力は戻さない
     const front = navigation.isFocused();

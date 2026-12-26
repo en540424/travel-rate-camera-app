@@ -591,6 +591,32 @@ for (const name of ['proplus/assist', 'proplus/import']) {
   });
 }
 
+/** 保存の途中の印を持つ `useDiscardGuard` の画面（assist・取り込みの形：保存の途中は確認を出さず、途中の印だけを伝える） */
+const savingScreen = (ctl) => {
+  const guard = load(
+    'hooks/use-discard-guard.ts',
+    screenHook({ 'expo-router': expoRouter, 'expo-router/react-navigation': reactNavigation, 'react-native': rn, '@/i18n': { useT: () => t }, '@/lib/discard-confirm': shared.confirm, '@/stores/record-name-handoff': { recordNameDropper: () => () => {} } }),
+  );
+  return function Saving() {
+    guard.useDiscardGuard(false, { title: 'title', body: 'body' }, () => {}, () => ctl.writing);
+    return h('p', null, 'saving');
+  };
+};
+for (const name of ['proplus/assist', 'proplus/import']) {
+  test(`${name}：直接開いて保存している途中のリンクは、聞かずに捨てる（下タブが下に積まれて画面が外れ、結果が届かなくならない）`, async () => {
+    const ctl = { writing: true };
+    await start(routesWithEditors(() => ({ [name]: page(name, savingScreen(ctl)) })), { url: `${SCHEME}${name}` });
+    equal(app.tabs().length, 0, '下タブの無い形で始まる');
+    const before = shape();
+    await open('x/history');
+    equal(alerts(), 0);
+    deepEqual(shape(), before);
+    ctl.writing = false;
+    await open('x/history');
+    equal(app.focused(), '(tabs)/(records)/history/index');
+  });
+}
+
 /* ── A：確認が答えなしに消えても、次に押した物は聞く ── */
 
 /** 下タブと戻るを、確認が出たままのはずの所でもう一度押す */

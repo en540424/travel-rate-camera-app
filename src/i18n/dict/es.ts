@@ -588,6 +588,7 @@ export const es: Record<MessageKey, DictValue> = {
   'translation.error.hostUnavailable': 'No se pudo iniciar la traducción. Inténtalo de nuevo.',
   'translation.error.failed': 'No se pudo traducir. Revisa tu conexión e inténtalo de nuevo.',
   'translation.speechError.permissionDenied': 'No se ha permitido el acceso al micrófono ni al reconocimiento de voz. Permítelo en Ajustes.',
+  'translation.speechError.serviceUnavailable': 'La entrada de voz no está disponible ahora. Comprueba en los ajustes del dispositivo que Dictado (o Siri) esté activado e inténtalo de nuevo.',
   'translation.speechError.promptDenied': 'Permite el acceso al micrófono y al reconocimiento de voz para usar la entrada de voz.',
   'translation.speechError.network': 'No se pudo reconocer la voz porque no hay conexión. Inténtalo de nuevo en un lugar con mejor señal.',
   'translation.speechError.noSpeech': 'No se pudo reconocer tu voz. Inténtalo de nuevo.',

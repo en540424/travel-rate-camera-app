@@ -860,6 +860,8 @@ test('記録の詳細の「場所（Pro+）」の行：確認が済むまで「P
     'react-native': { Pressable: (props) => { row = props; return h('pressable', null, typeof props.children === 'function' ? props.children({ pressed: false }) : props.children); }, View: host('view'), StyleSheet: { create: (x) => x } },
     '@/components/themed-text': { ThemedText: host('text') },
     '@/hooks/use-proplus': { useProPlusAccess: () => 'upsell', useProPlusData: () => ({ data: { places: [], links: [] }, status: 'ready' }), useRightsState: () => rights },
+    // 同じファイルのボタンのカードだけが使う（この行は使わない）
+    '@/hooks/use-stack-when-wrapped': {},
     '@/i18n': { useT: () => (key) => key },
     '@/theme/tokens': { color: {}, radius: {}, spacing: {}, typography: {}, shadow: {} },
   }, false);

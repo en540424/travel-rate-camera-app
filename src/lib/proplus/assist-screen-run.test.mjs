@@ -293,7 +293,7 @@ async function mount({ gateOpen = true, access = 'full', loadStatus = { status: 
     '@/hooks/use-apply-flow': applyFlow,
     '@/hooks/use-assist-records': recordHook,
     '@/hooks/use-assistant': assistantHook,
-    '@/hooks/use-discard-guard': { useDiscardGuard: (active, keys, discard) => { log.guard = { active, keys, discard }; } },
+    '@/hooks/use-discard-guard': { useDiscardGuard: (active, keys, discard, holding) => { log.guard = { active, keys, discard, holding }; } },
     '@/hooks/use-history-memo-search': searchHook,
     '@/hooks/use-now': { useNow: () => NOW },
     '@/hooks/use-opened-trip': { useOpenedTrip: (route) => { log.opened += 1; const c = REAL['@/lib/proplus/opened-trip-core']; return route.kind === 'id' && (route.id !== 7 || activeTripId !== 7) ? { status: 'ready', trip: { id: route.id, name: route.id === 7 ? 'パリの旅' : 'ローマの旅', ended: false, started_at: null, ended_at: null } } : c.OPENED_TRIP_IDLE; } },
@@ -934,6 +934,18 @@ test('選ぶ → 確認 → 直す → 追加 → 行き先 → 取り消す（�
   assert.ok(s.has(t('proplus.assist.undo.done', { count: 1 })), s.text());
   assert.equal(s.has(t('proplus.assist.draft.added')), false, s.text());
   assert.equal(s.has(UNDO), false);
+});
+
+test('保存の途中の印：書いている間だけ真（外からのリンクを通さない）。確認は重ねない', async () => {
+  const s = await answered();
+  await toConfirm(s);
+  assert.equal(s.log.guard.holding(), false);
+  const during = [];
+  const add = s.log.press.get(ADD);
+  await s.run(() => { add(); during.push(s.log.guard.holding()); });
+  assert.deepEqual(during, [true]);
+  assert.equal(s.log.writes.length, 1);
+  assert.equal(s.log.guard.holding(), false);
 });
 
 test('二重に押しても 1 回だけ書く', async () => {
@@ -1674,7 +1686,10 @@ test('記録の分類：書いている間は確認の画面のまま・「済�
     assert.equal(s.canTap(CHANGE), false);
     assert.equal(s.canTap(t('proplus.assist.save.back')), false);
     assert.equal(s.log.guard.active, false);
+    // 記録へ書いている間も、保存の途中の印（`flow` を通らない書き込み）
+    assert.equal(s.log.guard.holding(), true);
   });
+  assert.equal(s.log.guard.holding(), false);
   assert.equal(s.log.sets, 2);
   assert.ok(s.has(t('proplus.assist.records.saved', { count: 2 })), s.text());
 });
