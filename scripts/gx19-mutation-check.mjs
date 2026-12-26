@@ -18,7 +18,7 @@ const PANEL = 'src/components/live-text/PhotoTranslationPanel.tsx';
 const NOTE = 'src/utils/price-unit-note.ts';
 const STRICT = 'src/utils/price-reading-strict.ts';
 
-const TESTS = ['src/utils/price-reading-spec.test.mjs', 'src/utils/extract-prices-gate.test.mjs', 'src/utils/price-reading-unit2.test.mjs', 'src/utils/price-reading-unit3.test.mjs', 'src/utils/price-reading-unit4.test.mjs'];
+const TESTS = ['src/utils/price-reading-spec.test.mjs', 'src/utils/extract-prices-gate.test.mjs', 'src/utils/price-reading-unit2.test.mjs', 'src/utils/price-reading-unit3.test.mjs', 'src/utils/price-reading-unit4.test.mjs', 'src/utils/price-reading-bare-dash.test.mjs'];
 
 /** @type {{ id: string, file: string, find: string, replace: string }[]} */
 const MUTANTS = [
@@ -167,7 +167,7 @@ const MUTANTS = [
   { id: 'GX19-U2-22 PHP のコードだけの 1 桁', file: STRICT, find: "codeNeedsTwoDecimals: true,\n    ...own({ before: '\\u20b1|PHP'", replace: "codeNeedsTwoDecimals: false,\n    ...own({ before: '\\u20b1|PHP'" },
   { id: 'GX19-U2-23 PHP の通貨の語', file: STRICT, find: "words: 'lang|lamang|kada', extra: 'P' }", replace: "words: '(?!)', extra: 'P' }" },
   { id: 'GX19-U2-24 確かな数の形', file: STRICT, find: "!s.token.test(a.digits) || ", replace: "" },
-  { id: 'GX19-U2-25 印が要る', file: STRICT, find: "if (!explicit && !marks.some((mark) => s.shared?.test(mark) === true)) return false;", replace: "" },
+  { id: 'GX19-U2-25 印が要る', file: STRICT, find: "if (!explicit && a.bare !== true && !marks.some((mark) => s.shared?.test(mark) === true)) return false;", replace: "" },
   { id: "GX19-U2-26 よその通貨の証拠を見ない", file: STRICT, find: "} else if (screen.rival || s.rivalLine?.test(a.line) === true\n      || s.rivalBefore?.test(a.before) === true || s.rivalAfter?.test(a.rest) === true) return false;", replace: "}" },
   { id: 'GX19-U2-27 行が分かれた小数を見ない', file: STRICT, find: "} else if (whole && (a.prefix !== '' ? screen.splitCents : screen.splitWhole)) return false;", replace: "}" },
   { id: 'GX19-U2-28 2 桁だけの行', file: STRICT, find: "splitCents: !comma && lines.some((line) => CENTS_LINE.test(line)),", replace: "splitCents: false," },
@@ -448,7 +448,7 @@ const MUTANTS = [
   { id: "GX19-U4-60 書き直しを掛けない", file: STRICT, find: "return (s.rewrite ?? []).reduce((text, [re, to]) => text.replace(re, to as string), made);", replace: "return made;" },
   { id: "GX19-U4-61 引く記号の書き直し", file: STRICT, find: "[/\\u2212/g, '\\u2013'],", replace: "" },
   { id: "GX19-U4-62 1 フラン未満の書き直し", file: STRICT, find: "(_found, left, cents) => `${left}0.${cents}`]", replace: "'$&']" },
-  { id: "GX19-U4-63 端の横線の書き直し", file: STRICT, find: "'$1.00'],", replace: "'$&']," },
+  { id: "GX19-U4-63 端の横線の書き直し", file: STRICT, find: "'$1.00'];", replace: "'$&'];" },
   { id: "GX19-U4-64 アラビアの数字の置き字", file: STRICT, find: "(FOREIGN_DIGITS.test(run) ? \" ' \" : run)", replace: "(run)" },
   { id: "GX19-U4-65 % の前の置き字", file: STRICT, find: "[/%\\d[\\d.,]*/g, ' ) '],", replace: "" },
   { id: "GX19-U4-66 書き直しの順（% の後ろを先に）", file: STRICT, find: "const NOT_MONEY: readonly Rewrite[] = [", replace: "const NOT_MONEY: readonly Rewrite[] = [\n  [/\\d[\\d.,]*([^\\S\\r\\n]?%)?/g, (run, sign) => (sign === undefined ? run : ' ) ')]," },
@@ -525,6 +525,16 @@ const MUTANTS = [
   { id: "GX19-U4-138 on the の後ろの 3 桁", file: STRICT, find: "the[^\\S\\r\\n]+R[^\\S\\r\\n]?\\d{1,3}(?!\\d)", replace: "the[^\\S\\r\\n]+R[^\\S\\r\\n]?\\d{1,2}(?!\\d)" },
   { id: "GX19-U4-139 冷媒の btu", file: STRICT, find: "|btu)(?![A-Za-z])", replace: ")(?![A-Za-z])" },
   { id: "GX19-U4-140 休みの語の前の境目", file: STRICT, find: "(?:^|[^${LETTER}])(?:geschlossen|", replace: "(?:geschlossen|" },
+  { id: "GX19-H73-1 印が在っても確かにする", file: STRICT, find: "!screen.otherMark && ", replace: "" },
+  { id: "GX19-H73-2 画面の全文の印を見ない", file: SPEC, find: "otherMark: options.otherMark === true || own.otherMark,", replace: "otherMark: own.otherMark," },
+  { id: "GX19-H73-3 写真の行の印を見ない", file: NOTE, find: "otherMark: joined.otherMark || raw.otherMark,", replace: "otherMark: joined.otherMark," },
+  { id: "GX19-H73-4 ほかの理由を掛けない", file: STRICT, find: "if (a.bare === true && !bareDashOk(a, screen)) return false;", replace: "if (a.bare === true && bareDashOk(a, screen)) return true;" },
+  { id: "GX19-H73-5 行で分かれた横線の札", file: STRICT, find: "!screen.brokenDash.has(a.digits) && ", replace: "" },
+  { id: "GX19-H73-6 範囲と引く記号の左右", file: STRICT, find: " && !BARE_DASH_LEFT.test(a.before) && !BARE_DASH_RIGHT.test(a.rest)", replace: "" },
+  { id: "GX19-H73-7 行をまたぐ日付", file: STRICT, find: "broken.add(day[1]);", replace: ";" },
+  { id: "GX19-H73-8 国の札を見ない", file: STRICT, find: "const tags = COUNTRY_TAGS.filter((tag) => tag !== country).join('|');", replace: "const tags = '(?!)';" },
+  { id: "GX19-H73-9 CHF の 12.00 と書いた額も確かに", file: SPEC, find: ": !hasSuffix && !ownSide && dashEnds.has(end));", replace: ": !hasSuffix && !ownSide);" },
+  { id: "GX19-H73-10 HUF も確かに", file: STRICT, find: "before: 'HUF', behind: 'Ft|HUF|forint',", replace: "plainTag: { mine: ['ft', 'forint'], code: 'HUF', country: 'HU' }, before: 'HUF', behind: 'Ft|HUF|forint'," },
 ];
 
 runMutations({ root: ROOT, tests: TESTS, mutants: MUTANTS });

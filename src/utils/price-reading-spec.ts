@@ -8,7 +8,7 @@
  * 単位 2 の通貨（設計 §13）は、`price-reading-strict.ts` の表に在る条件をもう 1 枚掛ける。
  */
 
-import { colonAsDecimal, rewriteLine, STRICT, strictOk, type Strict, type StrictScreen } from './price-reading-strict';
+import { bareDashEnds, colonAsDecimal, rewriteLine, STRICT, strictOk, type Strict, type StrictScreen } from './price-reading-strict';
 import { lineHasUnitNote, screenEvidence } from './price-unit-note';
 
 type SpecReading = { value: string; uncertain: boolean };
@@ -64,7 +64,7 @@ const integer = (
   max: 999_999_999, thousandWords, millionWords,
 });
 
-/** 通貨名の無い横線の札（`699:-`・`279,-`）。後ろの印に数えるが、`STRICT` の印ではないので候補だけ（設計 単位 3 §4-1） */
+/** 通貨名の無い横線の札（`699:-`・`279,-`）。後ろの印に数えるが、`STRICT` の印ではない（確かにするのは `bareDash` の条件がそろう時だけ） */
 const DASH_MARKS = [',-', '.-', ':-', ';-'].flatMap((mark) => [mark, `${mark[0]}\u2013`, `${mark[0]}\u2014`]);
 /** 単位 3 の小数の形（小数の記号がコンマ。読み方の違いは `STRICT` の `decimalMark` で分ける） */
 const comma = (prefix: readonly string[], suffix: readonly string[]): PriceReadingSpec =>
@@ -870,6 +870,8 @@ type Evidence = {
   codeLabel: boolean;
 };
 
+const BARE_SUFFIX = /^[.,:][-\u2013\u2014]$/;
+const BARE_TOUCH = /^[.,:][-\u2013\u2014](?![\d\-\u2013\u2014=])/;
 const isComma = (m: Matchers): boolean => m.strict?.decimalMark !== undefined;
 
 /** 設計 §2-A の条件。全部満たした時だけ確か */
@@ -1012,7 +1014,7 @@ function laterAmountScaled(m: Matchers, line: string, scaled: readonly Scaled[],
 }
 
 /** 1 行を読む */
-function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAllowed: boolean, screen: StrictScreen & { unitNote: boolean }, oddQuotes: boolean): ItemReading[] {
+function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAllowed: boolean, screen: StrictScreen & { unitNote: boolean }, oddQuotes: boolean, dashEnds: ReadonlySet<number>): ItemReading[] {
   const { spec, strict } = m;
   const comma = isComma(m);
   const spaced = strict?.spacedGroups === true;
@@ -1198,7 +1200,7 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
         && m.markedNumber.test(line.slice(pos + gapBefore + suffix.length))) doubt();
       if (at >= 0 && at === blockedPrefixAt && !hasSuffix) doubt();
     }
-    // 通貨名の無い横線の札（`699:-`）は後ろの印に数える（`STRICT` の印ではないので候補だけ）
+    // 通貨名の無い横線の札（`699:-`）は後ろの印に数える（`STRICT` の印ではない）
     if (comma && !hasSuffix && !ownPrefix && decoration && spec.suffix.includes(decoration[0])) {
       hasSuffix = true;
       suffixText = decoration[0];
@@ -1299,10 +1301,17 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
       out.push({ value, text, uncertain: unsure, held: unsure && mark.marked && !foreignReason, at: index });
     };
 
+    // 通貨名の無い横線の札：数に接した横線 1 本だけが印。CHF は書き直した後なので、書き直した位置で見る
+    const bare = strict?.bareDash !== undefined && !ownPrefix && (comma
+      ? BARE_SUFFIX.test(suffixText) && BARE_TOUCH.test(line.slice(end))
+      : !hasSuffix && !ownSide && dashEnds.has(end));
     const readOne = (digits: string, index: number) => {
       if (broken) return;
-      const uncertain = uncertainBase || !mayBeConfident({ ...evidence, digits }) || !strictOk(m.currency, {
-        line, prefix: prefixText, suffix: suffixText, rawPrefix: ownPrefix ? left.slice(at) : '', rawSuffix, before: beforePrefix, rest: restText, digits,
+      const suffix = bare && !suffixText ? '.-' : suffixText;
+      const uncertain = uncertainBase || !mayBeConfident({ ...evidence, suffix, digits }) || !strictOk(m.currency, {
+        line, prefix: prefixText, suffix, rawPrefix: ownPrefix ? left.slice(at) : '', rawSuffix, before: beforePrefix, rest: restText,
+        // 書き直した `.00` を外して、整数の額として行の分かれを見る
+        digits: bare && !comma ? digits.replace(/\.00$/, '') : digits, bare,
       }, screen);
       if (spec.form === 'integer') {
         if (attachedLetter) return;
@@ -1379,11 +1388,13 @@ export function readSpecPrices(text: string, currency: string, options: SpecRead
     splitColon: options.splitColon === true || own.splitColon,
     // 渡された時は、それだけを使う（段落へつないだ文で見ると、別の行の語と数が隣り合う）
     proof: options.proof ?? own.proof,
+    otherMark: options.otherMark === true || own.otherMark,
+    brokenDash: new Set([...(options.brokenDash ?? []), ...own.brokenDash]),
   };
   for (const [i, raw] of lines.entries()) {
     const line = rewriteLine(m.strict, raw);
     const unmarkedIntegerAllowed = !SKIP_UNMARKED_INTEGER_LINE.some((re) => re.test(line));
-    const items = readLine(m, line, lines[i + 1] ?? '', unmarkedIntegerAllowed, screen, m.strict?.quoteGroup?.test(raw) === true).sort((a, b) => a.at - b.at);
+    const items = readLine(m, line, lines[i + 1] ?? '', unmarkedIntegerAllowed, screen, m.strict?.quoteGroup?.test(raw) === true, bareDashEnds(m.strict, raw)).sort((a, b) => a.at - b.at);
     const skip = options.firstOnly === true && items[0]?.held === true;
     for (const item of skip ? items.map((found) => ({ ...found, uncertain: true })) : items) {
       const prev = byValue.get(item.text);

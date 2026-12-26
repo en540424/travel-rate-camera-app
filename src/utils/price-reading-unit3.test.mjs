@@ -39,11 +39,10 @@ test('§10：門は 8 通貨とも閉じたまま（対象外の案内が出る�
   }
 });
 
-test('H-X73：通貨名の無い横線の札は候補だけ', () => {
-  for (const [currency, text] of [['SEK', '699:-'], ['NOK', '895,-'], ['DKK', '299.-'], ['CZK', '1 190,–'], ['PLN', '279,-']]) {
-    const read = S.readSpecPrices(text, currency);
-    ok(read.length === 1 && read[0].uncertain, `${currency} ${text}`);
-  }
+// H-X73＝A（Human 2026-12-25）：ほかの通貨の印が画面に無い横線の札は確か。頭の組が空白で分かれた形は、印の在る `1 299 kr` と同じで候補だけ
+test('H-X73：通貨名の無い横線の札は、ほかの通貨の印が無ければ確か・空白の桁は候補のまま', () => {
+  for (const [currency, text] of [['SEK', '699:-'], ['NOK', '895,-'], ['DKK', '299.-'], ['PLN', '279,-']]) deepEqual(shown(text, currency), [`◎${parseInt(text, 10)}`], currency);
+  deepEqual(shown('1 190,–', 'CZK'), ['△1190']);
 });
 
 // 渡す組の見本。行を足さず・直さず・外さない（ハッシュは `JSON.stringify` した中身の sha256）
