@@ -1,6 +1,7 @@
-import { Tabs, useNavigationContainerRef } from 'expo-router';
-import { Label, StackActions } from 'expo-router/react-navigation';
+import { Tabs, useNavigation, useNavigationContainerRef } from 'expo-router';
+import { CommonActions, Label, StackActions } from 'expo-router/react-navigation';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
+import { useEffect } from 'react';
 import { Platform, StyleSheet, type ColorValue } from 'react-native';
 
 import { DT } from '@/constants/designTokens';
@@ -40,9 +41,27 @@ function tabName(title: string, position: number) {
   return Platform.OS === 'ios' ? { title, tabBarAccessibilityLabel: `${title}, tab, ${position} of ${TAB_COUNT}` } : { title };
 }
 
+/**
+ * 下タブが並びに在るなら、いちばん下にする。ウィジェット・外のリンクで下タブの外の画面を直接開いた後は、下タブがその画面の上に積まれ、
+ * 戻る・`dismissAll` で下タブや書きかけが消える。下タブが現れた時に 1 回だけ、下に残った画面を外す（下タブは同じ key・同じ中身のまま）。
+ * 書きかけ・保存の途中の画面が在る時は外さない（確認も出さない）。root に `anchor` を置かないのは、起動の途中に届くリンクの行き先が消えるため
+ */
+function useTabsAtBottom() {
+  const navigation = useNavigation();
+  useEffect(() => {
+    const state = navigation.getState();
+    const at = state?.routes.findIndex((route) => route.name === '(tabs)') ?? -1;
+    if (!state || at <= 0) return;
+    const unsaved = useUnsavedChangesStore.getState();
+    if (unsaved.hasDirtyScreen() || unsaved.isHolding()) return;
+    navigation.dispatch({ ...CommonActions.reset({ ...state, index: state.routes.length - 1 - at, routes: state.routes.slice(at) }), target: state.key });
+  }, [navigation]);
+}
+
 export default function TabsLayout() {
   const t = useT();
   const container = useNavigationContainerRef();
+  useTabsAtBottom();
   return (
     <Tabs
       screenOptions={{

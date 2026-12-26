@@ -250,12 +250,13 @@ test('full でない時の材料で、流す直前に full に戻っていたら
   assert.deepEqual(f.plan({}), { kind: 'keep' });
 });
 
-test('通知を押した時：外の道 trip/reminders と同じ守り。公開の設定が閉じていればホーム', async (t) => {
-  for (const [flags, to] of [[FLAGS, '/proplus/reminders'], [{ ...FLAGS, SHOW_PRO_PLUS: false }, '/']]) {
-    await t.test(to, async (t2) => {
+test('通知を押した時：外の道 trip/reminders と同じ守り。公開の設定が閉じていれば（行き先がホーム）何もしない', async (t) => {
+  // ホームへ `push` すると下タブがもう 1 枚（カメラが 2 つ）になる
+  for (const [name, flags, pushes] of [['開', FLAGS, ['/proplus/reminders']], ['閉', { ...FLAGS, SHOW_PRO_PLUS: false }, []]]) {
+    await t.test(name, async (t2) => {
       const w = await world(t2, { flags });
       w.tap();
-      assert.deepEqual(w.calls.pushes, [to]);
+      assert.deepEqual(w.calls.pushes, pushes);
     });
   }
 });

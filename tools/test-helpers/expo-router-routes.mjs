@@ -27,8 +27,8 @@ const theme = () => ({
   '@/theme/tokens': load('theme/tokens.ts'),
 });
 
-/** 本物の root の `_layout.tsx`（起動の仕事をする部品は空に） */
-const rootLayout = () =>
+/** 本物の root の `_layout.tsx`（起動の仕事をする部品は空に）。起動の門を遅らせる試験だけが `HardDeleteGate` を替える */
+export const rootLayout = (HardDeleteGate = pass) =>
   load('app/_layout.tsx', {
     '@/i18n/region-format': {},
     'expo-router': expoRouter,
@@ -37,7 +37,7 @@ const rootLayout = () =>
     'react-native-gesture-handler': { GestureHandlerRootView: pass },
     '@/components/animated-icon': { AnimatedSplashOverlay: empty },
     '@/components/db-provider': { DbProvider: pass },
-    '@/components/hard-delete-gate': { HardDeleteGate: pass },
+    '@/components/hard-delete-gate': { HardDeleteGate },
     '@/hooks/use-apple-companion': { AppleCompanionBoot: empty },
     '@/hooks/use-fx-auto-refresh': { FxAutoRefresh: empty },
     '@/hooks/use-notification-sync': { NotificationSyncBoot: empty },

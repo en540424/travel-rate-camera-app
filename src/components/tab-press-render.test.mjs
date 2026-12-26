@@ -22,8 +22,9 @@ Tabs.Screen = function Screen() {
 const unsaved = { hasUnsavedChanges: false, discardHandler: null, setHasUnsavedChanges: (v) => (unsaved.hasUnsavedChanges = v) };
 const labels = [];
 const loadTabs = (os) => load('app/(tabs)/_layout.tsx', {
-  'expo-router': { Tabs, useNavigationContainerRef: () => ({ getRootState: () => ({ routes: [{ key: 'root', name: '(tabs)', state }] }) }) },
-  'expo-router/react-navigation': { Label: (props) => (labels.push(props), null), StackActions: { popToTop: () => ({ ...POP }) } },
+  // 並びが無い形（下タブを片付ける処理は何もしない。片付けは `utils/tabs-bottom.test.mjs`）
+  'expo-router': { Tabs, useNavigation: () => ({ getState: () => undefined }), useNavigationContainerRef: () => ({ getRootState: () => ({ routes: [{ key: 'root', name: '(tabs)', state }] }) }) },
+  'expo-router/react-navigation': { CommonActions: {}, Label: (props) => (labels.push(props), null), StackActions: { popToTop: () => ({ ...POP }) } },
   'expo-symbols': { SymbolView: () => null },
   'react-native': { Alert: { alert: (title, body, buttons) => log.alerts.push({ title, buttons }) }, Platform: { OS: os }, StyleSheet: { create: (o) => o, hairlineWidth: 1 } },
   '@/constants/designTokens': { DT: { colors: {} } },
