@@ -408,7 +408,7 @@ function loadGuard(alerts) {
     'expo-router/react-navigation': { usePreventRemove: (active, callback) => calls.push({ active, callback }) },
     // 描かずに呼ぶので、外れた後の確かめ（unmount の後始末）は動かない。本物の動きは `src/utils/records-tab-nested.test.mjs`
     react: { useRef: (current) => ({ current }), useEffect: () => {} },
-    '@/stores/record-name-handoff': { dropRecordName: () => {} },
+    '@/stores/record-name-handoff': { recordNameDropper: () => () => {} },
     'react-native': { Alert: { alert: (...a) => alerts.push(a) } },
     '@/i18n': { useT: () => t },
     // 外からのリンク向けの登録（描かずに呼ぶので、ここでは何もしない。動きは `src/utils/unsaved-link.test.mjs`）

@@ -248,3 +248,38 @@ export function routerCallViolations(source, fileName = 'x.tsx') {
   });
   return out;
 }
+
+/**
+ * `openTab`（`components/navigation/open-tab.ts`＝`dismissTo`）の使い方。許すのは、名前のままの import・下タブの中の道（`tabPaths`）の直書きでの呼び出しと、
+ * `handoff`（リストの画面）の `openTab(internalHref(h))` 1 回だけ。別名・呼び出さない参照・組み立てた文字列・テンプレート・`as` は止める
+ */
+export function openTabViolations(source, tabPaths, { handoff = false } = {}, fileName = 'x.tsx') {
+  const sf = parse(source, fileName);
+  const out = [];
+  const add = (node) => out.push({ rule: 'openTab', text: node.getText(sf).replace(/\s+/g, ' ').slice(0, 90) });
+  const internalHrefImported = importedBindings(source, fileName).some((b) => b.kind === 'import' && b.module === '@/lib/proplus/screen-flow-core' && b.names.includes('internalHref'));
+  let handoffs = 0;
+  const isHandoff = (a) =>
+    handoff && internalHrefImported && ts.isCallExpression(a) && ts.isIdentifier(a.expression) && a.expression.text === 'internalHref' &&
+    a.arguments.length === 1 && ts.isIdentifier(a.arguments[0]) && a.arguments[0].text === 'h' && ++handoffs === 1;
+  walk(sf, (n) => {
+    if ((ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier && /(^|\/)open-tab(\.ts)?$/.test(n.moduleSpecifier.text)) {
+      const bindings = ts.isImportDeclaration(n) && !n.importClause?.name ? n.importClause?.namedBindings : undefined;
+      if (!bindings || !ts.isNamedImports(bindings) || bindings.elements.some((e) => e.propertyName || e.name.text !== 'openTab')) add(n);
+    }
+    if (!ts.isIdentifier(n) || n.text !== 'openTab') return;
+    const p = n.parent;
+    if (ts.isImportSpecifier(p)) {
+      if (p.propertyName) add(p);
+      return;
+    }
+    if (ts.isCallExpression(p) && p.expression === n && p.arguments.length === 1) {
+      const [a] = p.arguments;
+      if ((ts.isStringLiteral(a) && tabPaths.has(a.text)) || isHandoff(a)) return;
+      add(p);
+      return;
+    }
+    add(p);
+  });
+  return out;
+}

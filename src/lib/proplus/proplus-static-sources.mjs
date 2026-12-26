@@ -1032,7 +1032,7 @@ export const SEARCH_IMPORT_ALLOW = {
     'expo-router': ['useNavigation'],
     'expo-router/react-navigation': ['usePreventRemove'],
     react: ['useEffect', 'useRef'],
-    '@/stores/record-name-handoff': ['dropRecordName'],
+    '@/stores/record-name-handoff': ['recordNameDropper'],
     '@/i18n': ['useT', 'MessageKey'],
     '@/hooks/use-unsaved-screen': ['useUnsavedScreen'],
     '@/lib/discard-confirm': ['confirmDiscard'],
