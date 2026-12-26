@@ -23,8 +23,11 @@ const X = await import('./extract-prices.ts');
 const C = await import('../constants/currencies.ts');
 
 const SEVEN = ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY'];
-/** 読み取りを有効にしている通貨（7通貨＋GX-19 の 9 通貨。HKD は閉じている：設計 §9） */
-const ENABLED = [...SEVEN, 'AUD', 'CAD', 'NZD', 'SGD', 'MXN', 'IDR', 'VND', 'MYR', 'PHP'];
+/** 読み取りを有効にしている通貨（7通貨＋GX-19 の 17 通貨。HKD は閉じている：設計 §9。8 通貨は H-X74＝A で開いた） */
+const ENABLED = [...SEVEN, 'AUD', 'CAD', 'NZD', 'SGD', 'MXN', 'IDR', 'VND', 'MYR', 'PHP',
+  'TRY', 'BRL', 'SEK', 'NOK', 'DKK', 'PLN', 'CHF', 'ZAR'];
+/** 表に読み方は在るが、門は閉じたままの通貨（H-X74） */
+const CLOSED = ['HKD', 'HUF', 'CZK', 'AED', 'SAR', 'EGP', 'CNY', 'INR', 'ILS'];
 const srcRoot = path.resolve(import.meta.dirname, '..');
 const readSrc = (rel) => fs.readFileSync(path.join(srcRoot, rel), 'utf8');
 
@@ -42,13 +45,13 @@ function walk(dir, out = []) {
 const rel = (p) => path.relative(srcRoot, p).split(path.sep).join('/');
 
 // ── 1. 門の判定 ─────────────────────────────────────────────────────────
-test('ocrPriceReadingEnabled：有効な16通貨だけ true', () => {
+test('ocrPriceReadingEnabled：有効な24通貨だけ true', () => {
   deepEqual([...X.OCR_PRICE_READING_CURRENCIES], ENABLED);
   for (const c of ENABLED) equal(X.ocrPriceReadingEnabled(c), true, c);
 });
 
 test('ocrPriceReadingEnabled：表に無い・大文字小文字の違い・文字列でない・組み込みの名前は false', () => {
-  for (const c of ['HKD', 'DKK', 'CHF', 'CNY', 'TRY', 'BRL', 'INR', 'usd', 'Usd', ' USD', 'USD ', '', '?', 'toString', '__proto__', 'constructor', 'hasOwnProperty']) {
+  for (const c of [...CLOSED, 'usd', 'try', 'Usd', ' USD', 'USD ', '', '?', 'toString', '__proto__', 'constructor', 'hasOwnProperty']) {
     equal(X.ocrPriceReadingEnabled(c), false, JSON.stringify(c));
   }
   for (const c of [undefined, null, 0, 1, true, {}, [], ['USD'], Symbol('USD')]) {
@@ -90,8 +93,8 @@ const GATED_TEXTS = [
   'Total 12.50', '298', '12.99\n24.50', '',
 ];
 
-test('有効でない通貨（TRY・BRL・DKK ほか・表に無いコード）：3つの関数とも空の配列', () => {
-  for (const code of ['CNY', 'TRY', 'BRL', 'DKK', 'CHF', 'XXX', 'usd', '', 'toString', '__proto__']) {
+test('有効でない通貨（CZK・HUF・AED ほか・表に無いコード）：3つの関数とも空の配列', () => {
+  for (const code of [...CLOSED, 'XXX', 'usd', '', 'toString', '__proto__']) {
     for (const text of GATED_TEXTS) {
       deepEqual(X.extractPriceReadings(text, code), [], `readings ${code} ${JSON.stringify(text)}`);
       deepEqual(X.extractPriceCandidates(text, code), [], `candidates ${code} ${JSON.stringify(text)}`);
@@ -100,11 +103,11 @@ test('有効でない通貨（TRY・BRL・DKK ほか・表に無いコード）�
   }
 });
 
-test('TRY：USD 型の解析なら候補が出る文字列でも、門で空になる（誤った価格の候補を出さない）', () => {
-  // 門の効果の確認：同じ文字列を USD として読むと候補が出る（＝門が無ければ TRY にも USD 型の候補が出ていた）
-  ok(X.extractPriceCandidates('TL 12.50', 'USD').length > 0, 'USD 型の解析は候補を出す');
-  deepEqual(X.extractPriceCandidates('TL 12.50', 'TRY'), []);
-  deepEqual(X.extractConfidentPriceCandidates('TL 12.50', 'TRY'), []);
+test('CZK：USD 型の解析なら候補が出る文字列でも、門で空になる（誤った価格の候補を出さない）', () => {
+  // 門の効果の確認：同じ文字列を USD として読むと候補が出る（＝門が無ければ CZK にも USD 型の候補が出ていた）
+  ok(X.extractPriceCandidates('Kč 12.50', 'USD').length > 0, 'USD 型の解析は候補を出す');
+  deepEqual(X.extractPriceCandidates('Kč 12.50', 'CZK'), []);
+  deepEqual(X.extractConfidentPriceCandidates('Kč 12.50', 'CZK'), []);
 });
 
 test('通貨の表に今ある通貨のうち、有効でない通貨は全部空（W-03 で表が増えても、W-20 が1通貨ずつ有効にするまで）', () => {

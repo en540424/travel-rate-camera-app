@@ -7,6 +7,8 @@ globalThis.__DEV__ = false;
 register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
 const S = await import('./price-reading-spec.ts');
 const U = await import('./price-unit-note.ts');
+const E = await import('./extract-prices.ts');
+const L = await import('../lib/live-text-core.ts');
 
 const sure = (list) => list.filter((r) => !r.uncertain).map((r) => Number(r.value));
 /** 4 画面。main＝全文を一度に読む。ほかは 1 行ずつ＋画面の全部の行の証拠（smart は行の 1 つ目） */
@@ -88,4 +90,16 @@ test('長い行（2,000 字）の横線の札でも固まらない', { timeout: 
 test('写真翻訳：段落につながなかった行の印も見る', () => {
   const evidence = U.photoScreenEvidence(['699:-'], ['699:-', '€ 9'], 'SEK');
   deepEqual(sure(S.readSpecPrices('699:-', 'SEK', evidence)), []);
+});
+
+test('門（H-X74＝A）：8 通貨は開き、横線の札は本番の入口と翻訳の組み立てでも同じ判断', () => {
+  
+  for (const [currency, text, value] of [['SEK', '699:-', 699], ['NOK', '895,-', 895], ['DKK', '299.-', 299], ['PLN', '279,-', 279], ['CHF', '12.–', 12]]) {
+    for (const [lines, want] of [[[text], [value]], [[text, '€ 9'], []]]) {
+      const evidence = U.orderedScreenEvidence(lines, lines, currency);
+      const got = L.extractTranslationPrices(text, currency, (v) => E.extractConfidentPriceCandidates(v, currency, evidence));
+      deepEqual(got, want, `${currency} ${lines.join(' / ')}`);
+    }
+  }
+  for (const currency of ['CZK', 'HUF', 'AED', 'SAR', 'EGP', 'CNY', 'INR', 'ILS', 'HKD']) deepEqual(E.ocrPriceReadingEnabled(currency), false, currency);
 });

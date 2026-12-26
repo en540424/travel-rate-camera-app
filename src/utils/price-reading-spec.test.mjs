@@ -37,7 +37,7 @@ const UNIT2 = ['MYR', 'PHP', 'CNY', 'INR', 'ILS'];
 const UNIT3 = ['TRY', 'BRL', 'SEK', 'NOK', 'DKK', 'CZK', 'PLN', 'HUF'];
 // 単位 4（門は閉じたまま）
 const UNIT4 = ['CHF', 'ZAR', 'AED', 'SAR', 'EGP'];
-const OPEN = [...ADDED.filter((c) => !closed(c)), 'MYR', 'PHP'];
+const OPEN = [...ADDED.filter((c) => !closed(c)), 'MYR', 'PHP', 'TRY', 'BRL', 'SEK', 'NOK', 'DKK', 'PLN', 'CHF', 'ZAR'];
 const SEVEN = ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY'];
 const YUAN = String.fromCharCode(0x5143);
 
@@ -453,7 +453,7 @@ test('スマートカメラの配線：開いた通貨は換算の行を出す',
   const screen = { decided: true, translate: false, plan: null, targetLanguage: null, unsupportedTarget: null, target: null };
   for (const code of OPEN) equal(P.resolveSmartCameraWiring(screen, 'show', code).showConversion, true, code);
   equal(P.resolveSmartCameraWiring(screen, 'show', 'HKD').showConversion, false);
-  equal(P.resolveSmartCameraWiring(screen, 'show', 'TRY').showConversion, false);
+  equal(P.resolveSmartCameraWiring(screen, 'show', 'CZK').showConversion, false);
 });
 
 // ── 8. 確かにする条件（設計 §2-A）─────────────────────────────────────

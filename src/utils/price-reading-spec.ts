@@ -429,10 +429,11 @@ function linePatterns(spec: PriceReadingSpec, currency: string) {
 const matcherCache = new Map<string, Matchers>();
 
 /**
- * 値札の読み取りを開いた通貨（門はここ 1 か所）。表にあっても無い通貨は、読み取りの対象外の動き（HKD：設計 §9）。
+ * 値札の読み取りを開いた通貨（門はここ 1 か所）。表にあっても無い通貨は、読み取りの対象外の動き（HKD：設計 §9。CZK・HUF・AED・SAR・EGP・CNY・INR・ILS も閉じたまま＝H-X74）。
  * 下の読み取りの関数は門を通さない（試験が表の規則を直接確かめる）。アプリの呼び手が門を通る
  */
-export const OPEN_SPEC_CURRENCIES: readonly string[] = ['AUD', 'CAD', 'NZD', 'SGD', 'MXN', 'IDR', 'VND', 'MYR', 'PHP'];
+export const OPEN_SPEC_CURRENCIES: readonly string[] = ['AUD', 'CAD', 'NZD', 'SGD', 'MXN', 'IDR', 'VND', 'MYR', 'PHP',
+  'TRY', 'BRL', 'SEK', 'NOK', 'DKK', 'PLN', 'CHF', 'ZAR'];
 export const isSpecCurrency = (currency: string): boolean => OPEN_SPEC_CURRENCIES.includes(currency);
 
 /** `Rp` が小さい単位（ラッペン）の通貨。ルピアの印には数えない */

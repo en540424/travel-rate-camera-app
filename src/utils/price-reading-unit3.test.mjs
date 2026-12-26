@@ -31,8 +31,9 @@ test('§5-4・§5-6：`kl` の後ろのコロンは時刻・区切りの在る�
   deepEqual(shown('2.500 Ft 50', 'HUF'), ['△2500']);
 });
 
-test('§10：門は 8 通貨とも閉じたまま（対象外の案内が出る）', () => {
-  for (const currency of UNIT3) {
+test('§10：CZK・HUF の門は閉じたまま（対象外の案内が出る）。ほかの 6 通貨は H-X74＝A で開いた', () => {
+  for (const currency of UNIT3.filter((c) => c !== 'CZK' && c !== 'HUF')) equal(E.ocrPriceReadingEnabled(currency), true, currency);
+  for (const currency of ['CZK', 'HUF']) {
     equal(S.isSpecCurrency(currency), false, currency);
     equal(E.ocrPriceReadingEnabled(currency), false, currency);
     deepEqual(E.extractPriceReadings('99 kr 12,90 zł 690 Ft ₺125 R$ 12,90 100 Kč', currency), [], currency);

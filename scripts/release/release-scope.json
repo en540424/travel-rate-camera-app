@@ -14,6 +14,6 @@
     "SHOW_MULTILINGUAL_UI": false,
     "SHOW_REGIONAL_FORMATS": false,
     "FX_RELAY_URL": "",
-    "OPEN_SPEC_CURRENCIES": ["AUD", "CAD", "NZD", "SGD", "MXN", "IDR", "VND", "MYR", "PHP"]
+    "OPEN_SPEC_CURRENCIES": ["AUD", "CAD", "NZD", "SGD", "MXN", "IDR", "VND", "MYR", "PHP", "TRY", "BRL", "SEK", "NOK", "DKK", "PLN", "CHF", "ZAR"]
   }
 }
