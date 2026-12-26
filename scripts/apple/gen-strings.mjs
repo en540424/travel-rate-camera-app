@@ -5,7 +5,6 @@
  *
  * - 鍵は辞書のキーをそのまま使う（Swift の `TabirateStringKey` が同じ名前を引く）
  * - 差し込み `{count}`・`{h}`・`{m}`・`{time}`・`{tz}` は書き換えない（Swift の `TabirateText.fill` が置き換える）
- * - `targets/<名前>/` に `expo-target.config.js` はまだ無いので、これらのフォルダーは target ではない（今の Build に入らない）
  * - **確かめていない**：`.xcstrings` の JSON の形を Xcode が読む事・apple-targets が target の resource に取り込む事（設計 §9-2）
  */
 import { APP_LANGUAGES, dictText, isMain, writeOutputs } from './strings-lib.mjs';
@@ -35,6 +34,8 @@ export const TARGET_KEYS = {
     'proplus.lists.scope.trip', 'proplus.lists.scope.daily',
     'proplus.companion.uncheckedCount', // `ops/` を重ねて件数が変わった時（射影の labels は古い件数）
     'proplus.ui.add', 'home.candidates.showMore', // 空の時の「追加」・「ほか n 件」
+    // 一覧（ギャラリー）の名前と設定の項目：専用の文がまだ無いので、今ある文で代える（H-AW17。画面の承認の時に決める）
+    'app.name', 'proplus.lists.title', 'proplus.notes.filter.all', 'proplus.reminders.field.target',
   ],
   watch: [
     ...STATES, ...REMAINING, ...native('lastSync', 'editInApp'),
@@ -43,7 +44,11 @@ export const TARGET_KEYS = {
     'proplus.lists.scope.trip', 'proplus.lists.scope.daily', 'proplus.lists.phase.before_departure', 'proplus.lists.phase.before_return',
     'proplus.notes.filter.all', 'proplus.lists.field.place', 'proplus.lists.field.memo', 'proplus.event.timeZoneNote', 'proplus.schedule.empty.title',
   ],
-  'watch-widgets': [...STATES, ...REMAINING],
+  'watch-widgets': [
+    ...STATES, ...REMAINING,
+    // 文字盤の種類の名前と設定の選択肢（H-AW17：専用の文がまだ無いので、今ある文で代える）
+    'app.name', 'proplus.companion.nextEvent', 'proplus.reminders.title', 'proplus.lists.packing.title', 'proplus.lists.shopping.title', 'proplus.reminders.field.target',
+  ],
 };
 
 function catalog(keys) {

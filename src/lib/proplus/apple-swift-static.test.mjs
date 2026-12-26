@@ -1,7 +1,7 @@
 /**
- * AW-10：Swift の共通の論理（`apple-shared/`・まだ Build に入れていない）の静的な試験。
+ * AW-10：Swift の共通の論理（`apple-shared/Logic`）と、写す道具の静的な試験。
  * 見るのは：定数・欄の名前・状態の名前・上限が TS の側と一致する・使ってはいけない道具が無い・置き場が `targets/` の外・写す道具・
- * まだ Build の設定に入っていない事。**Swift のコンパイルと XCTest の実行は見ない**（この PC に道具が無い）。
+ * 印の無い Build に入っていない事。**Swift のコンパイルと XCTest の実行は見ない**（この PC に道具が無い）。
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -116,7 +116,8 @@ test('型：Optional の欄は、null の見本（または欄の無い見本）
   for (const file of fs.readdirSync(new URL('apple-shared/fixtures/', ROOT))) {
     if (/^(widget|watch)-(?!broken|newer)/.test(file)) walk(fixture(file.replace(/\.json$/, '')), file.startsWith('widget') ? 'TabirateWidgetSnapshot' : 'TabirateWatchContext');
   }
-  const optional = Object.entries(STRUCTS).flatMap(([s, list]) => list.filter(([, u]) => u.endsWith('?')).map(([k]) => `${s}.${k}`));
+  // `TabirateNextTime` は JSON の形でない（表示の計算の戻り）
+  const optional = Object.entries(STRUCTS).filter(([s]) => s !== 'TabirateNextTime').flatMap(([s, list]) => list.filter(([, u]) => u.endsWith('?')).map(([k]) => `${s}.${k}`));
   assert.deepEqual([...nulls].sort(), optional.sort());
 });
 
@@ -182,21 +183,18 @@ test('XCTest は印が無いと空になる・見本は `cases.json` の全部�
   for (const name of names) assert.ok(fs.existsSync(new URL(`apple-shared/fixtures/${name}.json`, ROOT)), name);
 });
 
-test('共通の置き場は `targets/` の外（`targets/_shared` は本体と全部の target につながる）。中は Swift と JSON だけ。文字のフォルダーは target でない', () => {
+test('共通の置き場は `targets/` の外（`targets/_shared` は本体と全部の target につながる）。中は Swift と JSON だけ', () => {
   assert.ok(!fs.existsSync(new URL('targets/_shared', ROOT)));
   for (const name of fs.readdirSync(new URL('apple-shared/', ROOT), { recursive: true })) {
-    assert.match(String(name).replace(/\\/g, '/'), /^(Logic|Tests|fixtures)($|\/[\w.-]+\.(swift|json)$)/);
+    assert.match(String(name).replace(/\\/g, '/'), /^(Logic|Kit|Look|Tests|fixtures)($|\/[\w.-]+\.(swift|json)$)/);
   }
   // 型・lint・Metro・npm test の設定がこの置き場を指していない
   for (const file of ['tsconfig.json', 'eslint.config.js', 'metro.config.js', 'package.json']) assert.doesNotMatch(read(file), /apple-shared/, file);
-  // plugin が target と見るのは `targets/*/expo-target.config.@(json|js)` が在るフォルダー（main の config-plugin.ts）
-  for (const dir of ['widgets', 'watch', 'watch-widgets']) {
-    for (const ext of ['js', 'json']) assert.ok(!fs.existsSync(new URL(`targets/${dir}/expo-target.config.${ext}`, ROOT)), dir);
-  }
 });
 
-test('写す道具：Logic の .swift だけを `_shared` でない名前へ写し、中身は元と同じ。設定ファイルの無い target には書かない', (t) => {
-  assert.deepEqual(Sync.existingTargets(), []);
+test('写す道具：Logic・Kit・Look の .swift だけを `_shared` でない名前へ写し、中身は元と同じ。設定ファイルの無い所には書かない', (t) => {
+  assert.deepEqual(Sync.existingPlaces(), ['targets/widgets', 'targets/watch', 'targets/watch-widgets', 'modules/apple-companion/tabirate-apple-companion/ios']);
+  const more = ['Kit', 'Look'].flatMap((dir) => fs.readdirSync(new URL(`apple-shared/${dir}/`, ROOT)).sort());
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tabirate-sync-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   fs.cpSync(new URL('apple-shared/', ROOT), path.join(tmp, 'apple-shared'), { recursive: true });
@@ -205,8 +203,8 @@ test('写す道具：Logic の .swift だけを `_shared` でない名前へ写�
   fs.writeFileSync(path.join(tmp, 'targets/watch/expo-target.config.js'), '');
   fs.writeFileSync(path.join(tmp, 'targets/watch/Shared/Old.swift'), '');
   const plan = Sync.syncShared(tmp);
-  assert.deepEqual(plan.map((x) => x.to), LOGIC.map((n) => `targets/watch/Shared/${n}`));
-  assert.deepEqual(fs.readdirSync(path.join(tmp, 'targets/watch/Shared')).sort(), LOGIC);
+  assert.deepEqual(plan.map((x) => x.to), [...LOGIC, ...more].map((n) => `targets/watch/Shared/${n}`));
+  assert.deepEqual(fs.readdirSync(path.join(tmp, 'targets/watch/Shared')).sort(), [...LOGIC, ...more].sort());
   for (const { from, to } of plan) assert.ok(fs.readFileSync(from).equals(fs.readFileSync(path.join(tmp, to))), to);
   // 一致を見る関数：同じなら空・中身違い・足りない・余分を挙げる
   assert.deepEqual(Sync.diffShared(tmp), []);
@@ -220,15 +218,16 @@ test('写す道具：Logic の .swift だけを `_shared` でない名前へ写�
   assert.throws(() => Sync.syncShared(tmp));
   assert.ok(fs.existsSync(path.join(tmp, first)));
   assert.notEqual(Sync.COPY_DIR_NAME, '_shared');
-  assert.equal(Sync.SHARED_LOGIC_DIR, 'apple-shared/Logic'); // Tests・fixtures は写さない
+  // Tests・fixtures は写さない。橋渡しの部品には、見た目（SwiftUI）を写さない
+  const dirs = (place) => Sync.SHARED_PLACES[place].dirs;
+  for (const place of ['targets/widgets', 'targets/watch', 'targets/watch-widgets']) assert.deepEqual(dirs(place), ['apple-shared/Logic', 'apple-shared/Kit', 'apple-shared/Look']);
+  assert.deepEqual(dirs('modules/apple-companion/tabirate-apple-companion/ios'), ['apple-shared/Logic', 'apple-shared/Kit']);
 });
 
-test('実物：設定の在る target の写しは、元と同じ（target が無い間は空）', () => {
+test('実物：写しは、元と同じ（違う時は node scripts/apple/sync-shared.mjs）', () => {
   assert.deepEqual(Sync.diffShared(), []);
 });
 
-test('まだ Build の設定に入っていない：app.json・app.config.js・package.json・eas.json', () => {
-  for (const file of ['app.json', 'app.config.js', 'package.json', 'eas.json']) {
-    assert.doesNotMatch(read(file), /apple-targets|appExtensions|TABIRATE_APPLE|apple-shared|gen-strings|sync-shared|gen-fixtures/, file);
-  }
+test('公開用の設定の土台（app.json）には書かない（印の在る Build だけ：src/config/apple-targets-config.test.mjs）', () => {
+  assert.doesNotMatch(read('app.json'), /apple-targets|appExtensions|application-groups|TABIRATE_APPLE|TabirateAppGroup/);
 });

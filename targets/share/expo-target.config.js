@@ -1,6 +1,5 @@
 /**
- * PP-09-C の C2：共有拡張の target（`@bacons/apple-targets`）。まだ依存も plugin も入れていないので、今の Build では読まれない（手順は `design/pp09c-share-target-2026-12.md`）。
- * 書き方は公式の README と main の source（2026-12-24 に確認。npm の最新は 5.0.0）。入れる版で違えば直す。
+ * PP-09-C の C2：共有拡張の target（`@bacons/apple-targets` 5.0.0）。印 TABIRATE_SHARE_EXTENSION=1 が在る Build でだけ読まれる（今はどの profile にも無い。app.config.js の appleTargetDirs）。
  *
  * - Info.plist はこのフォルダーの物を使う（plugin は在る時は上書きしない。既定の `TRUEPREDICATE` にはならない）
  * - `bundleIdentifier` は `.` で始めると本体の ID の後ろに付く。variant の ID は app.config.js が先に変えた値になる

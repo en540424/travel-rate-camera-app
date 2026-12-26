@@ -18,7 +18,7 @@ const appJson = JSON.parse(read('app.json')).expo;
 const eas = JSON.parse(read('eas.json')).build;
 
 function withEnv(vars, fn) {
-  const keys = ['TABIRATE_APP_VARIANT', 'TABIRATE_IOS_LANGUAGE_MENU', 'EXPO_PUBLIC_PRO_PLUS_QA', 'EXPO_PUBLIC_AI_GATEWAY_QA_URL', 'EAS_BUILD_PROFILE'];
+  const keys = ['TABIRATE_APP_VARIANT', 'TABIRATE_IOS_LANGUAGE_MENU', 'EXPO_PUBLIC_PRO_PLUS_QA', 'EXPO_PUBLIC_AI_GATEWAY_QA_URL', 'EAS_BUILD_PROFILE', 'TABIRATE_APPLE_COMPANION', 'TABIRATE_SHARE_EXTENSION', 'EAS_BUILD_IOS_BUILD_NUMBER'];
   const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
   try {
     for (const k of keys) delete process.env[k];
@@ -32,7 +32,7 @@ function withEnv(vars, fn) {
   }
 }
 
-const profileEnv = (name) => eas[name].env ?? {};
+const profileEnv = (name) => ({ ...eas[name].env });
 
 test('正式のアプリの値は app.json のまま（env が無い・言語のメニューだけの時）', () => {
   equal(appJson.ios.bundleIdentifier, 'com.estep.travelratecamera');
@@ -52,6 +52,9 @@ test('正式のアプリの値は app.json のまま（env が無い・言語の
 test('DEV（development-isolated）：Bundle ID・ホーム画面の名前・scheme だけが変わり、言語のメニューも出る', () => {
   const env = profileEnv('development-isolated');
   // QA の2つの変数は、expo.dev の環境変数が入っても効かないよう中立の値で固定してある（ai-gateway-qa-url.test.mjs）
+  // ウィジェット・Watch の印（AW-06）が足す物は apple-targets-config.test.mjs が見る。ここでは印を外して、開発専用アプリの変更だけを見る
+  equal(env.TABIRATE_APPLE_COMPANION, '1');
+  delete env.TABIRATE_APPLE_COMPANION;
   deepEqual(env, { TABIRATE_IOS_LANGUAGE_MENU: '1', TABIRATE_APP_VARIANT: 'dev-isolated', EXPO_PUBLIC_PRO_PLUS_QA: '0', EXPO_PUBLIC_AI_GATEWAY_QA_URL: 'off' });
   equal(eas['development-isolated'].developmentClient, true);
   equal(eas['development-isolated'].distribution, 'internal');

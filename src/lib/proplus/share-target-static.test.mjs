@@ -1,7 +1,7 @@
 /**
- * PP-09-C の C2：共有拡張の下書き（`targets/share/`・まだ Build に入れていない）の静的な試験。
+ * PP-09-C の C2：共有拡張の下書き（`targets/share/`・印 TABIRATE_SHARE_EXTENSION が在る Build だけに入る。今はどの profile にも印が無い）の静的な試験。
  * 見るのは：Swift と受け箱の側の値の一致・使ってはいけない道具が無い・Swift が書く形を本物の受け箱の core が読める・設定の値・13 言語の文字・
- * まだ Build の設定に入っていない事。**Swift のコンパイルと実機の動きは見ない**（JSON の見本は JS で作った模型で、Swift の出力ではない）。
+ * 今の Build に入っていない事。**Swift のコンパイルと実機の動きは見ない**（JSON の見本は JS で作った模型で、Swift の出力ではない）。
  */
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
@@ -347,9 +347,9 @@ test('拡張のフォルダーには、Build に入る物だけを置く（説�
   assert.deepEqual(names.sort(), ['Info.plist', 'ShareViewController.swift', 'expo-target.config.js']);
 });
 
-// 有効にする日（H-X04 の後）にこの試験は落ちる。その時は design/pp09c-share-target-2026-12.md の差分に合わせて書き直す
-test('まだ Build の設定に入っていない：app.json・app.config.js・package.json・eas.json', () => {
-  for (const file of ['app.json', 'app.config.js', 'package.json', 'eas.json']) {
-    assert.doesNotMatch(read(file), /apple-targets|appExtensions|application-groups|TABIRATE_SHARE_EXTENSION/, file);
-  }
+// 有効にする日（13 言語の公開と同時：Human 決定 28）にこの試験は落ちる。その時は design/build-prep-2026-12.md の手順に合わせて書き直す。
+// 印が在る時の設定は src/config/apple-targets-config.test.mjs が見る
+test('今の Build に入っていない：印を持つ profile が無く、app.json にも書いていない', () => {
+  assert.doesNotMatch(read('eas.json'), /TABIRATE_SHARE_EXTENSION/);
+  assert.doesNotMatch(read('app.json'), /apple-targets|appExtensions|application-groups|TABIRATE_SHARE_EXTENSION/);
 });

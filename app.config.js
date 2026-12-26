@@ -26,6 +26,10 @@
  *    言語のファイルには、言語別のアプリの名前（CFBundleDisplayName・H-W7）も入る。InfoPlist.strings の値は Info.plist の値より優先されるので、
  *    開発専用のアプリ（上の 2）では、どの言語でも開発の版の名前に置き換える（withVariantDisplayName。置き換えないと正式版と見分けが付かない）。
  *    実機で確かめる事（`CFBundleAllowMixedLocalizations` は今は足さず、Build で要るかを確かめる）は RELEASE_PREP.md の §9・TEST_CHECKLIST.md の #149。
+ * 5. iPhone のウィジェット・Apple Watch・文字盤（TABIRATE_APPLE_COMPANION=1）と共有メニューの拡張（TABIRATE_SHARE_EXTENSION=1）は、印が在る時だけ足す
+ *    （Human 決定 2026-12-25：1 回目は、いつものアプリと並ぶ別のアプリ＝development-isolated だけ）。印の無い時は、設定を読んだ結果が 1 文字も変わらない。
+ *    開発専用アプリの印（TABIRATE_APP_VARIANT=dev-isolated）が無い時・EAS の Build で profile が development-isolated でない時は、Build を止める。
+ *    公開用に入れる日は、Human の決定のうえで withAppleTargets の守りを直す（手順は design/build-prep-2026-12.md）。
  */
 const IOS_APP_LANGUAGES = ['ja', 'en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'es', 'fr', 'de', 'pt', 'id', 'vi', 'it']; // src/i18n/i18n-core.ts の APP_LANGUAGES と同じ並び（src/i18n/gx02-prep.test.mjs が一致を検査）
 
@@ -156,14 +160,68 @@ function assertNoDevelopmentMarkInReleaseProfile(env) {
   }
 }
 
+const APPLE_TARGET_PROFILE = 'development-isolated';
+const APP_GROUPS = 'com.apple.security.application-groups';
+
+/**
+ * 印から、足す target のフォルダー（`targets/<名前>`）の並びを決める。印が無ければ空。取り違えの恐れが在れば止める。純粋関数。
+ * 並びは変えない：plugin の変更は後ろの物から順に動き、`watch-widgets` は `watch` が先に在る時だけ Watch アプリの中へ入る
+ * （逆だと、警告だけで iPhone のアプリの中へ入る。@bacons/apple-targets 5.0.0 の build/with-xcode-changes.js）。
+ */
+function appleTargetDirs(env) {
+  const on = (name) => {
+    const value = env[name] ?? '';
+    if (!['', '0', '1'].includes(value)) throw new Error(`${name} の値が分からない（"1" か "0"）（app.config.js）`);
+    return value === '1';
+  };
+  const companion = on('TABIRATE_APPLE_COMPANION');
+  const share = on('TABIRATE_SHARE_EXTENSION');
+  if (!companion && !share) return [];
+  const profile = env.EAS_BUILD_PROFILE;
+  if (env.TABIRATE_APP_VARIANT !== 'dev-isolated' || (profile !== undefined && profile !== '' && profile !== APPLE_TARGET_PROFILE)) {
+    throw new Error(
+      `ウィジェット・Watch・共有メニューの印（TABIRATE_APPLE_COMPANION・TABIRATE_SHARE_EXTENSION）は、開発専用アプリ（${APPLE_TARGET_PROFILE}）だけに使える。` +
+        `今の profile は「${profile || 'なし'}」。Build を止める（app.config.js）`,
+    );
+  }
+  // 受け箱を読む部品（modules/apple-companion）が無いと、共有で置いた物をアプリが読めない
+  if (!companion) throw new Error('TABIRATE_SHARE_EXTENSION=1 には TABIRATE_APPLE_COMPANION=1 も要る（app.config.js）');
+  return ['widgets', 'watch-widgets', 'watch', ...(share ? ['share'] : [])];
+}
+
+/** target・App Group・橋渡しの部品を足す。元の設定は書き換えない。Bundle ID を変えた後に呼ぶ（App Group と target の ID がそれに続くため） */
+function withAppleTargets(config, dirs, env) {
+  const group = `group.${config.ios.bundleIdentifier}`;
+  const buildNumber = env.EAS_BUILD_IOS_BUILD_NUMBER;
+  return {
+    ...config,
+    plugins: [
+      ...(config.plugins ?? []),
+      // 2 回に分けて足せない（1 回ごとに Xcode の設定の読み書き役を登録するため）。1 つの match にまとめる
+      ['@bacons/apple-targets', { match: `{${dirs.join(',')}}` }],
+      './modules/apple-companion/with-apple-companion.js',
+    ],
+    ios: {
+      ...config.ios,
+      // target の Build 番号を本体にそろえる（plugin は ios.buildNumber が無いと 1 にする）
+      ...(buildNumber ? { buildNumber } : {}),
+      entitlements: { ...config.ios.entitlements, [APP_GROUPS]: [group] },
+      // 橋渡しの部品は、この値が在る時だけ働く
+      infoPlist: { ...config.ios.infoPlist, TabirateAppGroup: group },
+    },
+  };
+}
+
 module.exports = ({ config }) => {
   assertQaEnvOnlyInQaProfile(process.env);
   assertNoDevelopmentMarkInReleaseProfile(process.env);
+  const appleDirs = appleTargetDirs(process.env);
   assertNoStaticLocales(config);
   let out = config;
   if (process.env.TABIRATE_IOS_LANGUAGE_MENU === '1') out = withLanguageMenu(out);
   const variant = process.env.TABIRATE_APP_VARIANT;
   if (variant !== undefined && variant !== '') out = withVariant(out, variant);
+  if (appleDirs.length > 0) out = withAppleTargets(out, appleDirs, process.env);
   // 権限の文の locales は最後に足す（前の段が `...config` を取りこぼしても、足した物が消えない）
   if (shouldAddPermissionLocales({ env: process.env, showMultilingualUi: MULTILINGUAL_UI_FLAG })) out = withPermissionLocales(out);
   if (variant !== undefined && variant !== '' && out.locales !== undefined) out = withVariantDisplayName(out, variant);
@@ -174,3 +232,4 @@ module.exports.assertNoDevelopmentMarkInReleaseProfile = assertNoDevelopmentMark
 module.exports.isDevelopmentBuild = isDevelopmentBuild;
 module.exports.shouldAddPermissionLocales = shouldAddPermissionLocales;
 module.exports.withPermissionLocales = withPermissionLocales;
+module.exports.appleTargetDirs = appleTargetDirs;

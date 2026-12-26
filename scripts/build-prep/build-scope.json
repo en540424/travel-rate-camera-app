@@ -1,0 +1,12 @@
+{
+  "説明": "組み立ての前の検査（check-build.mjs）が照らす一覧。名前だけを書き、値を書かない。null は「未記入」で、そこで止まる。変えるのは Human が決めた時だけ。",
+  "profiles": {
+    "development": { "use": "検証用", "distribution": "internal", "expoDev": "development", "marks": ["TABIRATE_IOS_LANGUAGE_MENU"] },
+    "development-isolated": { "use": "検証用", "distribution": "internal", "expoDev": "development", "marks": ["TABIRATE_IOS_LANGUAGE_MENU", "TABIRATE_APP_VARIANT", "TABIRATE_APPLE_COMPANION"] },
+    "preview": { "use": "検証用", "distribution": "internal", "expoDev": "preview", "marks": [] },
+    "testflight-proplus-qa": { "use": "検証用", "distribution": "store", "expoDev": "production", "marks": ["EXPO_PUBLIC_PRO_PLUS_QA", "EXPO_PUBLIC_AI_GATEWAY_QA_URL"] },
+    "production": { "use": "公開用", "distribution": "store", "expoDev": "production", "marks": [] }
+  },
+  "neverOnExpoDev": ["EXPO_PUBLIC_PRO_PLUS_QA", "EXPO_PUBLIC_AI_GATEWAY_QA_URL", "TABIRATE_IOS_LANGUAGE_MENU", "TABIRATE_APP_VARIANT", "TABIRATE_APPLE_COMPANION", "TABIRATE_SHARE_EXTENSION"],
+  "expoDevNames": { "development": null, "preview": null, "production": null }
+}

@@ -21,6 +21,7 @@
       "env": {
         "TABIRATE_IOS_LANGUAGE_MENU": "1",
         "TABIRATE_APP_VARIANT": "dev-isolated",
+        "TABIRATE_APPLE_COMPANION": "1",
         "EXPO_PUBLIC_PRO_PLUS_QA": "0",
         "EXPO_PUBLIC_AI_GATEWAY_QA_URL": "off"
       },

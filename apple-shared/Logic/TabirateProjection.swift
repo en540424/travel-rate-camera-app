@@ -19,6 +19,11 @@ struct TabirateToday: Codable, Equatable {
 /// 開始の時刻を持つ予定（ウィジェットと Watch の両方）
 protocol TabirateStarting {
     var startsAt: String { get }
+    var allDay: Bool { get }
+    /// 空の文字は、JS が時刻を渡さなかった予定（先の日は日付だけ：質問票 73-8 A）
+    var timeText: String { get }
+    var dateLocal: String { get }
+    var tz: String { get }
 }
 
 struct TabirateEvent: Codable, Equatable, TabirateStarting {
@@ -121,6 +126,8 @@ protocol TabirateProjection: Codable {
     var access: String { get }
     var locked: Bool { get }
     var lockedReason: String { get }
+    var lang: String { get }
+    var links: [String: String] { get }
     var labels: [String: String] { get }
 }
 
@@ -188,6 +195,23 @@ struct TabirateWatchContext: TabirateProjection, Equatable {
         copy.shopping = []
         copy.ack = []
         copy.totals = nil
+        return copy
+    }
+
+    /// 文字盤の要約（`complication-v1.json`）：予定の時刻と題名・リマインダーの時刻・件数だけを残す。
+    /// 持ち物と買い物の一覧・メモ・場所・リマインダーの題名は、文字盤に出さないので渡さない
+    func complication() -> TabirateWatchContext {
+        var copy = self
+        copy.trip = nil
+        copy.days = []
+        copy.events = events.map {
+            TabirateWatchEvent(id: $0.id, title: $0.title, startsAt: $0.startsAt, endsAt: $0.endsAt, allDay: $0.allDay, timeText: $0.timeText,
+                               dateLocal: $0.dateLocal, tz: $0.tz, link: "", placeName: nil, memo: "", reminderIds: [])
+        }
+        copy.reminders = reminders.map { TabirateReminder(id: $0.id, title: "", fireAt: $0.fireAt, timeText: $0.timeText, done: $0.done, eventId: nil) }
+        copy.packing = []
+        copy.shopping = []
+        copy.ack = []
         return copy
     }
 }

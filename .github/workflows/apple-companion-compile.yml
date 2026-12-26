@@ -1,0 +1,113 @@
+# AW-11：ウィジェット・Apple Watch・文字盤の Swift を、Mac でコンパイルして誤りを探す（EAS の枠を使わない。署名はしない）。
+#
+# 【まだ動かさない】無料枠と課金の上限を確かめるまで動かさない（確かめる物は design/build-prep-2026-12.md §2）。
+# 【起動】手で押した時（workflow_dispatch）だけ。push・PR・時刻では動かない。押せるのは、このファイルが既定の branch に入った後。
+# 【費用】公開 repo の標準のランナーだけを使う。larger runner は使わない。repo を private に変えると有料になるので、その時は止める。
+# 【公開】ログは誰でも見られる。secrets を使わない。成果物は残さない。
+name: apple-companion-compile
+
+on:
+  workflow_dispatch:
+    inputs:
+      full_app:
+        description: 本体のアプリも一緒にコンパイルする（pod install が要る。長い）
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-companion-compile
+  cancel-in-progress: true
+
+env:
+  EXPO_NO_TELEMETRY: '1'
+  CI: 'true'
+
+jobs:
+  compile:
+    if: ${{ !github.event.repository.fork && !github.event.repository.private }}
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      # 依存を入れる前に見つかる誤りを先に出す
+      - name: 共通の論理の XCTest（apple-shared/Logic と見本の JSON）
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          PKG="$RUNNER_TEMP/tabirate-shared"
+          mkdir -p "$PKG"
+          cp -R apple-shared "$PKG/apple-shared"
+          cat > "$PKG/Package.swift" <<'SWIFT'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(
+              name: "TabirateShared",
+              platforms: [.macOS(.v13)],
+              targets: [
+                  .testTarget(name: "TabirateSharedTests", path: "apple-shared", exclude: ["fixtures", "Kit", "Look"],
+                              sources: ["Logic", "Tests"], swiftSettings: [.define("TABIRATE_APPLE_TESTS")]),
+              ])
+          SWIFT
+          swift test --package-path "$PKG"
+
+      - run: npm ci --no-audit --no-fund
+
+      # 印と変数は eas.json の development-isolated と同じ物（公開 repo に在る値だけ。秘密は無い）
+      - name: 検証用のアプリの印を、次の段から効かせる
+        run: node -e "for (const [k, v] of Object.entries(require('./eas.json').build['development-isolated'].env)) console.log(k + '=' + v)" >> "$GITHUB_ENV"
+
+      - name: ネイティブのプロジェクトを作る
+        run: |
+          set -euo pipefail
+          npx expo prebuild --platform ios --no-install
+          PROJECT=$(ls -d ios/*.xcodeproj | head -1)
+          test -d "$PROJECT"
+          echo "PROJECT=$PROJECT" >> "$GITHUB_ENV"
+          xcodebuild -list -project "$PROJECT"
+
+      # この 3 つは pod を使わないので、pod install の前にコンパイルできる。全部を試してから、1 つでも失敗なら止める
+      - name: ウィジェット・Watch・文字盤をコンパイル（署名なし）
+        timeout-minutes: 15
+        run: |
+          set -uo pipefail
+          FAILED=0
+          build() {
+            local LOG="$RUNNER_TEMP/$1.log"
+            if xcodebuild -project "$PROJECT" -target "$1" -sdk "$2" -configuration Debug \
+              CODE_SIGNING_ALLOWED=NO SYMROOT="$RUNNER_TEMP/build" OBJROOT="$RUNNER_TEMP/obj" build > "$LOG" 2>&1; then
+              echo "通った：$1"
+            else
+              echo "失敗：$1"; FAILED=1
+            fi
+            # 誤りを先に（注意が多くても、誤りの行が切れない）
+            grep -E 'error: ' "$LOG" | sort -u | cut -c1-400 | head -n 80 || true
+            grep -E 'warning: ' "$LOG" | sort -u | cut -c1-400 | head -n 40 || true
+          }
+          build TabirateWidgets iphonesimulator
+          build TabirateWatchWidgets watchsimulator
+          build TabirateWatch watchsimulator
+          exit "$FAILED"
+
+      - name: 本体のアプリもコンパイル（選んだ時だけ。橋渡しの部品はここで初めてコンパイルされる）
+        if: ${{ inputs.full_app }}
+        run: |
+          set -euo pipefail
+          (cd ios && pod install)
+          WS=$(ls -d ios/*.xcworkspace | head -1)
+          LOG="$RUNNER_TEMP/app.log"
+          # -sdk は付けない（中に入る Watch アプリまで iPhone の sdk で作ろうとする）
+          xcodebuild -workspace "$WS" -scheme "$(basename "$WS" .xcworkspace)" -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build > "$LOG" 2>&1 \
+            || { grep -E 'error: ' "$LOG" | sort -u | cut -c1-400 | head -n 80 || true; tail -n 40 "$LOG"; exit 1; }
+          echo "通った：本体"
