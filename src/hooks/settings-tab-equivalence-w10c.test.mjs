@@ -25,6 +25,13 @@ const ROW_LABEL = DICTIONARIES.ja['fx.settings.title'];
 
 const TRIPS = { none: () => null, manual: () => tripRow(), auto: () => autoTripRow() };
 
+/** 木の中の、`name` という名前の偽の部品の数 */
+function countParts(node, name) {
+  if (node === null || typeof node !== 'object') return 0;
+  if (Array.isArray(node)) return node.reduce((n, child) => n + countParts(child, name), 0);
+  return (node.type?.displayName === name ? 1 : 0) + countParts(node.children, name);
+}
+
 async function run(text, scn, ops, options) {
   const { env, extra, counts } = await makeSettingsEnv(scn, options);
   // 画面の 1 回の描画は `useHistory()` を 1 回呼ぶので、描画の数の目印にする
@@ -33,10 +40,12 @@ async function run(text, scn, ops, options) {
   extra['@/hooks/use-history'] = { useHistory: () => { renders += 1; return history(); } };
   const s = await loadSettingsTab(text, env, extra);
   const steps = [];
+  let plusParts = 0;
   const mark = async (label) => { await s.settle(); steps.push({ label, view: s.snapshot(), effects: effectsOf(env) }); };
   try {
     s.render();
     await mark('open');
+    plusParts = countParts(s.tree, 'TripTabPlus');
     for (const op of ops) {
       if (op.press !== undefined) {
         const ui = s.ui();
@@ -48,7 +57,7 @@ async function run(text, scn, ops, options) {
   } finally {
     s.unmount();
   }
-  return { steps, env, useTrips: counts.useTrips, renders };
+  return { steps, env, useTrips: counts.useTrips, renders, plusParts };
 }
 
 const isFxRow = (x) => x.t === 'SettingRow' && x.label === ROW_LABEL;
@@ -82,6 +91,8 @@ test(`Human の決定 2026-12-05 旅行タブ：本番の組・Pro 以上の組�
       const cur = await run(TRIP, scn, ops);
       equal(cur.useTrips, base.useTrips, `useTrips() の数：${label}`);
       equal(cur.env.log.kvWrites, 0, label);
+      // Pro+ の区画（UX-02 U8b）：公開の門が閉の組は置かない・開の組は 1 つ
+      equal(cur.plusParts, proPlusAccess === 'hidden' ? 0 : 1, label);
       equal(base.env.log.kvReads, 0, `土台の版は読まない：${label}`);
       const freeRead = plan === 'free' && sourceReady && !web;
       if (!freeRead) {

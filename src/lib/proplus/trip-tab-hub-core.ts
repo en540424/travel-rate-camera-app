@@ -31,7 +31,8 @@ export function buildTripTabHub(screen: HubScreen, access: ProPlusAccess): TripT
       let hero: HubHero | null = null;
       const sections: TripTabSection[] = [];
       for (const s of screen.sections) {
-        if (s.kind === 'head') hero = s.hero.kind === 'money' ? null : s.hero;
+        // 使えない人には、大きい 1 枚を出さない（お金の形のほかに、Pro+ の保存の読み込み中の形が来る）
+        if (s.kind === 'head') hero = s.hero.kind === 'money' || (access !== 'full' && access !== 'read_only') ? null : s.hero;
         else if (s.kind === 'rows') {
           const rows = s.rows.filter((row) => row.key !== 'records');
           if (rows.length > 0) sections.push({ ...s, rows });
@@ -40,4 +41,14 @@ export function buildTripTabHub(screen: HubScreen, access: ProPlusAccess): TripT
       return { kind: 'trip', tripId: screen.tripId, accessNotice: screen.accessNotice, blocked: screen.blocked, saveUnknown: screen.saveUnknown, hero, sections };
     }
   }
+}
+
+/**
+ * 権利が決まっていない（確認中・確かめられない）間に、節の中の帯も紹介も出ない形（旅行が無い・旅行の行を読めない）では、帯（`AccessNotice`）を 1 つ出す。
+ * 旅行が在る時と同じ条件：書ける人には出さず、Pro+ の保存を読み込み中の間も出さない。`screen` は旅行タブ用に選ぶ前の、しおりの出来た物
+ */
+export function needsRightsNotice(screen: HubScreen, access: ProPlusAccess, settled: boolean, plusLoading: boolean): boolean {
+  if (settled || plusLoading || (access !== 'upsell' && access !== 'read_only')) return false;
+  if (screen.kind === 'failed') return true;
+  return screen.kind === 'noTrip' && !screen.accessNotice;
 }

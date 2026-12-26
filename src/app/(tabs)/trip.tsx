@@ -11,10 +11,12 @@ import { SettingRow, SettingSection } from '@/components/ui';
 import { ActiveTripSwitchSheets } from '@/components/domain/ActiveTripSwitchSheets';
 import { CurrentTripCard } from '@/components/domain/CurrentTripCard';
 import { SettingsGearButton } from '@/components/domain/SettingsGearButton';
+import { TripTabPlus } from '@/components/proplus/trip-tab-plus';
 import { useActiveTripSwitch } from '@/hooks/use-active-trip-switch';
 import { useActiveTripRate } from '@/hooks/use-active-trip-rate';
 import { useFxEntryVisible } from '@/hooks/use-fx-actions';
 import { useHistory } from '@/hooks/use-history';
+import { useProPlusEntryVisible } from '@/hooks/use-proplus';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { useTrips } from '@/hooks/use-trips';
 import { useT } from '@/i18n';
@@ -35,6 +37,7 @@ export default function TripScreen() {
   // 為替の自動取得の入口（W-10c）：偽の間（無料版・出所が無い Build・Web の本番）は行を出さず、読み書きもしない
   // （`useFxActions()` は中で `useTrips()` を呼ぶので使わない：入口が出ない時の DB の読みを W-10b 以前と同じにする）
   const fxEntryVisible = useFxEntryVisible();
+  const proPlusEntryVisible = useProPlusEntryVisible();
   const { activeTrip, loadTrips, switchTrip, endCurrentAndSwitchTrip, isReadOnlyTrip } = useTrips();
   const t = useT();
   const rateLabels = useRateLabels();
@@ -66,6 +69,8 @@ export default function TripScreen() {
           </View>
 
           <CurrentTripCard activeTrip={activeTrip} budgetTotals={budgetTotals} resolvedRate={resolvedRate} onSwitch={() => setShowSwitch(true)} />
+
+          {proPlusEntryVisible && <TripTabPlus />}
 
           <SettingSection title={t('settings.section.tripRate')}>
             <SettingRow

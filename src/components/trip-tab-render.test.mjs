@@ -77,8 +77,21 @@ test('U6 行の並びと行き先：無料・Pro × 旅行あり／なし × 為
     equal(find(app.s.tree, 'ActiveTripSwitchSheet').length, 1, label);
     equal(find(app.s.tree, 'TripLimitSheet').length, 1, label);
     equal(find(app.s.tree, 'SettingsGearButton').length, 1, `${label}: 右上の歯車`);
+    equal(find(app.s.tree, 'TripTabPlus').length, 0, `${label}: 公開の門が閉なら Pro+ の区画は置かない`);
     equal(app.env.log.kvWrites + app.env.log.refresh.length + app.env.log.consentWrites.length + app.env.log.periodicWrites.length, 0, label);
     app.s.unmount();
+  }
+});
+
+test('U8b 公開の門が開：Pro+ の区画は 1 つ。無料・Pro × 旅行あり／なしで、行の並びは変わらない', async () => {
+  for (const plan of ['free', 'pro']) for (const trip of [tripRow(), null]) {
+    const open1 = await open({ plan, trip, proPlusAccess: 'shown' });
+    const closed = await open({ plan, trip });
+    equal(find(open1.s.tree, 'TripTabPlus').length, 1);
+    equal(find(closed.s.tree, 'TripTabPlus').length, 0);
+    deepEqual(open1.rows().map((p) => p.label), closed.rows().map((p) => p.label));
+    open1.s.unmount();
+    closed.s.unmount();
   }
 });
 

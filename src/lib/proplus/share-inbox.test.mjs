@@ -1044,6 +1044,8 @@ test('App Group は公開版が先', () => {
 
 // ─── 案内の置き場 ─────────────────────────────────────────────────────────────────
 
+const SNAPSHOT = { loaded: true, closed: new Set() };
+
 test('案内の置き場：ホームに 1 つ。予定は書ける時だけで、開いている旅行を渡す', async () => {
   const names = (...n) => Object.fromEntries(n.map((x) => [x, host(x)]));
   const fn = () => 0;
@@ -1074,6 +1076,29 @@ test('案内の置き場：ホームに 1 つ。予定は書ける時だけで�
   assert.equal(notices().length, 1);
   assert.deepEqual(notices({ params: { tripId: '7' }, openedRows: { 7: { id: 7, name: '終', started_at: null, ended_at: '2026-12-01T00:00:00' } } }).map((n) => n.props.query), [{ tripId: '7' }]);
   for (const access of ['read_only', 'upsell']) assert.equal(notices({ access }).length, 0, access);
+
+  // 旅行タブの Pro+ の区画（UX-02 U8b）：知らせは 1 つ。引数を渡さない（使用中の旅行）
+  const queries = [];
+  const Plus = load('components/proplus/trip-tab-plus.tsx', {
+    'react-native': { StyleSheet: { create: (o) => o } },
+    '@/components/domain/DevPlanSection': { useDevPlanNoticeText: () => null },
+    '@/components/proplus/proplus-ui': { ...names('AccessNotice', 'Notice'), pp: {} },
+    '@/components/proplus/share-inbox-notice': { ShareInboxNotice: (props) => { queries.push(props.query); return h('view', null, 'INBOX'); } },
+    '@/components/proplus/trip-hub-sections': { tripHubRenderers: () => ({}) },
+    '@/components/themed-text': names('ThemedText'), '@/components/ui/SecondaryButton': names('SecondaryButton'), '@/components/ui/SectionCard': names('SectionCard'),
+    '@/config/assist-gate': { canConsult: () => false }, '@/config/feature-flags': { PRO_PLUS_QA: false },
+    '@/hooks/use-proplus': { useProPlusDataOnFocus: () => ({ data: {}, loadStatus: { status: 'ok' } }), useProPlusSimulated: () => false, useRightsSettled: () => true },
+    '@/hooks/use-rate-labels': { useRateLabels: () => ({}) }, '@/hooks/use-trip-hub': { useTripHub: () => ({ access: 'full', plus: { kind: 'ready' } }) },
+    '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' }, '@/i18n/region-format': { REGION_FORMAT: {} },
+    '@/lib/proplus/device-services': { deviceTimeZone: () => 'Asia/Tokyo' }, '@/lib/proplus/opened-trip-core': { parseRouteTripId: () => ({ kind: 'none' }) },
+    '@/lib/proplus/trip-intro-closed': { tripIntroClosedStore: { subscribe: () => () => {}, getSnapshot: () => SNAPSHOT } },
+    '@/lib/proplus/trip-hub-screen-core': { buildTripHubScreen: () => ({}) }, '@/lib/proplus/trip-tab-hub-core': { buildTripTabHub: () => ({ kind: 'none' }), needsRightsNotice: () => false },
+    '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: { id: 1 } }) }, '@/theme/tokens': { spacing: {} },
+    '@/utils/locale-date-core': {},
+  });
+  const plus = await render(h(Plus.TripTabPlus));
+  assert.equal(plus.text().split('INBOX').length, 2);
+  assert.deepEqual([...new Set(queries)], [undefined]);
 });
 
 // ─── 案内 ─────────────────────────────────────────────────────────────────────────

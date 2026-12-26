@@ -2,7 +2,8 @@
  * Pro+の入口・権利の判定と、Pro+のデータ（場所・予定）の読み込み。
  * 判定は `lib/proplus/proplus-access-core.ts`。公開フラグが無効なら、どのプランでも 'hidden'。
  */
-import { useEffect, useRef, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 
 import { AI_CONVERSATION_READY } from '@/config/ai-gateway';
@@ -212,5 +213,21 @@ export function useProPlusData() {
     retried.current = true;
     if (shouldLoadOnScreenOpen({ flagEnabled: FLAGS.flagEnabled, status, blockedReason, saveUnknown })) void load();
   }, [status, blockedReason, saveUnknown, load]);
+  return useProPlusStore();
+}
+
+/**
+ * 作ったまま残る画面（下タブの旅行）用の `useProPlusData`：**前に来るたびに 1 回**、その時の store の値を見て読む（条件は同じ `shouldLoadOnScreenOpen`）。
+ * store の値を依存に入れない（入れると、読み込みが失敗するたびに読み続ける）
+ */
+export function useProPlusDataOnFocus() {
+  const load = useProPlusStore((s) => s.load);
+  useFocusEffect(
+    useCallback(() => {
+      const now = useProPlusStore.getState();
+      const open = { flagEnabled: FLAGS.flagEnabled, status: now.status, blockedReason: now.blockedReason, saveUnknown: now.saveUnknown };
+      if (shouldLoadOnScreenOpen(open)) void load();
+    }, [load]),
+  );
   return useProPlusStore();
 }

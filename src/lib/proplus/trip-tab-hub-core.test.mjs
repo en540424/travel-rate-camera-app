@@ -147,3 +147,8 @@ test('見つからない旅行（消した直後）：何も出さない', () =>
     assert.deepEqual(tab(o), { kind: 'none' }, access);
   }
 });
+
+test('U8b：Pro+ の保存が読み込み中でも、無料・Pro には大きい 1 枚の「読み込み中」を出さない（紹介だけ）', () => {
+  const s = tab({ access: 'upsell', loadStatus: { status: 'loading' } });
+  assert.deepEqual([s.kind, s.hero, kinds(s)], ['trip', null, []]);
+});

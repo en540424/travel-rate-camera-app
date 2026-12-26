@@ -24,6 +24,7 @@ const TOOLS = ['proplus.notes.title', 'proplus.lists.packing.title', 'proplus.li
 /** 本物の `use-proplus`。`s.access`・`s.rights` を読む */
 function hooks(s) {
   return load('hooks/use-proplus.ts', {
+    'expo-router': {},
     'react-native': {},
     '@/config/ai-gateway': { AI_CONVERSATION_READY: false },
     '@/config/ai-gateway-resolved': { RESOLVED_AI_GATEWAY_URL: null },

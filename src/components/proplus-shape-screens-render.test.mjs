@@ -645,6 +645,7 @@ async function arrive(steps) {
   usePurchasesStore.setState({ isConfigured: false, isInitialized: false, customerInfo: null, planTier: 'free', isPro: false });
   const files = create(() => ({ data: EMPTY_PROPLUS_STATE_V2, loadStatus: { status: 'loading' }, status: 'idle' }));
   const hook = await loadScreen('hooks/use-proplus.ts', {
+    'expo-router': {},
     'react-native': { Alert: {} },
     '@/config/ai-gateway': {},
     '@/config/ai-gateway-resolved': {},
@@ -793,6 +794,7 @@ test('案内の帯：確認中 → 失敗（再試行・プランへの道なし
     else usePurchasesStore.setState({ error: 'revenuecat_refresh_customer_info_failed' });
   };
   const hook = await loadScreen('hooks/use-proplus.ts', {
+    'expo-router': {},
     'react-native': { Alert: {} }, '@/config/ai-gateway': {}, '@/config/ai-gateway-resolved': {}, '@/config/feature-flags': {}, '@/config/limits': {}, '@/i18n': {},
     '@/hooks/use-purchases': { useHasTier: () => false, usePurchases: () => ({ refreshCustomerInfo }) },
     '@/lib/dev-plan-override': {}, '@/lib/proplus/proplus-boot-core': {}, '@/lib/proplus/proplus-purchase-core': {}, '@/stores/proplus-store': {},

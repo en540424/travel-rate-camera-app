@@ -46,6 +46,7 @@ const storeOf = (world) => ({
 });
 /** 本物の `useProPlusData`（開いた時に読み直す分を数える）。store だけ偽物 */
 const realData = (world) => load('hooks/use-proplus.ts', {
+  'expo-router': {},
   'react-native': { Alert: { alert() {} } },
   '@/config/ai-gateway': { AI_CONVERSATION_READY: false },
   '@/config/ai-gateway-resolved': { RESOLVED_AI_GATEWAY_URL: null },
