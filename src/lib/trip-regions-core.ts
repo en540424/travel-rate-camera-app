@@ -3,7 +3,9 @@
  *
  * - 保存するのは **旅行の id → 国コードの一覧** だけ。置き場は `expo-sqlite/kv-store`（設計 §4-5 の c。SQLite の形・移行・Pro+ の JSON は変えない）
  * - 名前は辞書（`region.name.<コード>`）から引く。端末の Hermes に `Intl.DisplayNames` は無いので使わない
- * - 読めない時は何も書かない（ほかの旅行の行を消さない）。入れ物が壊れている時も「読めない」で、空とは扱わない。書けたかは読み直して確かめて返す
+ * - 読み取りが失敗した（例外）時は何も書かない（ほかの旅行の行を消さない）。書けたかは読み直して確かめて返す
+ * - 入れ物の中身が壊れている時は、空とも読み取りの失敗とも分ける。選んで保存した時だけ作り直す（メモリに良い写しが在ればそれを元にする）
+ * - 形の違う行は、ほかの旅行の保存・削除では生のまま残す。完全削除した旅行の値は、書き戻さない
  */
 import { CURRENCIES, type CurrencyCode } from '@/constants/currencies';
 import type { MessageKey } from '@/i18n/dict/index';
@@ -144,6 +146,30 @@ export function isReadableTripRegions(raw: unknown): boolean {
   }
 }
 
+/** 旅行の行を JSON のままで取り出す（形の違う行も持つ）。読めない入れ物は null */
+function tripRows(raw: unknown): Map<string, unknown> | null {
+  if (!isReadableTripRegions(raw)) return null;
+  const parsed = typeof raw === 'string' && raw !== '' ? (JSON.parse(raw) as object) : {};
+  return new Map(Object.entries(parsed).filter(([key]) => TRIP_KEY.test(key)));
+}
+
+/** 使える行だけ（国のコードを 1 つ以上持つ物） */
+function validRows(rows: ReadonlyMap<string, unknown>): Map<string, RegionCode[]> {
+  return new Map([...rows].flatMap(([key, value]) => {
+    const codes = normalizeRegions(value);
+    return codes.length > 0 ? [[key, codes] as [string, RegionCode[]]] : [];
+  }));
+}
+
+/** 書く文字列。上限（旅行の数・長さ）を超える時は、形の違う行から捨てる（超えたまま書くと入れ物ごと読めなくなる） */
+function serializeRows(rows: ReadonlyMap<string, unknown>, keep: string): string {
+  const text = JSON.stringify(Object.fromEntries(rows));
+  if (rows.size <= MAX_STORED_TRIPS && text.length <= MAX_STORED_LENGTH) return text;
+  const valid = validRows(rows);
+  trimToLimit(valid, keep);
+  return JSON.stringify(Object.fromEntries(valid));
+}
+
 /** 壊れた物は何があっても空（例外を出さない）。置き場は `isReadableTripRegions` を先に見る */
 export function parseTripRegions(raw: unknown): Map<string, RegionCode[]> {
   const map = new Map<string, RegionCode[]>();
@@ -185,8 +211,16 @@ export type TripRegionsKv = {
   remove(): Promise<void>;
 };
 
-/** `failed`＝最後の読みが失敗した（空とは扱わない） */
-export type TripRegionsSnapshot = { status: 'idle' | 'ready' | 'failed'; map: TripRegionsMap };
+/**
+ * `failed`＝最後の読み取りそのものが失敗した（開き直すと直る見込み。空とは扱わない）。
+ * `broken`＝読めたが中身が壊れている（選んで保存すると作り直す。`map` はメモリの良い写し）
+ */
+export type TripRegionsSnapshot = {
+  status: 'idle' | 'ready' | 'failed' | 'broken';
+  map: TripRegionsMap;
+  /** 行は在るが形が違う旅行（「まだ入れていない」と分ける。選べば置き換わる） */
+  brokenTrips: ReadonlySet<string>;
+};
 
 export type TripRegionsStore = {
   getSnapshot(): TripRegionsSnapshot;
@@ -200,9 +234,13 @@ export type TripRegionsStore = {
 };
 
 export function createTripRegionsStore(kv: TripRegionsKv, schedule: (callback: () => void, ms: number) => () => void = timeoutScheduler): TripRegionsStore {
-  let snapshot: TripRegionsSnapshot = { status: 'idle', map: EMPTY_MAP };
+  let snapshot: TripRegionsSnapshot = { status: 'idle', map: EMPTY_MAP, brokenTrips: new Set() };
   /** 読み書きは 1 つずつ（読んで書くまでの間に、ほかの書き込みを挟まない） */
   let queue: Promise<unknown> = Promise.resolve();
+  /** 最後に読めた行（入れ物が壊れた時の作り直しの元） */
+  let good = new Map<string, unknown>();
+  /** この起動で完全削除した旅行（どの書き込みでも戻さない） */
+  const deleted = new Set<string>();
   const listeners = new Set<() => void>();
   const publish = (next: TripRegionsSnapshot) => {
     snapshot = next;
@@ -213,54 +251,75 @@ export function createTripRegionsStore(kv: TripRegionsKv, schedule: (callback: (
     queue = result.catch(() => undefined);
     return result;
   };
+  const view = (rows: ReadonlyMap<string, unknown>) => {
+    const map = validRows(rows);
+    trimToLimit(map);
+    return map;
+  };
+  /** 読み取りの例外は投げる。null は壊れた中身 */
   const read = async () => {
-    const raw = await kv.get();
-    if (!isReadableTripRegions(raw)) throw new Error('broken trip regions');
-    return parseTripRegions(raw);
+    const rows = tripRows(await kv.get());
+    if (rows != null) good = new Map(rows);
+    const shown = rows ?? good;
+    const brokenTrips = new Set([...shown].filter(([, value]) => normalizeRegions(value).length === 0).map(([key]) => key));
+    publish({ status: rows != null ? 'ready' : 'broken', map: view(shown), brokenTrips });
+    return rows;
+  };
+  /** 書いて読み直す。壊れたままなら null */
+  const write = async (rows: Map<string, unknown>, keep: string) => {
+    for (const key of deleted) rows.delete(key);
+    try {
+      await kv.set(serializeRows(rows, keep));
+    } catch {
+      // 効いたのに投げる事がある。下の読み直しで決める
+    }
+    return read();
   };
 
   const save = (tripId: number | null | undefined, codes: readonly string[]): Promise<boolean> => {
     const key = tripRegionsKey(tripId);
-    if (key == null) return Promise.resolve(false);
+    if (key == null || deleted.has(key)) return Promise.resolve(false);
     const wanted = normalizeRegions(codes);
+    // 空は「行が無い」こと（形の違う行が残っていれば消す）
+    const stored = (rows: ReadonlyMap<string, unknown>) => (wanted.length > 0 ? normalizeRegions(rows.get(key)).join() === wanted.join() : !rows.has(key));
     return run(async () => {
-      let map = await read();
-      if ((map.get(key) ?? NONE).join() !== wanted.join()) {
-        if (wanted.length > 0) map.set(key, wanted);
-        else map.delete(key);
-        trimToLimit(map, key);
-        try {
-          await kv.set(JSON.stringify(Object.fromEntries(map)));
-        } catch {
-          // 効いたのに投げる事がある。下の読み直しで決める
-        }
-        map = await read();
+      let rows = await read();
+      // 壊れた中身は、選んだ時だけ作り直す（作成の画面は、未選択でも空で保存する）
+      if (rows == null && wanted.length === 0 && !good.has(key)) return false;
+      if (rows == null || !stored(rows)) {
+        const next = new Map(rows ?? good);
+        if (wanted.length > 0) next.set(key, wanted);
+        else next.delete(key);
+        rows = await write(next, key);
       }
-      publish({ status: 'ready', map });
-      return (map.get(key) ?? NONE).join() === wanted.join();
+      return rows != null && stored(rows);
     }).catch(() => false);
   };
 
   /**
-   * 旅行の完全な削除。入れ物の**中身が壊れている**時（もう誰も読めない）だけ、キーを丸ごと消す（消した旅行の国を端末に残さない）。
-   * kv が読めない（例外）時は何も消さず false。消せた事は読み直して確かめる
+   * 旅行の完全な削除。行の有無は、絞った表でなく JSON のままのキーで見る。入れ物の中身が壊れている時は、良い写しが在れば
+   * その旅行を除いて書き戻し、無ければキーを丸ごと消す。kv が読めない（例外）時は何も消さず false。消せた事は読み直して確かめる
    */
   const remove = (tripId: number): Promise<boolean> => {
-    if (tripRegionsKey(tripId) == null) return Promise.resolve(false);
+    const key = tripRegionsKey(tripId);
+    if (key == null) return Promise.resolve(false);
+    deleted.add(key);
     return run(async () => {
-      if (isReadableTripRegions(await kv.get())) return null;
-      try {
-        await kv.remove();
-      } catch {
-        // 効いたのに投げる事がある。下の読み直しで決める
-      }
-      const after = await kv.get();
-      if (after !== null && after !== undefined && after !== '') return false;
-      publish({ status: 'ready', map: new Map() });
-      return true;
-    })
-      .then((cleared) => cleared ?? save(tripId, []))
-      .catch(() => false);
+      let rows = await read();
+      good.delete(key);
+      if (rows == null) {
+        if (good.size > 0) rows = await write(new Map(good), key);
+        else {
+          try {
+            await kv.remove();
+          } catch {
+            // 効いたのに投げる事がある。下の読み直しで決める
+          }
+          rows = await read();
+        }
+      } else if (rows.has(key)) rows = await write(rows, key);
+      return rows != null && !rows.has(key);
+    }).catch(() => false);
   };
 
   return {
@@ -275,7 +334,8 @@ export function createTripRegionsStore(kv: TripRegionsKv, schedule: (callback: (
       const cancel = schedule(() => {
         if (snapshot.status === 'idle') publish({ ...snapshot, status: 'failed' });
       }, REGIONS_READ_STALL_MS);
-      return run(async () => publish({ status: 'ready', map: await read() }))
+      return run(read)
+        .then(() => undefined)
         .catch(() => publish({ ...snapshot, status: 'failed' }))
         .finally(cancel);
     },

@@ -68,7 +68,7 @@ function TripHubBody({ route, activeTripId, introHidden, onHideIntro, onRetry, o
   // 予定の題などを引く。Pro+ の保存を読み込んでいなければ、ここで読み込む
   const { data, loadStatus, deleteIncomplete } = useProPlusData();
   const consult = canConsult(hub.access, loadStatus, deleteIncomplete);
-  const regions = useTripRegions(hub.base.kind === 'trip' ? hub.base.trip.id : null, TRIP_REGIONS_ACTIVE).codes;
+  const { codes: regions, failed: regionsFailed } = useTripRegions(hub.base.kind === 'trip' ? hub.base.trip.id : null, TRIP_REGIONS_ACTIVE);
   // 端末の時刻帯はこの中で読む（引数の無い呼び出しを描画の直下に置くと、React Compiler が最初の 1 回だけの計算にする）
   const screen = useMemo(
     () => buildTripHubScreen({
@@ -105,6 +105,7 @@ function TripHubBody({ route, activeTripId, introHidden, onHideIntro, onRetry, o
           {screen.daily !== null && <SectionCard padding={0}>{navRow(screen.daily)}</SectionCard>}
         </>
       )}
+      {screen.kind === 'trip' && regionsFailed && <ThemedText style={pp.muted}>{t('tripRegions.loadFailed')}</ThemedText>}
       {screen.kind === 'trip' && screen.sections.map(section)}
     </ScrollView>
   );

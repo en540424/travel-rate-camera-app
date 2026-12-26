@@ -8,7 +8,7 @@
 import { useCallback, useMemo } from 'react';
 
 import type { CurrencyCode } from '@/constants/currencies';
-import { useTripLocalLanguages } from '@/hooks/use-trip-local-language';
+import { alertUnsavedLocalLanguage, useTripLocalLanguages } from '@/hooks/use-trip-local-language';
 import { useReloadSupportedLanguages, useTranslationTarget } from '@/hooks/use-translation-target';
 import { localLanguageChoice, localLanguageNeeded, localLanguageState, type LocalLanguageChoice } from '@/lib/trip-local-language-core';
 import { LOCAL_LANGUAGE_ACTIVE } from '@/lib/trip-local-language-flag';
@@ -43,7 +43,7 @@ export function useScreenTranslation(local: CurrencyCode | null, tripId: number 
     [local, display, decided, language, deviceId, fallbackFrom, chosen, pending],
   );
   const localLanguage = useMemo(() => localLanguageChoice(screen.plan, tripId, LOCAL_LANGUAGE_ACTIVE), [screen.plan, tripId]);
-  const chooseLocalLanguage = useCallback((code: string) => void tripLocalLanguageStore.choose(tripId, code), [tripId]);
+  const chooseLocalLanguage = useCallback((code: string) => void tripLocalLanguageStore.choose(tripId, code).then(alertUnsavedLocalLanguage), [tripId]);
   const reloadSupportedLanguages = useReloadSupportedLanguages();
   return useMemo(
     () => ({ screen, supported, environment, reloadSupportedLanguages, localLanguage, chooseLocalLanguage }),

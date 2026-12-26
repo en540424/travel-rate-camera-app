@@ -257,3 +257,31 @@ test('言語と行く国の入れ物が壊れた JSON・10 万字超でも、旅
     deepEqual([dev.kv.has(LKEY), dev.kv.has(RKEY)], [false, false]);
   }
 });
+
+test('言語と行く国の入れ物が、良い読みの後に壊れても、旅行の完全な削除はほかの旅行の行を残す', async () => {
+  const dev = await device();
+  const h = await launch(dev);
+  await h.language.load();
+  await globalThis.__fake.regions.load();
+  dev.kv.set(LKEY, '{broken');
+  dev.kv.set(RKEY, '{broken');
+  equal((await h.flow.deleteTrip(1)).kind, 'done');
+  deepEqual([JSON.parse(dev.kv.get(LKEY)), JSON.parse(dev.kv.get(RKEY))], [{ 2: 'fr', 3: 'ko' }, { 2: ['FR'], 3: ['KR'] }]);
+});
+
+test('壊れた入れ物の書き戻しの前後で落ちても、次の起動の後に、消した旅行の言語と国は残らない', async () => {
+  for (const key of [LKEY, RKEY]) {
+    for (const mode of ['crash-before', 'crash-after']) {
+      const dev = await device();
+      const h = await launch(dev);
+      await h.language.load();
+      await globalThis.__fake.regions.load();
+      dev.kv.set(LKEY, '{broken');
+      dev.kv.set(RKEY, '{broken');
+      h.ctl.fault = { match: new RegExp(`^kv\\.set:${key}`), mode };
+      equal(await run(h.ctl, h.flow.deleteTrip(1)), 'dead', `${key} ${mode}`);
+      await recover(dev);
+      for (const k of [LKEY, RKEY]) equal(dev.kv.has(k) ? JSON.parse(dev.kv.get(k))[1] : undefined, undefined, `${key} ${mode} ${k}`);
+    }
+  }
+});

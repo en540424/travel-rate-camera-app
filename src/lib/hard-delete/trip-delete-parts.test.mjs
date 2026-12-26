@@ -228,15 +228,16 @@ function removableLanguage(initial) {
 }
 const BROKEN_LANGUAGE = ['{"1":"ko","2":"th"', '[1]', 'null', `{"1":"ko","9":"${'x'.repeat(L.MAX_STORED_LENGTH)}"}`];
 
-test('現地の言語：壊れた入れ物は空と読まない。画面は未選択・保存は断って書き換えない', async () => {
+test('現地の言語：壊れた入れ物は空と読まない。画面は未選択・選ぶまで触らず、選んだら作り直す', async () => {
   for (const broken of BROKEN_LANGUAGE) {
     const box = removableLanguage(broken);
     const store = L.createTripLocalLanguageStore(box.kv);
     const snapshot = await store.load();
     deepEqual([snapshot.loaded, snapshot.map.size], [true, 0]);
-    await store.choose(3, 'ko');
     deepEqual([box.value, box.removed], [broken, 0], broken.slice(0, 20));
-    equal(store.getSnapshot().map.get('3'), 'ko', '今の起動の間は効く');
+    await store.choose(3, 'ko');
+    deepEqual([JSON.parse(box.value), box.removed], [{ 3: 'ko' }, 0]);
+    equal(store.getSnapshot().map.get('3'), 'ko');
   }
 });
 

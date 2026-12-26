@@ -5,8 +5,9 @@
  *   `translation_local_language_v1`（`travelrate.db`・schema・migration には触れない。実際の読み書きは `trip-local-language-preferences.ts`）
  * - **表示 ja × 今の7通貨（legacy）では、選択も案内も出さない・kv を読まない・書かない**。`SHOW_MULTILINGUAL_UI || DEV_MULTILINGUAL_PREVIEW`
  *   が偽の間も何もしない（`active` を引数で受け取る。フラグを見る所は `trip-local-language-flag.ts` の1か所）
- * - 読み込みは壊れた入れ物（壊れた JSON・配列・null・非常に大きい入れ物）で例外を出さず、画面は未選択に戻る。ただし**空とは扱わない**（読めない時と同じ：
- *   保存は断って書き換えない。旅行の完全削除だけは、もう誰も読めないのでキーを丸ごと消す）。型の違う値の行は、その行だけを捨てる
+ * - 読み込みは壊れた入れ物（壊れた JSON・配列・null・非常に大きい入れ物）で例外を出さず、画面は未選択に戻る。選んだ時だけ作り直す
+ *   （メモリに良い写しが在ればそれを元にする）。**読み取りそのものが失敗した**（例外）時は上書きしない
+ * - 型の違う値の行は使わないが、ほかの旅行の選択・削除では生のまま残す。完全削除した旅行の値は、書き戻さない
  *   選んだ言語は、その旅行の現地の言語の表（`CURRENCY_LOCAL_LANGUAGES[L]`）にある時だけ使う（表に無い言語コードは未選択に戻る）
  * - 保存の失敗は例外にしない（選択は今の起動の間だけ効く）
  * - 旅行のアーカイブ・記録の全削除では選択を消さない（旅行は残る・アーカイブは元に戻せる。2026-12-04・検品の反映）。旅行の完全削除は `remove` で 1 行だけ消す
@@ -54,6 +55,26 @@ export function isReadableLocalLanguage(raw: unknown): boolean {
   } catch {
     return false;
   }
+}
+
+/** 旅行の行のうち、使えない形の物（書く時に生のまま残す）。旅行の行かどうかは JSON のままのキーで決める */
+type OtherRows = ReadonlyMap<string, unknown>;
+
+/** 旅行の行を JSON のままで取り出す。読めない入れ物は null */
+function tripRows(raw: unknown): Map<string, unknown> | null {
+  if (!isReadableLocalLanguage(raw)) return null;
+  const parsed = typeof raw === 'string' && raw !== '' ? (JSON.parse(raw) as object) : {};
+  return new Map(Object.entries(parsed).filter(([key]) => TRIP_KEY.test(key)));
+}
+
+function otherRows(rows: ReadonlyMap<string, unknown>): Map<string, unknown> {
+  return new Map([...rows].filter(([, value]) => typeof value !== 'string' || !LANGUAGE_CODE.test(value)));
+}
+
+/** 使える行と残す行を合わせて書く。長さの上限を超える時は、残す行を捨てる（超えたまま書くと入れ物ごと読めなくなる） */
+function serializeRows(map: LocalLanguageMap, others: OtherRows): string {
+  const text = JSON.stringify(Object.fromEntries([...others, ...map]));
+  return text.length <= MAX_STORED_LENGTH ? text : serializeLocalLanguageMap(map);
 }
 
 /** 保存された文字列を読む。壊れた物は何があっても空（例外を出さない）。キーは数字だけ・値は言語コードの形だけ採る */
@@ -183,6 +204,10 @@ export type LocalLanguageSnapshot = {
   /** 読みが `LOCAL_LANGUAGE_READ_STALL_MS` を超えて返っていない。読みが終わるまで true のまま（終わると false） */
   stalled: boolean;
   map: LocalLanguageMap;
+  /** `read`＝最後の読み取りそのものが失敗した（上書きしない）。`broken`＝読めたが中身が壊れている（選ぶと作り直す） */
+  problem: 'read' | 'broken' | null;
+  /** 行は在るが形が違う旅行（「まだ入れていない」と分ける。選べば置き換わる） */
+  brokenTrips: ReadonlySet<string>;
 };
 
 export type TripLocalLanguageStore = {
@@ -192,13 +217,14 @@ export type TripLocalLanguageStore = {
   load(): Promise<LocalLanguageSnapshot>;
   /**
    * 選択を覚える（今の起動の間はすぐ効く。読みの終わりを待たない）。読みが終わっていない間の選択は、読めた物に重ねる
-   * （読みが返ってきても選択は消えない・古い読みで上書きされない）。保存は読みの終わりの後、順に1つずつ。失敗しても例外を出さない
+   * （読みが返ってきても選択は消えない・古い読みで上書きされない）。保存は読みの終わりの後、順に1つずつ。失敗しても例外を出さない。
+   * 保存できなかった時だけ false（書けていない間は、同じ言語の選び直しでもう一度書く）
    */
-  choose(tripId: number | null | undefined, code: string): Promise<void>;
+  choose(tripId: number | null | undefined, code: string): Promise<boolean>;
   /**
    * その旅行の 1 行を消す（旅行の完全削除。H-X32）。今の起動の写しと kv の両方から外し、**kv を読み直して無い事を確かめられたら true**。
-   * kv を読めない（例外）時は何も書かず false（ほかの旅行の行を消さない）。**中身が壊れている**時は、キーを丸ごと消して true
-   * （消せなければ false）。例外は出さない
+   * kv を読めない（例外）時は何も書かず false（ほかの旅行の行を消さない）。**中身が壊れている**時は、メモリに良い写しが在れば
+   * その行を除いて書き戻し、無ければキーを丸ごと消す（消せなければ false）。例外は出さない
    */
   remove(tripId: number): Promise<boolean>;
 };
@@ -212,26 +238,41 @@ const timeoutScheduler: StallScheduler = (callback, ms) => {
 
 /** kv が null（Web など置き場を作らない所）は、読まず書かず、空の loaded を返す */
 export function createTripLocalLanguageStore(kv: LocalLanguageKv | null, schedule: StallScheduler = timeoutScheduler): TripLocalLanguageStore {
-  let snapshot: LocalLanguageSnapshot = { loaded: false, stalled: false, map: EMPTY_MAP };
+  let snapshot: LocalLanguageSnapshot = { loaded: false, stalled: false, map: EMPTY_MAP, problem: null, brokenTrips: new Set() };
   let loading: Promise<LocalLanguageSnapshot> | null = null;
   let writes: Promise<void> = Promise.resolve();
   /** この起動で選んだ物（旅行の id → 言語）。読めた物に重ねる（選択を失わない）。最後の選択が残る */
   const session = new Map<number, string>();
-  /** 最初の読みが失敗した（kv に他の旅行の選択が残っているかもしれない）。書く前にもう一度読み、読めるまで書かない */
+  /** この起動で完全削除した旅行（どの書き込みでも戻さない） */
+  const deleted = new Set<string>();
+  /** 最後に読めた入れ物の、使えない形の行（書く時に生のまま残す） */
+  let others = new Map<string, unknown>();
+  /** 入れ物の中身をまだ写しに取り込めていない（kv に他の旅行の選択が残っているかもしれない）。書く前にもう一度読む */
   let readFailed = false;
+  /** 最後の書き込みが届いていない */
+  let unsaved = false;
   const listeners = new Set<() => void>();
-  const publish = (next: LocalLanguageSnapshot) => {
-    snapshot = next;
+  const publish = (next: Omit<LocalLanguageSnapshot, 'brokenTrips'>) => {
+    snapshot = { ...next, brokenTrips: new Set([...others.keys()].filter((key) => !next.map.has(key))) };
     for (const listener of [...listeners]) listener();
+  };
+  /** 読めた行を写しに取り込み、この起動の選択を重ねる */
+  const adopt = (raw: unknown, rows: ReadonlyMap<string, unknown>): LocalLanguageMap => {
+    others = otherRows(rows);
+    for (const key of deleted) others.delete(key);
+    let map = parseLocalLanguageMap(raw);
+    for (const [tripId, code] of session) map = withTripLanguage(map, tripId, code);
+    if ([...deleted].some((key) => map.has(key))) map = new Map([...map].filter(([key]) => !deleted.has(key)));
+    return map;
   };
   /**
    * 書きは読みの終わりの後、順に1つずつ。そのとき一番新しい入れ物を書く（古い選択で上書きしない・読めた他の旅行の行を消さない）。
-   * 最初の読みが失敗していた時は、書く前にもう一度読む：読めたら読めた物にこの起動の選択を重ねて書く／それでも読めない時は書かない
-   * （kv に残っている他の旅行の選択を消さない。選択は今の起動の間だけ効く）。次の選択の時に、また読み直す（たまった選択はその時にまとめて書く）
+   * 中身を取り込めていない時は、書く前にもう一度読む：読めたら読めた物にこの起動の選択を重ねて書く／中身が壊れていたら写しから作り直す／
+   * 読み取りが失敗する時は書かない（kv に残っている他の旅行の選択を消さない。選択は今の起動の間だけ効く）
    */
-  const persist = (): Promise<void> => {
-    if (kv == null) return Promise.resolve();
-    writes = writes
+  const persist = (): Promise<boolean> => {
+    if (kv == null) return Promise.resolve(true);
+    const result = writes
       .then(async () => {
         await loading;
         if (readFailed) {
@@ -239,40 +280,54 @@ export function createTripLocalLanguageStore(kv: LocalLanguageKv | null, schedul
           try {
             again = await kv.get();
           } catch {
-            return;
+            publish({ ...snapshot, problem: 'read' });
+            return false;
           }
-          if (!isReadableLocalLanguage(again)) return;
-          let merged: LocalLanguageMap = parseLocalLanguageMap(again);
-          for (const [tripId, code] of session) merged = withTripLanguage(merged, tripId, code);
+          const rows = tripRows(again);
           readFailed = false;
-          publish({ ...snapshot, map: merged });
+          publish({ ...snapshot, map: rows == null ? snapshot.map : adopt(again, rows), problem: rows == null ? 'broken' : null });
         }
-        await kv.set(serializeLocalLanguageMap(snapshot.map));
+        const text = serializeRows(snapshot.map, others);
+        try {
+          await kv.set(text);
+        } catch (error) {
+          // 効いたのに投げる事がある。書けていれば、保存できた扱いにする
+          if ((await kv.get()) !== text) throw error;
+        }
+        if (snapshot.problem != null) publish({ ...snapshot, problem: null });
+        return true;
       })
-      .catch(() => undefined);
-    return writes;
+      .catch(() => false);
+    writes = result.then((saved) => {
+      unsaved = !saved;
+    });
+    return result;
   };
   const load = (): Promise<LocalLanguageSnapshot> => {
     if (loading == null) {
       loading = (async () => {
         let map: LocalLanguageMap = EMPTY_MAP;
+        let problem: LocalLanguageSnapshot['problem'] = null;
+        let rows: Map<string, unknown> | null = null;
+        let raw: string | null | undefined;
         if (kv != null) {
           const cancel = schedule(() => {
             if (!snapshot.loaded && !snapshot.stalled) publish({ ...snapshot, stalled: true });
           }, LOCAL_LANGUAGE_READ_STALL_MS);
           try {
-            const raw = await kv.get();
-            map = parseLocalLanguageMap(raw);
-            readFailed = !isReadableLocalLanguage(raw);
+            raw = await kv.get();
+            rows = tripRows(raw);
+            if (rows == null) problem = 'broken';
           } catch {
-            map = EMPTY_MAP;
-            readFailed = true;
+            problem = 'read';
           }
+          readFailed = problem != null;
           cancel();
         }
         // 読みが返らない間に選んだ物は、読めた物に重ねる
-        for (const [tripId, code] of session) map = withTripLanguage(map, tripId, code);
-        publish({ loaded: true, stalled: false, map });
+        if (rows != null) map = adopt(raw, rows);
+        else for (const [tripId, code] of session) map = withTripLanguage(map, tripId, code);
+        publish({ loaded: true, stalled: false, map, problem });
         return snapshot;
       })();
     }
@@ -290,24 +345,29 @@ export function createTripLocalLanguageStore(kv: LocalLanguageKv | null, schedul
     choose(tripId, code) {
       try {
         void load();
+        const key = tripKey(tripId);
+        if (key == null || deleted.has(key)) return Promise.resolve(true);
         const next = withTripLanguage(snapshot.map, tripId, code);
-        if (next === snapshot.map) return Promise.resolve();
+        // 同じ言語の選び直しは、前の書き込みが届いていない時だけ書き直す
+        if (next === snapshot.map && !(unsaved && snapshot.map.get(key) === code)) return Promise.resolve(true);
         if (tripId != null) session.set(tripId, code);
         publish({ ...snapshot, map: next });
         return persist();
       } catch {
         // 保存できなくても、選んだ言語は今の起動の間は効く
-        return Promise.resolve();
+        return Promise.resolve(false);
       }
     },
     remove(tripId) {
       const key = tripKey(tripId);
       if (key == null) return Promise.resolve(false);
+      deleted.add(key);
       void load();
       const forget = () => {
         // `session` に残ると、次の保存や読み直しで書き戻る
         session.delete(tripId);
-        if (!snapshot.map.has(key)) return;
+        others.delete(key);
+        if (!snapshot.map.has(key) && !snapshot.brokenTrips.has(key)) return;
         const next = new Map(snapshot.map);
         next.delete(key);
         publish({ ...snapshot, map: next });
@@ -318,36 +378,22 @@ export function createTripLocalLanguageStore(kv: LocalLanguageKv | null, schedul
         forget(); // 読みの終わりで重ねた分も外す
         if (kv == null) return true;
         const raw = await kv.get();
-        if (!isReadableLocalLanguage(raw)) {
-          // もう誰も読めない中身。残すと消した旅行の行が端末に残るので、キーごと消す
-          try {
-            await kv.remove();
-          } catch {
-            // 効いたのに投げる事がある。下の読み直しで決める
-          }
-          const after = await kv.get();
-          if (after !== null && after !== undefined && after !== '') return false;
-          readFailed = false;
-          return true;
-        }
-        const stored = parseLocalLanguageMap(raw);
-        if (!stored.has(key)) return true;
-        let next = snapshot.map;
-        if (readFailed) {
-          next = stored;
-          for (const [id, code] of session) next = withTripLanguage(next, id, code);
-          const merged = new Map(next);
-          merged.delete(key);
-          next = merged;
-          readFailed = false;
-          publish({ ...snapshot, map: next });
-        }
+        const rows = tripRows(raw);
+        if (rows != null && !rows.has(key)) return true;
+        if (rows != null && readFailed) publish({ ...snapshot, map: adopt(raw, rows), problem: null });
+        // 中身が壊れていて、ほかの旅行の良い写しも無い時だけ、キーごと消す（もう誰も読めない中身を端末に残さない）
+        const dropKey = rows == null && snapshot.map.size + others.size === 0;
         try {
-          await kv.set(serializeLocalLanguageMap(next));
+          if (dropKey) await kv.remove();
+          else await kv.set(serializeRows(snapshot.map, others));
         } catch {
           // 効いたのに投げる事がある。下の読み直しで決める
         }
-        return !parseLocalLanguageMap(await kv.get()).has(key);
+        const left = tripRows(await kv.get());
+        if (left == null || left.has(key)) return false;
+        readFailed = false;
+        if (snapshot.problem != null) publish({ ...snapshot, problem: null });
+        return true;
       }).catch(() => false);
       writes = result.then(() => undefined);
       return result;
