@@ -36,6 +36,23 @@ test('下タブ：7つの name と順は従来どおりで、ラベルは tabs.*
   ok(tabs.includes('const t = useT();'));
 });
 
+// UX-02 U4：5 タブの新しい文（画面で使うのは後の単位）
+const RECORDS_TAB = { ja: '記録', en: 'Records', ko: '기록', 'zh-Hant': '記錄', 'zh-Hans': '记录', th: 'รายการ', es: 'Registros', fr: 'Registre', de: 'Einträge', pt: 'Registros', id: 'Catatan', vi: 'Bản ghi', it: 'Registro' };
+
+test('UX-02 U4：新しいキーの ja の値と、13 言語の下タブの「旅行」「記録」', () => {
+  equal(ja('tabs.records'), '記録');
+  equal(ja('tabs.trip'), '旅行');
+  equal(ja('nav.plans'), 'プラン');
+  equal(ja('plans.proCta'), 'Proの購入へ進む');
+  equal(ja('settings.currency.caption'), '通貨選択は新規旅行作成時などの初期通貨で、今の旅行の通貨は変わりません（変えるには「旅行を編集」から）。');
+  deepEqual(Object.keys(DICTIONARIES).sort(), Object.keys(RECORDS_TAB).sort());
+  for (const [lang, dict] of Object.entries(DICTIONARIES)) {
+    for (const k of ['tabs.records', 'tabs.trip', 'nav.plans', 'plans.proCta', 'settings.currency.caption']) ok(typeof dict[k] === 'string' && dict[k].trim() !== '', `${lang} ${k}`);
+    equal(dict['tabs.trip'], dict['tripList.title'], `${lang}: tabs.trip は旅行の一覧の題と同じ語`);
+    equal(dict['tabs.records'], RECORDS_TAB[lang], `${lang}: tabs.records`);
+  }
+});
+
 test('下タブ：未保存の変更の確認 Alert は既存の itemEdit.alert.discard.* で、ja は従来の文', () => {
   const tabs = src('../app/(tabs)/_layout.tsx');
   for (const k of ['title', 'body', 'keep', 'confirm']) ok(tabs.includes(`t('itemEdit.alert.discard.${k}')`), k);

@@ -91,6 +91,7 @@ export default {
   ],
   except: {
     '記録(?!中)': {
+      'tabs.records': '下タブの「記録」＝Registre（Enregistrements は幅が足りず切れる。H-GX07 で母語話者が確認）',
       'history.noMatch.title': '「該当する記録がありません」＝Aucune correspondance（空の状態の短い題）',
       'converter.empty.body': '「手入力の記録」＝saisie manuelle（手入力＝saisie manuelle の名詞句に畳んでいる）',
       'converter.title.record': '「手入力で記録」＝Saisie manuelle（見出し。同上）',
