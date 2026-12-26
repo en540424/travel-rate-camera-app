@@ -85,9 +85,14 @@ test('保存の値の変数（values／v）は、描画で作った resolved を
 
 test('レートの行の書式：設定・レート設定・旅行作成は、resolved のレートと rateFormatSource(resolved) の出力で書式を選ぶ（常に auto／常に manual にしない）', () => {
   const S = '../app/(tabs)/settings.tsx';
-  deepEqual(callArgs(S, 'rateFormatSource'), [['resolvedRate']]);
-  deepEqual(constInit(S, 'rateSource'), ['rateFormatSource(resolvedRate)']);
-  deepEqual(callArgs(S, 'formatManualRate'), [['resolvedRate.rate', 'activeTrip.base_currency', 'homeCurrency', 'rateLabels', 'rateSource']]);
+  // 現在の旅行のカードの行は部品にある（値の `resolvedRate` は設定の画面が読んで渡す）
+  const CARD = '../components/domain/CurrentTripCard.tsx';
+  for (const f of [S, CARD]) {
+    deepEqual(callArgs(f, 'rateFormatSource'), [['resolvedRate']], f);
+    deepEqual(constInit(f, 'rateSource'), ['rateFormatSource(resolvedRate)'], f);
+  }
+  deepEqual(callArgs(CARD, 'formatManualRate'), [['resolvedRate.rate', 'activeTrip.base_currency', 'homeCurrency', 'rateLabels', 'rateSource']]);
+  ok(readFileSync(new URL(S, import.meta.url), 'utf8').includes('resolvedRate={resolvedRate}'), 'カードへ resolved を渡す');
   deepEqual(callArgs(S, 'formatShortRate'), [['resolvedRate.rate', 'activeTrip.base_currency', 'homeCurrency', 'rateLabels', 'rateSource']]);
   deepEqual(constInit(S, 'resolvedRate'), ['useActiveTripRate(activeTrip)']);
 

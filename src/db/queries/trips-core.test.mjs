@@ -188,7 +188,7 @@ test('配線（C2）：基準通貨を変える関数は両方のフックが持
   equal((strip(read('./trip-write-flow.ts')).match(/async function changeTripHomeCurrency\(/g) ?? []).length, 2);
   ok(strip(read('../../hooks/use-trips.native.ts')).includes('changeTripHomeCurrency: tripOps.changeTripHomeCurrency,'));
   ok(strip(read('../../hooks/use-trips.ts')).includes('changeTripHomeCurrency: tripOps.changeTripHomeCurrency,'));
-  for (const rel of ['../../app/trip-edit.tsx', '../../app/trip-create.tsx', '../../app/rate-setup.tsx', '../../app/(tabs)/settings.tsx', '../../app/trip-list.tsx']) {
+  for (const rel of ['../../app/trip-edit.tsx', '../../app/trip-create.tsx', '../../app/rate-setup.tsx', '../../app/(tabs)/settings.tsx', '../../components/domain/CurrentTripCard.tsx', '../../components/domain/ActiveTripSwitchSheets.tsx', '../../hooks/use-active-trip-switch.ts', '../../app/trip-list.tsx']) {
     ok(!/changeTripHomeCurrency/.test(read(rel)), `${rel} が基準通貨の変更を呼んでいる`);
   }
 });

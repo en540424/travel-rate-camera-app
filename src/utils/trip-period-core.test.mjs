@@ -101,13 +101,15 @@ test('日をまたぐ予定の終了：th・es・fr・pt・id・vi・it は日�
   ok(formatEventTime(e, T.de).endsWith('15.06. 11:30'), formatEventTime(e, T.de));
 });
 
-test('画面が通る経路：期間の月日を直に組んでいない（settings・trip-created・trip-records・trip-events-core）', async () => {
+test('画面が通る経路：期間の月日を直に組んでいない（現在の旅行のカード・trip-created・trip-records・trip-events-core）', async () => {
   const { readFileSync } = await import('node:fs');
-  for (const f of ['src/app/(tabs)/settings.tsx', 'src/app/trip-created.tsx', 'src/app/trip-records.tsx']) {
+  for (const f of ['src/components/domain/CurrentTripCard.tsx', 'src/app/trip-created.tsx', 'src/app/trip-records.tsx']) {
     const src = readFileSync(f, 'utf8');
     ok(src.includes('formatTripPeriod('), `${f}: formatTripPeriod を使っていない`);
     ok(!/parseInt\(m, 10\)\}\//.test(src), `${f}: 月/日を直に組んでいる`);
   }
+  // 設定の画面は、期間の文をカードへ移した後も、月/日を直に組まない
+  ok(!/parseInt\(m, 10\)\}\//.test(readFileSync('src/app/(tabs)/settings.tsx', 'utf8')), 'settings: 月/日を直に組んでいる');
   const core = readFileSync('src/lib/proplus/trip-events-core.ts', 'utf8');
   ok(core.includes("t('date.monthDayShort'") && !core.includes(".replace('-', '/')"), 'trip-events-core: 月日を直に組んでいる');
   deepEqual(Object.keys(DICTIONARIES).length, 13);

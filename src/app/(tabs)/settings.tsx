@@ -1,29 +1,20 @@
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Alert,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { SettingRow, SettingSection } from '@/components/ui';
-import { ActiveTripSwitchSheet } from '@/components/domain/ActiveTripSwitchSheet';
+import { ActiveTripSwitchSheets } from '@/components/domain/ActiveTripSwitchSheets';
 import { AiConsentsRow, useAiConsentsRowVisible } from '@/components/domain/AiConsentsRow';
-import { CurrencyFlagImage } from '@/components/domain/CurrencyFlagImage';
 import { CurrentPlanCard } from '@/components/domain/CurrentPlanCard';
+import { CurrentTripCard } from '@/components/domain/CurrentTripCard';
 import { DevPlanSection } from '@/components/domain/DevPlanSection';
 import { LanguagePreviewSection } from '@/components/domain/LanguagePreviewSection';
-import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
-import { FALLBACK_BUDGET_JPY } from '@/constants/camera-screen';
 import { PRO_PLUS_QA, SHOW_PRO } from '@/config/feature-flags';
 import { useFeatureStatusLabel } from '@/components/proplus/plan-compare';
 import { useProPlusAccess, useProPlusDataDelete, useProPlusFeatures } from '@/hooks/use-proplus';
-import type { TripRow } from '@/db/queries/trips';
+import { useActiveTripSwitch } from '@/hooks/use-active-trip-switch';
 import { useFxEntryVisible } from '@/hooks/use-fx-actions';
 import { useHistory } from '@/hooks/use-history';
 import { useTrips } from '@/hooks/use-trips';
@@ -32,16 +23,14 @@ import { loadDefaultHome } from '@/lib/home-currency-default-load';
 import { saveHomeCurrency } from '@/lib/home-currency-default';
 import { defaultHomeAfterSave, type DefaultHome } from '@/lib/home-currency-default-core';
 import { useSettingsStore } from '@/stores/settings-store';
-import { color, radius, shadow } from '@/theme/tokens';
+import { color } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { useActiveTripRate } from '@/hooks/use-active-trip-rate';
-import { formatHomeAmount, formatManualRate, formatShortRate } from '@/utils/format';
+import { formatShortRate } from '@/utils/format';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { rateFormatSource } from '@/utils/rate-source-core';
 import { useT } from '@/i18n';
-import { formatTripPeriod } from '@/utils/trip-period-core';
 import { registerTabScrollReset } from '@/utils/tab-scroll-reset';
-import { getTripStatsForDisplay } from '@/utils/trip-stats';
 
 export default function SettingsScreen() {
   // 下タブでこのタブ（設定）を押した時（＝タブ切替で入ってきた時）だけ先頭へ戻す。
@@ -71,24 +60,9 @@ export default function SettingsScreen() {
   const resolvedRate = useActiveTripRate(activeTrip);
   const rateSource = rateFormatSource(resolvedRate);
 
-  const [trips, setTrips] = useState<TripRow[]>([]);
-  const [showSwitch, setShowSwitch] = useState(false);
-  /** 無料版で切替がブロックされた切替先（「記録中の旅行は1件まで」シートを出す） */
-  const [limitTargetId, setLimitTargetId] = useState<number | null>(null);
-  /**
-   * 切替シートが閉じ切ってから上限シートを出すための保留（iOS）。閉じかけのModalの上に別のModalを
-   * presentすると無言で失敗することがあるため（PhotoChangeSheetと同じ理由）、`onDismiss`で出す。
-   */
-  const pendingLimitTargetRef = useRef<number | null>(null);
-  // 終了＋切替の処理中。連打で同じ処理を並行させない
-  const endingRef = useRef(false);
-
-  // 一覧件数を表示するため、フォーカス時に旅行リストを読み込む
-  useFocusEffect(
-    useCallback(() => {
-      loadTrips().then(setTrips).catch(() => {});
-    }, [loadTrips]),
-  );
+  // 旅行の切り替えの状態と処理（旅行の一覧の読み込みも中で行う。`trips` は「旅行管理」の件数にも使う）
+  const tripSwitch = useActiveTripSwitch({ loadTrips, switchTrip, endCurrentAndSwitchTrip, isReadOnlyTrip });
+  const { trips, setShowSwitch } = tripSwitch;
 
   // 新しい旅行の既定の基準通貨（W-05・設計書 §3-1）。変えても今ある旅行の基準通貨は変わらない（次に作る旅行だけ）
   const [defaultHome, setDefaultHome] = useState<DefaultHome | null>(null);
@@ -123,71 +97,8 @@ export default function SettingsScreen() {
     });
   }
 
-  const tripBudgetJpy = activeTrip?.budget_jpy ?? FALLBACK_BUDGET_JPY;
   // 表示の基準通貨（円の旅行は今と同じ円の表示）
   const homeCurrency = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
-  const stats = useMemo(
-    // 第4引数：旅行の基準通貨（小数の基準通貨だけ残り予算を最小単位で引く。円の旅行は今の式のまま・GX-06 段階 c-2）
-    () => getTripStatsForDisplay(budgetTotals, tripBudgetJpy, activeTrip?.id, activeTrip?.target_currency),
-    [budgetTotals, tripBudgetJpy, activeTrip?.id, activeTrip?.target_currency],
-  );
-
-  // 旅行切替失敗時に無言で終わらないよう try/catch + Alert を追加（S-08）。切替処理本体は変更しない。
-  async function handleSwitch(id: number) {
-    try {
-      const result = await switchTrip(id);
-      setShowSwitch(false);
-      if (result.blocked) setLimitTargetId(id);
-    } catch (err) {
-      console.warn('[settings switch error]', err);
-      Alert.alert(
-        t('trip.alert.switchFailed.title'),
-        t('tripEdit.alert.tryAgain'),
-        [{ text: t('common.ok') }],
-      );
-    }
-  }
-
-  /** 切替シートで旅行を選んだ時。無料版で記録対象以外の旅行なら、切り替えずに上限シートを出す */
-  function handleSelectTrip(id: number) {
-    if (isReadOnlyTrip(id)) {
-      if (Platform.OS === 'ios') {
-        pendingLimitTargetRef.current = id;
-        setShowSwitch(false);
-      } else {
-        setShowSwitch(false);
-        setLimitTargetId(id);
-      }
-      return;
-    }
-    setShowSwitch(false);
-    handleSwitch(id);
-  }
-
-  function handleSwitchSheetDismiss() {
-    const id = pendingLimitTargetRef.current;
-    pendingLimitTargetRef.current = null;
-    if (id != null) setLimitTargetId(id);
-  }
-
-  /** 上限シートで「今の旅行を終了して切り替える」を確認した後。終了した旅行の記録はそのまま残る */
-  async function handleEndCurrentAndSwitch(id: number) {
-    if (endingRef.current) return;
-    endingRef.current = true;
-    setLimitTargetId(null);
-    try {
-      await endCurrentAndSwitchTrip(id);
-      setTrips(await loadTrips());
-    } catch (err) {
-      console.warn('[settings end and switch error]', err);
-      Alert.alert(t('trip.alert.switchFailed.title'), t('tripEdit.alert.tryAgain'), [{ text: t('common.ok') }]);
-    } finally {
-      endingRef.current = false;
-    }
-  }
-
-  // 月日の並びは辞書（date.monthDayShort）が持つ（GX-17）
-  const dateRange = activeTrip ? formatTripPeriod(activeTrip.started_at, activeTrip.ended_at, t) : null;
 
   return (
     <View style={styles.screen}>
@@ -196,94 +107,7 @@ export default function SettingsScreen() {
           <ThemedText style={styles.title}>{t('settings.title')}</ThemedText>
 
           {/* 現在の旅行 */}
-          <View style={styles.group}>
-            <ThemedText style={styles.groupLabel}>{t('settings.currentTrip.label')}</ThemedText>
-            {activeTrip ? (
-              <View style={styles.hero}>
-                <View style={styles.heroTopRow}>
-                  <View style={styles.heroNameWrap}>
-                    <ThemedText style={styles.heroName} numberOfLines={1}>
-                      {activeTrip.name}
-                    </ThemedText>
-                    <View style={styles.heroBadge}>
-                      <ThemedText style={styles.heroBadgeText}>{t('trip.badge.inUse')}</ThemedText>
-                    </View>
-                  </View>
-                  {isDomesticTrip(activeTrip) ? (
-                    <View style={styles.heroCurrencyRow}>
-                      <CurrencyFlagImage currency={homeCurrency} size={13} outlined />
-                      <ThemedText style={styles.heroCurrency}>{t('rateSetup.hero.domestic')}</ThemedText>
-                    </View>
-                  ) : (
-                    <ThemedText style={styles.heroCurrency}>
-                      {`${activeTrip.base_currency} → ${homeCurrency}`}
-                    </ThemedText>
-                  )}
-                </View>
-
-                <View style={styles.heroBudgetRow}>
-                  <View style={styles.heroBudgetCol}>
-                    <ThemedText style={styles.heroBudgetLabel}>{t('history.summary.remainingBudget')}</ThemedText>
-                    <ThemedText
-                      style={styles.heroBudgetValue}
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.6}>
-                      {tripBudgetJpy > 0 ? formatHomeAmount(stats.remainingBudget, homeCurrency) : t('trip.budgetUnset')}
-                    </ThemedText>
-                  </View>
-                  <View style={styles.heroRateCol}>
-                    <ThemedText style={styles.heroRate}>
-                      {isDomesticTrip(activeTrip)
-                        ? homeCurrency === 'JPY'
-                          ? t('trip.homeOnly.jpy')
-                          : t('trip.homeOnly', { currency: homeCurrency })
-                        : resolvedRate != null && resolvedRate.rate > 0
-                          ? formatManualRate(resolvedRate.rate, activeTrip.base_currency, homeCurrency, rateLabels, rateSource)
-                          : t('converter.rateUnset')}
-                    </ThemedText>
-                    {dateRange != null && <ThemedText style={styles.heroDate}>{dateRange}</ThemedText>}
-                  </View>
-                </View>
-
-                <View style={styles.heroActions}>
-                  <TouchableOpacity
-                    style={styles.heroBtn}
-                    onPress={() => router.push({ pathname: '/trip-edit', params: { id: String(activeTrip.id) } })}
-                    accessibilityRole="button"
-                    activeOpacity={0.8}>
-                    <ThemedText style={styles.heroBtnText}>{t('trip.action.edit')}</ThemedText>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.heroBtn}
-                    onPress={() => setShowSwitch(true)}
-                    accessibilityRole="button"
-                    activeOpacity={0.8}>
-                    <ThemedText style={styles.heroBtnText}>{t('settings.hero.switch')}</ThemedText>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            ) : (
-              <View style={styles.hero}>
-                <ThemedText style={styles.heroName}>{t('settings.hero.empty.title')}</ThemedText>
-                <ThemedText style={styles.heroEmptyBody}>
-                  {t('settings.hero.empty.body')}
-                </ThemedText>
-                <TouchableOpacity
-                  style={styles.heroBtn}
-                  onPress={() => router.push('/trip-create')}
-                  accessibilityRole="button"
-                  activeOpacity={0.8}>
-                  <ThemedText style={styles.heroBtnText}>{t('settings.hero.empty.create')}</ThemedText>
-                </TouchableOpacity>
-              </View>
-            )}
-            {activeTrip != null && (
-              <ThemedText style={styles.groupCaption}>
-                {t('settings.hero.caption')}
-              </ThemedText>
-            )}
-          </View>
+          <CurrentTripCard activeTrip={activeTrip} budgetTotals={budgetTotals} resolvedRate={resolvedRate} onSwitch={() => setShowSwitch(true)} />
 
           {/* 旅行とレート */}
           <View style={styles.group}>
@@ -382,24 +206,7 @@ export default function SettingsScreen() {
         </ScrollView>
       </SafeAreaView>
 
-      <ActiveTripSwitchSheet
-        visible={showSwitch}
-        onClose={() => setShowSwitch(false)}
-        trips={trips}
-        activeTripId={activeTrip?.id ?? null}
-        onSelect={handleSelectTrip}
-        onDismiss={handleSwitchSheetDismiss}
-      />
-
-      <TripLimitSheet
-        visible={limitTargetId != null}
-        onClose={() => setLimitTargetId(null)}
-        onUpgrade={() => { setLimitTargetId(null); router.push('/pro'); }}
-        currentTripName={activeTrip?.name}
-        onEndCurrent={() => { if (limitTargetId != null) void handleEndCurrentAndSwitch(limitTargetId); }}
-        endCurrentLabel={t('trip.limit.endAndSwitch')}
-        confirmEndLabel={t('trip.limit.confirmEndAndSwitch')}
-      />
+      <ActiveTripSwitchSheets activeTrip={activeTrip} state={tripSwitch} />
     </View>
   );
 }
@@ -426,125 +233,11 @@ const styles = StyleSheet.create({
 
   // ── セクションのまとまり（見出し／カード／補足文を1ブロックとして扱う） ──
   group: { gap: 8 },
-  groupLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: color.muted,
-    letterSpacing: 0.3,
-    paddingHorizontal: 4,
-  },
   groupCaption: {
     fontSize: 12,
     fontWeight: '500',
     color: color.muted,
     lineHeight: 17,
     paddingHorizontal: 4,
-  },
-
-  // ── 黒ヒーロー（現在の旅行） ──
-  hero: {
-    backgroundColor: color.dark,
-    borderRadius: radius.cardLg,
-    padding: 18,
-    gap: 16,
-    ...shadow.raised,
-  },
-  heroTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  heroNameWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flexShrink: 1,
-  },
-  heroName: {
-    fontSize: 19,
-    fontWeight: '700',
-    color: '#FFFFFF',
-    letterSpacing: -0.2,
-    flexShrink: 1,
-  },
-  heroBadge: {
-    backgroundColor: color.primaryAccent,
-    borderRadius: radius.pill,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  heroBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: color.dark,
-  },
-  heroCurrencyRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  heroCurrency: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: color.primaryAccent,
-    flexShrink: 0,
-  },
-  heroEmptyBody: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: color.darkSub,
-    lineHeight: 20,
-  },
-  heroBudgetRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  heroBudgetCol: { flexShrink: 1 },
-  heroBudgetLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: color.primaryAccent,
-    marginBottom: 2,
-  },
-  heroBudgetValue: {
-    fontSize: 30,
-    lineHeight: 36,
-    fontWeight: '700',
-    color: '#FFFFFF',
-    letterSpacing: -0.4,
-    fontVariant: ['tabular-nums'],
-  },
-  heroRateCol: { alignItems: 'flex-end', gap: 2 },
-  heroRate: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '600',
-    color: color.darkSub,
-    fontVariant: ['tabular-nums'],
-  },
-  heroDate: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: color.darkMuted,
-    fontVariant: ['tabular-nums'],
-  },
-  heroActions: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  heroBtn: {
-    flex: 1,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderRadius: radius.button,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  heroBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#FFFFFF',
   },
 });
