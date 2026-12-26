@@ -549,13 +549,19 @@ const info = (over = {}) => ({
   CFBundleShortVersionString: '1.0.0',
   CFBundleVersion: '12',
   CFBundleDisplayName: '旅レートカメラ',
+  CFBundleExecutable: 'app',
   ...over,
 });
+/** 署名の権利を持つ実行ファイルの見本（`checkPushEntitlement` が読める形） */
+const SIGNED = '<key>application-identifier</key>';
 function ipa({ plist = info(), encode = binaryPlist, appConfig = { extra: {} }, bundle = 'hermes', extra = [], method } = {}) {
   const files = [[`${APP}Info.plist`, encode(plist)]];
   if (appConfig !== null) files.push([`${APP}EXConstants.bundle/app.config`, typeof appConfig === 'string' ? appConfig : JSON.stringify(appConfig)]);
   if (bundle !== null) files.push([`${APP}main.jsbundle`, bundle]);
-  return zip([...files, ...extra], { method });
+  // 束ごとの署名の済んだ実行ファイル。試験が同じ path を渡した時はそちらを使う
+  const given = new Set(extra.map(([name]) => name));
+  const executables = [[`${APP}app`, SIGNED], ...extra.flatMap(([name]) => (/\.(?:appex|app)\/Info\.plist$/i.test(name) ? [[name.replace(/Info\.plist$/, 'x'), SIGNED]] : []))];
+  return zip([...files, ...extra, ...executables.filter(([name]) => !given.has(name))], { method });
 }
 const inspect = (buf, root = BASE) => checkIpa({ buf, root });
 
@@ -628,7 +634,8 @@ test('壊れた zip・不審な名前・大きすぎる物・2 つの app', () =
   const broken = Buffer.from(good);
   broken[30 + `${APP}Info.plist`.length + 4] ^= 0xff;
   // 無圧縮の中身の 1 byte 違い（CRC だけが見つける）
-  const flipped = zip([[`${APP}Info.plist`, binaryPlist(info())], [`${APP}main.jsbundle`, 'hermes']], { method: 0 });
+  const flipped = zip([[`${APP}Info.plist`, binaryPlist(info())], [`${APP}main.jsbundle`, 'hermes'], [`${APP}app`, SIGNED]], { method: 0 });
+  deepEqual(inspect(flipped).problems, []);
   flipped[flipped.indexOf('hermes')] ^= 1;
   const huge = Buffer.from(good);
   huge.writeUInt32LE(0x7fffffff, huge.indexOf(Buffer.from([0x50, 0x4b, 1, 2])) + 24);
@@ -645,11 +652,14 @@ test('壊れた zip・不審な名前・大きすぎる物・2 つの app', () =
     ipa({ extra: [['/abs', 'x']] }),
     ipa({ extra: [['a\\b', 'x']] }),
     ipa({ extra: [[`${APP}Info.plist`, binaryPlist(info())]] }),
-    ipa({ extra: [['Payload/two.app/Info.plist', binaryPlist(info())]] }),
     zip([['x', 'y']]),
   ];
   cases.forEach((buf, i) => ok(inspect(buf).problems.length > 0, `case ${i}`));
-  deepEqual(inspect(zip([[`${APP}Info.plist`, binaryPlist(info())], [`${APP}main.jsbundle`, 'x']], { method: 0 })).problems, []);
+  // 2 つ目の app は、署名の権利が読めない事とは別の理由で落ちる
+  const second = inspect(ipa({ extra: [['Payload/two.app/Info.plist', binaryPlist(info())], ['Payload/two.app/app', SIGNED]] })).problems.join();
+  ok(second.length > 0);
+  ok(!second.includes('署名の権利'), second);
+  deepEqual(inspect(zip([[`${APP}Info.plist`, binaryPlist(info())], [`${APP}main.jsbundle`, 'x'], [`${APP}app`, SIGNED]], { method: 0 })).problems, []);
   throws(() => openZip(good).read(`${APP}Info.plist`, 4), /大きすぎ/);
 });
 
@@ -663,7 +673,7 @@ test('壊れた plist は読まない', () => {
   throws(() => parsePlist(Buffer.from('<plist><string>a</string></plist>')), /dict/);
 });
 
-const ext = (path, id, over = {}) => [`${path}Info.plist`, binaryPlist({ CFBundleIdentifier: id, CFBundleShortVersionString: '1.0.0', CFBundleVersion: '12', ...over })];
+const ext = (path, id, over = {}) => [`${path}Info.plist`, binaryPlist({ CFBundleIdentifier: id, CFBundleShortVersionString: '1.0.0', CFBundleVersion: '12', CFBundleExecutable: 'x', ...over })];
 const allowing = (...ids) => {
   const root = fixture();
   putScope(root, { ...scopeOf(root), allowedExtensions: ids });
@@ -707,7 +717,7 @@ test('App Group の権限：拡張が無い時だけ参考に書く（不合格�
   const KEY = '<key>com.apple.security.application-groups</key>';
   const plist = info({ CFBundleExecutable: 'app' });
   for (const file of ['embedded.mobileprovision', 'app']) {
-    const r = inspect(ipa({ plist, extra: [[`${APP}${file}`, `junk${KEY}junk`]] }));
+    const r = inspect(ipa({ plist, extra: [[`${APP}${file}`, `junk${KEY}junk${file === 'app' ? SIGNED : ''}`]] }));
     deepEqual(r.problems, []);
     match(r.notes.join(), /application-groups/, file);
   }
@@ -720,7 +730,9 @@ test('App Group の権限：拡張が無い時だけ参考に書く（不合格�
   ok(at >= 0);
   bad[at] ^= 1;
   const r = inspect(bad);
-  deepEqual(r.problems, []);
+  // 実行ファイルが読めないと署名の権利も読めないので、そちらでは不合格
+  equal(r.problems.length, 1);
+  match(r.problems.join(), /署名の権利が読めない/);
   match(r.notes.join(), /app が読めないので、App Group の権限は見ていません/);
 });
 
@@ -767,6 +779,11 @@ test('命令は、引数なし・読めないファイル・余分な引数で�
   extra.push(...real.allowedExtensions.map((id, n) => ext(`${APP}PlugIns/${n}.appex/`, id, { CFBundleShortVersionString: app.version })));
   writeFileSync(join(dir, 'good.ipa'), ipa({ plist, extra }));
   equal(cli('check-ipa.mjs', join(dir, 'good.ipa')).status, 0);
+  // 署名の権利が読めないだけでも、終了コードは 1
+  writeFileSync(join(dir, 'unsigned.ipa'), ipa({ plist, extra: [...extra, [`${APP}app`, 'no entitlements here']] }));
+  const unsigned = cli('check-ipa.mjs', join(dir, 'unsigned.ipa'));
+  equal(unsigned.status, 1);
+  match(unsigned.stdout, /署名の権利が読めない/);
 });
 
 test('合格でも warnings は画面に目立つ形で出る。problems があれば合格の文を出さない', async () => {
@@ -862,13 +879,24 @@ test('プッシュ通知の印（aps-environment）：署名の権利の形が�
   const profile = check([[`${APP}app`, signed], [`${APP}embedded.mobileprovision`, `junk${KEY}junk`]]);
   deepEqual(profile.problems, []);
   match(profile.notes.join(), /embedded\.mobileprovision.*aps-environment/);
-  const unreadable = check([[`${APP}app`, 'no entitlements here']]);
-  deepEqual(unreadable.problems, []);
-  match(unreadable.notes.join(), /aps-environment.*確かめていません/);
-  match(check([]).notes.join(), /aps-environment.*確かめていません/);
+  // 署名の権利が読めない物は、確かめていないので不合格（本体・拡張。実行ファイルが無い・名前が無いも同じ）
+  const UNREAD = /署名の権利が読めないので.*aps-environment.*確かめられません/;
+  match(check([[`${APP}app`, 'no entitlements here']]).problems.join(), UNREAD);
+  match(inspect(ipa({ plist: info({ CFBundleExecutable: 'none' }) })).problems.join(), UNREAD);
+  match(inspect(ipa({ plist: info({ CFBundleExecutable: 7 }) })).problems.join(), UNREAD);
+  // XML に印が無くても、DER の形（UTF8String の key と、続く UTF8String の値）で在れば不合格
+  const der = Buffer.concat([Buffer.from(signed), Buffer.from([0x30, 0x1f, 0x0c, 0x0f]), Buffer.from('aps-environment'), Buffer.from([0x0c, 0x0a]), Buffer.from('production')]);
+  const onlyDer = check([[`${APP}app`, der]]);
+  equal(onlyDer.problems.length, 1);
+  match(onlyDer.problems.join(), /プッシュ通知の印（aps-environment）が付いています/);
+  // 実行ファイルが持つ名前の文字（C の文字列・NUL 区切り）は DER と数えない
+  deepEqual(check([[`${APP}app`, `junk\0aps-environment\0junk${signed}`]]).problems, []);
   // 拡張の実行ファイルも見る
   const appex = `${APP}PlugIns/Share.appex/`;
   const [path, text] = ext(appex, SHARE, { CFBundleExecutable: 'Share' });
   const withShare = inspect(ipa({ plist, extra: [[path, text], [`${appex}Share`, `${signed}${KEY}`], [`${APP}app`, signed]] }), allowing(SHARE));
   match(withShare.problems.join(), /aps-environment.*Share\.appex\/Share/);
+  const bare = inspect(ipa({ extra: [[path, text], [`${appex}Share`, 'no entitlements here']] }), allowing(SHARE));
+  equal(bare.problems.length, 1);
+  match(bare.problems.join(), /署名の権利が読めないので.*Share\.appex/);
 });

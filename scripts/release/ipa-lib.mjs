@@ -224,6 +224,8 @@ const APP_GROUPS = 'com.apple.security.application-groups';
 // プッシュ通知の印。署名の権利（XML）の形だけを見る：名前の文字だけは、プロファイルを読む部品（expo-application）の実行ファイルにも在る
 const PUSH_KEY = '<key>aps-environment</key>';
 const SIGNED_KEY = '<key>application-identifier</key>';
+/** DER の権利の形：UTF8String（0x0C・長さ 15）の key と、続く UTF8String の値。実行ファイルが持つ C の文字列には、この前後の byte は無い */
+const DER_PUSH_KEY = '\x0c\x0faps-environment\x0c';
 
 /** 本体 `dir` の外の束（`.appex`・`.app`。深さと場所は問わない）を全部、許す一覧の bundle ID と比べる。許した束は版と Build 番号が本体 `app` と同じ事。返すのは束の数 */
 function checkExtensions(zip, dir, app, allowed, problems) {
@@ -271,7 +273,7 @@ function checkExtensions(zip, dir, app, allowed, problems) {
   return bundles.size;
 }
 
-/** 本体と拡張の束の実行ファイル（署名の権利）に、プッシュ通知の印が無い事。プロファイルは「許される物」なので参考 */
+/** 本体と拡張の束の実行ファイル（署名の権利）に、プッシュ通知の印が無い事。権利が読めない束は確かめていないので不合格。プロファイルは「許される物」なので参考 */
 function checkPushEntitlement(zip, problems, notes) {
   for (const name of zip.names) {
     const bundle = /^(Payload\/(?:[^/]+\/)*?[^/]+\.(?:app|appex)\/)Info\.plist$/i.exec(name)?.[1];
@@ -288,8 +290,8 @@ function checkPushEntitlement(zip, problems, notes) {
     } catch {
       signed = null;
     }
-    if (signed?.includes(PUSH_KEY)) problems.push(`プッシュ通知の印（aps-environment）が付いています：${bundle}${executable}`);
-    else if (!signed?.includes(SIGNED_KEY)) notes.push(`参考：${bundle} の署名の権利が読めないので、プッシュ通知の印（aps-environment）は確かめていません`);
+    if (signed?.includes(PUSH_KEY) || signed?.includes(DER_PUSH_KEY)) problems.push(`プッシュ通知の印（aps-environment）が付いています：${bundle}${executable}`);
+    else if (!signed?.includes(SIGNED_KEY)) problems.push(`署名の権利が読めないので、プッシュ通知の印（aps-environment）が無い事を確かめられません：${bundle}`);
     try {
       if (zip.read(`${bundle}embedded.mobileprovision`)?.includes(PUSH_KEY)) notes.push(`参考：${bundle}embedded.mobileprovision がプッシュ通知（aps-environment）を許しています（Apple の画面の capability を確かめる）`);
     } catch {

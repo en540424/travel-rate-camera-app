@@ -362,7 +362,7 @@ test('⑤ 前の言語の音声の失敗は、言語を選ぶと消える。権�
   ok(app.text().includes('translation.speechError.permissionDenied'), '権限の知らせは言語に関係ないので残る');
 });
 
-test('端末の音声入力が使えない（`service-not-allowed`）は、許可の文にせず、使えない文と「設定を開く」を出す', async () => {
+test('端末の音声入力が使えない（`service-not-allowed`）は、許可の文にせず、使えない文を出し「設定を開く」は出さない', async () => {
   const { normalizeRecognitionError } = load('lib/speech-recognition-service.ts', { 'react-native': { Platform: { OS: 'ios' } }, './speech-transcript-accumulator': {} });
   equal(normalizeRecognitionError('service-not-allowed'), 'service_unavailable');
   equal(normalizeRecognitionError('not-allowed'), 'permission_denied');
@@ -371,7 +371,45 @@ test('端末の音声入力が使えない（`service-not-allowed`）は、許�
   await app.act(() => world.speech.sessions[0].callbacks.onError(normalizeRecognitionError('service-not-allowed')));
   ok(app.text().includes('translation.speechError.serviceUnavailable'), app.text());
   ok(!app.text().includes('translation.speechError.permissionDenied'));
+  // 開くのはこの app の設定で、音声入力の切り替えはそこに無い
+  ok(!app.text().includes('translation.openSettings'));
+});
+
+test('許可が止められている時は「設定を開く」を出す', async () => {
+  world.speech.permission = { status: 'denied', canAskAgain: false };
+  await start();
+  await tap('translation.mic.start');
+  ok(app.text().includes('translation.speechError.permissionDenied'), app.text());
   ok(app.text().includes('translation.openSettings'));
+});
+
+/** 本物の `startRecognition` を、依存の代役（呼んだ設定と購読を持つ）で流し、端末内の認識を失敗させる */
+async function failOnDevice(nativeCode) {
+  const listeners = {};
+  const starts = [];
+  const errors = [];
+  const ExpoSpeechRecognitionModule = {
+    addListener: (name, handler) => { listeners[name] = handler; return { remove: () => {} }; },
+    start: (options) => { starts.push(options.requiresOnDeviceRecognition); },
+    abort: () => {},
+    stop: () => {},
+  };
+  const { startRecognition } = load('lib/speech-recognition-service.ts', {
+    'react-native': { Platform: { OS: 'ios' } },
+    './speech-transcript-accumulator': { EMPTY_TRANSCRIPT_ACCUMULATOR: {} },
+    'expo-speech-recognition': { ExpoSpeechRecognitionModule },
+    'expo-audio': { setIsAudioActiveAsync: async () => {}, setAudioModeAsync: async () => {} },
+  });
+  const callbacks = { onError: (code) => errors.push(code), onInterim: () => {}, onFinal: () => {}, onEnd: () => {} };
+  equal(await startRecognition({ locale: 'th-TH', preferOnDevice: true }, callbacks), true);
+  listeners.error({ error: nativeCode });
+  listeners.end();
+  return { starts, errors };
+}
+
+test('`service-not-allowed` はサーバー認識で再試行しない。言語の部品が無い時は 1 回だけ再試行する', async () => {
+  deepEqual(await failOnDevice('language-not-supported'), { starts: [true, false], errors: [] });
+  deepEqual(await failOnDevice('service-not-allowed'), { starts: [true], errors: ['service_unavailable'] });
 });
 
 test('直に開かれて下に `(tabs)` が無い：選ぶと翻訳の画面が 1 枚で開き、言語が入る', async () => {

@@ -188,8 +188,9 @@ test('S-6 上限の文は「使い切った」と書かない（原価の上限�
   assert.equal(view(ended({ reason: 'unavailable', issue: 'mic_denied' })).recovery.kind, 'settings');
   assert.ok(view(ended({ reason: 'unavailable', issue: 'mic_denied' })).error.includes('マイク'));
   const off = view(ended({ reason: 'unavailable', issue: 'speech_unavailable' }));
-  assert.equal(off.recovery.kind, 'settings');
-  assert.ok(off.error.includes('音声入力'), off.error);
+  // 「設定を開く」はこの app の設定で、音声入力の切り替えは無い：端末の翻訳の側を出す
+  assert.equal(off.recovery.kind, 'translation');
+  assert.ok(off.error.includes('音声入力') && off.error.includes('通信'), off.error);
   assert.ok(!off.error.includes('許可'), off.error);
 });
 
@@ -432,6 +433,19 @@ test('S-11 設定を直しても使えない理由・確かめられない理由
   }
   for (const v of [view(make()), view(make(), { availability: null }), view(make(), { ready: false }), view(make(), { availability: { self: null, partner: 'on_device_unsupported' }, blocked: true })]) {
     assert.ok(!v.notes.includes(HINT));
+  }
+});
+
+test('S-13 音声入力を使えない時の文は 13 言語で、通信の事と、設定の場所（案内と同じ言い方）を言う', () => {
+  const WORDS = {
+    ja: ['通信', '一般', 'キーボード'], en: ['connection', 'General', 'Keyboard'], ko: ['인터넷', '일반', '키보드'],
+    'zh-Hans': ['网络', '通用', '键盘'], 'zh-Hant': ['網路', '一般', '鍵盤'], th: ['อินเทอร์เน็ต', 'ทั่วไป', 'แป้นพิมพ์'],
+    es: ['conexión', 'General', 'Teclado'], fr: ['connexion', 'Général', 'Clavier'], de: ['Internetverbindung', 'Allgemein', 'Tastatur'],
+    pt: ['conexão', 'Geral', 'Teclado'], id: ['koneksi', 'Umum', 'Papan Ketik'], vi: ['kết nối', 'Cài đặt chung', 'Bàn phím'], it: ['connessione', 'Generali', 'Tastiera'],
+  };
+  assert.deepEqual(Object.keys(WORDS).sort(), Object.keys(DICTIONARIES).sort());
+  for (const [lang, words] of Object.entries(WORDS)) {
+    for (const word of words) assert.ok(DICTIONARIES[lang]['translation.speechError.serviceUnavailable'].includes(word), `${lang} ${word}`);
   }
 });
 

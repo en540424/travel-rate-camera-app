@@ -1694,6 +1694,24 @@ test('記録の分類：書いている間は確認の画面のまま・「済�
   assert.ok(s.has(t('proplus.assist.records.saved', { count: 2 })), s.text());
 });
 
+test('記録の分類：押した直後（描き直しの前）も、保存の途中の印が立つ', async () => {
+  const s = await recordAnswer();
+  await chooseBoth(s);
+  // 押す前に画面が渡した読み手を、描き直しを待たずに呼ぶ
+  const { holding } = s.log.guard;
+  assert.equal(holding(), false);
+  const press = s.log.press.get(CHANGE);
+  let release;
+  s.env.hold = new Promise((r) => { release = r; });
+  const during = [];
+  await s.run(() => { press(); during.push(holding()); });
+  assert.deepEqual(during, [true]);
+  await React.act(async () => { release(); await new Promise((r) => setTimeout(r, 20)); });
+  s.env.hold = null;
+  await flush();
+  assert.equal(holding(), false);
+});
+
 for (const [name, patch] of [['権利が切れた', { access: 'read_only' }], ['旅行が完全削除の一覧に入った', { deleted: new Set([7]) }],
   ['Pro+ の保存の結果が不明になった', { saveUnknown: true }], ['Pro+ の完全削除が途中になった', { deleteIncomplete: true }],
   ['Pro+ のデータが読めなくなった', { loadStatus: { status: 'unreadable' } }]]) {

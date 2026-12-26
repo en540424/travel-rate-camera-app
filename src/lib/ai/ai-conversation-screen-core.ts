@@ -88,7 +88,7 @@ type Recovery = AiErrorInfo['recovery'] | 'open_settings';
 
 const ISSUE_RECOVERY: Record<ConversationIssue, Recovery> = {
   disabled: 'use_device_translation', language_pair: 'use_device_translation', no_language_available: 'use_device_translation',
-  mic_denied: 'open_settings', speech_unavailable: 'open_settings', audio_unavailable: 'use_device_translation', recognition_network: 'use_device_translation',
+  mic_denied: 'open_settings', speech_unavailable: 'use_device_translation', audio_unavailable: 'use_device_translation', recognition_network: 'use_device_translation',
   cannot_connect: 'use_device_translation', update_required: 'use_device_translation', busy_wait: 'none',
   permission_timeout: 'none', last_reply_missing: 'none', languages_lost: 'use_device_translation',
 };

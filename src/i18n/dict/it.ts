@@ -588,7 +588,7 @@ export const it: Record<MessageKey, DictValue> = {
   'translation.error.hostUnavailable': 'Impossibile avviare la traduzione. Riprova.',
   'translation.error.failed': 'Impossibile tradurre. Controlla la connessione e riprova.',
   'translation.speechError.permissionDenied': 'L’uso del microfono e del riconoscimento vocale non è consentito. Consentilo in Impostazioni.',
-  'translation.speechError.serviceUnavailable': 'L’input vocale non è disponibile al momento. Controlla nelle impostazioni del dispositivo che la dettatura (o Siri) sia attiva, poi riprova.',
+  'translation.speechError.serviceUnavailable': 'L’input vocale non è disponibile al momento. Controlla la connessione e che la dettatura sia attiva in Impostazioni → Generali → Tastiera, poi riprova.',
   'translation.speechError.promptDenied': 'Consenti l’uso del microfono e del riconoscimento vocale per usare l’input vocale.',
   'translation.speechError.network': 'Impossibile riconoscere la voce perché non c’è connessione. Riprova in un luogo con segnale migliore.',
   'translation.speechError.noSpeech': 'Impossibile riconoscere la voce. Riprova.',

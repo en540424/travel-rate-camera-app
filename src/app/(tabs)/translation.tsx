@@ -1005,7 +1005,7 @@ export default function TranslationScreen() {
                   }
                 />
                 {/* 一度拒否されるとアプリ内から再要求できないため、設定アプリへ送るしかない */}
-                {(speechError.kind === 'permission_blocked' || (speechError.kind === 'recognition' && speechError.code === 'service_unavailable')) && (
+                {speechError.kind === 'permission_blocked' && (
                   <GhostButton title={t('translation.openSettings')} tone="primary" onPress={handleOpenSettings} />
                 )}
               </View>

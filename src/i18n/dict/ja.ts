@@ -588,7 +588,7 @@ export const ja = {
   'translation.error.hostUnavailable': '翻訳を開始できませんでした。もう一度お試しください。',
   'translation.error.failed': '翻訳できませんでした。通信状況を確認してもう一度お試しください。',
   'translation.speechError.permissionDenied': 'マイクと音声認識の使用が許可されていません。設定から許可してください。',
-  'translation.speechError.serviceUnavailable': '音声入力をいま使えません。端末の設定で音声入力（または Siri）がオンになっているかご確認のうえ、もう一度お試しください。',
+  'translation.speechError.serviceUnavailable': '音声入力をいま使えません。通信と、「設定」→「一般」→「キーボード」の音声入力がオンかを確かめて、もう一度お試しください。',
   'translation.speechError.promptDenied': 'マイクと音声認識の使用を許可すると音声入力を利用できます。',
   'translation.speechError.network': '通信できないため音声を認識できませんでした。電波の良い場所でお試しください。',
   'translation.speechError.noSpeech': '音声を認識できませんでした。もう一度お試しください。',

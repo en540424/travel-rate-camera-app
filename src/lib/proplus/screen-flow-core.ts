@@ -48,6 +48,7 @@ export function createBusyGate(): BusyGate {
     },
     exit: () => {
       held = false;
+      writing = false;
     },
   };
 }
