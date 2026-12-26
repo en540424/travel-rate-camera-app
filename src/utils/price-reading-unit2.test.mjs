@@ -663,9 +663,30 @@ test('速さ：繰り返しの多い行でも読み取りが終わる（行末�
   }
 });
 
+test('速さ：同じ印の繰り返しの後に別の語が続く 2 行目以降（下の行の 2 桁を見る式が倍々にならない）', () => {
+  const context = vm.createContext({});
+  for (const [currency, marks] of [['MYR', ['MYR', 'RM']], ['PHP', ['PHP', '₱']], ['CNY', ['RMB', 'CNY']], ['INR', ['INR', 'Rs']], ['ILS', ['NIS', 'ILS', '₪']]]) {
+    for (const mark of marks) {
+      for (const count of [40, 400]) {
+        for (const head of ['Menu', '4:']) {
+          const text = `${head}\n50 ${mark}${` ${mark}`.repeat(count)} x`;
+          context.run = () => { U.screenEvidence(text.split('\n'), currency); S.readSpecPrices(text, currency); };
+          doesNotThrow(() => vm.runInContext('run()', context, { timeout: 2000 }), `${currency} ${mark} ${count} ${head}`);
+        }
+      }
+    }
+  }
+});
+
 // ── 最後の小さい直し ──────────────────────────────────────
 /** 画面の証拠を渡した時の確かな値 */
 const seen = (text, currency) => S.readSpecPrices(text, currency, U.screenEvidence(text.split('\n'), currency)).filter((r) => !r.uncertain).map((r) => r.value);
+
+test('コロンの決まり（`4:`⏎`50` は候補）は 5 通貨だけ：ほかの通貨の読みは変わらない', () => {
+  for (const [currency, suffix] of [['TRY', 'TL'], ['BRL', 'reais'], ['PLN', 'zł']]) {
+    deepEqual(seen(`4:\n50 ${suffix}`, currency), ['50.00'], currency);
+  }
+});
 
 test('小さい直し 1：数の行の次の、倍の語で始まる短い行', () => {
   for (const [currency, text, value] of [

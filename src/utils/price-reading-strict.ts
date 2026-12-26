@@ -269,16 +269,20 @@ function brokenDigits(n: NextLine, lines: readonly string[]): Set<string> {
  * `names`＝次の行の品名の字（`LETTER` に無い漢字・ヘブライ文字）。続けば「表に無い語」として組にしない。
  * `spellings`＝その字で書く自分の通貨の語（これが続けば組にする）
  */
-const splitFields = (before: string, behind: string, minor: string, names = '', spellings = ''): Pick<Strict, 'cents' | 'nextLine'> => ({
-  cents: new RegExp(`^\\s*\\d{2}\\s*(?:${minor})(?![${LETTER}])`, 'i'),
-  nextLine: {
-    ...nextLine(before, behind, String.raw`\.`, ',', UNIT2_WORDS, names, spellings),
-    // 上の行の全部が 1〜4 桁の数とコロン（前に自分の印は可）
-    colonHead: new RegExp(`^\\s*(?:(?:${before})\\s*)?\\d{1,4}\\s*[:\\uff1a]\\s*$`, 'i'),
-    // 下の行の全部が、2 桁の数と自分の印・量の単位だけ
-    colonCents: new RegExp(`^\\s*(\\d{2})(?:\\s|(?:${spellings && `${spellings}|`}${before}|${behind})(?![${LETTER}])|\\/\\s*\\d{0,4}\\s*(?:kg|g|kilo|pax|head|pcs?|pack|unit|\\u65a4)(?![${LETTER}]))*$`, 'i'),
-  },
-});
+const splitFields = (before: string, behind: string, minor: string, names = '', spellings = ''): Pick<Strict, 'cents' | 'nextLine'> => {
+  // 前と後ろの両方に在る印は 1 回だけ並べる（同じ選択肢を繰り返しの中に 2 つ置くと、合わない行で時間が倍々になる）。印の式に括弧は無い
+  const either = [...new Set([...before.split('|'), ...behind.split('|')])].join('|');
+  return {
+    cents: new RegExp(`^\\s*\\d{2}\\s*(?:${minor})(?![${LETTER}])`, 'i'),
+    nextLine: {
+      ...nextLine(before, behind, String.raw`\.`, ',', UNIT2_WORDS, names, spellings),
+      // 上の行の全部が 1〜4 桁の数とコロン（前に自分の印は可）
+      colonHead: new RegExp(`^\\s*(?:(?:${before})\\s*)?\\d{1,4}\\s*[:\\uff1a]\\s*$`, 'i'),
+      // 下の行の全部が、2 桁の数と自分の印・量の単位だけ
+      colonCents: new RegExp(`^\\s*(\\d{2})(?:\\s|(?:${spellings && `${spellings}|`}${either})(?![${LETTER}])|\\/\\s*\\d{0,4}\\s*(?:kg|g|kilo|pax|head|pcs?|pack|unit|\\u65a4)(?![${LETTER}]))*$`, 'i'),
+    },
+  };
+};
 
 // ── 通貨名の無い横線の札（H-X73。SEK・NOK・DKK・CZK・PLN・CHF） ──
 /** どの通貨の札でも、ほかの通貨の印と見る記号（通貨の記号のブロックと、円・元・원・บาท） */
