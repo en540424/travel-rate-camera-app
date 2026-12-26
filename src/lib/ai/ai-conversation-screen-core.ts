@@ -294,7 +294,8 @@ export function buildConversationView(input: ConversationViewInput, t: TypedTran
   if (state.notice && !recovered && (state.link === 'active' || !TALK_AGAIN_NOTICES.includes(state.notice))) view.notes.push(t(NOTICE_KEYS[state.notice]));
   // 画面に出していない知らせは読まない
   if (state.notice !== null && FAILURE_NOTICES.includes(state.notice) && view.notes.includes(t(NOTICE_KEYS[state.notice]))) view.failureSpoken = t(NOTICE_KEYS[state.notice]);
-  // 端末の中で文字にできない言語がある時は、音声入力の設定を案内する（質問票 77）。切かどうかは分からない（端末の失敗は「言語の部品が無い」と同じ番号で来る）ので、言い切らない文。
+  // 端末の中で文字にできない言語がある時は、音声入力の設定を案内する（質問票 77）。切かどうかは画面では分からないので、言い切らない文（今の依存 expo-speech-recognition の native は 102〈言語の部品が無い〉と 201〈音声入力が切〉を 1 つのコードにまとめる。
+  // 自作の端末内認識の下書き `native-drafts/on-device-speech` の native は分けて返すが、組み込みの差分の JS が `language_not_supported` にまとめる）。
   // 設定で直らない理由（OS・言語の表）と、確かめられない時には出さない
   const hint = view.languages.length > 0 && unavailable !== null && sides.some((side) => unavailable[side] === 'on_device_unsupported')
     ? t('aiTranslate.conv.language.dictationHint') : null;

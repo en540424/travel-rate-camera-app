@@ -5,6 +5,7 @@
  * 質問票 84-1：場所の画面の記録を、別の場所から付け替える前に確かめる（末尾）。
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { test } from 'node:test';
 
@@ -156,7 +157,7 @@ async function screen(file, s) {
   const chips = [];
   const alerts = [];
   const runs = [];
-  const button = ({ title }) => { buttons.push(title); return h('button', null, title); };
+  const button = ({ title, onPress }) => { s.presses = { ...s.presses, [title]: onPress }; buttons.push(title); return h('button', null, title); };
   const nothing = () => null;
   const rn = {
     Alert: { alert: (title, body, actions) => alerts.push({ title, body, actions }) }, View: host('view'), ScrollView: host('scroll'), Text: host('text'), StyleSheet: { create: (x) => x },
@@ -172,10 +173,10 @@ async function screen(file, s) {
   };
   const tokens = await import('../theme/tokens.ts');
   const { FormInput } = load('components/ui/FormInput.tsx', { 'react-native': rn, '@/hooks/use-announce': { useAnnounce() {} }, '@/theme/tokens': tokens });
-  const data = { ...EMPTY_PROPLUS_STATE_V2, places: s.places ?? [PLACE], events: [EVENT], links: s.links ?? [{ placeId: 'p1', historyId: 1, tripId: 1 }] };
+  const data = { ...EMPTY_PROPLUS_STATE_V2, places: s.places ?? [PLACE], events: s.events ?? [EVENT], links: s.links ?? [{ placeId: 'p1', historyId: 1, tripId: 1 }] };
   const activeTrip = { id: 1, name: '旅', started_at: null, ended_at: null };
   const Screen = (await loadReal(`app/proplus/${file}.tsx`, {
-    'expo-router': { router: { push() {} }, useLocalSearchParams: () => ({ id: file === 'event-edit' ? 'e1' : 'p1' }), useIsFocused: () => true },
+    'expo-router': { router: { push() {} }, useLocalSearchParams: () => (s.create ? {} : { id: file === 'event-edit' ? 'e1' : 'p1' }), useIsFocused: () => true },
     'react-native': rn,
     '@/components/themed-text': { ThemedText: host('text') },
     '@/components/proplus/attachment-entry': { AttachmentEntry: nothing },
@@ -205,9 +206,10 @@ async function screen(file, s) {
     '@/hooks/use-event-calendar': { useEventCalendar: () => ({ busy: false, errors: [], addToDevice() {}, addToGoogle() {} }) },
     '@/hooks/use-open-map-link': { useOpenMapLink: () => () => {} },
     '@/hooks/use-opened-trip': { useOpenedTrip: () => openedCore.OPENED_TRIP_IDLE },
-    '@/hooks/use-place-location': { usePlaceLocation: () => ({ locating: false, locate() {} }) },
+    '@/hooks/use-place-location': { usePlaceLocation: () => ({ locating: false, locate(done) { s.located = done; } }) },
     '@/hooks/use-proplus': {
       useContractLapsed: () => s.access === 'read_only' && (s.rights ?? 'settled') === 'settled',
+      useNoContract: () => s.access !== 'full' && (s.rights ?? 'settled') === 'settled',
       useRightsSettled: () => (s.rights ?? 'settled') === 'settled', useRightsState: () => s.rights ?? 'settled',
       useProPlusAccess: () => s.access, useProPlusData: () => ({ data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }),
     },
@@ -295,6 +297,9 @@ test('84-1：別の場所の記録を押すと 1 回だけ聞き、「付け替�
   equal(alert.actions[1].text, t('proplus.place.record.move.confirm'));
   await v.r.act(() => alert.actions[1].onPress());
   equal(v.runs.length, 1);
+  const applied = v.runs[0](v.data, { now: () => AT, newId: () => 'x', t });
+  equal(applied.ok, true);
+  equal(applied.state.links.filter((l) => l.historyId === 2).map((l) => l.placeId).join(), 'p1', '記録 2 が p1 に付く');
   await v.r.unmount();
 });
 
@@ -327,4 +332,125 @@ test('84-1：場所の名前が空でも空の「」にしない。長い名前�
     ok(tl('proplus.place.record.labelAt', { record: 'REC', place: 'PLACE' }).includes('REC'), lang);
     for (const key of ['proplus.place.record.labelAt', 'proplus.place.record.move.body']) ok(tl(key, { record: 'REC', place: 'PLACE' }).includes('PLACE'), `${lang} ${key}`);
   }
+});
+
+// ─── 検品の後の直し（文字だけの形の全部の欄・追加の途中の下書き・読むだけの欄の名前） ───────────
+
+const { EVENT_KIND_KEYS } = await import('../lib/proplus/trip-events-core.ts');
+/** 欄が全部「文字だけ」の形（書けない・折り返す・例の文字なし） */
+const allPlain = (v, at) => {
+  ok(v.inputs.size > 0, at);
+  for (const [label, props] of v.inputs) {
+    equal(props.editable, false, `${at} ${label}`);
+    equal(props.multiline, true, `${at} ${label}`);
+    equal(props.placeholder, undefined, `${at} ${label}`);
+    ok(props.value !== '', `${at} ${label}`);
+  }
+};
+const TIMED = { ...EVENT, kind: 'meal', endsLocal: '2026-12-09T11:00', endsTz: 'Asia/Seoul' };
+const ALL_DAY = { ...EVENT, kind: 'transport', allDay: true, startsLocal: '2026-12-08', endsLocal: null };
+
+for (const [name, event, count] of [['終日でない・終了の時刻帯あり', TIMED, 8], ['終日', ALL_DAY, 5]]) {
+  test(`78-5 予定（${name}）：全部の欄が文字だけ。種類と終日は文で出し、札もスイッチも出さない`, async () => {
+    const v = await screen('event-edit', { access: 'read_only', events: [event] });
+    allPlain(v, name);
+    equal(v.inputs.size, count, [...v.inputs.keys()].join('|'));
+    equal(v.selectable, 0);
+    equal(v.switches, 0);
+    const words = v.r.text().split('|');
+    ok(words.includes(t(EVENT_KIND_KEYS[event.kind])), v.r.text());
+    equal(words.includes(t('proplus.event.allDay')), event.allDay, v.r.text());
+    ok(v.buttons.includes(t('proplus.event.calendar.addDevice')), v.buttons.join('|'));
+    ok(v.buttons.includes(t('proplus.event.calendar.addGoogle')), v.buttons.join('|'));
+    await v.r.unmount();
+  });
+}
+
+test('78-5 場所：名前・メモ・座標の全部の欄が文字だけ', async () => {
+  const v = await screen('place-edit', { access: 'read_only' });
+  allPlain(v, 'place');
+  ok(v.inputs.has(t('proplus.place.memo.label')), [...v.inputs.keys()].join('|'));
+  await v.r.unmount();
+});
+
+test('読むだけの欄の名前には、書き方の説明を付けない（13 言語にキー）。書ける時は今までの名前', async () => {
+  const keys = ['date', 'start', 'end', 'endDate', 'endTz'];
+  const v = await screen('event-edit', { access: 'read_only', events: [TIMED] });
+  for (const k of keys) {
+    ok(v.inputs.has(t(`proplus.event.${k}.name`)), `${k} ${[...v.inputs.keys()]}`);
+    ok(!v.inputs.has(t(`proplus.event.${k}.label`)), k);
+  }
+  await v.set({ access: 'full' });
+  for (const k of keys) ok(v.inputs.has(t(`proplus.event.${k}.label`)), k);
+  await v.r.unmount();
+  for (const [lang, dict] of Object.entries(DICTIONARIES)) {
+    for (const k of keys) {
+      const word = dict[`proplus.event.${k}.name`];
+      ok(typeof word === 'string' && word !== '' && !/YYYY|HH|[(（]/.test(word), `${lang} ${k} ${word}`);
+    }
+  }
+});
+
+test('読むだけの予定の場所：名前が空なら「名前のない場所」、場所が無ければ「なし」', async () => {
+  for (const [places, placeId, word] of [[[{ ...PLACE, name: '  ' }], 'p1', 'proplus.place.record.move.unnamed'], [[PLACE], null, 'proplus.event.place.none']]) {
+    const v = await screen('event-edit', { access: 'read_only', places, events: [{ ...EVENT, placeId }] });
+    ok(v.r.text().split('|').includes(t(word)), v.r.text());
+    await v.r.unmount();
+  }
+});
+
+for (const [file, field] of [['event-edit', 'proplus.event.title.label'], ['place-edit', 'proplus.place.name.label']]) {
+  test(`追加の途中（${file}）で契約が切れても、入力中の値は残る。書き込みは止まり、戻れば続けて書ける`, async () => {
+    // 前のデータがある人は read_only、無い人は upsell になる。確認中は見た目を変えないが、畳まない
+    for (const [access, rights] of [['read_only', 'settled'], ['upsell', 'settled'], ['read_only', 'checking'], ['upsell', 'failed']]) {
+      const at = `${access} ${rights}`;
+      const v = await screen(file, { access: 'full', create: true });
+      const name = () => v.inputs.get(t(field));
+      await v.r.act(() => name().onChangeText('書きかけ'));
+      await v.set({ access, rights });
+      ok(name(), `${at}：フォームが畳まれた`);
+      equal(name().value, '書きかけ', at);
+      equal(name().editable, false, at);
+      // 書けない理由の帯が出る
+      const why = access === 'upsell' ? 'proplus.ui.access.upsell' : 'proplus.ui.access.readOnly';
+      if (rights === 'settled') ok(v.r.text().includes(t(why)), `${at} ${v.r.text()}`);
+      equal(name().multiline === true, rights === 'settled', at);
+      ok(!v.buttons.includes(t('proplus.ui.add')), `${at} ${v.buttons}`);
+      await v.r.act(() => name().onChangeText('書き換え'));
+      equal(v.runs.length, 0, at);
+      await v.set({ access: 'full', rights: 'settled' });
+      equal(name().value, '書きかけ', at);
+      ok(name().editable !== false, at);
+      ok(v.buttons.includes(t('proplus.ui.add')), at);
+      await v.r.unmount();
+    }
+  });
+  test(`追加（${file}）：何も入力していなければ、今までどおり案内だけにする`, async () => {
+    for (const access of ['read_only', 'upsell']) {
+      const v = await screen(file, { access: 'full', create: true });
+      await v.set({ access });
+      equal(v.inputs.size, 0, access);
+      await v.r.unmount();
+    }
+  });
+}
+
+test('追加（場所）：「現在地を入れる」を押しただけでも、途中で契約が切れて届いた座標ごと消えない。結果は親へ知らせない', async () => {
+  const s = { access: 'full', create: true };
+  const v = await screen('place-edit', s);
+  await v.r.act(() => s.presses[t('proplus.place.fillHere')]());
+  await v.r.act(() => s.located({ kind: 'found', lat: 35.5, lng: 139.5 }));
+  await v.set({ access: 'read_only' });
+  await v.set({ access: 'full' });
+  await v.r.act(() => s.presses[t('proplus.place.manual.show')]());
+  ok([...v.inputs.values()].some((p) => p.value === '35.500000'), [...v.inputs.values()].map((p) => p.value).join('|'));
+  await v.r.unmount();
+  const src = readFileSync(new URL('../app/proplus/place-edit.tsx', import.meta.url), 'utf8');
+  const handler = src.slice(src.indexOf('function fillHere()'), src.indexOf('function fillHere()') + 800);
+  ok(/typed\(\);\s+location\.locate\(/.test(handler) && !/\bset\(\{ lat/.test(handler), handler);
+});
+
+test('追加の途中の下書き：場所のリンクの貼り付けも入力に数える', () => {
+  const src = readFileSync(new URL('../app/proplus/place-edit.tsx', import.meta.url), 'utf8');
+  ok(/onPaste=\{\(text\) => \{ typed\(\);/.test(src));
 });

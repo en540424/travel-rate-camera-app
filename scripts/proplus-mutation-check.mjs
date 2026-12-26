@@ -534,7 +534,7 @@ const MUTANTS = [
   { id: "U3-73 画面（場所）：見つかりませんの案内を出さない", file: U3PEDIT, find: "<Notice tone=\"danger\">{t('proplus.place.error.notFound')}</Notice>", replace: "", tests: [U3PT] },
   { id: "U3-74 画面（場所）：地図の長押しを見るだけの人にも受け付ける", file: U3PEDIT, find: "onLongPress={controls.fieldsEditable ? pickOnMap : undefined}", replace: "onLongPress={pickOnMap}", tests: [U3PT, ENTRYT] },
   { id: "U3-75 画面（場所）：現在地の座標の桁を変える（GX-18 の許可の1行）", file: U3PEDIT, find: "lat: outcome.lat.toFixed(6), lng: outcome.lng.toFixed(6)", replace: "lat: outcome.lat.toFixed(5), lng: outcome.lng.toFixed(6)", tests: [U3PT, GX18G3B] },
-  { id: "U3-76 画面（場所）：現在地の座標の種類を manual にする", file: U3PEDIT, find: "coordSource: 'device_gps' });", replace: "coordSource: 'manual' });", tests: [U3PT] },
+  { id: "U3-76 画面（場所）：現在地の座標の種類を manual にする", file: U3PEDIT, find: "lng: outcome.lng.toFixed(6), coordSource: 'device_gps' }", replace: "lng: outcome.lng.toFixed(6), coordSource: 'manual' }", tests: [U3PT] },
   { id: "U3-77 画面（場所）：開いた時の旅行に固定しない", file: U3PEDIT, find: "if (settledPin !== pin) setPin(settledPin);", replace: "", tests: [STATICT, U3PT] },
   { id: "U3-78 画面（場所）：追加の画面にも他の旅行の案内を出す", file: U3PEDIT, find: "formTripId: mode === 'edit' ? tripId : null", replace: "formTripId: tripId", tests: [U3PT] },
   { id: "U3-79 hook（現在地）：結果を core の判断（locationOutcome）を通さず渡す", file: "src/hooks/use-place-location.ts", find: "void getCurrentLocation().then((r) => done(locationOutcome(r)));", replace: "void getCurrentLocation().then((r) => done(r as never));", tests: [STATICT] },

@@ -87,10 +87,15 @@ export type PlaceEditInput = {
   places: readonly Place[];
   /** この場所の削除を保存している最中（削除済みの行も同じ場所として扱い、フォームを保つ） */
   deleting: boolean;
+  /** 追加の画面で、もう何か入力した（途中で契約が切れても、フォームを畳まない） */
+  keepDraft?: boolean;
 };
 
 export function resolvePlaceEdit(i: PlaceEditInput): PlaceEditState {
   const gate = resolveEditGate('place', i);
+  // 追加の途中で書けなくなった（契約が切れた・確かめ直し）：入力のあるフォームは、書けない形で残す（契約が戻れば続けて書ける）
+  const noWrite = gate.kind === 'upsell' || (gate.kind === 'open' && !gate.canWrite);
+  if (i.placeId === null && i.keepDraft === true && noWrite) return { kind: 'form', mode: 'create', tripId: i.tripId, editable: false, notice: null };
   if (gate.kind !== 'open') return gate;
   if (i.placeId === null) {
     if (!gate.canWrite) return { kind: 'denied' };

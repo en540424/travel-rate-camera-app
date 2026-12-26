@@ -168,6 +168,17 @@ test('小-8 設定の画面：定期更新の書き込みが not_allowed の時�
   s.unmount();
 });
 
+test('小-8 設定の画面：Pro+ の公開の門が開いていれば、書き込みが断られた時に「定期更新は Pro+ だけ」と出す（3 つの開き方のどれでも）', async () => {
+  for (const open_ of ['SHOW_PRO_PLUS', 'DEV_PRO_PLUS_PREVIEW', 'PRO_PLUS_QA']) {
+    const flags = { SHOW_PRO_PLUS: false, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false, [open_]: true };
+    const { env, s } = await open('fx-settings', { ...ON, consent: 'present', periodicUpdate: true }, { extraModules: { '@/config/feature-flags': flags } });
+    env.actions.setPeriodicUpdate = async () => { env.scn.periodicUpdate = null; return { ok: false, reason: 'not_allowed' }; };
+    await s.toggle(1, false);
+    ok(shown(s, L(env, 'fx.settings.periodicProPlusOnly')), open_);
+    s.unmount();
+  }
+});
+
 /* ───────────── 小-2：読みの世代 ───────────── */
 
 test('小-2 設定の画面：遅れて届いた古い読みで、書いた直後の状態を上書きしない', async () => {

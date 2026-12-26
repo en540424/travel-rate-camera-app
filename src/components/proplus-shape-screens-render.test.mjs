@@ -176,7 +176,7 @@ async function drawEdit(file, o = {}, old = NOW_OLD) {
     '@/hooks/use-open-map-link': { useOpenMapLink: () => () => {} },
     '@/hooks/use-opened-trip': { useOpenedTrip: () => openedCore.OPENED_TRIP_IDLE },
     '@/hooks/use-place-location': { usePlaceLocation: () => ({ locating: false, locate() {} }) },
-    '@/hooks/use-proplus': { useContractLapsed: () => s.access === 'read_only' && !s.checking, useRightsSettled: () => true, useRightsState: () => 'settled', useProPlusAccess: () => s.access, useProPlusData: () => ({ data, loadStatus: s.loadStatus ?? { status: 'ok' }, deleteIncomplete: false, saveUnknown: s.saveUnknown ?? false }) },
+    '@/hooks/use-proplus': { useContractLapsed: () => s.access === 'read_only' && !s.checking, useNoContract: () => s.access !== 'full' && !s.checking, useRightsSettled: () => true, useRightsState: () => 'settled', useProPlusAccess: () => s.access, useProPlusData: () => ({ data, loadStatus: s.loadStatus ?? { status: 'ok' }, deleteIncomplete: false, saveUnknown: s.saveUnknown ?? false }) },
     '@/hooks/use-trip-records': { useTripRecords: () => s.records ?? RECORDS },
     '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' },
     '@/i18n/region-format': { REGION_FORMAT: { clock: '24h' } },
