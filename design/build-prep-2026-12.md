@@ -111,7 +111,7 @@ Apple のチーム ID は書かなくてよい見込み：plugin は「無い」
 - 保存していない変更が在る時は作らない（`check-build.mjs` が止める）
 - 公開用に置く変数の一覧を `build-scope.json` の `expoDevNames.production` に決める（**未記入**）。検証用の印は、一覧に書いてあっても道具が止める
 - 公開用は、上に加えて `npm run check:release`（`RELEASE_PREP.md` §3-1）
-- 提案（まだ入れていない）：`eas.json` の `cli.requireCommit: true`。EAS の側でも未保存の変更を止められる。`eas.json` は公開の承認の対象なので、入れるかは Human
+- `eas.json` に `cli.requireCommit: true` を入れた（決定 21 の「保存していない変更が在る時は作れない」・2026-12-26）。EAS は、最後の commit の中身だけを送る。未 commit の変更が在ると、対話では「commit するか」を聞く（**そこで commit させず、止めて見直す**）。対話でない時は止まる。`eas.json` は公開の承認の対象なので、公開の承認はこの後の版で取る
 
 ## 7. 後で足す物
 
