@@ -340,17 +340,19 @@ test('相手に届く名前：端の見えない字は除き、中の結合は�
     ['\u200B\u200C\u200D\u2060', '種類.pdf'], ['\u200B.\u200B', '種類.pdf'],
     // 異体字の指定などだけの題も種類の名前。字に付いた指定は残す
     ['\uFE0F', '種類.pdf'], ['\u034F\u3164', '種類.pdf'], ['\u2764\uFE0F', '\u2764\uFE0F.pdf'],
-    [`${'a'.repeat(193)}\u200Db`, `${'a'.repeat(193)}.pdf`],
+    // 長めの韓国語の題（NFD で 211 バイト）も欠けない
+    ['대한항공 인천 파리 왕복 항공권 전자티켓 확인증 성인 두 명', '대한항공 인천 파리 왕복 항공권 전자티켓 확인증 성인 두 명.pdf'],
+    [`${'a'.repeat(233)}\u200Db`, `${'a'.repeat(233)}.pdf`],
   ]) assert.equal(name(title), want, JSON.stringify(title));
   for (const unit of ['が', '한', 'é']) {
     const got = name(unit.repeat(300));
     const size = Buffer.byteLength(got.normalize('NFD'));
-    assert.ok(size <= 200 && size + Buffer.byteLength(unit.normalize('NFD')) > 200, `${unit} ${size}`);
+    assert.ok(size <= 240 && size + Buffer.byteLength(unit.normalize('NFD')) > 240, `${unit} ${size}`);
     assert.equal(got, got.normalize('NFC'), '渡す名前は NFC');
   }
 });
 
-test('相手に届く名前：使えない字と前後の点・空白を除く・200 バイトまで・拡張子は重ねない・空なら種類の名前', () => {
+test('相手に届く名前：使えない字と前後の点・空白を除く・240 バイトまで・拡張子は重ねない・空なら種類の名前', () => {
   const name = (title, relPath = 'attachments/x.pdf', fallback = '種類') => F.shareFileName(title, relPath, fallback);
   for (const [title, want] of [
     ['予約', '予約.pdf'], ['予約.pdf', '予約.pdf'], ['予約.PDF', '予約.pdf'], ['予約.pdf ', '予約.pdf'], ['予約.pdf.pdf', '予約.pdf'],
@@ -365,10 +367,10 @@ test('相手に届く名前：使えない字と前後の点・空白を除く�
   for (const [title, unit] of [['a'.repeat(300), 'a'], ['é'.repeat(300), 'é'], ['予'.repeat(300), '予'], ['😀'.repeat(300), '😀']]) {
     const got = name(title);
     const size = Buffer.byteLength(got.normalize('NFD'));
-    assert.ok(got.endsWith('.pdf') && size <= 200 && size + Buffer.byteLength(unit.normalize('NFD')) > 200, `${unit} ${size}`);
+    assert.ok(got.endsWith('.pdf') && size <= 240 && size + Buffer.byteLength(unit.normalize('NFD')) > 240, `${unit} ${size}`);
     assert.equal(got, `${unit.repeat((got.length - 4) / unit.length)}.pdf`, '字の途中で切らない');
   }
-  assert.equal(name(`${'a'.repeat(195)} b`), `${'a'.repeat(195)}.pdf`, '切った後の末尾の空白も除く');
+  assert.equal(name(`${'a'.repeat(235)} b`), `${'a'.repeat(235)}.pdf`, '切った後の末尾の空白も除く');
 });
 
 // ─── 写し・一覧の比べ ─────────────────────────────────────────────────────────────

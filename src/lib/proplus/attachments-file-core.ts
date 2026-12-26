@@ -4,7 +4,7 @@
  * ■ 種類は**中身の頭**で決める（申告の MIME・拡張子より実際）。先頭の 5 バイトが `%PDF-` なら `pdf`、ほかは全部 `file`。
  *   先頭の 1024 バイトまで探さない：途中に `%PDF-` の文字がある別の形式（HTML など）を PDF と呼ばないため（ISO 32000 の見出しは 0 バイト目）。
  *   頭が読めない時は `file` にせず断る。`file` の中身はアプリの中で描かない（描くのは種類が画像の添付だけ）。
- * ■ 部品が `cache` に作る写しは、ここの `createCopyKeeper` だけが消す。消してよいのは `<cache>DocumentPicker/` の直下の 1 つだけ
+ * ■ 部品が `cache` に作る写しは、使い終わった時に `createCopyKeeper` が 1 つずつ消す（消してよいのは `<cache>DocumentPicker/` の直下の 1 つだけ）。残りは `removeAttachmentCacheCopies` がフォルダーごと消す
  *   （`documentCopyPath`。人の元のファイルは、どの道でも消さない）。
  * ■ 共有の窓へ渡すのは、題名の名前を付けた写し `<cache>AttachmentShare/<添付の id>/<名前>.<拡張子>`。前の写しは、同じ添付を次に開く時と全データの削除が消す（両方のフォルダーは「Pro+ のデータを削除」の後と起動の 1 回でも消す）
  *   （窓が閉じた直後は、受け取る側がまだ読んでいる事があるので消さない）。開く時に消すのは、その添付の `<cache>AttachmentShare/<id>` だけ。
@@ -24,7 +24,7 @@ export const DOCUMENT_COPY_DIR = 'DocumentPicker';
 /** 共有の窓へ渡す写しを置く `cache` の下のフォルダー。全データの削除の登録簿と同じ名前 */
 export const SHARE_COPY_DIR = 'AttachmentShare';
 /** 相手に届く名前の上限（拡張子を含む UTF-8 のバイト数） */
-const SHARE_NAME_MAX_BYTES = 200;
+const SHARE_NAME_MAX_BYTES = 240;
 
 /** `%PDF-`（5 バイト）の base64 */
 export const PDF_HEAD_BASE64 = 'JVBERi0=';
