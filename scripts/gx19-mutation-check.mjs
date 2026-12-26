@@ -561,7 +561,7 @@ const MUTANTS = [
   { id: "GX19-F1-20 足した候補を確かにする", file: SPEC, find: "byValue.set(key, { value: key, uncertain: true });", replace: "byValue.set(key, { value: key, uncertain: false });" },
   { id: "GX19-F1-21 監査の穴：`12,--` を確かにする", file: SPEC, find: "(?![\\d\\-\\u2013\\u2014=])/;", replace: "(?!\\d)/;" },
   { id: "GX19-F1-22 監査の穴：CHF の 2 つ目の横線の位置がずれる", file: STRICT, find: "grown += left.length + 3 - found.length;", replace: "" },
-  { id: "GX19-F1-23 監査の穴：CHF で `Fr.` をほかの通貨の印と見る", file: STRICT, find: "'franchi', 'Fr\\\\.?', 'rp'", replace: "'franchi', 'rp'" },
+  { id: "GX19-F1-23 監査の穴：CHF で `Fr.` をほかの通貨の印と見る", file: STRICT, find: "'franchi', 'Fr\\\\.?', 'sfr', 'rp'", replace: "'franchi', 'sfr', 'rp'" },
   { id: "GX19-F1-24 監査の穴：U+2212 の引く記号を見ない", file: STRICT, find: "|[-\\u2013\\u2014\\u2212]$", replace: "|[-\\u2013\\u2014]$" },
   { id: "GX19-F1-25 監査の穴：bis・til・till・do を見ない", file: STRICT, find: "|bis|til|till|do|a\\u017e|al)", replace: ")" },
   { id: "GX19-F1-26 監査の穴：2 桁の組の単価にも当てる", file: CORE, find: "(\\d{3}\\.\\d{1,2}\\/)(\\d+)/g", replace: "(\\d{2,3}\\.\\d{1,2}\\/)(\\d+)/g" },
@@ -593,6 +593,14 @@ const MUTANTS = [
   { id: "GX19-F4-5 普通の語をいつも国の札と数える", file: STRICT, find: "on(s.tagged) ? s.counted : s.loose", replace: "s.counted" },
   { id: "GX19-F4-6 普通の語を国の札と数えない", file: STRICT, find: "on(s.tagged) ? s.counted : s.loose", replace: "s.loose" },
   { id: "GX19-F4-7 自分の国の札を札と見ない", file: STRICT, find: "tagged: alone(shorts.filter(({ tag }) => !plain.includes(tag))", replace: "tagged: alone(shorts.filter(({ tag, own }) => !own && !plain.includes(tag))" },
+  { id: "GX19-F5-1 離れた札に 1 字の札も入れる", file: STRICT, find: "tag.length > 1 && !skip.includes(tag)", replace: "tag.length > 0 && !skip.includes(tag)" },
+  { id: "GX19-F5-2 `sFr` を通貨の印から外す", file: STRICT, find: "'sfr', 'dkr'", replace: "'dkr'" },
+  { id: "GX19-F5-3 `Dkr` を通貨の印から外す", file: STRICT, find: "'dkr', 'nkr'", replace: "'nkr'" },
+  { id: "GX19-F5-4 `Nkr` を通貨の印から外す", file: STRICT, find: "'nkr', 'skr'", replace: "'skr'" },
+  { id: "GX19-F5-5 `Skr` を通貨の印から外す", file: STRICT, find: "'skr', 'd\\\\.kr'", replace: "'d\\\\.kr'" },
+  { id: "GX19-F5-6 `d.kr.` を通貨の印から外す", file: STRICT, find: "'d\\\\.kr', 'n\\\\.kr'", replace: "'n\\\\.kr'" },
+  { id: "GX19-F5-7 `n.kr.` を通貨の印から外す", file: STRICT, find: "'n\\\\.kr', 's\\\\.kr'];", replace: "'s\\\\.kr'];" },
+  { id: "GX19-F5-8 `s.kr.` を通貨の印から外す", file: STRICT, find: "'s\\\\.kr'];", replace: "];" },
 ];
 
 runMutations({ root: ROOT, tests: TESTS, mutants: MUTANTS });

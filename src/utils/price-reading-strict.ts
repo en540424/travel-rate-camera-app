@@ -299,7 +299,9 @@ const OTHER_CODES = 'AED ARS AUD BAM BGN BND BRL CAD CFA CFP CHF CLP CNY COP CUP
 /** 通貨の語と、英字の印（大文字小文字を問わない。語の切れ目で） */
 const OTHER_WORDS = ['euros?', 'euroa', 'eurot', 'dollars?', 'd[o\\u00f3]lar(?:es|y|\\u016fw)?', 'pounds?', 'francs?', 'franken', 'franchi', 'krona', 'kronor', 'kronur', 'kr\\u00f3nur', 'kr\\u00f3na', 'krone', 'kroner', 'kronen',
   'koruna', 'koruny', 'korun', 'z\\u0142oty', 'z\\u0142ote', 'z\\u0142otych', 'zloty', 'zlotych', 'forint', 'liras?', 'lire', 'pesos?', 'rupees?', 'yen', 'yuan', 'baht', 'dirhams?', 'riyals?', 'ringgit', 'rupiah', 'reais', 'lei',
-  'kr', 'k\\u010d', 'kc', 'z\\u0142', 'zl', 'ft', 'tl', 'rm', 'rs', 'rp', 'nt'];
+  'kr', 'k\\u010d', 'kc', 'z\\u0142', 'zl', 'ft', 'tl', 'rm', 'rs', 'rp', 'nt',
+  // 国を付けた書き方（`sFr. 12.–`・`179,- dkr`・`n.kr.`）。自分の通貨の物は `mine` で除く
+  'sfr', 'dkr', 'nkr', 'skr', 'd\\.kr', 'n\\.kr', 's\\.kr'];
 /** 短くてまぎらわしい印は、数に接する時だけ（大文字小文字も書いたとおり） */
 const TOUCHING_MARKS = 'R|TRY|LE|L\\.E\\.|SR|S\\.R\\.|Dhs\\.?|Dh\\.?|DH|Fr\\.?|kn|Kn|KN|KM|[Dd]in\\.?';
 /** 普通の語でもある小文字のコード（`try our coffee`・`a cup`）。数に接する時だけ印と見る */
@@ -690,7 +692,7 @@ const UNIT4: Readonly<Record<string, Strict>> = {
     // 横線と `/` は、曜日のすぐ後ろだけ（`Mo–Fr.`）。`Rösti – Fr. 19.50` は値段
     rivalBefore: new RegExp(`(?:(?:^|[^A-Za-z])(?:jeden|am)|(?:^|[^${LETTER}])(?:geschlossen|betriebsferien|ferien|ferm\\u00e9|chiuso)(?![${LETTER}])[^\\d\\r\\n]{0,16}|bis|(?:^|[^${LETTER}])${DAY}\\.?\\s*[-\\u2013\\u2014\\/])\\s*$`, 'i'),
     rivalAfter: /^(?:\.(?:\s|$)|[^\S\r\n]*(?:uhr|h)(?![A-Za-z])|[^\S\r\n]*[-\u2013\u2014][^\S\r\n]*\d{1,2}(?:[.:]\d{2})?(?!\d))/i,
-  }), bareDash: bareDash(R_BEFORE_CHF, ['franc', 'francs', 'franken', 'franchi', 'Fr\\.?', 'rp', 'CHF'], 'CHF', 'CH', '.') },
+  }), bareDash: bareDash(R_BEFORE_CHF, ['franc', 'francs', 'franken', 'franchi', 'Fr\\.?', 'sfr', 'rp', 'CHF'], 'CHF', 'CH', '.') },
   ZAR: dot({
     // `Just off the R27`・`Corner R44 & R304`。`R62` だけの行は本物の値札と見分けられない
     road: { before: /(?:^|[^A-Za-z])(?:the|corner|off)(?:\s+(?:the|of))?\s*$|R\d{1,3}\s*(?:&|and)\s*$/i, after: /^\s*(?:&|and)\s*R\d{1,3}(?![\d.])/i },
@@ -916,7 +918,7 @@ export const STRICT: Readonly<Record<string, Strict>> = {
     ...comma({
       explicit: /^sek$/, shared: /^(?:kr\.?|kronor)$/, symbol: /^(?:kr\.?|kronor)$/, before: 'SEK', behind: String.raw`kr\.?|SEK|kronor`,
       scale: 'tusen|miljon|miljoner|miljard|miljarder|tkr|mnkr|mdkr|mkr|kkr|gkr', minor: 'öre', heads: false,
-      plainTag: { mine: ['kr', 'krona', 'kronor'], code: 'SEK', country: 'SE', dash: ':', plain: ['IS', 'DEN'] },
+      plainTag: { mine: ['kr', 'krona', 'kronor', 'skr', 's\\.kr'], code: 'SEK', country: 'SE', dash: ':', plain: ['IS', 'DEN'] },
       rival: krRival('NOK|DKK|ISK', '[ndi]', `${NORWEGIAN}|${DANISH}|${ICELANDIC}`, 'NO|DK|IS'),
     }),
     colonDecimal: true,
@@ -925,13 +927,13 @@ export const STRICT: Readonly<Record<string, Strict>> = {
   NOK: comma({
     explicit: /^nok$/, shared: /^(?:kr\.?|kroner)$/, symbol: /^(?:kr\.?|kroner)$/, before: String.raw`kr\.?|NOK`, behind: String.raw`kr\.?|NOK|kroner`,
     scale: 'tusen|mill|million|millioner|milliard|milliarder|mrd', minor: 'øre', heads: true, colonSplit: true,
-    plainTag: { mine: ['kr', 'krone', 'kroner'], code: 'NOK', country: 'NO', dash: ',', plain: ['FRA', 'IS', 'DEN'] },
+    plainTag: { mine: ['kr', 'krone', 'kroner', 'nkr', 'n\\.kr'], code: 'NOK', country: 'NO', dash: ',', plain: ['FRA', 'IS', 'DEN'] },
     rival: [...krRival('SEK|DKK|ISK', '[sdi]', `${SWEDISH}|${DANISH}|${ICELANDIC}`, 'SE|DK|IS'), COLON_KR],
   }),
   DKK: comma({
     explicit: /^dkk$/, shared: /^(?:kr\.?|kroner)$/, symbol: /^(?:kr\.?|kroner)$/, before: String.raw`kr\.?|DKK`, behind: String.raw`kr\.?|DKK|kroner`,
     scale: String.raw`tusind|mio|mia|million|millioner|milliard|milliarder|t\.? ?kr`, minor: 'øre', heads: true, colonSplit: true,
-    plainTag: { mine: ['kr', 'krone', 'kroner'], code: 'DKK', country: 'DK', dash: ',.', plain: ['FRA', 'IS'] },
+    plainTag: { mine: ['kr', 'krone', 'kroner', 'dkr', 'd\\.kr'], code: 'DKK', country: 'DK', dash: ',.', plain: ['FRA', 'IS'] },
     rival: [...krRival('SEK|NOK|ISK', '[sni]', `${SWEDISH}|${NORWEGIAN}|${ICELANDIC}`, 'SE|NO|IS'), COLON_KR],
   }),
   CZK: comma({

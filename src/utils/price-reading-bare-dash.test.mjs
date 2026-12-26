@@ -291,3 +291,25 @@ test('普通の語と同じ字の札は、自分の国かほかの国の札が�
     }
   }
 });
+
+test('国を付けた通貨の印（`sFr`・`Dkr`・`n.kr.` ほか）：ほかの通貨の物は候補、自分の物は確かのまま', () => {
+  const OWN = { SEK: ['Skr', 's.kr.'], NOK: ['Nkr', 'n.kr.'], DKK: ['Dkr', 'd.kr.'], CZK: [], PLN: [], CHF: ['sFr', 'sFr.', 'SFR', 'Sfr'] };
+  const marks = Object.values(OWN).flat().concat(['dkr', 'nkr', 'SKR']);
+  for (const [currency, d] of Object.entries(DASH_OF)) {
+    const own = OWN[currency].map((mark) => mark.toLowerCase().replaceAll('.', ''));
+    for (const mark of marks) {
+      const mine = own.includes(mark.toLowerCase().replaceAll('.', ''));
+      for (const text of [`179${d} ${mark}`, `${mark}\n179${d}`, `179${d}\n12 ${mark}`, `${mark} 12${d}\n179${d}`]) {
+        if (mine) continue;
+        ok(!anySure(text, currency).includes(179), `${currency} ${text} ${anySure(text, currency)}`);
+      }
+      if (mine) deepEqual(anySure(`${mark}\n179${d}`, currency), [179], `${currency} ${mark}`);
+    }
+    // 語の途中には当たらない
+    deepEqual(anySure(`Dkrone Skrue asfr\n179${d}`, currency), [179], currency);
+  }
+});
+
+test('1 字の札は、離れた所に在っても数えない（`Oslo S`）', () => {
+  check([['NOK', 'Oslo S\nKaffe 39,-\nBolle 25,-', [39, 25]]]);
+});
