@@ -230,6 +230,16 @@ export function describeIntroOffer(intro: IntroPriceLike, t: TypedTranslator): s
 
 export type ComparisonRow = { label: string; free: string; pro: string; proPlus: string };
 
+/** 地図・予定・AI のほかの Pro+ の機能（質問票 78-3）。名前は画面の題と同じキー */
+const PLUS_TOOLS = [
+  { key: 'notes', label: 'proplus.notes.title', sub: 'proplus.feature.notes.sub' },
+  { key: 'packing', label: 'proplus.lists.packing.title', sub: 'proplus.feature.packing.sub' },
+  { key: 'shopping', label: 'proplus.lists.shopping.title', sub: 'proplus.feature.shopping.sub' },
+  { key: 'reminders', label: 'proplus.reminders.title', sub: 'proplus.feature.reminders.sub' },
+  { key: 'attachments', label: 'proplus.attachments.title', sub: 'proplus.feature.attachments.sub' },
+  { key: 'search', label: 'proplus.search.title', sub: 'proplus.feature.search.sub' },
+] as const;
+
 /**
  * 3プランの比較。`aiStatus` が null の時は AI の行を出さない。`aiLabel` は AI の行の名前（どちらも `shownProPlusFeatures` が決める）。数値は `FREE_LIMITS`（`config/limits.ts`）を呼び出し側から渡す。
  * AI翻訳の Pro+ の欄は `aiStatus`（`proPlusFeatures` の AI テキストと音声の弱い方＝`weakerStatus`）から作る：提供できる時だけ「○」、それ以外は
@@ -249,6 +259,7 @@ export function planComparison(
     { label: t('proplus.compare.categoryCsv'), free: '—', pro: '○', proPlus: '○' },
     { label: t('proplus.feature.map.title'), free: '—', pro: '—', proPlus: '○' },
     { label: t('proplus.feature.schedule.title'), free: '—', pro: '—', proPlus: '○' },
+    ...PLUS_TOOLS.map((f) => ({ label: t(f.label), free: '—', pro: '—', proPlus: '○' })),
     ...(aiStatus === null ? [] : [{ label: aiLabel, free: '—', pro: '—', proPlus: aiStatus === 'available' ? '○' : t('proplusPlans.badge.preparing') }]),
   ];
 }
@@ -261,7 +272,7 @@ export function planComparison(
  */
 export type FeatureStatus = 'available' | 'preparing' | 'devMock';
 /** 機能の鍵。行き先や行の有無は、並びの番号でなく鍵で引く（公開用の Build では準備中の行が抜ける） */
-export type ProPlusFeatureKey = 'map' | 'schedule' | 'aiText' | 'aiVoice';
+export type ProPlusFeatureKey = 'map' | 'schedule' | (typeof PLUS_TOOLS)[number]['key'] | 'aiText' | 'aiVoice';
 export type ProPlusFeature = { key: ProPlusFeatureKey; label: string; sub: string; status: FeatureStatus };
 
 /** 2つの状態の弱い方（使える ＞ 開発用の模擬 ＞ 準備中）。どちらかが使えなければ「使える」にしない */
@@ -285,6 +296,7 @@ export function proPlusFeatures(
   return [
     { key: 'map', label: t('proplus.feature.map.title'), sub: t('proplus.feature.map.sub'), status: 'available' },
     { key: 'schedule', label: t('proplus.feature.schedule.title'), sub: t('proplus.feature.schedule.sub'), status: 'available' },
+    ...PLUS_TOOLS.map((f) => ({ key: f.key, label: t(f.label), sub: t(f.sub), status: 'available' as const })),
     { key: 'aiText', label: t('proplus.feature.aiText.title'), sub: t('proplus.feature.aiText.sub'), status: text },
     { key: 'aiVoice', label: t('proplus.feature.aiVoice.title'), sub: t('proplus.feature.aiVoice.sub'), status: voice },
   ];

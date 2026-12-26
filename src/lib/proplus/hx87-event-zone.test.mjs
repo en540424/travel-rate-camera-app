@@ -73,7 +73,7 @@ async function open({ events = [], params = {} } = {}) {
     '@/hooks/use-event-calendar': { useEventCalendar: () => ({ addToDevice() {}, addToGoogle() {} }) },
     '@/hooks/use-open-map-link': { useOpenMapLink: () => () => {} },
     '@/hooks/use-opened-trip': { useOpenedTrip: () => REAL['@/lib/proplus/opened-trip-core'].OPENED_TRIP_IDLE },
-    '@/hooks/use-proplus': { useProPlusAccess: () => 'full', useProPlusData: () => ({ data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
+    '@/hooks/use-proplus': { useContractLapsed: () => false, useProPlusAccess: () => 'full', useProPlusData: () => ({ data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
     '@/i18n': { useT: () => t },
     '@/lib/proplus/device-services': { deviceTimeZone: () => 'Asia/Tokyo' },
     '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: TRIP }) },

@@ -127,6 +127,19 @@ export function useRightsSettled(): boolean {
   return usePurchasesStore(rightsSettled);
 }
 
+/** 契約が無いと言い切れる（権利の確認が済み、書ける人でない）。確認中・確かめられない間は偽（見せ方を選ぶ用。書き込みの守りには使わない） */
+export function useNoContract(): boolean {
+  const access = useProPlusAccess();
+  const settled = useRightsSettled();
+  return settled && !canEditProPlusData(access);
+}
+
+/** 契約が切れて見るだけ（以前のデータがある）と言い切れる。確認中・確かめられない間は偽 */
+export function useContractLapsed(): boolean {
+  const access = useProPlusAccess();
+  return useNoContract() && canViewProPlusData(access);
+}
+
 /** 確認中・取得の失敗・確認済みの言い分け（画面の文を選ぶ用） */
 export function useRightsState(): RightsState {
   return usePurchasesStore(rightsState);
@@ -153,12 +166,18 @@ export function useRetryRights(): { busy: boolean; retry: () => void } {
  * 下タブ（履歴・カレンダー）の Pro+ の入口のカードの説明。書ける人は画面の文のまま。見るだけの人には閲覧のみの文・権利もデータも無い人には
  * 「Pro+ の機能」（できない事を「できます」と言わない）。購入の権利の確認（契約中の人も届く前は `free`）と Pro+ のデータの読み込みが済むまでは、画面の文のまま（ここからは読み込まない）
  */
+/** 書けない人の文。カレンダーは、下のカレンダーが何かも言う（質問票 78-7）。ほかは共通の 2 つ */
+const SHORTCUT_BODY: Partial<Record<MessageKey, { readOnly: MessageKey; upsell: MessageKey }>> = {
+  'calendar.proPlus.body': { readOnly: 'calendar.proPlus.readOnly', upsell: 'calendar.proPlus.upsell' },
+};
+
 export function useProPlusShortcutBodyKey(editKey: MessageKey): MessageKey {
   const access = useProPlusAccess();
   const status = useProPlusStore((s) => s.status);
   const settled = usePurchasesStore(rightsSettled);
   if (canEditProPlusData(access) || !settled || status === 'idle' || status === 'loading') return editKey;
-  return canViewProPlusData(access) ? 'proplus.ui.access.readOnly' : 'itemDetail.place.upsell';
+  const keys = SHORTCUT_BODY[editKey] ?? { readOnly: 'proplus.ui.access.readOnly', upsell: 'itemDetail.place.upsell' };
+  return canViewProPlusData(access) ? keys.readOnly : keys.upsell;
 }
 
 /**

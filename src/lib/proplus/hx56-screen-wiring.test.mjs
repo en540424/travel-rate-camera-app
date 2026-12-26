@@ -53,7 +53,7 @@ export default function Expanded() { const el = ${component}(); return el.type(e
     '@/hooks/use-discard-guard': { useDiscardGuard: () => {} },
     '@/hooks/use-all-trip-names': { useAllTripNames: () => ({ trips: [] }) },
     '@/hooks/use-event-calendar': { useEventCalendar: () => ({}) },
-    '@/hooks/use-proplus': { useProPlusAccess: () => state.access, useProPlusData: () => ({ data: state.data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
+    '@/hooks/use-proplus': { useContractLapsed: () => state.access === 'read_only', useProPlusAccess: () => state.access, useProPlusData: () => ({ data: state.data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
     '@/hooks/use-apply-flow': { useApplyFlow: () => ({ busy: false, errors: [], deleting: false, run: () => {} }) },
     '@/lib/proplus/edit-screen-common-core': Common,
     '@/lib/proplus/events-ops-core': EventOps,

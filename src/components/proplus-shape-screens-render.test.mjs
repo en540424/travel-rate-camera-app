@@ -117,16 +117,16 @@ test('地図：見るだけの人の場所のカードは「編集」と言わ�
   const tree = drawScreen('map', { access: 'read_only' });
   const texts = findAll(tree, 'ThemedText').map(textOf);
   ok(!texts.join('|').includes(t('proplus.map.card.edit')), texts.join('|'));
-  ok(texts.includes(`${t('itemDetail.place.label')} ›`));
+  ok(texts.includes(`${t('proplus.map.card.view')} ›`));
   ok(texts.includes(t('proplus.place.events.more', { count: 1 })));
   const labels = findAll(tree, 'Pressable').map((p) => p.props.accessibilityLabel);
-  ok(labels.includes(t('common.actionFor', { action: t('itemDetail.place.label'), name: '店' })), labels.join('|'));
+  ok(labels.includes(t('common.actionFor', { action: t('proplus.map.card.view'), name: '店' })), labels.join('|'));
   ok(!labels.includes(t('proplus.map.card.editA11y', { name: '店' })));
 });
 
 test('地図：契約中でも読めない時（書けない時）の場所のカードは「編集」と言わない', () => {
   const texts = findAll(drawScreen('map', { blocked: 'read_error', status: 'blocked' }), 'ThemedText').map(textOf);
-  ok(texts.includes(`${t('itemDetail.place.label')} ›`), texts.join('|'));
+  ok(texts.includes(`${t('proplus.map.card.view')} ›`), texts.join('|'));
 });
 
 test('地図：契約中の場所のカードは今までの文', () => {
@@ -176,7 +176,7 @@ async function drawEdit(file, o = {}, old = NOW_OLD) {
     '@/hooks/use-open-map-link': { useOpenMapLink: () => () => {} },
     '@/hooks/use-opened-trip': { useOpenedTrip: () => openedCore.OPENED_TRIP_IDLE },
     '@/hooks/use-place-location': { usePlaceLocation: () => ({ locating: false, locate() {} }) },
-    '@/hooks/use-proplus': { useRightsSettled: () => true, useRightsState: () => 'settled', useProPlusAccess: () => s.access, useProPlusData: () => ({ data, loadStatus: s.loadStatus ?? { status: 'ok' }, deleteIncomplete: false, saveUnknown: s.saveUnknown ?? false }) },
+    '@/hooks/use-proplus': { useContractLapsed: () => s.access === 'read_only' && !s.checking, useRightsSettled: () => true, useRightsState: () => 'settled', useProPlusAccess: () => s.access, useProPlusData: () => ({ data, loadStatus: s.loadStatus ?? { status: 'ok' }, deleteIncomplete: false, saveUnknown: s.saveUnknown ?? false }) },
     '@/hooks/use-trip-records': { useTripRecords: () => s.records ?? RECORDS },
     '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' },
     '@/i18n/region-format': { REGION_FORMAT: { clock: '24h' } },
@@ -204,9 +204,10 @@ const luminance = (hex) => {
 const contrast = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
 const merged = (styles) => Object.assign({}, ...styles);
 
+// 契約が切れていると言い切れる間の予定・場所は、札そのものを出さない（質問票 78-5。`answers-78-render.test.mjs`）。ここは、まだ言い切れない間（`checking`）の札の形
 for (const [file, count] of [['event-edit', 9], ['notes-edit', 2], ['place-edit', 1]]) {
   test(`${file}：見るだけの人の札は押せない形（字は読める濃さ・選びは分かる）`, async () => {
-    const found = chips(await drawEdit(file, { access: 'read_only' }));
+    const found = chips(await drawEdit(file, { access: 'read_only', checking: true }));
     ok(found.length >= count, `${found.length}`);
     for (const c of found) {
       equal(c.disabled, true);
@@ -268,8 +269,8 @@ for (const file of ['map', 'schedule']) {
 
 test('予定の編集：前に使った時刻帯の札 2 組（始まり・終わり）も、見るだけの人には押せない', async () => {
   const label = t('proplus.event.tz.previous', { tz: 'Europe/Paris' });
-  const found = chips(await drawEdit('event-edit', { access: 'read_only' })).filter((c) => c.textStyle.length > 0 && c.accessibilityState);
-  const drawn = await drawEdit('event-edit', { access: 'read_only' });
+  const found = chips(await drawEdit('event-edit', { access: 'read_only', checking: true })).filter((c) => c.textStyle.length > 0 && c.accessibilityState);
+  const drawn = await drawEdit('event-edit', { access: 'read_only', checking: true });
   equal(drawn.text.split(label).length - 1, 2, '2 組とも出ている');
   ok(found.every((c) => c.disabled === true));
 });

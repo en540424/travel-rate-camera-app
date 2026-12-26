@@ -3,11 +3,14 @@ import { Alert, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { PrimaryButton } from '@/components/ui';
-import { SHOW_PRO } from '@/config/feature-flags';
+import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_PRO, SHOW_PRO_PLUS } from '@/config/feature-flags';
 import { usePurchases } from '@/hooks/use-purchases';
 import { useT } from '@/i18n';
 import { getPlanTier } from '@/lib/plan-tier';
 import { color, radius, shadow } from '@/theme/tokens';
+
+// Pro+ の入口が有効な Build だけ、案内に Pro+ を出す（公開版は今の文のまま。質問票 74-1）
+const PRO_PLUS_OPEN = SHOW_PRO_PLUS || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA;
 
 export default function PurchaseRestoreScreen() {
   const t = useT();
@@ -49,7 +52,7 @@ export default function PurchaseRestoreScreen() {
           </View>
           <ThemedText style={styles.title}>{t('purchaseRestore.title')}</ThemedText>
           <ThemedText style={styles.body}>
-            {t('purchaseRestore.body')}
+            {t(PRO_PLUS_OPEN ? 'purchaseRestore.bodyProPlus' : 'purchaseRestore.body')}
           </ThemedText>
         </View>
 

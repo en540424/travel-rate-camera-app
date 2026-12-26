@@ -162,7 +162,8 @@ test('小-8 設定の画面：定期更新の書き込みが not_allowed の時�
   // 切り替えの最中にプランが変わった形：書き込みは not_allowed。読み直した時は、Pro+ に戻れば切り替えられるようになるので、ここでは値が読めない（スイッチなし）形にして文を見る
   env.actions.setPeriodicUpdate = async () => { env.scn.periodicUpdate = null; return { ok: false, reason: 'not_allowed' }; };
   await s.toggle(1, false);
-  ok(shown(s, L(env, 'fx.settings.periodicProPlusOnly')), '定期更新は Pro+ だけ');
+  // Pro+ の公開の門が閉じている間は、どちらの文も出さない（質問票 74-7）。開いている時は、下の核の試験と use-fx-w10c の S9
+  ok(!shown(s, L(env, 'fx.settings.periodicProPlusOnly')), '閉じている間は出さない');
   ok(!shown(s, L(env, 'fx.result.needsPlan')), '「自動取得は Pro 以上」は出さない');
   s.unmount();
 });

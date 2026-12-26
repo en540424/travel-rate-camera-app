@@ -18,6 +18,7 @@ const { DICTIONARIES } = await import('../i18n/dict/index.ts');
 const { createTranslator } = await import('../i18n/i18n-core.ts');
 const { makeSettingsEnv, loadSettingsTab } = await import('../../tools/test-helpers/settings-tab-env-w10c.mjs');
 const t = createTranslator(DICTIONARIES, 'ja');
+const accessCore = await import('../lib/proplus/proplus-access-core.ts');
 const rightsCore = await import('../lib/rights-settled-core.ts');
 const { create } = await import('zustand');
 
@@ -36,7 +37,7 @@ const GATEWAYS = { none: { url: null, voice: false }, text: { url: 'https://rela
 
 /** 1 つの Build・中継の組で、Pro+ の hook・部品・ホームを読み込む。`old` は直す前の版 */
 /** `rights`：購入の権利の確認の形（本物の判定と store）。渡さなければ確認済み */
-function world(build, gateway, old = false, lang = 'ja', extraFlags = {}, rights = null) {
+function world(build, gateway, old = false, lang = 'ja', extraFlags = {}, rights = null, access = 'full') {
   const t = createTranslator(DICTIONARIES, lang);
   const { dev, qa } = BUILDS[build];
   const source = (path) => (old ? before(path) : undefined);
@@ -62,9 +63,9 @@ function world(build, gateway, old = false, lang = 'ja', extraFlags = {}, rights
     '@/i18n': i18n,
     '@/hooks/use-purchases': { useHasTier: () => true, usePurchases: () => ({ refreshCustomerInfo: rights?.refresh }) },
     '@/lib/dev-plan-override': { useDevPlanOverride: () => null },
-    '@/lib/proplus/proplus-access-core': { resolveProPlusFlags: () => ({ flagEnabled: true, simulateEntitlement: false }) },
+    '@/lib/proplus/proplus-access-core': { ...accessCore, resolveProPlusFlags: () => ({ flagEnabled: true, simulateEntitlement: false }) },
     '@/lib/proplus/proplus-boot-core': { shouldLoadOnScreenOpen: () => false },
-    '@/lib/proplus/proplus-permissions-core': { resolveProPlusAccess: () => 'full' },
+    '@/lib/proplus/proplus-permissions-core': { resolveProPlusAccess: () => access },
     '@/lib/proplus/proplus-purchase-core': core,
     '@/lib/proplus/proplus-store-core': { hasAnyProPlusData: () => false },
     '@/stores/proplus-store': { useProPlusStore: (pick) => (pick ? pick({ data: {}, loadStatus: 'ok' }) : { data: { places: [], events: [] }, loadStatus: 'ok' }) },
@@ -394,6 +395,28 @@ const SHORTENED = [
   ['proplusPlans.features.note', 'proplusPlans.features.quotaNote'],
 ];
 
+/** 足した機能の行（質問票 78-3）。在る事を確かめてから外して、直す前と比べる */
+function withoutAddedTools(drawn) {
+  const rows = ['notes', 'packing', 'shopping', 'reminders', 'attachments', 'search'];
+  const names = ['proplus.notes.title', 'proplus.lists.packing.title', 'proplus.lists.shopping.title', 'proplus.reminders.title', 'proplus.attachments.title', 'proplus.search.title'].map((k) => t(k));
+  const cut = (screen, part) => {
+    equal(screen.text.split(part).length, 2, `足した行は 1 か所：${part} ／ ${screen.text}`);
+    screen.text = screen.text.replace(part, '');
+  };
+  rows.forEach((key, i) => {
+    const sub = t(`proplus.feature.${key}.sub`);
+    cut(drawn.home, `|${names[i]}|${sub}|${t('plan.value.available')}|›`);
+    cut(drawn.plans, `|${names[i]}|${sub}|${t('plan.value.available')}`);
+    cut(drawn.table, `|${names[i]}|—|—|○`);
+    cut(drawn.callout, `|${names[i]}|—|—|○`);
+    cut(drawn.plans, `|${names[i]}|—|—|○`);
+  });
+  const added = names.map((name) => t('proplus.ui.listJoin', { a: name, b: t('plan.value.available') }));
+  equal(drawn.home.presses.filter(([label]) => added.includes(label)).length, rows.length);
+  drawn.home.presses = drawn.home.presses.filter(([label]) => !added.includes(label));
+  return drawn;
+}
+
 test(`開発用と検証用の Build：直す前（${BEFORE}）と同じ。違うのは、使えない行が 1 つも無い時（音声まで使える）の説明の文だけ`, async () => {
   for (const build of ['dev', 'qa']) {
     for (const gateway of Object.keys(GATEWAYS)) {
@@ -413,7 +436,7 @@ test(`開発用と検証用の Build：直す前（${BEFORE}）と同じ。違�
       const counted = `|${rows.map((label, i) => `${t(label)}|${t(counts[i], { count: 0 })}`).join('|')}|`;
       equal(expected.home.text.split(counted).length, 2, '直す前の版の件数の並び');
       expected.home.text = expected.home.text.replace(counted, `|${rows.map((label) => t(label)).join('|')}|`);
-      deepEqual(await screens(newWorld), expected, `${build}/${gateway}`);
+      deepEqual(withoutAddedTools(await screens(newWorld)), expected, `${build}/${gateway}`);
       deepEqual(await settings(newWorld), await settings(oldWorld, true), `${build}/${gateway} 設定`);
     }
   }
@@ -453,4 +476,22 @@ test('ホームとプラン画面：確認中と取得の失敗を描く。プ�
   await plans.act(() => store.setState({ customerInfo: {} }));
   ok(!plans.text().includes(t('currentPlan.failed.title')) && !plans.text().includes(t('currentPlan.retry')), plans.text());
   await plans.unmount();
+});
+
+test('ホームの結線（質問票 78-2）：契約の無い人・切れた人には「利用可」を出さない。確認中・確かめられない間は今までどおり', async () => {
+  const store = (state) => ({ store: create(() => ({ isConfigured: true, customerInfo: null, ...state })), refresh: async () => {} });
+  const home = async (access, rights) => {
+    const w = world('public', 'none', false, 'ja', {}, rights, access);
+    const r = await render(h(w.home));
+    const text = r.text();
+    await r.unmount();
+    return text;
+  };
+  const available = `|${t('plan.value.available')}|`;
+  for (const access of ['upsell', 'read_only']) {
+    ok(!(await home(access, null)).includes(available), `${access} 確認済み`);
+    ok((await home(access, store({ isInitialized: false, isLoading: true }))).includes(available), `${access} 確認中`);
+    ok((await home(access, store({ isInitialized: true, isLoading: false }))).includes(available), `${access} 確かめられない`);
+  }
+  ok((await home('full', null)).includes(available));
 });

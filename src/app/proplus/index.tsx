@@ -18,7 +18,7 @@ import { SectionCard } from '@/components/ui/SectionCard';
 import { SettingRow } from '@/components/ui/SettingRow';
 import { canConsult } from '@/config/assist-gate';
 import { PRO_PLUS_QA } from '@/config/feature-flags';
-import { useProPlusAccess, useProPlusData, useProPlusFeatures, useProPlusSimulated, useRightsState } from '@/hooks/use-proplus';
+import { useNoContract, useProPlusAccess, useProPlusData, useProPlusFeatures, useProPlusSimulated, useRightsState } from '@/hooks/use-proplus';
 import { usePlanTier } from '@/hooks/use-purchases';
 import { useT } from '@/i18n';
 import { countLiveAttachments } from '@/lib/proplus/attachments-screen-core';
@@ -38,6 +38,7 @@ export default function ProPlusHome() {
   const planTier = usePlanTier(); // 本物の契約（開発ビルドの「契約を装う」ではない）
   const rights = useRightsState(); // 済むまでは契約中の人も Free に見えるので、プランの名前を出さない。確認中だけ押せない（失敗の時の再試行はプラン画面にも在る）
   const { features, hasPreparing } = useProPlusFeatures();
+  const noContract = useNoContract();
   const { data, blockedReason, loadStatus, deleteIncomplete } = useProPlusData();
   const activeTrip = useTripStore((s) => s.activeTrip);
   // 件数は、行を押した先に出る物（使用中の旅行の物）。旅行が無い時は、地図の場所のほかは件数を出さない（H-X87）
@@ -64,7 +65,7 @@ export default function ProPlusHome() {
       {/* Pro+ の機能（説明と状態つき。押すとその画面へ）。状態は共通の hook から（2026-12-02 Pro+ の総点検） */}
       <ThemedText style={pp.h2} accessibilityRole="header">{t('proplusHome.section.features')}</ThemedText>
       <ThemedText style={pp.muted}>{t(hasPreparing ? 'proplusHome.intro' : 'proplusHome.introAllAvailable')}</ThemedText>
-      <ProPlusFeatureList features={features} routes={PRO_PLUS_FEATURE_ROUTES} />
+      <ProPlusFeatureList features={features} routes={PRO_PLUS_FEATURE_ROUTES} hideAvailable={noContract} />
       {/* 保存した件数（今までの行。地図・予定へ直接） */}
       <SectionCard padding={0}>
         <SettingRow label={t('proplus.feature.map.title')} value={t('proplus.home.placeCount', { count: places })} onPress={() => router.push('/proplus/map')} />

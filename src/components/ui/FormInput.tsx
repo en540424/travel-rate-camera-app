@@ -25,6 +25,8 @@ export interface FormInputProps extends Omit<TextInputProps, 'style' | 'value' |
   inputStyle?: StyleProp<TextStyle>;
   /** 欄へ入力の位置を移すための参照（要る画面だけ） */
   inputRef?: { current: { focus(): void } | null };
+  /** 読むだけの形（枠と地を外して文字だけ。書けない・長い値は折り返す・空は「—」）。欄は畳まないので、外せば同じ値のまま書ける */
+  plain?: boolean;
 }
 
 /**
@@ -51,6 +53,7 @@ export function FormInput({
   onBlur,
   accessibilityLabel,
   inputRef,
+  plain = false,
   ...rest
 }: FormInputProps) {
   const [focused, setFocused] = useState(false);
@@ -62,7 +65,7 @@ export function FormInput({
   return (
     <View style={[styles.container, containerStyle]}>
       {label != null && <Text style={styles.label}>{label}</Text>}
-      <View style={[styles.field, { borderColor }]}>
+      <View style={[styles.field, { borderColor }, plain && styles.fieldPlain]}>
         <TextInput
           ref={(node) => {
             if (inputRef) inputRef.current = node;
@@ -82,6 +85,7 @@ export function FormInput({
             onBlur?.(e);
           }}
           {...rest}
+          {...(plain ? { value: value === '' ? '—' : value, editable: false, multiline: true, placeholder: undefined } : null)}
           accessibilityLabel={accessibilityLabel ?? label}
         />
         {suffix != null && <Text style={styles.suffix}>{suffix}</Text>}
@@ -108,6 +112,12 @@ const styles = StyleSheet.create({
     borderRadius: radius.button,
     backgroundColor: color.card,
     paddingHorizontal: spacing.md,
+  },
+  fieldPlain: {
+    minHeight: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    paddingHorizontal: 0,
   },
   // 1行の欄は lineHeight を持たない（上の説明）。文字の大きさ・太さは typography.bodyLg と同じ
   input: {

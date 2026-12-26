@@ -304,12 +304,12 @@ function PlaceCard({
       <Pressable
         onPress={() => router.push({ pathname: '/proplus/place-edit', params: { id: place.id } })}
         accessibilityRole="button"
-        accessibilityLabel={viewOnly ? t('common.actionFor', { action: t('itemDetail.place.label'), name: place.name }) : t('proplus.map.card.editA11y', { name: place.name })}
+        accessibilityLabel={viewOnly ? t('common.actionFor', { action: t('proplus.map.card.view'), name: place.name }) : t('proplus.map.card.editA11y', { name: place.name })}
         style={({ pressed }) => [styles.head, pressed && styles.pressed]}>
         <View style={styles.headRow}>
           <View style={[styles.dot, { backgroundColor: KIND_DOT[kind] }]} />
           <ThemedText style={styles.name} numberOfLines={2}>{place.name}</ThemedText>
-          <ThemedText style={styles.editLink}>{t(viewOnly ? 'itemDetail.place.label' : 'proplus.map.card.edit')} ›</ThemedText>
+          <ThemedText style={styles.editLink}>{t(viewOnly ? 'proplus.map.card.view' : 'proplus.map.card.edit')} ›</ThemedText>
         </View>
         {selected && (
           <View style={styles.selectedBadge}>

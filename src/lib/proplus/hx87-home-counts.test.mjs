@@ -46,7 +46,7 @@ async function home(activeTrip) {
     '@/components/themed-text': names('ThemedText'), '@/components/ui/SectionCard': names('SectionCard'),
     '@/components/ui/SettingRow': { SettingRow: ({ label, value }) => { values.set(label, value); return h('row', null, label); } },
     '@/config/assist-gate': { canConsult: () => false }, '@/config/feature-flags': { PRO_PLUS_QA: false },
-    '@/hooks/use-proplus': { useProPlusAccess: () => 'full', useProPlusData: () => ({ data: DATA, loadStatus: { status: 'ok' } }), useProPlusFeatures: () => ({ features: [] }), useProPlusSimulated: () => false, useRightsState: () => 'settled' },
+    '@/hooks/use-proplus': { useProPlusAccess: () => 'full', useProPlusData: () => ({ data: DATA, loadStatus: { status: 'ok' } }), useProPlusFeatures: () => ({ features: [] }), useProPlusSimulated: () => false, useNoContract: () => false, useRightsState: () => 'settled' },
     '@/hooks/use-purchases': { usePlanTier: () => 'pro_plus' }, '@/i18n': { useT: () => t },
     '@/lib/proplus/proplus-purchase-core': { tierLabel: () => '' },
     '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip }) },

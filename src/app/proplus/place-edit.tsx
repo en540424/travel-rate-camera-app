@@ -18,7 +18,7 @@
  *   使用中と違う旅行へ追加する時は、上に「旅行『…』を開いています」。旅行の行は読むだけ（`useOpenedTrip`）。旅行が無くても場所を追加できるのは、引数が無い時だけ
  */
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 
 import { MapCanvas } from '@/components/proplus/map-canvas';
@@ -35,7 +35,7 @@ import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
 import { useOpenMapLink } from '@/hooks/use-open-map-link';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { usePlaceLocation } from '@/hooks/use-place-location';
-import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
+import { useContractLapsed, useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useTripRecords } from '@/hooks/use-trip-records';
 import { useAppLanguage, useT } from '@/i18n';
 import { REGION_FORMAT } from '@/i18n/region-format';
@@ -49,8 +49,9 @@ import {
   pastedLinkPatch, placeDraftPin, placeFormControls, placeLinkedHistoryIds, placeLinkView, placeOtherPins, resolvePlaceEdit, buildPlaceRecordsView,
   type PlaceDraft,
 } from '@/lib/proplus/places-screen-core';
+import { placeForRecord } from '@/lib/proplus/places-core';
 import { placeEventsSection } from '@/lib/proplus/schedule-nav-core';
-import { internalHref } from '@/lib/proplus/screen-flow-core';
+import { createTapGate, internalHref } from '@/lib/proplus/screen-flow-core';
 import { useTripStore } from '@/stores/trip-store';
 import { formatHomeAmount } from '@/utils/format';
 import { formatEventTimeLocal } from '@/utils/locale-date-core';
@@ -172,6 +173,8 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
   // 「現在地を入れる」の後に地図の表示範囲を作り直す（地図の initialRegion は最初の1回しか効かない）
   const [mapEpoch, setMapEpoch] = useState(0);
   const controls = placeFormControls({ mode, editable, busy: flow.busy });
+  // 契約が切れている間は、欄を文字だけにする（質問票 78-5）。下書きはこの部品が持つので、契約が戻れば同じ値のまま書ける
+  const plain = useContractLapsed();
   const set = (patch: Partial<PlaceDraft>) => setDraft((d) => applyPlaceDraftPatch(d, patch, controls.fieldsEditable));
 
   // 紐付けの候補：この場所の旅行（新規なら開いた時の旅行）の記録。既存の場所は登録時の旅行のまま。記録の詳細から来た時は、その記録の旅行
@@ -233,9 +236,34 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
     ]);
   }
 
+  // 付け替えの確かめは、押しが続けて来ても 1 回だけ出す
+  const moveGate = useRef(createTapGate(Date.now));
+
+  /** 記録が今結び付いている、この場所でない場所の名前（どこにも無い・この場所・消えた場所は null） */
+  function otherPlaceName(historyId: number): string | null {
+    const current = placeForRecord(historyId, data.links, data.places);
+    return current === null || current.id === placeId ? null : current.name.trim() || t('proplus.place.record.move.unnamed');
+  }
+
+  function recordLabelAt(historyId: number, record: string): string {
+    const name = otherPlaceName(historyId);
+    return name === null ? record : t('proplus.place.record.labelAt', { record, place: name });
+  }
+
   function toggleLink(historyId: number) {
     if (placeId === null || !controls.toggleLinkEnabled) return;
-    flow.run(buildToggleLinkOp({ placeId, historyId, linkedIds: linked }));
+    const run = () => flow.run(buildToggleLinkOp({ placeId, historyId, linkedIds: linked }));
+    const from = linked.has(historyId) ? null : otherPlaceName(historyId);
+    if (from === null) {
+      run();
+      return;
+    }
+    // 別の場所の記録は、黙って付け替えない（質問票 84-1）
+    if (!moveGate.current.tap()) return;
+    Alert.alert(t('proplus.place.record.move.title'), t('proplus.place.record.move.body', { place: from }), [
+      { text: t('common.cancel'), style: 'cancel' },
+      { text: t('proplus.place.record.move.confirm'), onPress: run },
+    ]);
   }
 
   return (
@@ -258,13 +286,13 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
           {t('proplus.place.linkFromRecord', { memo: linkRecord.memo || t('proplus.place.record.noMemo'), amount: formatHomeAmount(linkRecord.jpy_amount, linkRecord.home_currency) })}
         </ThemedText>
       )}
-      <FormInput label={t('proplus.place.name.label')} value={draft.name} onChangeText={(v) => set({ name: v })} editable={controls.fieldsEditable} placeholder={t('proplus.place.name.placeholder')} maxLength={60} returnKeyType="done" inputAccessoryViewID={KEYBOARD_BAR_ID} />
-      <FormInput label={t('proplus.place.memo.label')} value={draft.memo} onChangeText={(v) => set({ memo: v })} editable={controls.fieldsEditable} placeholder={t('proplus.place.memo.placeholder')} multiline inputAccessoryViewID={KEYBOARD_BAR_ID} />
+      <FormInput plain={plain} label={t('proplus.place.name.label')} value={draft.name} onChangeText={(v) => set({ name: v })} editable={controls.fieldsEditable} placeholder={t('proplus.place.name.placeholder')} maxLength={60} returnKeyType="done" inputAccessoryViewID={KEYBOARD_BAR_ID} />
+      <FormInput plain={plain} label={t('proplus.place.memo.label')} value={draft.memo} onChangeText={(v) => set({ memo: v })} editable={controls.fieldsEditable} placeholder={t('proplus.place.memo.placeholder')} multiline inputAccessoryViewID={KEYBOARD_BAR_ID} />
       {(controls.fieldsEditable || link.app !== null) && (
         <>
           {controls.fieldsEditable ? (
             <>
-              <FormInput label={t('proplus.mapLink.label')} value={draft.linkText ?? ''} accessibilityLabel={t('proplus.mapLink.label')}
+              <FormInput plain={plain} label={t('proplus.mapLink.label')} value={draft.linkText ?? ''} accessibilityLabel={t('proplus.mapLink.label')}
                 onChangeText={(v) => set({ linkText: v, linkChecked: false, linkNotice: null })}
                 // 手で貼った時も、欄を離れたら 1 つのリンクは取り込んで入力欄を空にする（URL の文字を残さない）。打っている途中では畳まない
                 onBlur={() => setDraft((d) => applyPlaceDraftPatch(d, blurredLinkPatch(d), controls.fieldsEditable))}
@@ -313,8 +341,8 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
       )}
       {showManual && controls.showLocationTools && (
         <View style={pp.rowButtons}>
-          <FormInput label={t('proplus.place.lat.label')} value={draft.lat} onChangeText={(v) => { set(manualCoordPatch('lat', v)); setPickedOnMap(false); }} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" containerStyle={{ flex: 1 }} inputAccessoryViewID={KEYBOARD_BAR_ID} />
-          <FormInput label={t('proplus.place.lng.label')} value={draft.lng} onChangeText={(v) => { set(manualCoordPatch('lng', v)); setPickedOnMap(false); }} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" containerStyle={{ flex: 1 }} inputAccessoryViewID={KEYBOARD_BAR_ID} />
+          <FormInput plain={plain} label={t('proplus.place.lat.label')} value={draft.lat} onChangeText={(v) => { set(manualCoordPatch('lat', v)); setPickedOnMap(false); }} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" containerStyle={{ flex: 1 }} inputAccessoryViewID={KEYBOARD_BAR_ID} />
+          <FormInput plain={plain} label={t('proplus.place.lng.label')} value={draft.lng} onChangeText={(v) => { set(manualCoordPatch('lng', v)); setPickedOnMap(false); }} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" containerStyle={{ flex: 1 }} inputAccessoryViewID={KEYBOARD_BAR_ID} />
         </View>
       )}
       {/* 保存・削除・紐付けに失敗した時は、入力を残したまま理由を出す（この部品は削除の保存の間も畳まれない） */}
@@ -340,16 +368,28 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
           ) : shownRecords.rows.length === 0 ? (
             // 紐付きが在るのに出せないのは、読む上限（新しい順に 500 件）の外など。「無い」とは言わない
             linked.size > 0 ? null : <ThemedText style={pp.muted}>{t('proplus.map.card.noRecords')}</ThemedText>
+          ) : plain ? (
+            <View>
+              {shownRecords.rows.map((h) => (
+                <ThemedText key={h.id}>
+                  {t('proplus.place.record.label', {
+                    status: h.is_purchased ? t('proplus.place.record.purchased') : t('converter.status.candidate'),
+                    memo: h.memo || t('proplus.place.record.noMemo'),
+                    amount: formatHomeAmount(h.jpy_amount, h.home_currency),
+                  })}
+                </ThemedText>
+              ))}
+            </View>
           ) : (
             <View style={pp.chips}>
               {shownRecords.rows.map((h) => (
                 <Chip
                   key={h.id}
-                  label={t('proplus.place.record.label', {
+                  label={recordLabelAt(h.id, t('proplus.place.record.label', {
                     status: h.is_purchased ? t('proplus.place.record.purchased') : t('converter.status.candidate'),
                     memo: h.memo || t('proplus.place.record.noMemo'),
                     amount: formatHomeAmount(h.jpy_amount, h.home_currency),
-                  })}
+                  }))}
                   selected={linked.has(h.id)}
                   onPress={() => toggleLink(h.id)}
                   disabled={!controls.toggleLinkEnabled}
