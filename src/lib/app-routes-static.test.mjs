@@ -36,7 +36,11 @@ const DYNAMIC_ARGUMENTS = [
 ];
 
 /** `openTab` に、その場の文字列でない物を渡している所（`ファイル 式`）。`router.*` の一覧とは分ける */
-const DYNAMIC_OPEN_TAB = ['app/proplus/lists.tsx internalHref(h)'];
+const DYNAMIC_OPEN_TAB = [
+  'app/proplus/lists.tsx internalHref(h)',
+  // 転送の部品。行き先は `<ForwardToTab href>` に直に書いた物だけ（下の試験が、下タブの中の画面かを見る）
+  'components/navigation/forward-to-tab.tsx href',
+];
 /** Pro+ の画面・部品から、下タブの中の道を `push`・`navigate`・`replace` で開いてよい所。下タブが下に在る時にこれで開くと、`(tabs)` が 2 枚になる（`openTab` を使う） */
 const PROPLUS_TAB_ROUTES = [
   // 戻る先が無い時（`canGoBack` が偽）だけの出口。下に `(tabs)` が無いので、置き換えて 1 枚
