@@ -393,9 +393,24 @@ const PIN = {
   [REMINDERS]: 'onPress={() => flow.run(buildDoneReminderOp(row.reminder))}',
 };
 const SET = {
-  [NOTES_EDIT]: 'const set = (patch: Partial<NoteDraft>) => setDraft((d) => applyDraftPatch(d, patch, controls.fieldsEditable));',
-  [LISTS_EDIT]: 'const set = (patch: Partial<ListDraft>) => setDraft((d) => applyListDraftPatch(d, patch, controls.fieldsEditable));',
-  [REMINDERS_EDIT]: 'const set = (patch: Partial<ReminderDraft>) => setDraft((d) => applyReminderDraftPatch(d, patch, controls.fieldsEditable));',
+  [NOTES_EDIT]: [
+    'const set = (patch: Partial<NoteDraft>) => {',
+    "    if (mode === 'create' && controls.fieldsEditable) onTyped();",
+    '    setDraft((d) => applyDraftPatch(d, patch, controls.fieldsEditable));',
+    '  };',
+  ].join('\n'),
+  [LISTS_EDIT]: [
+    'const set = (patch: Partial<ListDraft>) => {',
+    "    if (mode === 'create' && controls.fieldsEditable) onTyped();",
+    '    setDraft((d) => applyListDraftPatch(d, patch, controls.fieldsEditable));',
+    '  };',
+  ].join('\n'),
+  [REMINDERS_EDIT]: [
+    'const set = (patch: Partial<ReminderDraft>) => {',
+    "    if (mode === 'create' && controls.fieldsEditable) onTyped();",
+    '    setDraft((d) => applyReminderDraftPatch(d, patch, controls.fieldsEditable));',
+    '  };',
+  ].join('\n'),
 };
 const DATA_HOOK = 'const { data, loadStatus, deleteIncomplete, saveUnknown } = useProPlusData();';
 const ACCESS = 'const access = useProPlusAccess();';
@@ -1184,7 +1199,7 @@ const ATT_MUTATIONS = [
   ['A26 追加：持ち主を旅行にすり替える', ATT_ADD, 'const target = resolveAttachmentTarget({ state: data, route, ownerRoute });', "const target = { kind: 'trip' };", ['attachOwner']],
   ['A27 追加：フォームへ旅行の持ち主を渡す', ATT_ADD, 'owner={state.owner}', "owner={{ type: 'trip' }}", ['attachOwner']],
   ['A28 追加：URL の保存の持ち主を旅行にする', ATT_ADD, 'buildSaveUrlOp({ tripId, owner, draft })', "buildSaveUrlOp({ tripId, owner: { type: 'trip' }, draft })", ['attachOwner']],
-  ['A31 追加：フォームの中で旅行の持ち主を作る（二重引用符）', ATT_ADD, 'function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd }: FormProps) {', 'function AttachmentAddForm({ addMode, tripId, banner, flow, imageAdd }: FormProps) { const owner = { type: "trip" } as const;', ['attachOwner']],
+  ['A31 追加：フォームの中で旅行の持ち主を作る（二重引用符）', ATT_ADD, 'function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd, editable, onTyped }: FormProps) {', 'function AttachmentAddForm({ addMode, tripId, banner, flow, imageAdd, editable, onTyped }: FormProps) { const owner = { type: "trip" } as const;', ['attachOwner']],
   ['A29 追加：画像の追加の持ち主を旅行にする', ATT_ADD, 'imageAdd.add({ tripId, owner, title: draft.title });', "imageAdd.add({ tripId, owner: { type: 'trip' }, title: draft.title });", ['attachOwner']],
 ];
 

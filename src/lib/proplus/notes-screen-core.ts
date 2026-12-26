@@ -121,9 +121,18 @@ export type NoteEditState =
  * - `deleting`：このメモの削除を保存している最中。**保存の途中でメモは一度「無い」状態になり、失敗すると戻る**（engine は書いてから、失敗したら戻す）。
  *   その間にフォームを畳むと、戻った時に作り直されて失敗の理由が消えるので、削除済みの行も同じメモとして扱い、フォームを保つ（権限・読み込みの状態は今のまま計算する）
  */
-export function resolveNoteEdit(i: NotesScreenInput & { noteId: string | null; notes: readonly TripNote[]; deleting: boolean }): NoteEditState {
+export function resolveNoteEdit(i: NotesScreenInput & {
+  noteId: string | null; notes: readonly TripNote[]; deleting: boolean;
+    /** 追加の画面で、もう何か入力した（途中で契約が切れても、フォームを畳まない） */
+    keepDraft?: boolean;
+}): NoteEditState {
   const { openedGate, ...rest } = i;
   const base = resolveNotesScreen(rest);
+  // 追加の途中で書けなくなった（契約が切れた・確かめ直し）：入力のあるフォームは、書けない形で残す（契約が戻れば続けて書ける。予定・場所と同じ）
+  if (i.noteId === null && i.keepDraft === true && i.tripId !== null && (base.kind === 'upsell' || base.kind === 'noTrip' || base.kind === 'ready')
+    && !canEditNotes(i.access, i.loadStatus, i.deleteIncomplete, false)) {
+    return { kind: 'form', mode: 'create', tripId: i.tripId, editable: false, actions: NOTE_ACTIONS_NONE, notice: null };
+  }
   if (base.kind !== 'noTrip' && base.kind !== 'ready') return base;
   const notice: NotesWriteNotice | null = i.saveUnknown ? 'saveUnknown' : null;
   if (i.noteId === null) {
@@ -399,8 +408,9 @@ export function noteFormControls(a: {
 }): NoteFormControls {
   return {
     fieldsEditable: a.editable,
-    asText: !a.editable,
-    showBody: a.editable || a.draft.body !== '',
+    // 追加で書けないのは、契約が切れて残した下書きだけ：欄を畳まない（打った中身がそのまま見える）
+    asText: a.mode !== 'create' && !a.editable,
+    showBody: a.mode === 'create' || a.editable || a.draft.body !== '',
     showCounters: a.editable,
     showSave: a.actions.save,
     saveEnabled: canSubmitDraft({ editable: a.editable, saving: a.busy, draft: a.draft, original: a.original }),

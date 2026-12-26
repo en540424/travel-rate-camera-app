@@ -1,10 +1,11 @@
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useNavigationContainerRef } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
 import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
+import { openHistoryList } from '@/components/navigation/open-history-list';
 import type { TripRow } from '@/db/queries/trips';
 import { useAllHistory } from '@/hooks/use-all-history';
 import { useRateNow } from '@/hooks/use-resolved-trip-rate';
@@ -31,6 +32,7 @@ export default function TripListScreen() {
   const tr = useT();
   const { fontScale, width } = useWindowDimensions();
   const rateLabels = useRateLabels();
+  const container = useNavigationContainerRef();
   // 集計は表示用2000件ではなくSQL集計（totalsByTrip）を使う。残り予算＝予算−購入済み（候補は差し引かない）
   const { tripMap, totalsByTrip, reload } = useAllHistory();
   /** 無料版で切替がブロックされた切替先（「記録中の旅行は1件まで」シートを出す） */
@@ -167,7 +169,8 @@ export default function TripListScreen() {
                   <ThemedText style={styles.actionBtnText}>{tr('common.edit')}</ThemedText>
                 </Pressable>
                 <Pressable
-                  onPress={() => { router.dismissAll(); router.navigate('/history'); }}
+                  // `dismissAll`＋`navigate` は、開いたままの詳細の上に 2 枚目の履歴の一覧を積む
+                  onPress={() => openHistoryList(container)}
                   accessibilityRole="button"
                   style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}>
                   <ThemedText style={styles.actionBtnText}>{tr('tripList.viewHistory')}</ThemedText>

@@ -213,6 +213,8 @@ export type ListEditInput = {
   items: readonly ListItem[];
   /** この項目の削除を保存している最中（メモの中① と同じ：保存の途中で項目は一度「無い」状態になる） */
   deleting: boolean;
+  /** 追加の画面で、もう何か入力した（途中で契約が切れても、フォームを畳まない） */
+  keepDraft?: boolean;
 };
 
 export type ListEditState =
@@ -230,6 +232,12 @@ export type ListEditState =
 
 export function resolveListEdit(i: ListEditInput): ListEditState {
   const gate = resolveListsGate(i);
+  // 追加の途中で書けなくなった（契約が切れた・確かめ直し）：入力のあるフォームは、書けない形で残す（予定・場所と同じ。日常の買い物は旅行が無くてよい）
+  if (i.itemId === null && i.keepDraft === true && i.list !== null && (gate === null || gate.kind === 'upsell')
+    && !canEditLists(i.access, i.loadStatus, i.deleteIncomplete, false, i.list)) {
+    const kept = resolveListTrip(i.list, i.scope, i.tripId);
+    if (kept !== null) return { kind: 'form', mode: 'create', list: i.list, tripId: kept.tripId, editable: false, actions: LIST_ACTIONS_NONE, notice: null };
+  }
   if (gate) return gate;
   const notice: ListsWriteNotice | null = i.saveUnknown ? 'saveUnknown' : null;
   if (i.itemId !== null) {
@@ -606,12 +614,13 @@ export function listFormControls(a: {
 }): ListFormControls {
   return {
     fieldsEditable: a.editable,
-    asText: !a.editable,
-    showMemo: a.editable || a.draft.memo !== '',
+    // 追加で書けないのは、契約が切れて残した下書きだけ：欄を畳まない（打った中身がそのまま見える）
+    asText: a.mode !== 'create' && !a.editable,
+    showMemo: a.mode === 'create' || a.editable || a.draft.memo !== '',
     showCounters: a.editable,
-    showQuantity: a.editable,
-    showPackingFields: a.editable && a.kind === 'packing',
-    showShoppingFields: a.editable && a.kind === 'shopping',
+    showQuantity: a.mode === 'create' || a.editable,
+    showPackingFields: (a.mode === 'create' || a.editable) && a.kind === 'packing',
+    showShoppingFields: (a.mode === 'create' || a.editable) && a.kind === 'shopping',
     showSave: a.mode === 'edit' ? a.actions.edit : a.actions.add,
     saveEnabled: canSubmitListDraft({ editable: a.editable, saving: a.busy, kind: a.kind, draft: a.draft, original: a.original }),
     saveLabel: a.mode === 'edit' ? 'common.save' : 'proplus.ui.add',

@@ -26,7 +26,7 @@ import { PACKING_CATEGORIES, PROPLUS_LIMITS } from '@/config/proplus-limits';
 import { useAllTripNames } from '@/hooks/use-all-trip-names';
 import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
-import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
+import { useNoContract, useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { buildRemoveListOp, buildSaveListOp } from '@/lib/proplus/lists-ops-core';
 import {
@@ -64,11 +64,16 @@ export default function ListEditScreen() {
   const settledPin = settleOpenedPin(pin, activeTripId, route);
   if (settledPin !== pin) setPin(settledPin);
   const openedTripId = settledPin.tripId;
+  // 追加の欄に何か入れた時の固定（契約が切れても、入力のあるフォームは畳まない）
+  const [typedPin, setTypedPin] = useState<OpenedPin | null>(null);
+  // 経路が別の旅行へ替わったら、入力の印も消す（元の経路へ戻っても、空のフォームを出し直さない）
+  if (typedPin !== null && typedPin.key !== settledPin.key) setTypedPin(null);
   // 流れ（門・忙しい印・理由・削除中の印）は、フォームを畳む側（この親）が持つ。削除を保存している間は項目が一度「無い」状態になるが、
   // `flow.deleting` を状態の決めへ渡してフォームを畳まず、失敗の理由を残す。戻り先（一覧を経ずに直接開かれた時だけ使う）にも経路の旅行を持たせる（`listEditFallback` の `route`）
   const flow = useApplyFlow({ fallback: listEditFallback({ itemId: id ?? null, kind: parseListKind(kind), scope: parseListScope(scope), items: data.listItems, route }) });
   const state = resolveListEdit({
     access, loadStatus, deleteIncomplete, saveUnknown, list: parseListKind(kind), scope: parseListScope(scope), tripId: openedTripId, openedGate: opened.gate,
+    keepDraft: typedPin?.key === settledPin.key,
     itemId: id ?? null, items: data.listItems, deleting: flow.deleting,
   });
 
@@ -123,6 +128,7 @@ export default function ListEditScreen() {
           notice={state.notice}
           banner={opened.banner}
           flow={flow}
+          onTyped={() => setTypedPin(settledPin)}
         />
       );
   }
@@ -141,9 +147,11 @@ type FormProps = {
   /** 経路で開いた旅行の案内（旅行ごとのリストの追加の時だけ出す。編集は、その項目自身の旅行の案内〈`listOtherTripNotice`〉） */
   banner: OpenedTripBanner;
   flow: ApplyFlow;
+  /** 欄・札で値を入れた */
+  onTyped: () => void;
 };
 
-function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, actions, notice, banner, flow }: FormProps) {
+function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, actions, notice, banner, flow, onTyped }: FormProps) {
   const t = useT();
   const access = useProPlusAccess();
   const { data } = useProPlusData();
@@ -157,7 +165,13 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
   const check = checkListDraft(list, draft);
   const places = useMemo(() => placeChoices(data.places), [data.places]);
   const controls = listFormControls({ mode, kind: list, editable, actions, busy: flow.busy, draft, original });
-  const set = (patch: Partial<ListDraft>) => setDraft((d) => applyListDraftPatch(d, patch, controls.fieldsEditable));
+  // 追加の途中で残した下書き：契約が無いと言い切れる間は、欄を文字だけにする（予定・場所と同じ。確認中・確かめられない間は欄の形を変えない）
+  const noContract = useNoContract();
+  const plain = mode === 'create' && noContract;
+  const set = (patch: Partial<ListDraft>) => {
+    if (mode === 'create' && controls.fieldsEditable) onTyped();
+    setDraft((d) => applyListDraftPatch(d, patch, controls.fieldsEditable));
+  };
 
   // 別の旅行の項目を開いた時（id で直接）は、その旅行の名前を出す（終了した〈アーカイブ済み〉旅行でも名前を出す。旅行が消えていて名前を引けない時は名前なしの案内）
   const otherTrip = listOtherTripNotice({ formTripId: tripId, activeTripId, trips: useAllTripNames(tripId !== null && tripId !== activeTripId).trips });
@@ -185,6 +199,7 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
 
   const counter = (remaining: number) => (remaining >= 0 ? t('proplus.notes.counter.left', { count: remaining }) : t('proplus.notes.counter.over', { count: -remaining }));
   const selectedPlace = selectedPlaceChoice(draft.placeId, places);
+  const packingCategory = PACKING_CATEGORIES.find((c) => c === draft.category);
 
   return (
     <>
@@ -200,6 +215,7 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
         {otherTrip !== null && openedBanner === null && (
           <Notice>{otherTrip.name !== null ? t('proplus.lists.edit.otherTrip', { name: otherTrip.name }) : t('proplus.lists.edit.otherTripUnknown')}</Notice>
         )}
+        {plain && <Notice>{t('proplus.edit.notAdded')}</Notice>}
         {controls.asText ? (
           <View style={{ gap: spacing.xs }}>
             <ThemedText style={pp.muted}>{t('proplus.lists.field.title')}</ThemedText>
@@ -210,6 +226,8 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
           <>
             {/* 文字数は core と同じコードポイントで数える。RN の maxLength は UTF-16 の長さで数えて絵文字を早く止めるので使わない */}
             <FormInput
+              plain={plain}
+              editable={controls.fieldsEditable}
               label={t('proplus.lists.field.title')}
               accessibilityLabel={t('proplus.lists.field.title')}
               value={draft.title}
@@ -223,6 +241,8 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
         )}
         {controls.showQuantity && (
           <FormInput
+            plain={plain}
+            editable={controls.fieldsEditable}
             label={t('proplus.lists.field.quantity')}
             accessibilityLabel={t('proplus.lists.field.quantity')}
             value={draft.quantityText}
@@ -235,24 +255,34 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
         {controls.showPackingFields && (
           <>
             <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.lists.field.category')}</ThemedText>
-            <View style={pp.chips}>
-              <Chip label={t('proplus.lists.category.none')} selected={draft.category === ''} onPress={() => set({ category: '' })} />
-              {PACKING_CATEGORIES.map((c) => (
-                <Chip key={c} label={t(PACKING_CATEGORY_KEYS[c])} selected={draft.category === c} onPress={() => set({ category: c })} />
-              ))}
-            </View>
+            {plain ? (
+              <ThemedText>{packingCategory === undefined ? t('proplus.lists.category.none') : t(PACKING_CATEGORY_KEYS[packingCategory])}</ThemedText>
+            ) : (
+              <View style={pp.chips}>
+                <Chip label={t('proplus.lists.category.none')} selected={draft.category === ''} disabled={!controls.fieldsEditable} onPress={() => set({ category: '' })} />
+                {PACKING_CATEGORIES.map((c) => (
+                  <Chip key={c} label={t(PACKING_CATEGORY_KEYS[c])} selected={draft.category === c} disabled={!controls.fieldsEditable} onPress={() => set({ category: c })} />
+                ))}
+              </View>
+            )}
             <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.lists.field.phase')}</ThemedText>
-            <View style={pp.chips}>
-              <Chip label={t('proplus.lists.phase.none')} selected={draft.phase === null} onPress={() => set({ phase: null })} />
-              {PHASES.map((p) => (
-                <Chip key={p} label={t(PACKING_PHASE_KEYS[p])} selected={draft.phase === p} onPress={() => set({ phase: p })} />
-              ))}
-            </View>
+            {plain ? (
+              <ThemedText>{t(draft.phase === null ? 'proplus.lists.phase.none' : PACKING_PHASE_KEYS[draft.phase])}</ThemedText>
+            ) : (
+              <View style={pp.chips}>
+                <Chip label={t('proplus.lists.phase.none')} selected={draft.phase === null} disabled={!controls.fieldsEditable} onPress={() => set({ phase: null })} />
+                {PHASES.map((p) => (
+                  <Chip key={p} label={t(PACKING_PHASE_KEYS[p])} selected={draft.phase === p} disabled={!controls.fieldsEditable} onPress={() => set({ phase: p })} />
+                ))}
+              </View>
+            )}
           </>
         )}
         {controls.showShoppingFields && (
           <>
             <FormInput
+              plain={plain}
+              editable={controls.fieldsEditable}
               label={t('proplus.lists.field.category')}
               accessibilityLabel={t('proplus.lists.field.category')}
               value={draft.category}
@@ -264,12 +294,16 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
             {places.length > 0 && (
               <>
                 <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.lists.field.place')}</ThemedText>
-                <View style={pp.chips}>
-                  <Chip label={t('proplus.lists.place.none')} selected={selectedPlace === null} onPress={() => set({ placeId: null })} />
-                  {places.map((p) => (
-                    <Chip key={p.id} label={p.name} selected={selectedPlace === p.id} onPress={() => set({ placeId: p.id })} />
-                  ))}
-                </View>
+                {plain ? (
+                  <ThemedText>{places.find((p) => p.id === selectedPlace)?.name ?? t('proplus.lists.place.none')}</ThemedText>
+                ) : (
+                  <View style={pp.chips}>
+                    <Chip label={t('proplus.lists.place.none')} selected={selectedPlace === null} disabled={!controls.fieldsEditable} onPress={() => set({ placeId: null })} />
+                    {places.map((p) => (
+                      <Chip key={p.id} label={p.name} selected={selectedPlace === p.id} disabled={!controls.fieldsEditable} onPress={() => set({ placeId: p.id })} />
+                    ))}
+                  </View>
+                )}
               </>
             )}
           </>
@@ -282,6 +316,8 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
         ) : (
           <>
             <FormInput
+              plain={plain}
+              editable={controls.fieldsEditable}
               label={t('proplus.lists.field.memo')}
               accessibilityLabel={t('proplus.lists.field.memo')}
               value={draft.memo}

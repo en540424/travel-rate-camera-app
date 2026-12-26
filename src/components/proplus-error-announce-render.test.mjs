@@ -155,7 +155,7 @@ test('添付の追加の画面：開いただけでは読まない。追加の�
     '@/hooks/use-apply-flow': { useApplyFlow: () => ({ busy: false, deleting: false, errors: React.useSyncExternalStore((f) => { listeners.add(f); return () => listeners.delete(f); }, () => errors), run() {} }) },
     '@/hooks/use-attachment-image-add': { useAttachmentImageAdd: () => ({ busy: false, errors: [], add() {} }) },
     '@/hooks/use-opened-trip': { useOpenedTrip: () => Opened.OPENED_TRIP_IDLE },
-    '@/hooks/use-proplus': { useProPlusAccess: () => 'full', useProPlusData: () => ({ data: EMPTY_PROPLUS_STATE_V2, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
+    '@/hooks/use-proplus': { useNoContract: () => false, useProPlusAccess: () => 'full', useProPlusData: () => ({ data: EMPTY_PROPLUS_STATE_V2, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
     '@/i18n': { useT: () => (key) => key },
     '@/lib/proplus/attachment-owner-core': Owner,
     '@/lib/proplus/attachments-ops-core': Ops,

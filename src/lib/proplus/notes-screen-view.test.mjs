@@ -177,7 +177,8 @@ test('編集の部品（全組）：触れる・文字として出す・保存�
     const ctl = S.noteFormControls({ mode, editable, actions, busy, draft, original: mode === 'edit' ? orig : null });
     const label = `${mode}/${editable}/${busy}/${changed}`;
     assert.equal(ctl.fieldsEditable, editable, label);
-    assert.equal(ctl.asText, !editable, label);
+    // 追加で書けないのは、契約が切れて残した下書きだけ：欄を畳まない
+    assert.equal(ctl.asText, mode === 'edit' && !editable, label);
     assert.equal(ctl.showCounters, editable, label);
     assert.equal(ctl.showSave, editable, label);
     assert.equal(ctl.saveEnabled, editable && !busy && (mode === 'create' || changed), label);

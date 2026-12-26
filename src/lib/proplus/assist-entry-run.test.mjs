@@ -71,7 +71,7 @@ function entry(world) {
     '@/components/themed-text': { ThemedText: host('text') },
     '@/components/ui/GhostButton': { GhostButton: ({ title, onPress }) => { world.press.set(title, onPress); return h('button', null, title); } },
     '@/config/assist-gate': world.gateOpen ? gate : closed,
-    '@/hooks/use-proplus': { useProPlusAccess: () => world.access, useProPlusData: () => realData(world)() },
+    '@/hooks/use-proplus': { useNoContract: () => world.access !== 'full', useProPlusAccess: () => world.access, useProPlusData: () => realData(world)() },
     '@/stores/proplus-store': { useProPlusStore: (sel) => sel(storeOf(world)) },
     '@/i18n': { useT: () => t },
     '@/lib/proplus/assist-screen-core': REAL['@/lib/proplus/assist-screen-core'],
@@ -108,6 +108,7 @@ function common(world) {
     '@/hooks/use-opened-trip': { useOpenedTrip: (route) => (route.kind === 'id' && route.id !== 7 ? { status: 'ready', trip: route.id === 9 ? OPENED : null } : REAL['@/lib/proplus/opened-trip-core'].OPENED_TRIP_IDLE) },
     '@/hooks/use-proplus': {
       useProPlusAccess: () => world.access,
+      useNoContract: () => world.access !== 'full',
       // 画面の側は読み直しを数えない（数えるのは部品の分）
       useProPlusData: world.realHooks ? realData(world)
         : () => ({ data: world.data, loadStatus: world.loadStatus, deleteIncomplete: world.deleteIncomplete, saveUnknown: world.saveUnknown }),

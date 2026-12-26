@@ -28,7 +28,7 @@ import { useAllTripNames } from '@/hooks/use-all-trip-names';
 import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
 import { useNow } from '@/hooks/use-now';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
-import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
+import { useNoContract, useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
@@ -38,7 +38,7 @@ import {
 import { buildRemoveReminderOp, buildSaveReminderOp } from '@/lib/proplus/reminders-ops-core';
 import {
   allDayRelativeMessageKey, applyReminderDraftPatch, checkReminderDraft, localYmd, noTripMessageKey, OFFSET_UNIT_KEYS, OFFSET_UNITS, openReminderDraft, openReminderRow, reminderPreviousZones,
-  previewReminderFire, REMINDER_ITEM_KIND_KEYS, reminderEventChoices, reminderFormControls, reminderItemChoices, reminderOtherTripNotice, reminderPartTexts, reminderTripEnded,
+  previewReminderFire, REMINDER_ITEM_KIND_KEYS, REMINDER_STATUS_KEYS, reminderEventChoices, reminderFormControls, reminderItemChoices, reminderOtherTripNotice, reminderPartTexts, reminderTripEnded,
   REMINDERS_WRITE_NOTICE_KEYS, resolveReminderEdit, selectedTargetChoice, newReminderDraft, offsetUnitMax,
   type ReminderActions, type ReminderDefaults, type ReminderDraft, type RemindersWriteNotice,
 } from '@/lib/proplus/reminders-screen-core';
@@ -66,10 +66,15 @@ export default function ReminderEditScreen() {
   const settledPin = settleOpenedPin(pin, activeTripId, route);
   if (settledPin !== pin) setPin(settledPin);
   const openedTripId = settledPin.tripId;
+  // 追加の欄に何か入れた時の固定（契約が切れても、入力のあるフォームは畳まない）
+  const [typedPin, setTypedPin] = useState<OpenedPin | null>(null);
+  // 経路が別の旅行へ替わったら、入力の印も消す（元の経路へ戻っても、空のフォームを出し直さない）
+  if (typedPin !== null && typedPin.key !== settledPin.key) setTypedPin(null);
   // 流れ（門・忙しい印・理由・削除中の印）は、フォームを畳む側（この親）が持つ。削除を保存している間は一度「無い」状態になるが、
   // `flow.deleting` を状態の決めへ渡してフォームを畳まず、失敗の理由を残す。戻り先（一覧を経ずに直接開かれた時だけ使う）にも経路の旅行を持たせる
   const flow = useApplyFlow({ fallback: { pathname: '/proplus/reminders', params: routeTripParams(route) } });
   const state = resolveReminderEdit({
+    keepDraft: typedPin?.key === settledPin.key,
     access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, openedGate: opened.gate, reminderId: id ?? null, reminders: data.reminders, deleting: flow.deleting,
   });
 
@@ -122,6 +127,7 @@ export default function ReminderEditScreen() {
           notice={state.notice}
           banner={opened.banner}
           flow={flow}
+          onTyped={() => setTypedPin(settledPin)}
         />
       );
   }
@@ -138,9 +144,11 @@ type FormProps = {
   /** 経路で開いた旅行の案内（追加の時だけ出す。編集は、そのリマインダー自身の旅行の案内〈`reminderOtherTripNotice`〉） */
   banner: OpenedTripBanner;
   flow: ApplyFlow;
+  /** 欄・札で値を入れた */
+  onTyped: () => void;
 };
 
-function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice, banner, flow }: FormProps) {
+function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice, banner, flow, onTyped }: FormProps) {
   const t = useT();
   const access = useProPlusAccess();
   const { data } = useProPlusData();
@@ -158,7 +166,15 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
   const check = checkReminderDraft(draft, { state: data, tripId });
   const allDayKey = allDayRelativeMessageKey({ allDayRelative: check.allDayRelative, mode });
   const controls = reminderFormControls({ mode, editable, actions, busy: flow.busy, draft, original, state: data, tripId });
-  const set = (patch: Partial<ReminderDraft>) => setDraft((d) => applyReminderDraftPatch(d, patch, controls.fieldsEditable));
+  // 追加の途中で残した下書き：契約が無いと言い切れる間は、欄を文字だけにする（予定・場所と同じ。確認中・確かめられない間は欄の形を変えない）
+  const noContract = useNoContract();
+  const plain = mode === 'create' && noContract;
+  // 追加の途中で残した下書き（書けない）：鳴る時刻の見込みと、選び方の案内は出さない
+  const kept = mode === 'create' && !controls.fieldsEditable;
+  const set = (patch: Partial<ReminderDraft>) => {
+    if (mode === 'create' && controls.fieldsEditable) onTyped();
+    setDraft((d) => applyReminderDraftPatch(d, patch, controls.fieldsEditable));
+  };
   const preview = previewReminderFire({ draft, state: data, tripId, now });
   const events = reminderEventChoices(data.events, tripId, draft.trigger === 'relative');
   const items = reminderItemChoices({ state: data, tripId });
@@ -206,6 +222,7 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
           <Notice>{otherTrip.name !== null ? t('proplus.reminders.edit.otherTrip', { name: otherTrip.name }) : t('proplus.reminders.edit.otherTripUnknown')}</Notice>
         )}
         {tripEnded && <Notice>{t('proplus.reminders.edit.tripEnded')}</Notice>}
+        {plain && <Notice>{t('proplus.edit.notAdded')}</Notice>}
         {controls.asText ? (
           <View style={{ gap: spacing.xs }}>
             <ThemedText style={pp.muted}>{t('proplus.reminders.field.title')}</ThemedText>
@@ -216,6 +233,8 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
           <>
             {/* 文字数は核と同じコードポイントで数える。RN の maxLength は UTF-16 の長さで数えて絵文字を早く止めるので使わない */}
             <FormInput
+              plain={plain}
+              editable={controls.fieldsEditable}
               label={t('proplus.reminders.field.title')}
               accessibilityLabel={t('proplus.reminders.field.title')}
               value={draft.title}
@@ -226,37 +245,49 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
             />
             {controls.showCounters && !check.titleOver && <ThemedText style={pp.muted}>{counter(check.titleRemaining)}</ThemedText>}
             <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.reminders.field.trigger')}</ThemedText>
-            <View style={pp.chips}>
-              <Chip label={t('proplus.reminders.trigger.relative')} selected={draft.trigger === 'relative'} onPress={() => set({ trigger: 'relative' })} />
-              <Chip label={t('proplus.reminders.trigger.absolute')} selected={draft.trigger === 'absolute'} onPress={() => set({ trigger: 'absolute' })} />
-            </View>
+            {plain ? (
+              <ThemedText>{t(draft.trigger === 'relative' ? 'proplus.reminders.trigger.relative' : 'proplus.reminders.trigger.absolute')}</ThemedText>
+            ) : (
+              <View style={pp.chips}>
+                <Chip label={t('proplus.reminders.trigger.relative')} selected={draft.trigger === 'relative'} disabled={!controls.fieldsEditable} onPress={() => set({ trigger: 'relative' })} />
+                <Chip label={t('proplus.reminders.trigger.absolute')} selected={draft.trigger === 'absolute'} disabled={!controls.fieldsEditable} onPress={() => set({ trigger: 'absolute' })} />
+              </View>
+            )}
             <ThemedText style={pp.h2} accessibilityRole="header">{draft.trigger === 'relative' ? t('proplus.reminders.field.event') : t('proplus.reminders.field.target')}</ThemedText>
-            <View style={pp.chips}>
-              {showNone && <Chip label={t('proplus.reminders.target.none')} selected={draft.targetType === 'none'} onPress={() => set({ targetType: 'none', targetId: null })} />}
-              {events.map((c) => (
-                <Chip
-                  key={c.id}
-                  label={joinSubParts([t('date.monthDayWeekday', { month: c.month, day: c.day, weekday: t(WEEKDAY_SHORT_KEYS[c.weekday]) }), c.title, c.allDay ? t('proplus.event.allDay') : null], t)}
-                  selected={selectedTarget === c.id}
-                  onPress={() => set({ targetType: 'event', targetId: c.id })}
-                />
-              ))}
-              {showItems && items.map((i) => (
-                <Chip
-                  key={i.id}
-                  label={joinSubParts([t(REMINDER_ITEM_KIND_KEYS[i.listKind]), i.title], t)}
-                  selected={selectedTarget === i.id}
-                  onPress={() => set({ targetType: 'listItem', targetId: i.id })}
-                />
-              ))}
-            </View>
+            {plain ? (
+              <ThemedText>{events.find((c) => c.id === selectedTarget)?.title ?? items.find((i) => i.id === selectedTarget)?.title ?? (draft.targetType === 'none' ? t('proplus.reminders.target.none') : '—')}</ThemedText>
+            ) : (
+              <View style={pp.chips}>
+                {showNone && <Chip label={t('proplus.reminders.target.none')} selected={draft.targetType === 'none'} disabled={!controls.fieldsEditable} onPress={() => set({ targetType: 'none', targetId: null })} />}
+                {events.map((c) => (
+                  <Chip
+                    key={c.id}
+                    label={joinSubParts([t('date.monthDayWeekday', { month: c.month, day: c.day, weekday: t(WEEKDAY_SHORT_KEYS[c.weekday]) }), c.title, c.allDay ? t('proplus.event.allDay') : null], t)}
+                    selected={selectedTarget === c.id}
+                    disabled={!controls.fieldsEditable}
+                    onPress={() => set({ targetType: 'event', targetId: c.id })}
+                  />
+                ))}
+                {showItems && items.map((i) => (
+                  <Chip
+                    key={i.id}
+                    label={joinSubParts([t(REMINDER_ITEM_KIND_KEYS[i.listKind]), i.title], t)}
+                    selected={selectedTarget === i.id}
+                    disabled={!controls.fieldsEditable}
+                    onPress={() => set({ targetType: 'listItem', targetId: i.id })}
+                  />
+                ))}
+              </View>
+            )}
             {check.targetGone && <Notice tone="danger">{t('proplus.reminders.edit.targetGone')}</Notice>}
-            {draft.trigger === 'relative' && events.length === 0 && <Notice>{t('proplus.reminders.edit.noEvents')}</Notice>}
-            {draft.trigger === 'relative' && !check.targetGone && draft.targetId === null && events.length > 0 && <ThemedText style={pp.muted}>{t('proplus.reminders.edit.pickEvent')}</ThemedText>}
+            {!kept && draft.trigger === 'relative' && events.length === 0 && <Notice>{t('proplus.reminders.edit.noEvents')}</Notice>}
+            {!kept && draft.trigger === 'relative' && !check.targetGone && draft.targetId === null && events.length > 0 && <ThemedText style={pp.muted}>{t('proplus.reminders.edit.pickEvent')}</ThemedText>}
             {allDayKey !== null && <ProPlusError onAppear>{t(allDayKey)}</ProPlusError>}
             {controls.showRelative && (
               <>
                 <FormInput
+                  plain={plain}
+                  editable={controls.fieldsEditable}
                   label={t('proplus.reminders.field.amount')}
                   accessibilityLabel={t('proplus.reminders.field.amount')}
                   value={draft.amountText}
@@ -265,17 +296,23 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
                   inputAccessoryViewID={KEYBOARD_BAR_ID}
                   error={check.offsetInvalid ? t('proplus.reminders.error.offsetInvalid', { max: PROPLUS_LIMITS.reminderOffsetMaxMinutes, days: offsetUnitMax('day') }) : undefined}
                 />
-                <View style={pp.chips}>
-                  {OFFSET_UNITS.map((u) => <Chip key={u} label={t(OFFSET_UNIT_KEYS[u])} selected={draft.unit === u} onPress={() => set({ unit: u })} />)}
-                </View>
-                <ThemedText style={pp.muted}>{t('proplus.reminders.field.amount.hint', { days: offsetUnitMax('day') })}</ThemedText>
+                {plain ? (
+                  <ThemedText>{t(OFFSET_UNIT_KEYS[draft.unit])}</ThemedText>
+                ) : (
+                  <View style={pp.chips}>
+                    {OFFSET_UNITS.map((u) => <Chip key={u} label={t(OFFSET_UNIT_KEYS[u])} selected={draft.unit === u} disabled={!controls.fieldsEditable} onPress={() => set({ unit: u })} />)}
+                  </View>
+                )}
+                {controls.fieldsEditable && <ThemedText style={pp.muted}>{t('proplus.reminders.field.amount.hint', { days: offsetUnitMax('day') })}</ThemedText>}
               </>
             )}
             {controls.showAbsolute && (
               <>
                 <FormInput
-                  label={t('proplus.event.date.label')}
-                  accessibilityLabel={t('proplus.event.date.label')}
+                  plain={plain}
+                  editable={controls.fieldsEditable}
+                  label={t(plain ? 'proplus.event.date.name' : 'proplus.event.date.label')}
+                  accessibilityLabel={t(plain ? 'proplus.event.date.name' : 'proplus.event.date.label')}
                   value={draft.date}
                   onChangeText={(v) => set({ date: v })}
                   keyboardType="numbers-and-punctuation"
@@ -284,6 +321,8 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
                   error={check.atLocalInvalid ? t('proplus.reminders.error.atLocalInvalid') : undefined}
                 />
                 <FormInput
+                  plain={plain}
+                  editable={controls.fieldsEditable}
                   label={t('proplus.reminders.field.time')}
                   accessibilityLabel={t('proplus.reminders.field.time')}
                   value={draft.time}
@@ -293,6 +332,8 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
                   inputAccessoryViewID={KEYBOARD_BAR_ID}
                 />
                 <FormInput
+                  plain={plain}
+                  editable={controls.fieldsEditable}
                   label={t('proplus.event.tz.label')}
                   accessibilityLabel={t('proplus.event.tz.label')}
                   value={draft.tz}
@@ -302,17 +343,21 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
                   inputAccessoryViewID={KEYBOARD_BAR_ID}
                   error={check.tzInvalid ? t('proplus.reminders.error.tzInvalid') : undefined}
                 />
-                <View style={pp.chips}>
-                  <Chip label={t('proplus.event.tz.device', { tz: defaults.deviceTz })} selected={draft.tz === defaults.deviceTz} onPress={() => set({ tz: defaults.deviceTz })} />
-                  {previousZones.map((z) => <Chip key={z} label={t('proplus.event.tz.previous', { tz: z })} selected={draft.tz === z} onPress={() => set({ tz: z })} />)}
-                </View>
+                {!plain && <View style={pp.chips}>
+                  <Chip label={t('proplus.event.tz.device', { tz: defaults.deviceTz })} selected={draft.tz === defaults.deviceTz} disabled={!controls.fieldsEditable} onPress={() => set({ tz: defaults.deviceTz })} />
+                  {previousZones.map((z) => <Chip key={z} label={t('proplus.event.tz.previous', { tz: z })} selected={draft.tz === z} disabled={!controls.fieldsEditable} onPress={() => set({ tz: z })} />)}
+                </View>}
               </>
             )}
-            <View style={[pp.rowButtons, { alignItems: 'center' }]}>
-              <ThemedText style={{ flex: 1 }}>{t('proplus.reminders.field.enabled')}</ThemedText>
-              <Switch accessibilityLabel={t('proplus.reminders.field.enabled')} value={draft.enabled} onValueChange={(v) => set({ enabled: v })} disabled={!controls.fieldsEditable} />
-            </View>
-            {preview.kind === 'fire' && (
+            {plain ? (
+              <ThemedText>{t(draft.enabled ? 'proplus.reminders.field.enabled' : REMINDER_STATUS_KEYS.disabled)}</ThemedText>
+            ) : (
+              <View style={[pp.rowButtons, { alignItems: 'center' }]}>
+                <ThemedText style={{ flex: 1 }}>{t('proplus.reminders.field.enabled')}</ThemedText>
+                <Switch accessibilityLabel={t('proplus.reminders.field.enabled')} value={draft.enabled} onValueChange={(v) => set({ enabled: v })} disabled={!controls.fieldsEditable} />
+              </View>
+            )}
+            {!kept && preview.kind === 'fire' && (
               <>
                 <ThemedText style={pp.muted}>{t('proplus.reminders.preview', { date: preview.fire.date, time: preview.fire.time, tz: preview.fire.zone })}</ThemedText>
                 {preview.past && <ThemedText style={pp.warn}>{t('proplus.reminders.preview.past')}</ThemedText>}
