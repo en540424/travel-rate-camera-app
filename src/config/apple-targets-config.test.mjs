@@ -40,14 +40,16 @@ function resolve(vars) {
 const profileEnv = (name) => ({ ...eas[name].env, EAS_BUILD_PROFILE: name, EAS_BUILD_IOS_BUILD_NUMBER: '99' });
 
 test('印が無い時：設定を読んだ結果が、印の仕組みを入れる前と 1 文字も変わらない', () => {
-  // 入れる前の形：印に依らない部分（app.json ＋ 言語のメニュー・権限の文・開発専用アプリの 3 つの変更）だけで組み立てた物
+  // 入れる前の形：印に依らない部分（app.json ＋ 言語のメニュー・権限の文とアプリの名前・開発専用アプリの 3 つの変更）だけで組み立てた物
   const languages = resolve({ TABIRATE_IOS_LANGUAGE_MENU: '1' }).plugins.find((p) => Array.isArray(p) && p[0] === 'expo-localization');
   const locales = resolve({ TABIRATE_IOS_LANGUAGE_MENU: '1' }).locales;
   const flagOn = JSON.parse(read('src/config/multilingual-ui-flag.json')).SHOW_MULTILINGUAL_UI;
   const release = flagOn ? { ...appJson, locales } : appJson;
   const development = { ...appJson, plugins: appJson.plugins.map((p) => (p === 'expo-localization' ? languages : p)), locales };
+  // 開発専用アプリは、どの言語でも開発の版の名前にする（H-W7・withVariantDisplayName）
+  const named = Object.fromEntries(Object.entries(locales).map(([lang, file]) => [lang, { ios: { ...JSON.parse(read(file)).ios, CFBundleDisplayName: 'DEV旅レート' } }]));
   const isolated = {
-    ...development, scheme: 'travelratecameraappdev', extra: { ...appJson.extra, appVariant: 'dev-isolated' },
+    ...development, locales: named, scheme: 'travelratecameraappdev', extra: { ...appJson.extra, appVariant: 'dev-isolated' },
     ios: { ...appJson.ios, bundleIdentifier: 'com.estep.travelratecamera.dev', infoPlist: { ...appJson.ios.infoPlist, CFBundleDisplayName: 'DEV旅レート' } },
   };
   const expected = { production: release, preview: release, 'testflight-proplus-qa': release, development };

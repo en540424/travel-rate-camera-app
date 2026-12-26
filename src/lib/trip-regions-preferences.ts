@@ -12,4 +12,7 @@ import { createTripRegionsStore, TRIP_REGIONS_STORAGE_KEY } from '@/lib/trip-reg
 export const tripRegionsStore = createTripRegionsStore({
   get: () => Storage.getItemAsync(TRIP_REGIONS_STORAGE_KEY),
   set: (value) => Storage.setItemAsync(TRIP_REGIONS_STORAGE_KEY, value),
+  remove: async () => {
+    await Storage.removeItemAsync(TRIP_REGIONS_STORAGE_KEY);
+  },
 });

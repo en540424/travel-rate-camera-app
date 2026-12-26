@@ -161,7 +161,8 @@ function createHttpGateway(base: string): AiGateway {
         ...init,
         headers: { 'content-type': 'application/json', ...(init.headers ?? {}), 'x-app-user-id': id, authorization: `Bearer ${tok.token}` },
       }, timeoutMs);
-      if (r && shouldRefreshAfter(r.status, attempt)) {
+      // 中継の答えは必ず `error` の文字列を持つ。無い 401 は手前の層の断り（画面や JSON）。送り直さない
+      if (r && typeof r.body?.error === 'string' && shouldRefreshAfter(r.status, attempt)) {
         forgetGatewayToken();
         continue;
       }
@@ -206,7 +207,11 @@ function createHttpGateway(base: string): AiGateway {
       // 成功の応答なのに訳文を読めない（受信の途中の切断など）：中継は回数に数えた後
       if (r.status === 200) return { ok: false, code: 'unknown', resultLost: true, quota: quotaFromJson(r.body.quota as Record<string, unknown>) };
       // 中継の答えは必ず JSON。読めない本文は手前の層の画面か途中の切断で、中継は数えた後かもしれない：同じキーで送り直せるようにする（`countedResult` と同じ）
-      if (r.unreadable) return { ok: false, code: 'offline' };
+      // 手前の層が本文を通さずに断った（`error` の文字列が無い 401・403・429。JSON でない時も）：受け付けていないので送り直さない
+      if (typeof r.body?.error !== 'string' && [401, 403, 429].includes(r.status)) return { ok: false, code: 'unknown', sent: false };
+      // 同じキーで送り直すのは 502・503・504・524（中継は数えた後かもしれない）と、`error` の文字列が無い JSON（`countedResult` と同じ）
+      if (r.unreadable) return { ok: false, code: [502, 503, 504, 524].includes(r.status) ? 'offline' : 'unknown' };
+      if (typeof r.body?.error !== 'string') return { ok: false, code: 'offline' };
       return { ok: false, code: toTranslationErrorCode(r.body.error), quota: quotaFromJson(r.body.quota as Record<string, unknown>) };
     },
     async extractItinerary(req, key): Promise<ItineraryExtractResult> {

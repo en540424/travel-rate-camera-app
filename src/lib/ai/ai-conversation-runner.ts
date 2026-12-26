@@ -225,8 +225,10 @@ export function createConversationRunner(ports: ConversationPorts) {
     doneTalking: () => dispatch({ type: 'done_talking' }),
     stopSpeech: () => dispatch({ type: 'stop_speech' }),
     end: () => dispatch({ type: 'end' }),
-    /** 権利が無くなった：会話を終える */
-    revoke: () => dispatch({ type: 'revoke' }),
+    /** 権利か同意が無くなった：会話を終える */
+    revoke: (code?: 'consent_required') => dispatch({ type: 'revoke', ...(code ? { code } : {}) }),
+    /** 同意した：同意が要るという知らせを消す */
+    consented: () => dispatch({ type: 'consented' }),
     /** 画面を離れた。認識の入口は、JS の上で閉じた後も動いていることがあるので、必ず破棄する */
     leave() {
       dispatch({ type: 'leave' });

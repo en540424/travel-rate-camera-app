@@ -157,7 +157,7 @@ test('予定のリマインダーの本文は予定の名前', async (t) => {
   assert.equal(w.os.get(osId(a)).body, 'DINNER');
 });
 
-test('50件・14日の窓。窓は時間が進むと次の同期で進む', async (t) => {
+test('近い順に50件（日数の窓は無い）。鳴った分は、次の同期で残りが入る', async (t) => {
   const w = await world(t);
   const ids = [];
   for (let i = 0; i < 52; i++) ids.push(await w.add(1 + i * 0.01));
@@ -170,6 +170,82 @@ test('50件・14日の窓。窓は時間が進むと次の同期で進む', asyn
   await w.sync();
   assert.deepEqual([...w.os.keys()], [osId(late)]);
   assert.deepEqual(Object.keys(w.map()), [late]);
+});
+
+/** 10 日後から少しずつ後に鳴る 50 件を予約した状態 */
+async function full(t) {
+  const w = await world(t);
+  const ids = [];
+  for (let i = 0; i < 50; i++) ids.push(await w.add(10 + i * 0.01));
+  await w.sync();
+  assert.equal(w.os.size, 50);
+  return { w, ids };
+}
+const addMany = async (w, n, from, step) => {
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(await w.add(from + i * step));
+  return out;
+};
+const has = (w, list) => list.map((id) => w.os.has(osId(id)));
+const all = (n, v = true) => Array.from({ length: n }, () => v);
+
+test('取り消しに失敗した物が残っても、鳴るべき 50 件は全部予約する（50 件を超える）。失敗が消えれば 50 件', async (t) => {
+  const { w, ids } = await full(t);
+  const early = await addMany(w, 3, 1, 1);
+  w.fail.cancel = new Set([osId(ids[47]), osId(ids[48])]);
+  await w.sync();
+  // 画面が「予約済み」とみなす物（早い 3 件と、元の 47 件）は全部在る。多いのは取り消せない 2 件だけ
+  assert.deepEqual([w.os.size, ...has(w, [...early, ...ids.slice(0, 47)])], [52, ...all(50)]);
+  w.fail.cancel = new Set();
+  await w.sync();
+  assert.deepEqual([w.os.size, ...has(w, early)], [50, true, true, true]);
+  // 枠がいっぱいでも、同じ番号の置き換え（題名の変更）は予約し直す
+  await w.engine.apply((s, c) => Reminders.updateReminder(s, early[0], { title: 'new' }, c));
+  await w.sync();
+  assert.equal(w.os.get(osId(early[0])).title, 'new');
+});
+
+test('OS の上限（64 件）に達したら、取り消せる遠い物を外してから早い物を入れる', async (t) => {
+  const { w, ids } = await full(t);
+  const early = await addMany(w, 16, 1, 0.01);
+  w.fail.cancel = new Set(ids.slice(34).map(osId));
+  await w.sync();
+  assert.deepEqual([w.os.size, ...has(w, early)], [64, ...all(16)]);
+  assert.deepEqual(has(w, [ids[31], ids[32], ids[33]]), [true, false, false]);
+});
+
+test('どれも取り消せない時：早い物から OS の上限（64 件）まで入れる', async (t) => {
+  const { w } = await full(t);
+  w.fail.cancel = true;
+  const early = await addMany(w, 20, 1, 0.01);
+  await w.sync();
+  assert.deepEqual([w.os.size, ...has(w, early)], [64, ...all(14), ...all(6, false)]);
+});
+
+test('取り消しが返らない時は、枠を空ける相手を 1 件だけ試す', async (t) => {
+  const { w } = await full(t);
+  w.hang.cancel = true;
+  await addMany(w, 16, 1, 0.01);
+  const before = w.count('cancel');
+  const job = w.sync();
+  await w.drive(job);
+  await job;
+  // 外れる 16 件の取り消しと、枠を空ける相手の 1 件
+  assert.deepEqual([w.count('cancel') - before, w.os.size], [17, 64]);
+});
+
+test('置き換えに失敗して取り消した分の枠は、次に入れる物が使う（ほかの予約を外さない）', async (t) => {
+  const { w, ids } = await full(t);
+  await w.engine.apply((s, c) => Reminders.updateReminder(s, ids[0], { title: 'new' }, c));
+  const added = await addMany(w, 15, 10.001, 0.0001);
+  w.fail.cancel = new Set(ids.slice(35).map(osId));
+  const schedule = w.port.schedule;
+  w.port.schedule = async (n) => {
+    if (n.id === osId(ids[0])) throw new Error('x');
+    await schedule(n);
+  };
+  await w.sync();
+  assert.deepEqual([w.os.size, ...has(w, [...added, ids[34]])], [64, ...all(16)]);
 });
 
 test('full でなければ自分の予約を全部取り消す（対応表に無い物・壊れた対応表でも）。他の番号は触らない', async (t) => {
@@ -737,6 +813,51 @@ test('出ている通知：一覧・消す呼び出しが返らなくても、�
     assert.deepEqual([await job, w.os.has(osId(a))], [false, true], op);
     delete w.hang[op];
   }
+});
+
+test('出ている通知：消す呼び出しが返らない時は、1 回で打ち切って予約へ進む。残りは次の同期で消える', async (t) => {
+  const w = await world(t);
+  const a = await w.add(1);
+  for (let i = 0; i < 40; i++) w.shown.add(osId(`old${i}`));
+  const facts = async () => ({ ...(await w.facts()), gone: (id) => id.startsWith('old') });
+  w.hang.dismiss = true;
+  const job = w.scheduler.sync(w.env.kv, facts);
+  // 1 回分の上限（3 秒）を少し過ぎた所で、最初の予約が済んでいる
+  for (let i = 0; i < 8; i++) await w.tick(500);
+  assert.deepEqual([w.count('dismiss'), w.os.has(osId(a))], [1, true]);
+  assert.deepEqual([await job, w.shown.size], [false, 40]);
+  delete w.hang.dismiss;
+  assert.equal(await w.scheduler.sync(w.env.kv, facts), true);
+  assert.equal(w.shown.size, 0);
+});
+
+test('出ている通知：1 件が普通に失敗しても（時間切れでない）、残りは同じ同期で消す', async (t) => {
+  const w = await world(t);
+  await w.add(1);
+  for (const id of ['old1', 'old2']) w.shown.add(osId(id));
+  const facts = async () => ({ ...(await w.facts()), gone: () => true });
+  const dismiss = w.port.dismiss;
+  w.port.dismiss = async (id) => {
+    if (id === osId('old1')) throw new Error('x');
+    await dismiss(id);
+  };
+  assert.equal(await w.scheduler.sync(w.env.kv, facts), false);
+  assert.deepEqual([...w.shown], [osId('old1')]);
+});
+
+test('出ている通知：先頭の 1 件だけがずっと返らなくても、次の同期でほかの物は消える。予約は先に進む', async (t) => {
+  const w = await world(t);
+  const a = await w.add(1);
+  for (const id of ['old1', 'old2', 'old3']) w.shown.add(osId(id));
+  const facts = async () => ({ ...(await w.facts()), gone: () => true });
+  w.hang.dismiss = new Set([osId('old1')]);
+  for (let round = 0; round < 2; round++) {
+    w.os.clear();
+    const job = w.scheduler.sync(w.env.kv, facts);
+    await w.drive(job);
+    assert.deepEqual([await job, w.os.has(osId(a))], [false, true], String(round));
+  }
+  assert.deepEqual([...w.shown], [osId('old1')]);
 });
 
 test('出ている通知：消している途中で全部の削除が来たら、残りは消さずに譲る', async (t) => {

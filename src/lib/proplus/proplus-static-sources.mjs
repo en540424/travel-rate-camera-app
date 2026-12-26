@@ -1007,12 +1007,12 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/hooks/use-event-calendar': ['useEventCalendar'],
     '@/hooks/use-open-map-link': ['useOpenMapLink'],
     '@/hooks/use-opened-trip': ['useOpenedTrip'],
-    '@/hooks/use-proplus': ['useContractLapsed', 'useProPlusAccess', 'useProPlusData'],
+    '@/hooks/use-proplus': ['useContractLapsed', 'useNoContract', 'useProPlusAccess', 'useProPlusData'],
     '@/i18n': ['useT'],
     '@/lib/proplus/device-services': ['deviceTimeZone'],
     '@/lib/proplus/edit-screen-common-core': ['editOtherTripNotice', 'EDIT_WRITE_NOTICE_KEYS', 'EditWriteNotice'],
     '@/lib/proplus/events-ops-core': ['buildRemoveEventOp', 'buildSaveEventOp'],
-    '@/lib/proplus/events-screen-core': ['applyEventDraftPatch', 'calendarAlertFor', 'duplicateParams', 'eventCalendarRequest', 'eventDuplicate', 'eventFormControls', 'eventFormTrip', 'eventFormTripRoute', 'eventLastTz', 'eventLengthLine', 'eventNeedsZoneCheck', 'eventPlaceChoices', 'eventPreviousZones', 'eventSaveWarnings', 'eventTripRange', 'GOOGLE_CALENDAR_FAILED_KEY', 'liveEventById', 'openEventDraft', 'resolveEventEdit', 'showEndZone', 'todayLocalDate', 'zoneCandidates', 'EventDraft'],
+    '@/lib/proplus/events-screen-core': ['applyEventDraftPatch', 'calendarAlertFor', 'duplicateParams', 'eventCalendarRequest', 'eventDuplicate', 'eventFormControls', 'eventFormTrip', 'eventFormTripRoute', 'eventLastTz', 'eventLengthLine', 'eventNeedsZoneCheck', 'eventPlaceChoices', 'eventPreviousZones', 'eventSaveWarnings', 'eventTripRange', 'eventZoneCheckAlert', 'GOOGLE_CALENDAR_FAILED_KEY', 'liveEventById', 'openEventDraft', 'resolveEventEdit', 'showEndZone', 'todayLocalDate', 'zoneCandidates', 'EventDraft'],
     '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner', 'OpenedTripLoad'],
     '@/lib/proplus/schedule-nav-core': ['openableLinkPlace', 'placeMapHref'],
     '@/lib/proplus/screen-flow-core': ['createTapGate', 'internalHref'],
@@ -1050,7 +1050,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/i18n': ['useT'],
     '@/lib/proplus/device-services': ['deviceTimeZone'],
     '@/lib/proplus/edit-screen-common-core': ['EDIT_WRITE_NOTICE_KEYS'],
-    '@/lib/proplus/events-screen-core': ['eventFormTrip', 'eventLastTz', 'eventLengthLine', 'eventPreviousZones', 'eventTripRange', 'openEventDraft', 'showEndZone', 'todayLocalDate'],
+    '@/lib/proplus/events-screen-core': ['eventFormTrip', 'eventLastTz', 'eventLengthLine', 'eventNeedsZoneCheck', 'eventPreviousZones', 'eventTripRange', 'eventZoneCheckAlert', 'openEventDraft', 'showEndZone', 'todayLocalDate', 'zoneCandidates'],
     '@/lib/proplus/import-core': ['buildImportOp', 'importDraftProblems', 'linkFormAllDay', 'linkFormHasMemo', 'linkFormTimes', 'linkFormTitle', 'ImportEntry'],
     '@/lib/proplus/import-screen-core': [
       'applyImportPatch', 'EMPTY_IMPORT_DRAFT', 'importActiveForm', 'importControls', 'importHasInput', 'importLeaveNeedsConfirm', 'importNameCandidate', 'importPlaceView', 'importScreenView',
@@ -1080,7 +1080,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/hooks/use-open-map-link': ['useOpenMapLink'],
     '@/hooks/use-opened-trip': ['useOpenedTrip'],
     '@/hooks/use-place-location': ['usePlaceLocation'],
-    '@/hooks/use-proplus': ['useContractLapsed', 'useProPlusAccess', 'useProPlusData'],
+    '@/hooks/use-proplus': ['useContractLapsed', 'useNoContract', 'useProPlusAccess', 'useProPlusData'],
     '@/hooks/use-trip-records': ['useTripRecords'],
     '@/i18n': ['useAppLanguage', 'useT'],
     '@/i18n/region-format': ['REGION_FORMAT'],
@@ -1125,7 +1125,7 @@ export const SEARCH_IMPORT_ALLOW = {
   // B3a：リマインダー・リストの一覧と、リストを写す画面（`attachments.tsx` は添付の表〈上〉）
   'src/app/proplus/reminders.tsx': {
     'expo-router': ['router', 'useLocalSearchParams'],
-    react: ['useRef'],
+    react: ['useRef', 'useState'],
     'react-native': ['ScrollView', 'View'],
     '@/config/proplus-limits': ['PROPLUS_LIMITS'],
     '@/components/proplus/no-trip-guide': ['NoTripGuide'],
@@ -1144,6 +1144,8 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/i18n': ['useT'],
     '@/lib/proplus/opened-trip-core': ['openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'screenTripId'],
     '@/lib/proplus/reminders-ops-core': ['buildDoneReminderOp'],
+    // 読めた許可の型だけ（上限の文と行の印の出し分け）
+    '@/lib/proplus/notification-scheduler': ['NotificationPermission'],
     '@/lib/proplus/reminders-screen-core': [
       'buildNextRingsView', 'buildRemindersView', 'endedTripIdsOf', 'noTripMessageKey', 'REMINDER_ACTION_HIT_SLOP', 'reminderPartTexts', 'REMINDERS_WRITE_NOTICE_KEYS',
       'resolveRemindersScreen', 'ReminderItemView',

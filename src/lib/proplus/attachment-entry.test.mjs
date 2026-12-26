@@ -95,7 +95,7 @@ async function open(kind, w) {
     '@/hooks/use-event-calendar': { useEventCalendar: () => ({ addToDevice() {}, addToGoogle() {} }) },
     '@/hooks/use-open-map-link': { useOpenMapLink: () => () => {} },
     '@/hooks/use-opened-trip': { useOpenedTrip: () => REAL['@/lib/proplus/opened-trip-core'].OPENED_TRIP_IDLE },
-    '@/hooks/use-proplus': { useContractLapsed: () => w.access === 'read_only', useProPlusAccess: () => w.access, useProPlusData: () => storeOf(w) },
+    '@/hooks/use-proplus': { useContractLapsed: () => w.access === 'read_only', useNoContract: () => w.access !== 'full', useProPlusAccess: () => w.access, useProPlusData: () => storeOf(w) },
     '@/i18n': { useT: () => t },
     '@/lib/proplus/device-services': { deviceTimeZone: () => 'Asia/Tokyo' },
     '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: PARIS }) },
@@ -224,7 +224,7 @@ test('メモの一覧の行：0 件は今のまま。件数は予定の後・冒
       '@/components/ui/SectionCard': { SectionCard: host('card') },
       '@/hooks/use-apply-flow': { useApplyFlow: () => ({ busy: false, errors: [], run() {} }) },
       '@/hooks/use-opened-trip': { useOpenedTrip: () => REAL['@/lib/proplus/opened-trip-core'].OPENED_TRIP_IDLE },
-      '@/hooks/use-proplus': { useContractLapsed: () => false, useProPlusAccess: () => 'full', useProPlusData: () => ({ data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
+      '@/hooks/use-proplus': { useContractLapsed: () => false, useNoContract: () => false, useProPlusAccess: () => 'full', useProPlusData: () => ({ data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
       '@/i18n': { useT: () => t },
       '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: PARIS }) },
     }).default;
@@ -260,7 +260,7 @@ test('写す画面：写せる持ち物に添付があれば文を出し、無�
       '@/hooks/use-all-trip-names': { useAllTripNames: () => ({ status: 'ready', trips: [{ id: 9, name: 'ローマ' }] }) },
       '@/hooks/use-apply-flow': { useApplyFlow: () => ({ busy: false, errors: [], run() {} }) },
       '@/hooks/use-opened-trip': { useOpenedTrip: () => REAL['@/lib/proplus/opened-trip-core'].OPENED_TRIP_IDLE },
-      '@/hooks/use-proplus': { useContractLapsed: () => false, useProPlusAccess: () => 'full', useProPlusData: () => ({ data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
+      '@/hooks/use-proplus': { useContractLapsed: () => false, useNoContract: () => false, useProPlusAccess: () => 'full', useProPlusData: () => ({ data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
       '@/i18n': { useT: () => t },
       '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: PARIS }) },
     }).default;

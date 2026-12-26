@@ -180,16 +180,50 @@ test('検索：名前（表示言語と日本語）とコードで当たる。�
   deepEqual(by('zzzz'), []);
 });
 
-test('壊れた入れ物は「読めない」：保存でほかの旅行の行を消さない・完全削除は成功と答えない', async () => {
+test('壊れた入れ物は「読めない」：保存でほかの旅行の行を消さない', async () => {
   for (const broken of ['{"2":["KR"],"3":["JP"]', '[1]', 'null', `{"2":["KR"],"9":"${'x'.repeat(R.MAX_STORED_LENGTH)}"}`]) {
     let value = broken;
     const store = R.createTripRegionsStore({ get: async () => value, set: async (next) => { value = next; } });
     await store.load();
     equal(store.getSnapshot().status, 'failed');
-    equal(await store.remove(2), false);
     equal(await store.save(1, ['FR']), false);
+    equal(await store.save(1, []), false);
     equal(value, broken);
   }
+});
+
+/** キーごと消せる偽の kv。`fail` に入れた口は投げる */
+function removable(initial) {
+  const box = { value: initial, removed: 0, fail: new Set() };
+  const must = (name) => { if (box.fail.has(name)) throw new Error(name); };
+  box.kv = {
+    get: async () => { must('get'); return box.value; },
+    set: async (next) => { must('set'); box.value = next; },
+    remove: async () => { must('remove'); box.removed += 1; box.value = null; },
+  };
+  return box;
+}
+
+test('旅行の完全な削除：中身が壊れていれば、キーを丸ごと消して成功。後は保存できる', async () => {
+  for (const broken of ['{"2":["KR"],"3":["JP"]', '[1]', 'null', `{"2":["KR"],"9":"${'x'.repeat(R.MAX_STORED_LENGTH)}"}`]) {
+    const box = removable(broken);
+    const store = R.createTripRegionsStore(box.kv);
+    equal(await store.remove(2), true, broken.slice(0, 20));
+    deepEqual([box.value, box.removed, store.getSnapshot().status], [null, 1, 'ready']);
+    equal(await store.save(1, ['FR']), true);
+  }
+});
+
+test('旅行の完全な削除：kv の例外では消さずに失敗。消せなければ失敗。壊れていなければ、ほかの旅行の行が残る', async () => {
+  for (const [initial, fail] of [['{"2":["KR"]}', 'get'], ['{broken', 'get'], ['{broken', 'remove']]) {
+    const box = removable(initial);
+    box.fail.add(fail);
+    equal(await R.createTripRegionsStore(box.kv).remove(2), false, `${initial} ${fail}`);
+    deepEqual([box.value, box.removed], [initial, 0]);
+  }
+  const box = removable('{"2":["KR"],"3":["JP"]}');
+  equal(await R.createTripRegionsStore(box.kv).remove(2), true);
+  deepEqual([JSON.parse(box.value), box.removed], [{ 3: ['JP'] }, 0]);
 });
 
 test('読みが返らなければ、10 秒で「読めない」にする。後で返れば読めた物になる', async () => {

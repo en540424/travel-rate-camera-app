@@ -21,9 +21,9 @@ const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
 const { createTranslator, APP_LANGUAGES } = await import('../../i18n/i18n-core.ts');
 const L = C.makeNativeLayout('file:///d/');
 
-async function shown(source, lang = 'ja') {
+async function shown(source, lang = 'ja', given) {
   const t = createTranslator(DICTIONARIES, lang);
-  const store = { data: EMPTY_PROPLUS_STATE_V2, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, source };
+  const store = given ?? { data: EMPTY_PROPLUS_STATE_V2, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, source };
   const screen = load('app/proplus/attachments.tsx', {
     'expo-router': { router: { push() {} }, useLocalSearchParams: () => ({}) },
     'react-native': { ScrollView: host('scroll'), View: host('view') },
@@ -65,4 +65,27 @@ test('「控えから読んだ」になるのは、本体が無くて `.bak` だ
   assert.equal(await source(), 'blocked');
   env.files.delete(L.v2.main);
   assert.equal(await source(), 'v2_bak');
+});
+
+test('本物の store が、読み込みの元（source）を画面へ渡す：控えから読むと知らせが出る', async () => {
+  const env = createFakeEnv();
+  await C.saveProPlusStateV2(env.io, L, EMPTY_PROPLUS_STATE_V2);
+  await C.saveProPlusStateV2(env.io, L, EMPTY_PROPLUS_STATE_V2);
+  env.files.delete(L.v2.main);
+  const { useProPlusStore } = load('stores/proplus-store.ts', {
+    '@/i18n': { getT: () => createTranslator(DICTIONARIES, 'ja') },
+    '@/lib/proplus/notification-bridge': { notificationBridge: () => null },
+    '@/lib/proplus/proplus-engine-core': await import('./proplus-engine-core.ts'),
+    '@/lib/proplus/proplus-store-actions-core': await import('./proplus-store-actions-core.ts'),
+    '@/lib/proplus/proplus-storage': { proPlusPlatform: { io: env.io, kv: env.kv, layout: L, attachmentsEnabled: false } },
+    '@/lib/proplus/record-delete-signal': { onRecordsDeleted: () => {} },
+    '@/lib/proplus/proplus-store-core': await import('./proplus-store-core.ts'),
+    '@/lib/proplus/share-inbox': { shareInbox: () => null },
+    '@/lib/proplus/widget-bridge': { appleCompanion: () => null },
+  });
+  useProPlusStore.getState().setAccess('full');
+  await useProPlusStore.getState().load();
+  const store = useProPlusStore.getState();
+  assert.equal(store.source, 'v2_bak');
+  assert.equal(await shown(undefined, 'ja', store), true);
 });

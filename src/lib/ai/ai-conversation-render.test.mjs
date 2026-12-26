@@ -892,3 +892,53 @@ test('75：許可を断られたら「設定を開く」が出て、押すと端
     h.micGranted = true;
   }
 });
+
+test('H-X87：会話の間に同意が無くなったら会話を終える（発話は 1 つも送らない）。同意し直すと、確認が要るという知らせだけが消える', async () => {
+  const s = await mount();
+  await s.press(START);
+  await s.say('日本語', 'こんにちは');
+  const socket = s.socket();
+  const sent = socket.sent.length;
+  h.consent = false;
+  await act(() => s.type('こんにちは'));
+  await s.press(t('aiTranslate.text.translate'));
+  await eventually(() => assert.ok(s.has(t('aiTranslate.consent.title'))));
+  await eventually(() => assert.equal(socket.stopped, 1));
+  assert.equal(socket.sent.length, sent);
+  assert.equal(s.buttons().some((b) => b.title.includes('で話す') && !b.disabled), false);
+  const notice = t('aiTranslation.error.consentRequired');
+  assert.ok(s.has(notice));
+  const rows = s.lines().filter((l) => l.includes('こんにちは')).length;
+  h.consent = true;
+  await s.press(t('aiTranslate.consent.agree'));
+  await eventually(() => assert.equal(s.has(notice), false));
+  assert.equal(s.lines().filter((l) => l.includes('こんにちは')).length, rows, '会話の行は残る');
+  await eventually(() => assert.equal(s.button(START).disabled, false));
+});
+
+test('H-X87：同意が無いまま翻訳を押して出た知らせは、同意したら消える', async () => {
+  const s = await mount({ consent: false });
+  await act(() => s.type('こんにちは'));
+  const press = s.buttons().find((b) => b.title === t('aiTranslate.text.translate'));
+  await act(() => press.onPress());
+  const notice = t('aiTranslation.error.consentRequired');
+  assert.ok(s.has(notice));
+  h.consent = true;
+  await s.press(t('aiTranslate.consent.agree'));
+  await eventually(() => assert.equal(s.has(notice), false));
+});
+
+test('H-X87：同意を読んでいる間に契約が切れたら、残量を照会しない', async () => {
+  const s = await mount();
+  await s.press(START);
+  await s.connected();
+  await s.press(END);
+  const calls = h.gateway.calls;
+  let release;
+  h.consent = new Promise((resolve) => { release = resolve; });
+  await act(() => s.socket().handlers.onMessage({ type: 'closed', reason: 'normal' }));
+  await s.access('read_only');
+  await act(() => release(true));
+  await act();
+  assert.equal(h.gateway.calls, calls);
+});

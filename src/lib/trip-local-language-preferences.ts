@@ -4,7 +4,7 @@
  * 値は「旅行の id → 言語コード」の JSON。**言語のコードだけ**を保存する（翻訳の内容・原文は保存しない）。
  * 読み書きの判断・壊れた入れ物の読み方・失敗の握り方は `trip-local-language-core.ts`（node の試験で実行できる）。ここは kv を結ぶだけ。
  * 消す時（H-X32・Human 決定 2026-12-05）：旅行のアーカイブでは残す（元に戻せるため）。「この旅行の履歴をすべて削除」（記録だけを消す）・
- * 「Pro+のデータを削除」も旅行を残すので、選択を残す。**旅行の完全な削除**は `remove(tripId)` で該当の行だけを消す（HD-05）。
+ * 「Pro+のデータを削除」も旅行を残すので、選択を残す。**旅行の完全な削除**は `remove(tripId)` で該当の行だけを消す（HD-05。中身が壊れて誰も読めない時だけ、キーごと消す）。
  * アプリの全データの削除は、置き場のキーごと消す（HD-06 の門。ここには足さない）。
  * Web は置き場を作らない（`.web.ts` は何もしない。翻訳は iOS だけ）。
  */
@@ -15,6 +15,9 @@ import { createTripLocalLanguageStore, LOCAL_LANGUAGE_STORAGE_KEY, type LocalLan
 const kv: LocalLanguageKv = {
   get: () => Storage.getItemAsync(LOCAL_LANGUAGE_STORAGE_KEY),
   set: (value) => Storage.setItemAsync(LOCAL_LANGUAGE_STORAGE_KEY, value),
+  remove: async () => {
+    await Storage.removeItemAsync(LOCAL_LANGUAGE_STORAGE_KEY);
+  },
 };
 
 /** アプリの中で1つ（複数の画面が同じ選択を見る） */

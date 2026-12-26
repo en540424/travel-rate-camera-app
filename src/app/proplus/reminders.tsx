@@ -11,7 +11,7 @@
  * 追加の画面へは、経路で開いた時に `tripId` を渡す（`routeTripParams`。渡さないと追加が使用中の旅行へ入る）
  */
 import { router, useLocalSearchParams } from 'expo-router';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
 import { PROPLUS_LIMITS } from '@/config/proplus-limits';
@@ -28,6 +28,7 @@ import { useNow } from '@/hooks/use-now';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
+import type { NotificationPermission } from '@/lib/proplus/notification-scheduler';
 import { openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, screenTripId } from '@/lib/proplus/opened-trip-core';
 import { buildDoneReminderOp } from '@/lib/proplus/reminders-ops-core';
 import {
@@ -54,6 +55,8 @@ export default function RemindersScreen() {
   const flow = useApplyFlow({ fallback: '/proplus' });
   // 画面を開く操作の連打を止める（同じ画面が2枚重ならない）。押された時の処理の中でだけ触る
   const tapGate = useRef(createTapGate(Date.now));
+  // 通知の許可（下の案内が読んで伝える）。許可が無い間は、どれも鳴らないので、予約の上限の文と行の印は出さない
+  const [permission, setPermission] = useState<NotificationPermission | null>(null);
 
   const screen = resolveRemindersScreen({ access, loadStatus, deleteIncomplete, saveUnknown, tripId: listTripId, openedGate: opened.gate });
   // 終了した旅行の id（H-X25）：「次に鳴る」を、終了した旅行を除くエンジンの計画（枠を他の旅行と分け合う）と同じ集合で作る。一覧を出す時だけ旅行の表を読む。読めるまでは null（次に鳴るは出さない）
@@ -98,6 +101,8 @@ export default function RemindersScreen() {
   };
 
   const banner = openedTripBannerMessage(opened.banner);
+  // 許可を読み終わる前と、許可が無い間は出さない
+  const waiting = permission === 'granted' && (rings.kind === 'next' || rings.kind === 'none') ? rings : null;
   return (
     <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
       <AccessNotice access={access} />
@@ -113,10 +118,10 @@ export default function RemindersScreen() {
         </Notice>
       )}
       {rings.kind === 'none' && <ThemedText style={pp.muted}>{t('proplus.reminders.next.none')}</ThemedText>}
-      {(rings.kind === 'next' || rings.kind === 'none') && rings.unscheduled !== undefined && (
-        <ThemedText style={pp.muted}>{t('proplus.reminders.next.overflow', { limit: PROPLUS_LIMITS.notificationMaxScheduled, count: rings.unscheduled })}</ThemedText>
+      {waiting !== null && waiting.unscheduled !== undefined && (
+        <ThemedText style={pp.muted}>{t('proplus.reminders.next.overflow', { limit: PROPLUS_LIMITS.notificationMaxScheduled, count: waiting.unscheduled })}</ThemedText>
       )}
-      {(rings.kind === 'next' || rings.kind === 'none') && view.items.length > 0 && <NotificationPermissionNotice />}
+      {(rings.kind === 'next' || rings.kind === 'none') && view.items.length > 0 && <NotificationPermissionNotice onPermission={setPermission} />}
       {opened.name !== null && <ThemedText style={pp.muted}>{t('proplus.reminders.subtitle', { name: opened.name })}</ThemedText>}
       {view.showAdd && <PrimaryButton title={t('proplus.reminders.add')} onPress={openNew} />}
       <ProPlusError quiet={screen.notice !== null} token={flow.errors}>{flow.errors}</ProPlusError>
@@ -126,20 +131,20 @@ export default function RemindersScreen() {
           body={view.empty === 'invite' ? t('proplus.reminders.empty.body') : t('proplus.reminders.empty.readOnly')}
         />
       ) : (
-        <ReminderRows items={view.items} flow={flow} onOpen={openReminder} />
+        <ReminderRows items={view.items} unscheduledIds={waiting?.unscheduledIds ?? []} flow={flow} onOpen={openReminder} />
       )}
     </ScrollView>
   );
 }
 
 /** 行の並び。完了・完了を戻す（`flow.run`）はここだけで、画面の遷移（`router`）はこの部品に無い（開く動きは親が渡す） */
-function ReminderRows({ items, flow, onOpen }: { items: ReminderItemView[]; flow: ApplyFlow; onOpen: (id: string) => void }) {
+function ReminderRows({ items, unscheduledIds, flow, onOpen }: { items: ReminderItemView[]; unscheduledIds: readonly string[]; flow: ApplyFlow; onOpen: (id: string) => void }) {
   const t = useT();
   return (
     <SectionCard>
       {items.map(({ row, done }) => (
         <View key={row.reminder.id}>
-          <Row title={row.reminder.title} sub={joinSubParts(reminderPartTexts(row.parts, t), t)} onPress={() => onOpen(row.reminder.id)} />
+          <Row title={row.reminder.title} sub={joinSubParts((unscheduledIds.includes(row.reminder.id) ? [t('proplus.reminders.row.unscheduled')] : []).concat(reminderPartTexts(row.parts, t)), t)} onPress={() => onOpen(row.reminder.id)} />
           {done !== null && (
             <View style={[pp.chips, { paddingVertical: 8 }]}>
               <Chip

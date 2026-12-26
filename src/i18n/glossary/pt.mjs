@@ -101,6 +101,8 @@ export default {
       'smartCamera.toggle.off': '「翻訳・円換算 OFF」＝Traduzir e ienes: desativado（同上）',
     },
     '終了(?!日)': {
+      'proplus.event.end.name': '読むだけの欄の名前（予定の終わりの時刻・時刻帯の「終了」）。旅行などを閉じる「終了」とは別の語',
+      'proplus.event.endTz.name': '読むだけの欄の名前（予定の終わりの時刻・時刻帯の「終了」）。旅行などを閉じる「終了」とは別の語',
       'proplus.event.endTz.label': '予定の終わりの時刻・時刻帯の「終了」（H-X56）。旅行などを閉じる「終了」とは別の語',
       'proplus.event.error.endTimeRequired': '予定の終わりの時刻・時刻帯の「終了」（H-X56）。旅行などを閉じる「終了」とは別の語',
       'proplus.event.error.endTimeRequiredSwitch': '予定の終わりの時刻・時刻帯の「終了」（H-X56）。旅行などを閉じる「終了」とは別の語',

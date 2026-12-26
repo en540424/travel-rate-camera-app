@@ -134,11 +134,11 @@ function AiTranslateScreen() {
     conversationRef.current.live = voiceActive;
     runRef.current = run;
   }, [voiceActive, run]);
-  // 会話の最中に権利が無くなった：アプリの側でも終える
+  // 会話の最中に権利か同意が無くなった：アプリの側でも終える
   const revokeVoice = conversation.revoke;
   useEffect(() => {
-    if (voiceActive && !usable) revokeVoice();
-  }, [voiceActive, usable, revokeVoice]);
+    if (voiceActive && (!usable || consent === false)) revokeVoice(usable ? 'consent_required' : undefined);
+  }, [voiceActive, usable, consent, revokeVoice]);
   // 会話を始めた時の自分の言語。会話の最中に表示言語が変わった時・使えない組（aiBlocked）になった時は、会話を終える。チップは会話中は押せない
   const startedSelfRef = useRef<string | null>(null);
   const stopVoice = conversation.end;
@@ -236,8 +236,11 @@ function AiTranslateScreen() {
   }, [returned, onReturn]);
 
   async function agree() {
-    if (await saveAiConsent()) setConsent(true);
-    else Alert.alert(t('aiTranslate.alert.saveFailed.title'), t('aiTranslate.alert.saveFailed.body'));
+    if (!(await saveAiConsent())) { Alert.alert(t('aiTranslate.alert.saveFailed.title'), t('aiTranslate.alert.saveFailed.body')); return; }
+    setConsent(true);
+    // 「送信する内容の確認が必要です」の知らせだけを消す（ほかの知らせと会話の行は残す）
+    setError((e) => (e === 'consent_required' ? null : e));
+    conversation.consented();
   }
 
   async function translate() {

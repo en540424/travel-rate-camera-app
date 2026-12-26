@@ -50,9 +50,9 @@ test('通しの確認①：451 region_unavailable → unknown ではなく専用
   assert.equal(d.recovery, 'use_device_translation', '通常の翻訳へ案内する');
   assert.notEqual(d.message, C.describeAiError('unknown', tJa).message);
   assert.ok(d.message.includes('利用回数は減っていません'));
-  // 451 でも中継の本文が region_unavailable でなければ（別の仕組みの 451）、作り話の理由を付けず unknown
+  // 451 でも中継の本文が region_unavailable でなければ（別の仕組みの 451）、作り話の理由を付けない（error の無い答えは「届いたか分からない」）
   fakeFetch({ status: 451, body: {} });
-  assert.equal((await gw.translateText(REQ, 'key-2')).code, 'unknown');
+  assert.equal((await gw.translateText(REQ, 'key-2')).code, 'offline');
   // 成功は今までどおり
   fakeFetch({ status: 200, body: { translation: 'Hello', quota: QUOTA } });
   const ok = await gw.translateText(REQ, 'key-3');

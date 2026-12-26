@@ -53,7 +53,7 @@ export default function Expanded() { const el = ${component}(); return el.type(e
     '@/hooks/use-discard-guard': { useDiscardGuard: () => {} },
     '@/hooks/use-all-trip-names': { useAllTripNames: () => ({ trips: [] }) },
     '@/hooks/use-event-calendar': { useEventCalendar: () => ({}) },
-    '@/hooks/use-proplus': { useContractLapsed: () => state.access === 'read_only', useProPlusAccess: () => state.access, useProPlusData: () => ({ data: state.data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
+    '@/hooks/use-proplus': { useContractLapsed: () => state.access === 'read_only', useNoContract: () => state.access !== 'full', useProPlusAccess: () => state.access, useProPlusData: () => ({ data: state.data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
     '@/hooks/use-apply-flow': { useApplyFlow: () => ({ busy: false, errors: [], deleting: false, run: () => {} }) },
     '@/lib/proplus/edit-screen-common-core': Common,
     '@/lib/proplus/events-ops-core': EventOps,
@@ -158,8 +158,8 @@ test('import：開始と終了の時刻が空（終日）でも終了日の欄�
 
 test('event-edit：閲覧のみでは、終了日と終了のタイムゾーンの欄は触れない（打っても変わらない）', () => {
   const s = mount('event-edit', 'EventEditScreen', { access: 'read_only', params: { id: 'prev' } });
-  const input = s.input('proplus.event.endDate.label');
+  const input = s.input('proplus.event.endDate.name');
   assert.equal(input.props.editable, false);
   input.props.onChangeText('2026-12-22');
-  assert.equal(s.input('proplus.event.endDate.label').props.value, '');
+  assert.equal(s.input('proplus.event.endDate.name').props.value, '');
 });

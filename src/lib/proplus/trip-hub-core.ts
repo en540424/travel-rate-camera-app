@@ -139,8 +139,9 @@ export type HubOverlap = { ids: [string, string]; spanning: 'none' | 'one' | 'bo
  * `ended`＝終了した旅行は鳴らない・`failed`＝保存の結果が分からない・終了した旅行の一覧が読めない
  */
 export type HubNextReminder =
-  | { state: 'loading' } | { state: 'failed' } | { state: 'none' } | { state: 'ringsOff' } | { state: 'ended' }
-  | { state: 'ready'; value: { id: string; fireAt: string } };
+  /** `ready`・`none` の `unscheduled`：この旅行の、これから鳴るのに通知の予約に入っていない件数（1 件以上の時だけ持つ） */
+  | { state: 'loading' } | { state: 'failed' } | { state: 'none'; unscheduled?: number } | { state: 'ringsOff' } | { state: 'ended' }
+  | { state: 'ready'; value: { id: string; fireAt: string }; unscheduled?: number };
 
 /** ある日に鳴るリマインダー。状態は `HubNextReminder` と同じ（`none`＝その日は 0 件。通知の予約の日数の外も入る） */
 export type HubDayReminders =
@@ -468,11 +469,11 @@ function nextReminderPart(i: HubPlusInput, tripId: number, ended: boolean): HubN
   });
   switch (view.kind) {
     case 'next':
-      return { state: 'ready', value: { id: view.next.reminderId, fireAt: view.next.fire.iso } };
+      return { state: 'ready', value: { id: view.next.reminderId, fireAt: view.next.fire.iso }, ...(view.unscheduled === undefined ? {} : { unscheduled: view.unscheduled }) };
     case 'ended':
       return { state: 'ended' };
     case 'none':
-      return { state: 'none' };
+      return view.unscheduled === undefined ? { state: 'none' } : { state: 'none', unscheduled: view.unscheduled };
     case 'hidden':
       return view.ringsOff ? { state: 'ringsOff' } : { state: 'failed' };
   }
