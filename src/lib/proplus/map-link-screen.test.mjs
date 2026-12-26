@@ -221,8 +221,8 @@ test('画面の結線：クリップボードを読む関数は使わない・ho
   // 欄を離れた時・貼った時は、今の下書きから決めて、書ける時だけ変える
   const edit = code('src/app/proplus/place-edit.tsx');
   assert.ok(edit.includes('onBlur={() => setDraft((d) => applyPlaceDraftPatch(d, blurredLinkPatch(d), controls.fieldsEditable))}'));
-  assert.ok(edit.includes('onPaste={(text) => { const at = receivedAt(); setDraft((d) => applyPlaceDraftPatch(d, pastedLinkPatch(d, text, at, storedLink), controls.fieldsEditable)); }}'));
-  assert.ok(edit.includes('onPaste={(text) => { const at = receivedAt(); setDraft('));
+  assert.ok(edit.includes('onPaste={(text) => { typed(); const at = receivedAt(); setDraft((d) => applyPlaceDraftPatch(d, pastedLinkPatch(d, text, at, storedLink), controls.fieldsEditable)); }}'));
+  assert.ok(edit.includes('onPaste={(text) => { typed(); const at = receivedAt(); setDraft('));
   assert.ok(edit.includes('{controls.fieldsEditable && draft.linkNotice != null && <ThemedText style={pp.muted}>{t(draft.linkNotice)}</ThemedText>}'));
   assert.ok(edit.includes('set({ linkText: v, linkChecked: false, linkNotice: null })'));
   assert.ok(edit.includes("{controls.fieldsEditable && draft.linkNotice === 'proplus.mapLink.pasteKept' && draft.linkBurst?.http === true && <ThemedText style={pp.muted}>{t('proplus.mapLink.http')}</ThemedText>}"));
@@ -336,7 +336,7 @@ function openForm(path, { data, params, access = 'full' }) {
     '@/hooks/use-open-map-link': { useOpenMapLink: () => (p) => opens.push(p) },
     '@/hooks/use-opened-trip': { useOpenedTrip: () => Opened.OPENED_TRIP_IDLE },
     '@/hooks/use-place-location': { usePlaceLocation: () => ({ locate() {} }) },
-    '@/hooks/use-proplus': { useContractLapsed: () => access === 'read_only', useProPlusAccess: () => access, useProPlusData: () => ({ data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
+    '@/hooks/use-proplus': { useContractLapsed: () => access === 'read_only', useNoContract: () => access !== 'full', useProPlusAccess: () => access, useProPlusData: () => ({ data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
     '@/hooks/use-trip-records': { useTripRecords: () => [] },
     '@/hooks/use-stack-when-wrapped': { useStackWhenWrapped: () => ({ rowStyle: null, buttonStyle: (s) => s, onTitleLayout: () => {} }) },
     '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' },

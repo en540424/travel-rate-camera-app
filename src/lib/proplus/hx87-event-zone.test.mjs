@@ -125,7 +125,7 @@ async function open({ events = [], params = {}, access = 'full' } = {}) {
     '@/hooks/use-event-calendar': { useEventCalendar: () => ({ addToDevice() {}, addToGoogle() {} }) },
     '@/hooks/use-open-map-link': { useOpenMapLink: () => () => {} },
     '@/hooks/use-opened-trip': { useOpenedTrip: () => REAL['@/lib/proplus/opened-trip-core'].OPENED_TRIP_IDLE },
-    '@/hooks/use-proplus': { useContractLapsed: () => access === 'read_only', useProPlusAccess: () => access, useProPlusData: () => ({ data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
+    '@/hooks/use-proplus': { useContractLapsed: () => access === 'read_only', useNoContract: () => false, useProPlusAccess: () => access, useProPlusData: () => ({ data, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
     '@/i18n': { useT: () => t },
     '@/lib/proplus/device-services': { deviceTimeZone: () => w.tz },
     '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: TRIP }) },

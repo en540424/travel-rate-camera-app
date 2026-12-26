@@ -58,10 +58,15 @@ export type EventEditInput = {
   events: readonly TripEvent[];
   /** この予定の削除を保存している最中。保存の途中で予定は一度「無い」状態になるので、削除済みの行も同じ予定として扱い、フォームを保つ（失敗した時の理由が消えない） */
   deleting: boolean;
+  /** 追加の画面で、もう何か入力した（途中で契約が切れても、フォームを畳まない） */
+  keepDraft?: boolean;
 };
 
 export function resolveEventEdit(i: EventEditInput): EventEditState {
   const gate = resolveEditGate('event', i);
+  // 追加の途中で書けなくなった（契約が切れた・確かめ直し）：入力のあるフォームは、書けない形で残す（契約が戻れば続けて書ける）
+  const noWrite = gate.kind === 'upsell' || (gate.kind === 'open' && !gate.canWrite);
+  if (i.eventId === null && i.keepDraft === true && noWrite && i.tripId !== null) return { kind: 'form', mode: 'create', tripId: i.tripId, editable: false, notice: null };
   if (gate.kind !== 'open') return gate;
   if (i.eventId === null) {
     if (!gate.canWrite) return { kind: 'denied' };

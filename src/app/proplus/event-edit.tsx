@@ -33,7 +33,7 @@ import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
 import { useEventCalendar } from '@/hooks/use-event-calendar';
 import { useOpenMapLink } from '@/hooks/use-open-map-link';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
-import { useContractLapsed, useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
+import { useContractLapsed, useNoContract, useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { eventDeleteMessage } from '@/lib/proplus/attachment-owner-core';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
@@ -75,11 +75,14 @@ export default function EventEditScreen() {
   const settledPin = settleOpenedPin(pin, activeTripId, route);
   if (settledPin !== pin) setPin(settledPin);
   const openedTripId = settledPin.tripId;
+  // 追加の欄に何か入れた時の固定（契約が切れても、入力のあるフォームは畳まない）
+  const [typedPin, setTypedPin] = useState<OpenedPin | null>(null);
   // 流れ（門・忙しい印・理由・削除中の印）は、フォームを畳む側（この親）が持つ。削除を保存している間は予定が一度「無い」状態になるが、
   // `flow.deleting` を状態の決めへ渡してフォームを畳まず、失敗の理由を残す。戻り先（一覧を経ずに直接開かれた時だけ使う）にも経路の旅行を持たせる
   const flow = useApplyFlow({ fallback: { pathname: '/proplus/schedule', params: routeTripParams(route) } });
   const state = resolveEventEdit({
     access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, openedGate: opened.gate, eventId: id ?? null, events: data.events, deleting: flow.deleting,
+    keepDraft: typedPin?.key === settledPin.key,
   });
 
   switch (state.kind) {
@@ -133,6 +136,7 @@ export default function EventEditScreen() {
           banner={opened.banner}
           openedLoad={loadedTrip}
           flow={flow}
+          onTyped={() => setTypedPin(settledPin)}
         />
       );
   }
@@ -152,9 +156,11 @@ type FormProps = {
   /** 経路で開いた旅行の行の読み込み（フォームの旅行の行を作るのに使う。追加の時は、親が読み終えてから（gate が ready）フォームを出す） */
   openedLoad: OpenedTripLoad;
   flow: ApplyFlow;
+  /** 欄・札で値を入れた */
+  onTyped: () => void;
 };
 
-function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editable, notice, banner, openedLoad, flow }: FormProps) {
+function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editable, notice, banner, openedLoad, flow, onTyped }: FormProps) {
   const t = useT();
   const access = useProPlusAccess();
   const { data } = useProPlusData();
@@ -178,16 +184,22 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
   }));
   const controls = eventFormControls({ mode, editable, busy: flow.busy, draft });
   // 契約が切れている間は、欄を文字だけにする（質問票 78-5）。下書きはこの部品が持つので、契約が戻れば同じ値のまま書ける
-  const plain = useContractLapsed();
+  const lapsed = useContractLapsed();
+  const noContract = useNoContract();
+  // 追加の途中で残した下書きは、前のデータが無い人（案内だけの権利）にも文字だけで見せる
+  const plain = lapsed || (mode === 'create' && noContract);
+  const typed = () => { if (mode === 'create' && controls.fieldsEditable) onTyped(); };
   // 時刻帯が「この端末」の既定のままの新しい予定は、保存の前に 1 回確かめる（H-X87）。開いた時に決め、欄か札で時刻帯を変えたら聞かない
   const [deviceZoneDefault] = useState(() => eventId === null && eventLastTz(data.events, tripId) === undefined);
   const zoneChosen = useRef(false);
   const tzInput = useRef<{ focus(): void } | null>(null);
   const set = (patch: Partial<EventDraft>) => {
     if (patch.tz !== undefined) zoneChosen.current = true;
+    typed();
     setDraft((d) => applyEventDraftPatch(d, patch, controls.fieldsEditable));
   };
   const places = eventPlaceChoices(data.places, tripId, draft.placeId);
+  const chosenPlace = places.find((p) => p.id === draft.placeId);
   // 選んだ場所を地図で開く導線（座標のある・フォームの旅行〈予定の保存先〉の場所だけ。フォームの旅行が使用中と違う時は行き先に tripId を足す。行き先は core が組む）
   const mapHref = placeMapHref(draft.placeId, data.places, tripId, activeTripId);
   // 選んだ場所の地図のリンクを外で開く（見るだけの人にも出す）
@@ -300,14 +312,14 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
           </View>
         </>
       )}
-      <FormInput plain={plain} label={t('proplus.event.date.label')} value={draft.date} onChangeText={(v) => set({ date: v })} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" placeholder="YYYY-MM-DD" inputAccessoryViewID={KEYBOARD_BAR_ID} />
+      <FormInput plain={plain} label={t(plain ? 'proplus.event.date.name' : 'proplus.event.date.label')} value={draft.date} onChangeText={(v) => set({ date: v })} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" placeholder="YYYY-MM-DD" inputAccessoryViewID={KEYBOARD_BAR_ID} />
       {controls.showTimes && (
         <View style={pp.rowButtons}>
-          <FormInput plain={plain} label={t('proplus.event.start.label')} value={draft.time} onChangeText={(v) => set({ time: v })} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" placeholder="HH:MM" containerStyle={{ flex: 1 }} inputAccessoryViewID={KEYBOARD_BAR_ID} />
-          <FormInput plain={plain} label={t('proplus.event.end.label')} value={draft.endTime} onChangeText={(v) => set({ endTime: v })} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" placeholder="HH:MM" containerStyle={{ flex: 1 }} inputAccessoryViewID={KEYBOARD_BAR_ID} />
+          <FormInput plain={plain} label={t(plain ? 'proplus.event.start.name' : 'proplus.event.start.label')} value={draft.time} onChangeText={(v) => set({ time: v })} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" placeholder="HH:MM" containerStyle={{ flex: 1 }} inputAccessoryViewID={KEYBOARD_BAR_ID} />
+          <FormInput plain={plain} label={t(plain ? 'proplus.event.end.name' : 'proplus.event.end.label')} value={draft.endTime} onChangeText={(v) => set({ endTime: v })} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" placeholder="HH:MM" containerStyle={{ flex: 1 }} inputAccessoryViewID={KEYBOARD_BAR_ID} />
         </View>
       )}
-      <FormInput plain={plain} label={t('proplus.event.endDate.label')} accessibilityLabel={t('proplus.event.endDate.label')} value={draft.endDate} onChangeText={(v) => set({ endDate: v })} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" placeholder="YYYY-MM-DD" inputAccessoryViewID={KEYBOARD_BAR_ID} />
+      <FormInput plain={plain} label={t(plain ? 'proplus.event.endDate.name' : 'proplus.event.endDate.label')} accessibilityLabel={t(plain ? 'proplus.event.endDate.name' : 'proplus.event.endDate.label')} value={draft.endDate} onChangeText={(v) => set({ endDate: v })} editable={controls.fieldsEditable} keyboardType="numbers-and-punctuation" placeholder="YYYY-MM-DD" inputAccessoryViewID={KEYBOARD_BAR_ID} />
       <FormInput plain={plain} label={t('proplus.event.tz.label')} value={draft.tz} onChangeText={(v) => set({ tz: v })} editable={controls.fieldsEditable} autoCapitalize="none" placeholder={t('proplus.event.tz.placeholderPlace')} inputAccessoryViewID={KEYBOARD_BAR_ID} inputRef={tzInput} />
       {!plain && <View style={pp.chips}>
         {zoneCandidates(draft.tz).map((z) => <Chip key={`candidate:${z}`} label={t('proplus.event.tz.candidate', { place: draft.tz.trim(), tz: z })} selected={draft.tz === z} disabled={!controls.fieldsEditable} onPress={() => set({ tz: z })} />)}
@@ -317,7 +329,7 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
       {controls.fieldsEditable && <ThemedText style={pp.muted}>{t('proplus.event.tz.hint')}</ThemedText>}
       {showEndZone(draft) && (
         <>
-          <FormInput plain={plain} label={t('proplus.event.endTz.label')} accessibilityLabel={t('proplus.event.endTz.label')} value={draft.endsTz} onChangeText={(v) => set({ endsTz: v })} editable={controls.fieldsEditable} autoCapitalize="none" placeholder={t('proplus.event.tz.placeholderPlace')} inputAccessoryViewID={KEYBOARD_BAR_ID} />
+          <FormInput plain={plain} label={t(plain ? 'proplus.event.endTz.name' : 'proplus.event.endTz.label')} accessibilityLabel={t(plain ? 'proplus.event.endTz.name' : 'proplus.event.endTz.label')} value={draft.endsTz} onChangeText={(v) => set({ endsTz: v })} editable={controls.fieldsEditable} autoCapitalize="none" placeholder={t('proplus.event.tz.placeholderPlace')} inputAccessoryViewID={KEYBOARD_BAR_ID} />
           {!plain && <View style={pp.chips}>
             {zoneCandidates(draft.endsTz).map((z) => <Chip key={`candidate:${z}`} label={t('proplus.event.tz.candidate', { place: draft.endsTz.trim(), tz: z })} accessibilityLabel={joinSubParts([t('proplus.event.endTz.label'), t('proplus.event.tz.candidate', { place: draft.endsTz.trim(), tz: z })], t)} selected={draft.endsTz === z} disabled={!controls.fieldsEditable} onPress={() => set({ endsTz: z })} />)}
             <Chip label={t('proplus.event.endTz.same')} selected={draft.endsTz === ''} disabled={!controls.fieldsEditable} onPress={() => set({ endsTz: '' })} />
@@ -331,7 +343,7 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
         <>
           <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.event.place.heading')}</ThemedText>
           {plain ? (
-            <ThemedText>{places.find((p) => p.id === draft.placeId)?.name ?? t('proplus.event.place.none')}</ThemedText>
+            <ThemedText>{chosenPlace ? chosenPlace.name.trim() || t('proplus.place.record.move.unnamed') : t('proplus.event.place.none')}</ThemedText>
           ) : (
             <View style={pp.chips}>
               <Chip label={t('proplus.event.place.none')} selected={draft.placeId === null} disabled={!controls.fieldsEditable} onPress={() => set({ placeId: null })} />
