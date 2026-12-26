@@ -1331,6 +1331,31 @@ test('完全削除の書き込みが失敗した後は、同じ言語の選び�
   }
 });
 
+test('完全削除の最中の選び直しは、その削除が失敗したら、保存できたと答えない。次の選び直しで書き直す', async () => {
+  const b = box('{"1":"fr","2":"de"}');
+  const store = made(b);
+  await store.load();
+  b.value = '{broken';
+  b.fail.add('set');
+  const [removed, chosen] = await Promise.all([store.remove(1), store.choose(2, 'de')]);
+  deepEqual([removed, chosen], [false, false]);
+  b.fail.clear();
+  equal(await store.choose(2, 'de'), true);
+  deepEqual(JSON.parse(b.value), { 2: 'de' });
+});
+
+test('保存が失敗した後は、行の無い旅行の完全削除が済んでも、同じ言語の選び直しで書き直す', async () => {
+  const b = box(null);
+  const store = made(b);
+  await store.load();
+  b.fail.add('set');
+  equal(await store.choose(2, 'de'), false);
+  b.fail.clear();
+  equal(await store.remove(1), true);
+  equal(await store.choose(2, 'de'), true);
+  deepEqual(JSON.parse(b.value), { 2: 'de' });
+});
+
 test('続けて選んだ時は、最後の選択の結果だけを知らせる', async () => {
   const alerts = [];
   const hook = loadModuleText(readSrc('hooks/use-trip-local-language.ts'), 'use-trip-local-language.ts', {
