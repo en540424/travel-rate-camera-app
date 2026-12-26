@@ -1172,11 +1172,8 @@ export const ko: Record<MessageKey, DictValue> = {
   'tabs.converter': '환산',
   'tabs.history': '기록',
   'tabs.calendar': '캘린더',
-  'tabs.analytics': '분석',
-  'tabs.settings': '설정',
   'tabs.records': '기록',
   'tabs.trip': '여행',
-  'tabs.web.camera': '📷 카메라',
   'currencySelect.search.placeholder': '🔍  통화 이름·코드로 검색',
   'currencySelect.section.popular': '자주 쓰는 통화',
   'currencySelect.section.results': '검색 결과',
@@ -2022,7 +2019,6 @@ export const ko: Record<MessageKey, DictValue> = {
 
   // --- proplus.search (W-18) ---
   'proplus.search.title': '검색',
-  'proplus.search.home.value': '모든 여행에서 찾기',
   'proplus.search.field.label': '검색',
   'proplus.search.field.placeholder': '일정, 메모, 장소, 목록 등 검색',
   'proplus.search.prompt.title': '검색어를 입력하세요',

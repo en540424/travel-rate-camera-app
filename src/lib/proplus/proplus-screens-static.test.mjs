@@ -1013,7 +1013,6 @@ test('P4b：Pro+ の画面の router の呼び出しは、back・canGoBack か�
   assert.ok(cfiles.length >= 8, '部品を全部読む');
   for (const n of cfiles) assert.deepEqual(routerCallViolations(codeOf(`${cdir}/${n}`), n), [], `components/${n}`);
   // 行き先が変数の部品は internalHref を通す（外れていれば上の規則が止める）
-  assert.match(codeOf(`${cdir}/plan-compare.tsx`), /router\.push\(internalHref\(route\)\)/);
   assert.match(codeOf(`${cdir}/proplus-back-button.tsx`), /router\.replace\(internalHref\(proPlusExitFallback\(routeName\)\)\)/);
   const ok = (src, withImport = false) => routerCallViolations(`${withImport ? "import { internalHref } from '@/lib/proplus/screen-flow-core';\n" : ''}import { router } from 'expo-router';\n${src}`);
   const bad = (src, withImport = false) => assert.ok(ok(src, withImport).length > 0, src);

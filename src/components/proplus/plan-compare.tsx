@@ -1,34 +1,19 @@
 /**
- * 3プランの比較表と Pro+ の機能一覧（Pro+ のプラン画面・Pro+ のホーム・Pro の画面で共通・2026-12-02 Pro+ の総点検）。
+ * 3プランの比較表と Pro+ の機能一覧（Pro+ のプラン画面・Pro の画面で共通・2026-12-02 Pro+ の総点検）。
  * 機能の状態（使える／準備中／開発用の模擬）は `useProPlusFeatures`（`proPlusFeatures`）だけから作る。料金は出さない
  * （価格は StoreKit の値だけで、Pro+ のプラン画面の購入の欄が出す）。
  * `ProPlusPlanCallout` は Pro+ の入口が有効な Build（開発・Pro+ の検証用）だけに出る。本番（`SHOW_PRO_PLUS=false`）では何も描かない
  */
-import { router, type Href } from 'expo-router';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { router } from 'expo-router';
+import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { GhostButton } from '@/components/ui';
 import { SHOW_PRO_PLUS } from '@/config/feature-flags';
 import { useProPlusEntryVisible, useProPlusFeatures } from '@/hooks/use-proplus';
 import { type TypedTranslator, useT } from '@/i18n';
-import type { ComparisonRow, FeatureStatus, ProPlusFeature, ProPlusFeatureKey } from '@/lib/proplus/proplus-purchase-core';
-import { internalHref } from '@/lib/proplus/screen-flow-core';
+import type { ComparisonRow, FeatureStatus, ProPlusFeature } from '@/lib/proplus/proplus-purchase-core';
 import { color, radius, shadow } from '@/theme/tokens';
-
-/** 機能一覧の各行から開く画面（Pro+ のホーム用）。機能の鍵で引く */
-export const PRO_PLUS_FEATURE_ROUTES: Readonly<Record<ProPlusFeatureKey, Href>> = {
-  map: '/proplus/map',
-  schedule: '/proplus/schedule',
-  notes: '/proplus/notes',
-  packing: { pathname: '/proplus/lists', params: { kind: 'packing' } },
-  shopping: { pathname: '/proplus/lists', params: { kind: 'shopping' } },
-  reminders: '/proplus/reminders',
-  attachments: '/proplus/attachments',
-  search: '/proplus/search',
-  aiText: '/proplus/ai-translate',
-  aiVoice: '/proplus/ai-translate',
-};
 
 /** 比較の表の 1 行を、読み上げで「項目・列名 値・…」の 1 文にする。記号（○・—）は言葉にする */
 export function compareRowLabel(t: TypedTranslator, label: string, cells: readonly (readonly [column: string, value: string])[]): string {
@@ -66,46 +51,23 @@ export function useFeatureStatusLabel(): (status: FeatureStatus) => string {
     status === 'available' ? t('plan.value.available') : status === 'devMock' ? t('proplusPlans.badge.devMock') : t('proplusPlans.badge.preparing');
 }
 
-/** Pro+ の機能一覧。`routes` を渡すと各行を押してその画面を開ける（準備中の機能も、案内のある画面を開く） */
-export function ProPlusFeatureList({ features, routes, hideAvailable = false }: {
-  features: ProPlusFeature[]; routes?: Readonly<Record<ProPlusFeatureKey, Href>>;
-  /** 契約の無い人には「利用可」を出さない（質問票 78-2）。「準備中」は出す */
-  hideAvailable?: boolean;
-}) {
-  const t = useT();
+/** Pro+ の機能一覧（行は押せない。Pro+ のプランの画面が出す） */
+export function ProPlusFeatureList({ features }: { features: ProPlusFeature[] }) {
   const statusLabel = useFeatureStatusLabel();
   return (
     <View style={styles.featureCard}>
-      {features.map((f, i) => {
-        const route = routes?.[f.key];
-        const status = hideAvailable && f.status === 'available' ? null : statusLabel(f.status);
-        const body = (
+      {features.map((f, i) => (
+        <View key={f.label}>
+          {i > 0 && <View style={styles.sep} />}
           <View style={styles.featureRow}>
             <View style={styles.featureText}>
               <ThemedText style={styles.featureTitle}>{f.label}</ThemedText>
               <ThemedText style={styles.featureSub}>{f.sub}</ThemedText>
             </View>
-            {status !== null && <ThemedText style={[styles.badge, f.status !== 'available' && styles.badgePreparing]}>{status}</ThemedText>}
-            {route != null && <ThemedText style={styles.chevron} accessibilityElementsHidden>›</ThemedText>}
+            <ThemedText style={[styles.badge, f.status !== 'available' && styles.badgePreparing]}>{statusLabel(f.status)}</ThemedText>
           </View>
-        );
-        return (
-          <View key={f.label}>
-            {i > 0 && <View style={styles.sep} />}
-            {route != null ? (
-              <Pressable
-                onPress={() => router.push(internalHref(route))}
-                accessibilityRole="button"
-                accessibilityLabel={status === null ? f.label : t('proplus.ui.listJoin', { a: f.label, b: status })}
-                style={({ pressed }) => pressed && { opacity: 0.6 }}>
-                {body}
-              </Pressable>
-            ) : (
-              body
-            )}
-          </View>
-        );
-      })}
+        </View>
+      ))}
     </View>
   );
 }
@@ -147,7 +109,6 @@ const styles = StyleSheet.create({
   featureSub: { fontSize: 12.5, color: color.muted, lineHeight: 18 },
   badge: { fontSize: 11, fontWeight: '700', color: color.primaryDark, backgroundColor: color.primarySoft, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
   badgePreparing: { color: color.muted, backgroundColor: color.bg },
-  chevron: { fontSize: 18, color: color.faint, marginLeft: 2 },
   sep: { height: StyleSheet.hairlineWidth, backgroundColor: color.line2, marginLeft: 14 },
   callout: { gap: 10, marginTop: 4 },
   calloutTitle: { fontSize: 15, fontWeight: '700', color: color.text, paddingHorizontal: 4 },

@@ -1172,11 +1172,8 @@ export const th: Record<MessageKey, DictValue> = {
   'tabs.converter': 'แปลงค่า',
   'tabs.history': 'ประวัติ',
   'tabs.calendar': 'ปฏิทิน',
-  'tabs.analytics': 'วิเคราะห์',
-  'tabs.settings': 'การตั้งค่า',
   'tabs.records': 'รายการ',
   'tabs.trip': 'ทริป',
-  'tabs.web.camera': '📷 กล้อง',
   'currencySelect.search.placeholder': '🔍  ค้นหาด้วยชื่อหรือรหัสสกุลเงิน',
   'currencySelect.section.popular': 'สกุลเงินที่ใช้บ่อย',
   'currencySelect.section.results': 'ผลการค้นหา',
@@ -2022,7 +2019,6 @@ export const th: Record<MessageKey, DictValue> = {
 
   // --- proplus.search (W-18) ---
   'proplus.search.title': 'ค้นหา',
-  'proplus.search.home.value': 'ค้นหาจากทุกทริป',
   'proplus.search.field.label': 'ค้นหา',
   'proplus.search.field.placeholder': 'ค้นหากำหนดการ โน้ต สถานที่ รายการ ฯลฯ',
   'proplus.search.prompt.title': 'กรุณาใส่คำค้นหา',

@@ -50,7 +50,7 @@ export default function ItemDetailScreen() {
   const rateLabels = useRateLabels();
   const params = useLocalSearchParams<{ id?: string }>();
   const id = params.id != null ? parseInt(params.id, 10) : NaN;
-  // この画面は履歴タブとカレンダータブの両方のStackにある（`utils/item-route-core.ts`）。
+  // この画面は履歴の面とカレンダーの面の両方のStackにある（`utils/item-route-core.ts`）。
   // 編集・戻れない時の戻り先は、いま開いているタブのStackの中で決める（別のタブへ移らない）
   const pathname = usePathname();
   const { history, reload, removeEntry } = useHistory();

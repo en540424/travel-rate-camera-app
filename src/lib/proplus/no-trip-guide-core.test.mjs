@@ -56,13 +56,6 @@ test('案内：呼ぶたびに同じ物・道の表は書き換えられない�
   assert.equal(G.NO_TRIP_ACTIONS.length, 2);
 });
 
-test('ホーム：使用中の旅行が無い（null）時だけ出す。id があれば（0 を含め）出さない', () => {
-  assert.equal(G.showHomeNoTripGuide(null), true);
-  for (const id of [1, 2, 0, 9999]) assert.equal(G.showHomeNoTripGuide(id), false, String(id));
-  // 引数は旅行の id だけ（門の状態・権限を取らない：読み込み中に出さない保証は構造の側＝下の「ホームは門の中」）
-  assert.equal(G.showHomeNoTripGuide.length, 1);
-});
-
 test('門：読み込み中・読めなかった時は画面（ホーム）を描かない。描かれた時点で読み込みは終わっている', () => {
   assert.equal(BOOT.tripGateView('loading'), 'loading');
   assert.equal(BOOT.tripGateView('failed'), 'failed');

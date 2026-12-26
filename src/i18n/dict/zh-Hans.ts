@@ -1172,11 +1172,8 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'tabs.converter': '换算',
   'tabs.history': '历史记录',
   'tabs.calendar': '日历',
-  'tabs.analytics': '分析',
-  'tabs.settings': '设置',
   'tabs.records': '记录',
   'tabs.trip': '旅行',
-  'tabs.web.camera': '📷 相机',
   'currencySelect.search.placeholder': '🔍  按货币名称或代码搜索',
   'currencySelect.section.popular': '常用货币',
   'currencySelect.section.results': '搜索结果',
@@ -2022,7 +2019,6 @@ export const zhHans: Record<MessageKey, DictValue> = {
 
   // --- proplus.search (W-18) ---
   'proplus.search.title': '搜索',
-  'proplus.search.home.value': '在所有旅行中查找',
   'proplus.search.field.label': '搜索',
   'proplus.search.field.placeholder': '搜索日程、备注、地点、清单等',
   'proplus.search.prompt.title': '请输入搜索词',

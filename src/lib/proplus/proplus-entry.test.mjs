@@ -69,18 +69,6 @@ test('新しい入口はすべて Pro+ の入口の判定を通る（ソース�
 
 const TOOL_KEYS = ['notes', 'packing', 'shopping', 'reminders', 'attachments', 'search'];
 
-test('機能一覧から開く画面は実在する（機能の鍵で引く：地図・予定・メモなど・AI テキスト・AI 音声）', () => {
-  const compare = read('src/components/proplus/plan-compare.tsx');
-  const m = /PRO_PLUS_FEATURE_ROUTES: Readonly<Record<ProPlusFeatureKey, Href>> = \{([\s\S]*?)\n\};/.exec(compare.replaceAll('\r\n', '\n'));
-  ok(m);
-  const routes = Object.fromEntries([...m[1].matchAll(/^\s+(\w+): (?:\{ pathname: )?'([^']+)'/gm)].map((x) => [x[1], x[2]]));
-  deepEqual(routes, {
-    map: '/proplus/map', schedule: '/proplus/schedule', notes: '/proplus/notes', packing: '/proplus/lists', shopping: '/proplus/lists',
-    reminders: '/proplus/reminders', attachments: '/proplus/attachments', search: '/proplus/search', aiText: '/proplus/ai-translate', aiVoice: '/proplus/ai-translate',
-  });
-  for (const r of Object.values(routes)) ok(existsSync(new URL(`src/app${r}.tsx`, root)), r);
-});
-
 test('新しい文言に料金・枠の数値を書かない（4言語）', () => {
   const keys = ['proplusCallout.title', 'proplusCallout.body', 'proplusCallout.devNote', 'proplusCallout.button', 'proplusCallout.bodyAllAvailable', 'proplusPlans.hero.bodyNoAi', 'proplusPlans.hero.bodyTextOnly', 'calendar.proPlusSchedule', 'proplusPlans.badge.devMock'];
   for (const [lang, dict] of Object.entries(DICTIONARIES)) {

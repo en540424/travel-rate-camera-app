@@ -51,7 +51,7 @@ const PERIOD_OPTIONS = [
 ] as const;
 
 /**
- * 分析タブ（2026-10-20再設計）。上から
+ * 記録の分析の面（2026-10-20再設計）。上から
  *   期間切替 → まとめ（黒ヒーロー：購入済み合計を最初に読ませる）→ 縦棒グラフ（今日表示は購入済み一覧）
  *   → Pro：カテゴリー別 → 旅行別／無料版：旅行別 → カテゴリー別のPro導線（最下部）
  * 期間切替をまとめより上に置くのは、まとめ・グラフ・カテゴリー別の全てがこの期間で決まるため。
@@ -62,7 +62,7 @@ const PERIOD_OPTIONS = [
  * 無料版・Proで同じ部品をそのまま使う（Pro用に別の見た目を作らない）。
  */
 export default function AnalyticsScreen() {
-  // 下タブでこのタブ（分析）を押した時（＝タブ切替で入ってきた時）だけ先頭へ戻す。
+  // 下タブ「記録」か区切りの「分析」を押した時だけ先頭へ戻す。
   // (tabs)/_layout.tsxのtabPressからtriggerTabScrollResetで呼ばれる。
   const scrollRef = useRef<ScrollView>(null);
   useEffect(() => {

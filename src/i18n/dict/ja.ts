@@ -1175,11 +1175,8 @@ export const ja = {
   'tabs.converter': '換算',
   'tabs.history': '履歴',
   'tabs.calendar': 'カレンダー',
-  'tabs.analytics': '分析',
-  'tabs.settings': '設定',
   'tabs.records': '記録',
   'tabs.trip': '旅行',
-  'tabs.web.camera': '📷 カメラ',
   'currencySelect.search.placeholder': '🔍  通貨名・コードで検索',
   'currencySelect.section.popular': 'よく使う通貨',
   'currencySelect.section.results': '検索結果',
@@ -2025,7 +2022,6 @@ export const ja = {
 
   // --- proplus.search (W-18) ---
   'proplus.search.title': '横断検索',
-  'proplus.search.home.value': 'すべての旅行から探す',
   'proplus.search.field.label': '検索',
   'proplus.search.field.placeholder': '予定・メモ・場所・リストなどを探す',
   'proplus.search.prompt.title': '語を入れてください',

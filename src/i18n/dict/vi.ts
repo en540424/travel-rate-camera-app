@@ -1174,11 +1174,8 @@ export const vi: Record<MessageKey, DictValue> = {
   'tabs.converter': 'Quy đổi',
   'tabs.history': 'Lịch sử',
   'tabs.calendar': 'Lịch',
-  'tabs.analytics': 'Phân tích',
-  'tabs.settings': 'Cài đặt',
   'tabs.records': 'Bản ghi',
   'tabs.trip': 'Chuyến đi',
-  'tabs.web.camera': '📷 Camera',
   'currencySelect.search.placeholder': '🔍  Tìm theo tên hoặc mã tiền tệ',
   'currencySelect.section.popular': 'Tiền tệ thường dùng',
   'currencySelect.section.results': 'Kết quả tìm kiếm',
@@ -2024,7 +2021,6 @@ export const vi: Record<MessageKey, DictValue> = {
 
   // --- proplus.search (W-18) ---
   'proplus.search.title': 'Tìm kiếm',
-  'proplus.search.home.value': 'Trong mọi chuyến đi',
   'proplus.search.field.label': 'Tìm kiếm',
   'proplus.search.field.placeholder': 'Tìm sự kiện, ghi chú, địa điểm, danh sách…',
   'proplus.search.prompt.title': 'Hãy nhập từ khóa',

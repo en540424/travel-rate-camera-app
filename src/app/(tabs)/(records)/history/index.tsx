@@ -66,9 +66,9 @@ export default function HistoryScreen() {
   const { fontScale, width } = useWindowDimensions();
   const language = useAppLanguage();
   const rateLabels = useRateLabels();
-  // 下タブでこのタブ（履歴）を押した時（＝タブ切替で入ってきた時）だけ先頭へ戻す。
+  // 下タブ「記録」か区切りの「履歴」を押した時だけ先頭へ戻す。
   // (tabs)/_layout.tsxのtabPress（Tabsナビゲーター側）からtriggerTabScrollResetで呼ばれる。
-  // 履歴タブは内部にStack（history/_layout.tsx）を持つが、ルート名ベースのこの仕組みなら
+  // 履歴の面は内部にStack（history/_layout.tsx）を持つが、ルート名ベースのこの仕組みなら
   // Stackを意識せず登録できる。詳細/編集画面から戻る操作ではtabPressは発火しないため、
   // スクロール位置の維持は壊れない。
   const listRef = useRef<FlatList<HistoryRow>>(null);

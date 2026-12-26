@@ -1172,11 +1172,8 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'tabs.converter': '換算',
   'tabs.history': '記錄',
   'tabs.calendar': '日曆',
-  'tabs.analytics': '分析',
-  'tabs.settings': '設定',
   'tabs.records': '記錄',
   'tabs.trip': '旅行',
-  'tabs.web.camera': '📷 相機',
   'currencySelect.search.placeholder': '🔍  依幣別名稱或代碼搜尋',
   'currencySelect.section.popular': '常用幣別',
   'currencySelect.section.results': '搜尋結果',
@@ -2022,7 +2019,6 @@ export const zhHant: Record<MessageKey, DictValue> = {
 
   // --- proplus.search (W-18) ---
   'proplus.search.title': '搜尋',
-  'proplus.search.home.value': '在所有旅行中尋找',
   'proplus.search.field.label': '搜尋',
   'proplus.search.field.placeholder': '搜尋行程、備註、地點、清單等',
   'proplus.search.prompt.title': '請輸入搜尋詞',

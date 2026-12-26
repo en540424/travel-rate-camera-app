@@ -51,7 +51,7 @@ const styles = StyleSheet.create({
 });
 
 /**
- * プランを選んで試している間の注意書き（Pro+ のホーム・プラン画面・Pro の購入画面の上）。選んでいない・有効でない Build では null。
+ * プランを選んで試している間の注意書き（旅行タブの Pro+ の区画・プラン画面・Pro の購入画面の上）。選んでいない・有効でない Build では null。
  * 購入画面は本物の契約を出すので、模擬の Pro・Pro+ でも「無料版」に見えることを取り違えないように（監査 S2）
  */
 export function useDevPlanNoticeText(): string | null {

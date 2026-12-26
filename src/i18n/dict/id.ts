@@ -1172,11 +1172,8 @@ export const id: Record<MessageKey, DictValue> = {
   'tabs.converter': 'Konversi',
   'tabs.history': 'Riwayat',
   'tabs.calendar': 'Kalender',
-  'tabs.analytics': 'Analisis',
-  'tabs.settings': 'Pengaturan',
   'tabs.records': 'Catatan',
   'tabs.trip': 'Perjalanan',
-  'tabs.web.camera': '📷 Kamera',
   'currencySelect.search.placeholder': '🔍  Cari dengan nama atau kode mata uang',
   'currencySelect.section.popular': 'Mata uang populer',
   'currencySelect.section.results': 'Hasil pencarian',
@@ -2022,7 +2019,6 @@ export const id: Record<MessageKey, DictValue> = {
 
   // --- proplus.search (W-18) ---
   'proplus.search.title': 'Pencarian',
-  'proplus.search.home.value': 'Di semua perjalanan',
   'proplus.search.field.label': 'Cari',
   'proplus.search.field.placeholder': 'Cari acara, memo, tempat, daftar…',
   'proplus.search.prompt.title': 'Masukkan kata pencarian',

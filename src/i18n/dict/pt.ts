@@ -1172,11 +1172,8 @@ export const pt: Record<MessageKey, DictValue> = {
   'tabs.converter': 'Converter',
   'tabs.history': 'Histórico',
   'tabs.calendar': 'Calendário',
-  'tabs.analytics': 'Análise',
-  'tabs.settings': 'Ajustes',
   'tabs.records': 'Registros',
   'tabs.trip': 'Viagens',
-  'tabs.web.camera': '📷 Câmera',
   'currencySelect.search.placeholder': '🔍  Buscar por nome ou código da moeda',
   'currencySelect.section.popular': 'Moedas mais usadas',
   'currencySelect.section.results': 'Resultados da busca',
@@ -2022,7 +2019,6 @@ export const pt: Record<MessageKey, DictValue> = {
 
   // --- proplus.search (W-18) ---
   'proplus.search.title': 'Pesquisa',
-  'proplus.search.home.value': 'Em todas as viagens',
   'proplus.search.field.label': 'Pesquisar',
   'proplus.search.field.placeholder': 'Pesquisar eventos, notas, locais, listas…',
   'proplus.search.prompt.title': 'Digite um termo de pesquisa',

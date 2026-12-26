@@ -26,7 +26,6 @@ const DYNAMIC_ARGUMENTS = [
   'internalHref(mapHref)',
   'internalHref(proPlusExitFallback(routeName))',
   'internalHref(r.href)',
-  'internalHref(route)',
   'internalHref({ pathname: row.target.pathname, params: row.target.params })',
   'itemExitPathFor(pathname)',
   'row.href',

@@ -764,7 +764,8 @@ test('履歴とカレンダーは、カードの説明だけをその hook の�
     const calendar = path === 'app/(tabs)/(records)/calendar/index.tsx';
     const HX69_NEW = ["import { useDiscardUnsavedPhoto } from '@/hooks/use-discard-unsaved-photo';", '  const discardUnsavedPhoto = useDiscardUnsavedPhoto(); // 写真は、どの記録も使っていない時だけ消す（H-X69）', '              try { await discardUnsavedPhoto(item.image_uri); } catch {}'];
     const HX69_OLD = ["import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';", '              try { await deleteStoredPhotoFile(item.image_uri); } catch {}'];
-    const rest = (src, hx69) => src.split('\n').filter((l) => !changed.test(l) && !(calendar && hx69.includes(l)));
+    // 行のコメントは比べない（UX-02 U11 で場所の名前を直した。コードの行をコメントにすると、今の版の側から行が消えるので落ちる）
+    const rest = (src, hx69) => src.split('\n').filter((l) => !/^\s*\/\//.test(l) && !changed.test(l) && !(calendar && hx69.includes(l)));
     // U7a：旅行が無い時の行き先（設定 → 旅行タブ）は、古い版の側を新しい行き先へ直して比べる（今の版の行き先はそのまま見る）
     let before = source(path, true);
     if (!calendar) {

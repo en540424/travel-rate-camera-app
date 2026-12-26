@@ -1,6 +1,6 @@
 /**
  * 質問票 78（2026-12-25・おすすめどおり）：契約が切れた人・無い人の Pro+ の画面。
- * 1 端末のカレンダーへの追加は出したまま / 2 契約の無い人に「利用可」を出さない / 3 機能と比較表にメモ等を足す /
+ * 1 端末のカレンダーへの追加は出したまま / 2 契約の無い人に「利用可」を出さない（UX-02 U11：出していた Pro+ のホームと機能の行は無くなった。AI 翻訳の行は `proplus-new-entries-render.test.mjs`）/ 3 機能と比較表にメモ等を足す /
  * 4 「保存したデータは消えません」 / 5 契約が切れた人の欄は文字だけ / 7 カレンダーの案内。6 は `proplus-shape-screens-render.test.mjs`。
  * 質問票 84-1：場所の画面の記録を、別の場所から付け替える前に確かめる（末尾）。
  */
@@ -62,41 +62,6 @@ test('78-2・78-5 の判定：確認が済んで初めて「契約が無い」�
       equal(await value(s, (x) => x.useContractLapsed()), settled && a === 'read_only', `${a} ${rights}`);
     }
   }
-});
-
-test('78-2：Pro+ のホームの機能の行は、契約の無い人には「利用可」を出さない（読み上げも）。「準備中」は出す', async () => {
-  const labels = [];
-  const compare = load('components/proplus/plan-compare.tsx', {
-    'expo-router': { router: { push() {} } },
-    'react-native': {
-      View: host('view'), StyleSheet: { create: (x) => x, hairlineWidth: 1 },
-      Pressable: ({ children, accessibilityLabel }) => { labels.push(accessibilityLabel); return h('pressable', null, typeof children === 'function' ? children({ pressed: false }) : children); },
-    },
-    '@/components/themed-text': { ThemedText: host('text') },
-    '@/components/ui': { GhostButton: () => null },
-    '@/config/feature-flags': {},
-    '@/hooks/use-proplus': {},
-    '@/i18n': { useT: () => t },
-    '@/lib/proplus/screen-flow-core': { internalHref: (x) => x },
-    '@/theme/tokens': { color: {}, radius: {}, shadow: {} },
-  });
-  const features = [{ key: 'map', label: '地図', sub: '説明', status: 'available' }, { key: 'aiVoice', label: '音声', sub: '説明2', status: 'preparing' }];
-  const draw = async (hideAvailable) => {
-    labels.length = 0;
-    const r = await render(h(compare.ProPlusFeatureList, { features, routes: compare.PRO_PLUS_FEATURE_ROUTES, hideAvailable }));
-    const text = r.text();
-    await r.unmount();
-    return { text, labels: [...labels] };
-  };
-  const shown = await draw(false);
-  ok(shown.text.includes(t('plan.value.available')), shown.text);
-  const hidden = await draw(true);
-  ok(!hidden.text.includes(t('plan.value.available')), hidden.text);
-  ok(hidden.text.includes(t('proplusPlans.badge.preparing')), hidden.text);
-  deepEqual(hidden.labels, ['地図', t('proplus.ui.listJoin', { a: '音声', b: t('proplusPlans.badge.preparing') })]);
-  for (const key of ['notes', 'packing', 'shopping', 'reminders', 'attachments', 'search']) ok(compare.PRO_PLUS_FEATURE_ROUTES[key], key);
-  deepEqual(compare.PRO_PLUS_FEATURE_ROUTES.packing, { pathname: '/proplus/lists', params: { kind: 'packing' } });
-  deepEqual(compare.PRO_PLUS_FEATURE_ROUTES.shopping, { pathname: '/proplus/lists', params: { kind: 'shopping' } });
 });
 
 test('78-3：機能の一覧と比較表に、メモ・持ち物・買い物リスト・リマインダー・添付・検索（13 言語。名前は画面の題と同じ）', () => {
