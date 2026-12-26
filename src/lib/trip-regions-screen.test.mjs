@@ -248,3 +248,13 @@ test('編集：国・地域を読めない間は、選べない欄にする', as
   const field = find(screen.render(), 'TripRegionsField').props;
   deepEqual([field.loaded, field.failed], [false, true]);
 });
+
+test('編集：保存済みも選んだ国も無い時は、保存できなくても知らせない。保存済みを外せなければ知らせる', async () => {
+  for (const [stored, expected] of [[[], []], [['FR'], [t('tripRegions.saveFailed')]]]) {
+    const { env, screen } = await edit({ regionsActive: true, regionsStored: stored, regionSaveOk: false });
+    field(screen).props.onChange([]);
+    await screen.settle();
+    await screen.press(t('tripEdit.button.save'));
+    deepEqual(env.log.alerts.map((a) => a.title), expected, String(stored));
+  }
+});

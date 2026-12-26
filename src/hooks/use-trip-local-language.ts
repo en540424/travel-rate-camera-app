@@ -11,10 +11,16 @@ import { getT } from '@/i18n';
 import { tripLocalLanguageStore } from '@/lib/trip-local-language-preferences';
 import type { LocalLanguageSnapshot } from '@/lib/trip-local-language-core';
 
-/** 選んだ言語を保存できなかった時の知らせ（`choose` の結果を受ける） */
-export function alertUnsavedLocalLanguage(saved: boolean): void {
-  const t = getT();
-  if (!saved) Alert.alert(t('trip.alert.saveFailed.title'), undefined, [{ text: t('common.ok') }]);
+let latestChoice = 0;
+
+/** 選んだ言語を保存できなかった時の知らせ（`choose` の結果を受ける）。続けて選んだ時は、最後の選択の結果だけを知らせる */
+export function alertUnsavedLocalLanguage(result: Promise<boolean>): void {
+  const mine = ++latestChoice;
+  void result.then((saved) => {
+    if (saved || mine !== latestChoice) return;
+    const t = getT();
+    Alert.alert(t('trip.alert.saveFailed.title'), undefined, [{ text: t('common.ok') }]);
+  });
 }
 
 export function useTripLocalLanguages(wanted: boolean): LocalLanguageSnapshot {

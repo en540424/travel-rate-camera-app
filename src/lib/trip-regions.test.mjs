@@ -397,3 +397,21 @@ test('写し：形の違う行の旅行は「まだ入れていない」と分�
   deepEqual(JSON.parse(box.value), { 2: ['KR'], 3: ['XX'] });
   deepEqual([...store.getSnapshot().brokenTrips], ['3']);
 });
+
+test('書き込みが効いたのに投げる時は、保存も完全削除も成功', async () => {
+  const box = removable('{"2":["KR"]}');
+  box.kv.set = async (next) => { box.value = next; throw new Error('after'); };
+  const store = R.createTripRegionsStore(box.kv);
+  equal(await store.save(1, ['FR']), true);
+  equal(await store.remove(1), true);
+  deepEqual(JSON.parse(box.value), { 2: ['KR'] });
+});
+
+test('壊れた時に、良い写しに在る国を全部外して保存すると、その行を除いて作り直す', async () => {
+  const box = removable('{"1":["FR"],"2":["KR"]}');
+  const store = R.createTripRegionsStore(box.kv);
+  await store.load();
+  box.value = '{broken';
+  equal(await store.save(1, []), true);
+  deepEqual(JSON.parse(box.value), { 2: ['KR'] });
+});

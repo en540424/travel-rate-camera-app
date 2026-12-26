@@ -251,6 +251,8 @@ export function createTripLocalLanguageStore(kv: LocalLanguageKv | null, schedul
   let readFailed = false;
   /** 最後の書き込みが届いていない */
   let unsaved = false;
+  /** 最後に頼んだ書き込みの成否 */
+  let lastSave = Promise.resolve(true);
   const listeners = new Set<() => void>();
   const publish = (next: Omit<LocalLanguageSnapshot, 'brokenTrips'>) => {
     snapshot = { ...next, brokenTrips: new Set([...others.keys()].filter((key) => !next.map.has(key))) };
@@ -301,6 +303,7 @@ export function createTripLocalLanguageStore(kv: LocalLanguageKv | null, schedul
     writes = result.then((saved) => {
       unsaved = !saved;
     });
+    lastSave = result;
     return result;
   };
   const load = (): Promise<LocalLanguageSnapshot> => {
@@ -349,7 +352,8 @@ export function createTripLocalLanguageStore(kv: LocalLanguageKv | null, schedul
         if (key == null || deleted.has(key)) return Promise.resolve(true);
         const next = withTripLanguage(snapshot.map, tripId, code);
         // 同じ言語の選び直しは、前の書き込みが届いていない時だけ書き直す
-        if (next === snapshot.map && !(unsaved && snapshot.map.get(key) === code)) return Promise.resolve(true);
+        // 書いている最中の選び直しは、その書き込みの成否を返す
+        if (next === snapshot.map && !(unsaved && snapshot.map.get(key) === code)) return lastSave;
         if (tripId != null) session.set(tripId, code);
         publish({ ...snapshot, map: next });
         return persist();
@@ -395,7 +399,10 @@ export function createTripLocalLanguageStore(kv: LocalLanguageKv | null, schedul
         if (snapshot.problem != null) publish({ ...snapshot, problem: null });
         return true;
       }).catch(() => false);
-      writes = result.then(() => undefined);
+      writes = result.then((removed) => {
+        // 消せなかった時は、写しが kv に届いていない。次の同じ言語の選び直しで書き直す
+        if (!removed) unsaved = true;
+      });
       return result;
     },
   };
