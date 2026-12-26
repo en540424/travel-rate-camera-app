@@ -11,7 +11,7 @@
  *   日常の買い物（旅行に属さない）は、経路の旅行に依らず今まで通り開ける（案内も出さない）
  */
 import { useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 
 import { AttachmentEntry } from '@/components/proplus/attachment-entry';
@@ -163,6 +163,8 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
   // 開いた時の値（場所が消えて古い placeId が残っていれば、指定なしとして読む）。以後、項目の有無には依らない（削除の保存の間に一度「無い」になる）
   const [original] = useState<ListDraft | null>(() => openListDraft(itemId, data.listItems, data.places));
   const [draft, setDraft] = useState<ListDraft>(() => original ?? EMPTY_LIST_DRAFT);
+  // いちばん新しい下書き。描き直しを挟まずに入力が続いても、印は古い下書きと比べない
+  const latest = useRef(draft);
   // 見るだけの時に内容を文字で出すための行（開いた時の値）
   const [summary] = useState(() => openListRow(itemId, data.listItems, data.places));
 
@@ -174,7 +176,8 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
   const plain = mode === 'create' && noContract;
   // 全部消して初めの形に戻ったら、残す下書きは無い
   const set = (patch: Partial<ListDraft>) => {
-    if (mode === 'create' && controls.fieldsEditable) onTyped(!sameListDraft(applyListDraftPatch(draft, patch, true), EMPTY_LIST_DRAFT));
+    latest.current = applyListDraftPatch(latest.current, patch, controls.fieldsEditable);
+    if (mode === 'create' && controls.fieldsEditable) onTyped(!sameListDraft(latest.current, EMPTY_LIST_DRAFT));
     setDraft((d) => applyListDraftPatch(d, patch, controls.fieldsEditable));
   };
 

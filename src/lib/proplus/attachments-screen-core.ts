@@ -456,6 +456,11 @@ export function attachmentAddControls(a: {
   };
 }
 
+/** 下書きが同じか（追加の画面で「何も打っていない」かを比べる） */
+export function sameAttachmentDraft(a: AttachmentDraft, b: AttachmentDraft): boolean {
+  return a.title === b.title && a.url === b.url;
+}
+
 /** 下書きを変える（入力は全部これを通る）。触れない時は変えない */
 export function applyAttachmentPatch(draft: AttachmentDraft, patch: Partial<AttachmentDraft>, fieldsEditable: boolean): AttachmentDraft {
   return fieldsEditable ? { ...draft, ...patch } : draft;

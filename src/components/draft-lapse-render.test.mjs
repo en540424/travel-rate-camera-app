@@ -517,3 +517,71 @@ test('持ち物・リマインダーの編集で契約が切れても、「ま�
     await v.r.unmount();
   }
 });
+
+/** 描き直しを挟まずに、欄の入力の口を続けて呼ぶ（口は呼ぶ前の描画の物） */
+const together = (v, pairs) => v.r.act(() => {
+  const calls = pairs.map(([label, text]) => [v.inputs.get(label).onChangeText, text]);
+  for (const [call, text] of calls) call(text);
+});
+
+test('描き直しを挟まずに入力が 2 つ続いた直後に切れても、打った文が残る', async () => {
+  for (const [file, params, title, other] of [
+    ['notes-edit', {}, t('proplus.notes.field.title'), t('proplus.notes.field.body')],
+    ['lists-edit', { kind: 'packing' }, t('proplus.lists.field.title'), t('proplus.lists.field.memo')],
+    ['reminders-edit', {}, t('proplus.reminders.field.title'), t('proplus.reminders.field.amount')],
+    ['attachments-add', { mode: 'url' }, t('proplus.notes.field.title'), t('proplus.attachments.field.url')],
+  ]) {
+    const v = await screen(file, params);
+    // 2 つ目は、いまの値のまま（古い下書きと比べると「初めの形」に見える）
+    await together(v, [[title, '書きかけ'], [other, v.value(other)]]);
+    await v.set({ access: 'read_only' });
+    equal(v.value(title), '書きかけ', `${file} ${v.words().join('|')}`);
+    ok(v.words().includes(NOT_ADDED), file);
+    await v.r.unmount();
+    // 打ってすぐ消した時は、残す物が無い
+    const w = await screen(file, params);
+    await together(w, [[title, '書きかけ'], [title, '']]);
+    await w.set({ access: 'read_only' });
+    equal(w.inputs.size, 0, `${file} 消した ${[...w.inputs.keys()]}`);
+    await w.r.unmount();
+  }
+});
+
+test('添付：打って全部消してから切れたら案内だけ。画像の題は、始めの題との差で決める', async () => {
+  const TITLE = t('proplus.notes.field.title');
+  const URL_FIELD = t('proplus.attachments.field.url');
+  const DEFAULT = t('proplus.attachments.image.defaultTitle');
+  for (const [mode, field, back] of [['url', TITLE, ''], ['url', URL_FIELD, ''], ['image', TITLE, DEFAULT]]) {
+    const v = await screen('attachments-add', { mode });
+    await v.type(field, '書きかけ');
+    await v.type(field, back);
+    await v.set({ access: 'read_only' });
+    equal(v.inputs.size, 0, `${mode} ${field} ${[...v.inputs.keys()]}`);
+    ok(!v.words().includes(NOT_ADDED));
+    await v.r.unmount();
+  }
+  // 画像の始めの題は空でないので、空にしたのは差
+  const v = await screen('attachments-add', { mode: 'image' });
+  await v.type(TITLE, '');
+  await v.set({ access: 'read_only' });
+  ok(v.inputs.has(TITLE), v.words().join('|'));
+  await v.r.unmount();
+});
+
+test('添付（画像）：打って消してから写真を選んでいる途中に切れたら、フォームを残す', async () => {
+  const TITLE = t('proplus.notes.field.title');
+  const v = await screen('attachments-add', { mode: 'image' });
+  await v.type(TITLE, '書きかけ');
+  await v.type(TITLE, t('proplus.attachments.image.defaultTitle'));
+  let release;
+  v.s.hold = new Promise((r) => (release = r));
+  await v.press(PICK);
+  equal(v.calls.addFile, 1);
+  const before = v.files();
+  await v.set({ access: 'read_only' });
+  equal(v.value(TITLE), t('proplus.attachments.image.defaultTitle'), v.words().join('|'));
+  ok(!v.words().includes(NOT_ADDED), '途中では言わない');
+  await v.r.act(async () => { release(); await settle(); await settle(); });
+  equal(v.files(), before, '切れた後に届いた追加は書けない');
+  await v.r.unmount();
+});

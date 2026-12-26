@@ -13,7 +13,7 @@
  * 題名・URL・選んだ画像をログへ出さない。
  */
 import { useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
@@ -34,6 +34,7 @@ import {
   applyAttachmentPatch, ATTACHMENT_WRITE_NOTICE_KEYS, attachmentAddControls, attachmentBlockParams, attachmentLimitView,
   checkAttachmentDraft, EMPTY_ATTACHMENT_DRAFT, parseAddMode, resolveAttachmentEdit,
   type AttachmentAddMode, type AttachmentDraft,
+  sameAttachmentDraft,
 } from '@/lib/proplus/attachments-screen-core';
 import {
   initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, settleOpenedPin, type OpenedPin, type OpenedTripBanner,
@@ -73,7 +74,8 @@ export default function AttachmentAddScreen() {
   const target = resolveAttachmentTarget({ state: data, route, ownerRoute });
   const state = resolveAttachmentEdit({
     access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, openedGate: opened.gate, attachmentId: null, attachments: data.attachments, deleting: flow.deleting, target,
-    keepDraft: typedKey === draftKey,
+    // 写真を選んでいる・追加している間は、題が始めのままでも畳まない
+    keepDraft: typedKey === draftKey || imageAdd.busy,
   });
   // 追加のフォームでなくなった（外れた）ら、下書きは無いので印も消す
   if (typedKey !== null && state.kind !== 'create') setTypedKey(null);
@@ -119,7 +121,7 @@ export default function AttachmentAddScreen() {
     case 'detail':
       return <ScrollView style={pp.screen} contentContainerStyle={pp.content}><AccessNotice access={access} /></ScrollView>;
     case 'create':
-      return <AttachmentAddForm key={`${mode ?? 'image'}:${attachmentOwnerKey(state.owner)}:${settledPin.key}`} addMode={parseAddMode(mode)} tripId={state.tripId} owner={state.owner} banner={opened.banner} flow={flow} imageAdd={imageAdd} editable={state.editable !== false} onTyped={() => setTypedKey(draftKey)} />;
+      return <AttachmentAddForm key={`${mode ?? 'image'}:${attachmentOwnerKey(state.owner)}:${settledPin.key}`} addMode={parseAddMode(mode)} tripId={state.tripId} owner={state.owner} banner={opened.banner} flow={flow} imageAdd={imageAdd} editable={state.editable !== false} onTyped={(dirty) => setTypedKey(dirty ? draftKey : null)} />;
   }
 }
 
@@ -136,7 +138,7 @@ type FormProps = {
   /** 偽は、追加の途中で書けなくなって残した下書き */
   editable: boolean;
   /** 欄に値を入れた */
-  onTyped: () => void;
+  onTyped: (dirty: boolean) => void;
 };
 
 function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd, editable, onTyped }: FormProps) {
@@ -148,13 +150,18 @@ function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd, edi
     addMode === 'image' ? { title: t('proplus.attachments.image.defaultTitle'), url: '' } : EMPTY_ATTACHMENT_DRAFT
   ));
 
+  // 開いた時の形（「何も打っていない」かを比べる）と、いちばん新しい下書き（描き直しを挟まずに入力が続いても、古い下書きと比べない）
+  const [blank] = useState(draft);
+  const latest = useRef(draft);
+
   const limit = attachmentLimitView(data.attachments, tripId, owner);
   const check = checkAttachmentDraft(draft, addMode);
   const controls = attachmentAddControls({ mode: addMode, editable, busy: flow.busy || imageAdd.busy, draft, block: limit.block });
   // 追加の途中で残した下書き：契約が無いと言い切れる間は、欄を文字だけにする（予定・場所と同じ。確認中・確かめられない間は欄の形を変えない）
   const plain = useNoContract();
   const set = (patch: Partial<AttachmentDraft>) => {
-    if (controls.fieldsEditable) onTyped();
+    latest.current = applyAttachmentPatch(latest.current, patch, controls.fieldsEditable);
+    if (controls.fieldsEditable) onTyped(!sameAttachmentDraft(latest.current, blank));
     setDraft((d) => applyAttachmentPatch(d, patch, controls.fieldsEditable));
   };
 

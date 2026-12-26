@@ -182,6 +182,11 @@ export function openEventDraft(args: {
   };
 }
 
+/** 下書きが同じか（追加の画面で「何も打っていない」かを比べる） */
+export function sameEventDraft(a: EventDraft, b: EventDraft): boolean {
+  return (Object.keys(a) as (keyof EventDraft)[]).every((k) => a[k] === b[k]);
+}
+
 /** 下書きを変える（入力・スイッチ・チップは全部これを通る）。**触れない時は変えない**（見るだけで、どこかの部品から値が変わらないように） */
 export function applyEventDraftPatch(draft: EventDraft, patch: Partial<EventDraft>, fieldsEditable: boolean): EventDraft {
   return fieldsEditable ? { ...draft, ...patch } : draft;

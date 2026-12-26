@@ -10,7 +10,7 @@
  *   （使用中の旅行へ落とさない）。使用中と違う旅行へ追加する時は、上に「旅行『…』を開いています」。旅行の行は読むだけ（`useOpenedTrip`）
  */
 import { useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Alert, ScrollView, Switch, View } from 'react-native';
 
 import { AssistEntry } from '@/components/proplus/assist-entry';
@@ -159,6 +159,8 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
   // 開いた時の値（予定が消えて古い eventId が残っていれば、結びつけなしとして読む）。以後、メモの有無には依らない（削除の保存の間に一度「無い」になる）
   const [original, setOriginal] = useState<NoteDraft | null>(() => openNoteDraft(noteId, data.notes, data.events));
   const [draft, setDraft] = useState<NoteDraft>(() => original ?? EMPTY_NOTE_DRAFT);
+  // いちばん新しい下書き。描き直しを挟まずに入力が続いても、印は古い下書きと比べない
+  const latest = useRef(draft);
 
   // 何も直していない間にほかで直されたら、描画の中で保存済みの値へそろえる（古い下書きの保存で、後の直しを上書きしない）
   const saved = openNoteDraft(noteId, data.notes, data.events);
@@ -179,7 +181,8 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
   const plain = mode === 'create' && noContract;
   // 全部消して初めの形に戻ったら、残す下書きは無い
   const set = (patch: Partial<NoteDraft>) => {
-    if (mode === 'create' && controls.fieldsEditable) onTyped(!sameDraft(applyDraftPatch(draft, patch, true), EMPTY_NOTE_DRAFT));
+    latest.current = applyDraftPatch(latest.current, patch, controls.fieldsEditable);
+    if (mode === 'create' && controls.fieldsEditable) onTyped(!sameDraft(latest.current, EMPTY_NOTE_DRAFT));
     setDraft((d) => applyDraftPatch(d, patch, controls.fieldsEditable));
   };
 

@@ -395,19 +395,22 @@ const PIN = {
 const SET = {
   [NOTES_EDIT]: [
     'const set = (patch: Partial<NoteDraft>) => {',
-    "    if (mode === 'create' && controls.fieldsEditable) onTyped(!sameDraft(applyDraftPatch(draft, patch, true), EMPTY_NOTE_DRAFT));",
+    '    latest.current = applyDraftPatch(latest.current, patch, controls.fieldsEditable);',
+    "    if (mode === 'create' && controls.fieldsEditable) onTyped(!sameDraft(latest.current, EMPTY_NOTE_DRAFT));",
     '    setDraft((d) => applyDraftPatch(d, patch, controls.fieldsEditable));',
     '  };',
   ].join('\n'),
   [LISTS_EDIT]: [
     'const set = (patch: Partial<ListDraft>) => {',
-    "    if (mode === 'create' && controls.fieldsEditable) onTyped(!sameListDraft(applyListDraftPatch(draft, patch, true), EMPTY_LIST_DRAFT));",
+    '    latest.current = applyListDraftPatch(latest.current, patch, controls.fieldsEditable);',
+    "    if (mode === 'create' && controls.fieldsEditable) onTyped(!sameListDraft(latest.current, EMPTY_LIST_DRAFT));",
     '    setDraft((d) => applyListDraftPatch(d, patch, controls.fieldsEditable));',
     '  };',
   ].join('\n'),
   [REMINDERS_EDIT]: [
     'const set = (patch: Partial<ReminderDraft>) => {',
-    "    if (mode === 'create' && controls.fieldsEditable) onTyped(!sameReminderDraft(applyReminderDraftPatch(draft, patch, true), blank));",
+    '    latest.current = applyReminderDraftPatch(latest.current, patch, controls.fieldsEditable);',
+    "    if (mode === 'create' && controls.fieldsEditable) onTyped(!sameReminderDraft(latest.current, blank));",
     '    setDraft((d) => applyReminderDraftPatch(d, patch, controls.fieldsEditable));',
     '  };',
   ].join('\n'),
