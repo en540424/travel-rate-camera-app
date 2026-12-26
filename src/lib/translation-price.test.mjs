@@ -333,3 +333,38 @@ test('曖昧な価格は、スマートカメラ・翻訳画面で円換算を�
     assert.deepEqual(prices('Pasta €12,50', 'EUR'), [12.5]);
   });
 });
+
+test('H-X75 ①：千の区切りの在る単価（1,299.00/100g）は、途中の 1 でなく全額', () => {
+  for (const [currency, mark] of [['USD', '$'], ['EUR', '€'], ['GBP', '£'], ['TWD', 'NT$'], ['THB', '฿']]) {
+    assert.deepEqual(prices(`${mark}1,299.00/100g`, currency), [1299], currency);
+  }
+  for (const text of ['$12,345.00/100g', '$12,345.00/10000g']) assert.deepEqual(prices(text, 'USD'), [12345], text);
+  assert.deepEqual(prices('$1,299.0/100g', 'USD'), [1299]);
+  // 20xx の額は、月と日の形でなければ年ではない
+  assert.deepEqual(prices('$2,050.50/12', 'USD'), [2050.5]);
+  assert.deepEqual(prices('$2,050.10/100g', 'USD'), [2050.1]);
+  // 印の無い単価
+  assert.deepEqual(prices('1,299.00/100g', 'USD'), [1299]);
+  // 分母の数は値段に出さない（後ろに印や単位が続いても）
+  assert.deepEqual(prices('€1,299.00/100 €', 'EUR'), [1299]);
+  assert.deepEqual(prices('£1,299.00/12 £4.50', 'GBP'), [1299, 4.5]);
+  assert.deepEqual(prices('฿1,299.00/12 ฿1,499', 'THB'), [1299, 1499]);
+  assert.deepEqual(prices('RM1,299.00/12 MYR', 'MYR'), [1299]);
+  assert.deepEqual(prices('₱1,299.00/12 pesos', 'PHP'), [1299]);
+  assert.deepEqual(prices('NT$1,299.00/100元', 'TWD'), [1299]);
+  // 5 桁の分母も、残りの 1 桁を値段にしない
+  assert.deepEqual(prices('NT$1,299.00/75119元', 'TWD'), [1299]);
+  // 単位でない形（年・日付の続き・2 つの値段・後ろの数）は、前と同じ
+  for (const text of ['$1,299.00/2026', '$1,299.00/1999', '$1,299.00/12/2026', '$1,299.00/12-25', '$1,299.00/12.99', '$1,299.00/12,500']) {
+    assert.deepEqual(prices(text, 'USD'), [1], text);
+  }
+  assert.deepEqual(prices('$1,299.00/1,499.00', 'USD'), [1, 499]);
+  // 千の区切りの形でない物は、前と同じ
+  assert.deepEqual(prices('$299.00/100g', 'USD'), []);
+  assert.deepEqual(prices('$ ,299.00/12', 'USD'), []);
+  assert.deepEqual(prices('$1,1234.50/100g', 'USD'), [1]);
+  assert.deepEqual(prices('$1.299.00/100g', 'USD'), [1]);
+  // 年の書き方（2,026.12/25）は値段にしない
+  assert.deepEqual(prices('$2,026.12/25', 'USD'), [2]);
+  assert.deepEqual(prices('$12,026.12/25', 'USD'), [12026.12]);
+});

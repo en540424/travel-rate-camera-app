@@ -18,7 +18,7 @@ const PANEL = 'src/components/live-text/PhotoTranslationPanel.tsx';
 const NOTE = 'src/utils/price-unit-note.ts';
 const STRICT = 'src/utils/price-reading-strict.ts';
 
-const TESTS = ['src/utils/price-reading-spec.test.mjs', 'src/utils/extract-prices-gate.test.mjs', 'src/utils/price-reading-unit2.test.mjs', 'src/utils/price-reading-unit3.test.mjs', 'src/utils/price-reading-unit4.test.mjs', 'src/utils/price-reading-bare-dash.test.mjs'];
+const TESTS = ['src/utils/price-reading-spec.test.mjs', 'src/utils/extract-prices-gate.test.mjs', 'src/utils/price-reading-unit2.test.mjs', 'src/utils/price-reading-unit3.test.mjs', 'src/utils/price-reading-unit4.test.mjs', 'src/utils/price-reading-bare-dash.test.mjs', 'src/lib/translation-price.test.mjs'];
 
 /** @type {{ id: string, file: string, find: string, replace: string }[]} */
 const MUTANTS = [
@@ -537,6 +537,9 @@ const MUTANTS = [
   { id: "GX19-H73-10 HUF も確かに", file: STRICT, find: "before: 'HUF', behind: 'Ft|HUF|forint',", replace: "plainTag: { mine: ['ft', 'forint'], code: 'HUF', country: 'HU' }, before: 'HUF', behind: 'Ft|HUF|forint'," },
   { id: "GX19-P0-1 コロンの決まりの式に同じ印を 2 回並べる（時間が倍々）", file: STRICT, find: "const either = [...new Set([...before.split('|'), ...behind.split('|')])].join('|');", replace: "const either = `${before}|${behind}`;" },
   { id: "GX19-P0-2 コロンの決まりをほかの通貨へ広げる", file: STRICT, find: "if (tail && n.colonHead?.test(lines[i - 1])) broken.add(tail[1]);", replace: "if (tail && n.colonHead?.test(lines[i - 1])) broken.add(tail[1]); if (!n.colonHead && /^\\s*\\d{1,4}:\\s*$/.test(lines[i - 1])) broken.add(lines[i].slice(0, 2));" },
+  { id: "H-X75-1a 単価の途中を日付として消す（前の不具合）", file: CORE, find: "? `${amount} ` : found)", replace: "? found : found)" },
+  { id: "H-X75-1c 単価の分母の 5 桁目を値段に残す", file: CORE, find: "\\/)(\\d+)/g", replace: "\\/)(\\d{1,4})/g" },
+  { id: "H-X75-1b 年の分母も単位と見る", file: CORE, find: " && !/^(?:19|20)\\d\\d$/.test(unit)", replace: "" },
 ];
 
 runMutations({ root: ROOT, tests: TESTS, mutants: MUTANTS });
