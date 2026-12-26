@@ -634,7 +634,7 @@ const JA_SAYS_SETTINGS = [
   'itemEdit.rateHint.unset', 'trip.form.endDate.clear', 'trip.form.alert.startRequired.body', 'tripCreate.hint.endDate',
   'tripEdit.hint.endDate', 'rateSetup.domesticNote.jpy', 'tripCreated.unset', 'tripCreated.rateHintWarn.jpy',
   'tripCreated.button.setRate', 'trip.budgetUnset', 'settings.title', 'settings.row.rateSetup',
-  'translation.speechError.permissionDenied', 'translation.alert.cameraDenied.body', 'translation.tripBadge', 'translation.openSettings',
+  'translation.speechError.permissionDenied', 'translation.speechError.serviceUnavailable', 'translation.alert.cameraDenied.body', 'translation.tripBadge', 'translation.openSettings',
   'translation.voiceSettings', 'voiceSelect.title', 'photoTranslation.price.noRate', 'purchaseConfirm.autoRenew.note',
   'purchaseComplete.toSettings', 'tripRecordAdd.rate.hint.last', 'tripRecordAdd.rate.hint.none',
   'dataManagement.back', 'proplus.map.locationDenied.body', 'proplus.event.calendar.denied.body', 'aiTranslate.conv.language.dictationHint',

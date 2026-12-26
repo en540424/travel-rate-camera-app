@@ -196,7 +196,7 @@ test('認識の失敗：その回は送らない。権限・通信は会話を�
     assert.equal(m.state.link, 'active');
     assert.notEqual(m.state.notice, null);
   }
-  for (const [code, issue] of [['permission_denied', 'mic_denied'], ['network', 'recognition_network']]) {
+  for (const [code, issue] of [['permission_denied', 'mic_denied'], ['service_unavailable', 'speech_unavailable'], ['network', 'recognition_network']]) {
     const m = toListening();
     const fx = m.send({ type: 'mic_error', mic: 1, code });
     assert.deepEqual(types(fx), ['mic_abort', 'send_stop', 'close']);

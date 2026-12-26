@@ -8,6 +8,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { useProPlusAccess, useProPlusData, useRightsState } from '@/hooks/use-proplus';
+import { useStackWhenWrapped } from '@/hooks/use-stack-when-wrapped';
 import { useT } from '@/i18n';
 import { placeForRecord } from '@/lib/proplus/places-core';
 import { color, radius } from '@/theme/tokens';
@@ -16,6 +17,8 @@ export type ShortcutAction = { label: string; onPress: () => void; primary?: boo
 
 /** 見出し（Pro+ の印つき）・1行の説明・ボタン1〜2個のカード */
 export function ProPlusShortcut({ title, body, actions }: { title: string; body: string; actions: ShortcutAction[] }) {
+  // ボタンの字は省略しない：どれかが 1 行に入らない時だけ縦に並べる
+  const stack = useStackWhenWrapped(actions.map((a) => a.label));
   return (
     <View style={styles.card}>
       <View style={styles.headRow}>
@@ -25,14 +28,14 @@ export function ProPlusShortcut({ title, body, actions }: { title: string; body:
         <ThemedText style={styles.title} numberOfLines={1}>{title}</ThemedText>
       </View>
       <ThemedText style={styles.body}>{body}</ThemedText>
-      <View style={styles.actions}>
+      <View style={[styles.actions, stack.rowStyle]}>
         {actions.map((a) => (
           <Pressable
             key={a.label}
             onPress={a.onPress}
             accessibilityRole="button"
-            style={({ pressed }) => [styles.action, a.primary ? styles.actionPrimary : styles.actionSecondary, pressed && styles.pressed]}>
-            <ThemedText style={[styles.actionText, a.primary && styles.actionTextPrimary]} numberOfLines={1}>
+            style={({ pressed }) => [styles.action, stack.buttonStyle({ flex: 1 }), a.primary ? styles.actionPrimary : styles.actionSecondary, pressed && styles.pressed]}>
+            <ThemedText style={[styles.actionText, a.primary && styles.actionTextPrimary]} onLayout={stack.onTitleLayout}>
               {a.label}
             </ThemedText>
           </Pressable>
@@ -105,10 +108,10 @@ const styles = StyleSheet.create({
   title: { fontSize: 15, fontWeight: '700', color: color.text, flexShrink: 1 },
   body: { fontSize: 12, lineHeight: 17, color: color.body },
   actions: { flexDirection: 'row', gap: 8 },
-  action: { flex: 1, minHeight: 40, borderRadius: radius.button, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
+  action: { minHeight: 40, borderRadius: radius.button, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
   actionPrimary: { backgroundColor: color.primary },
   actionSecondary: { backgroundColor: color.primarySoft },
-  actionText: { fontSize: 14, fontWeight: '700', color: color.primaryDark },
+  actionText: { fontSize: 14, fontWeight: '700', color: color.primaryDark, textAlign: 'center' },
   actionTextPrimary: { color: '#FFFFFF' },
   pressed: { opacity: 0.7 },
   row: {

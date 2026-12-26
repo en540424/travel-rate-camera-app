@@ -18,6 +18,7 @@
  *   **描画のたびに作り直した値を渡してよい**（呼ぶ時点の値を使う。前面にある間、描くたびに後始末が走り直さない）
  * - `flow.errors`・`flow.deleting`：**この hook を持つ部品が畳まれない限り残る**。削除の保存の間に項目が一度「無い」状態になっても、
  *   フォームを持つ親が hook を持てば、理由は消えない（`flow.deleting` を状態の決めに渡して、フォームを保つ）
+ * - `flow.isRunning()`：操作が流れている間（旅行の確かめ・保存）だけ真。画面の外（`useDiscardGuard` の `holding`）が呼ぶ時点の値を読む
  * - `flow.clearErrors()`：理由の行を消す（一覧で、リストの種類・範囲を切り替えた時に、前のリストの失敗を残さない）
  * - 旅行の確かめは `useTripReader`（旅行の表を読むだけ）。`useTrips()` は使わない（開いただけで使用中の旅行を選び、通貨の設定を変えてしまう）
  */
@@ -87,7 +88,9 @@ export function useApplyFlow(args: { fallback?: Href } = {}) {
 
   const clearErrors = useCallback((): void => setErrors([]), []);
 
-  return { busy, errors, deleting, run, clearErrors };
+  const isRunning = useCallback((): boolean => gate.current.running(), []);
+
+  return { busy, errors, deleting, run, clearErrors, isRunning };
 }
 
 export type ApplyFlow = ReturnType<typeof useApplyFlow>;

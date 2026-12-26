@@ -588,6 +588,7 @@ export const en: Record<MessageKey, DictValue> = {
   'translation.error.hostUnavailable': 'Couldn’t start the translation. Please try again.',
   'translation.error.failed': 'Couldn’t translate. Check your connection and try again.',
   'translation.speechError.permissionDenied': 'Microphone and speech recognition access isn’t allowed. Please allow it in Settings.',
+  'translation.speechError.serviceUnavailable': 'Voice input isn’t available right now. Check your connection and that Dictation is on in Settings → General → Keyboard, then try again.',
   'translation.speechError.promptDenied': 'Allow microphone and speech recognition access to use voice input.',
   'translation.speechError.network': 'Couldn’t recognize speech because there’s no connection. Please try again where the signal is better.',
   'translation.speechError.noSpeech': 'Couldn’t recognize your speech. Please try again.',

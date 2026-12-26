@@ -1,5 +1,5 @@
 diff --git a/scripts/i18n/permission-uses-core.mjs b/scripts/i18n/permission-uses-core.mjs
-index 38b83483da77c542efac2b6491209d4864b5bc3b..5704fa401f2e34c2fdffa13eeb13c0058381017f 100644
+index 1c7f2be611b300cf677dd8034c0d17784a77d129..45d0891b4b3337da7b223db1ea0022f2806115c5 100644
 --- a/scripts/i18n/permission-uses-core.mjs
 +++ b/scripts/i18n/permission-uses-core.mjs
 @@ -75,8 +75,8 @@ export const PERMISSION_USES = [
@@ -47,7 +47,7 @@ index 38b83483da77c542efac2b6491209d4864b5bc3b..5704fa401f2e34c2fdffa13eeb13c005
    }
  
 diff --git a/scripts/px04a-mutation-check.mjs b/scripts/px04a-mutation-check.mjs
-index d75d0c9ddd5357508517cd4e36099e6f8a5f9b2f..922a0a266dd7fb14809079b9a3e9050a4a21e81a 100644
+index 0888dacf4a7dc8e213f66a3a4241ae30587c4851..7d64df141104d6412328c4a69d5aad5052e662bf 100644
 --- a/scripts/px04a-mutation-check.mjs
 +++ b/scripts/px04a-mutation-check.mjs
 @@ -14,8 +14,8 @@
@@ -86,7 +86,7 @@ index d75d0c9ddd5357508517cd4e36099e6f8a5f9b2f..922a0a266dd7fb14809079b9a3e9050a
    ['PA98 畳んだセッションを現在のセッションから外さない（自分で終えたセッションを、次の開始が abort する）', ENTRY, [['  if (activeSession?.id === session.id) activeSession = null;\n', '']], { by: ['R-27'] }],
    // ── 入口：stop の見張りの後の end 待ちの間の離脱・次の開始／callback が投げた時の記録／離脱の native の abort（確認の検品の小1〜小3の直し） ──
 diff --git a/src/hooks/use-conversation-session.ts b/src/hooks/use-conversation-session.ts
-index 2b3211c977423a2771aaced09e9159f1ae510a42..2fb4d6fe41780577c1ff194080f28000e9803d38 100644
+index a5b552145f8339707ca2290c4822c483f908264d..7a7a0f0325fc8b8e761c0b54c85eedd8625ce19f 100644
 --- a/src/hooks/use-conversation-session.ts
 +++ b/src/hooks/use-conversation-session.ts
 @@ -5,7 +5,7 @@
@@ -99,10 +99,10 @@ index 2b3211c977423a2771aaced09e9159f1ae510a42..2fb4d6fe41780577c1ff194080f28000
   * **実機での動作は未確認。**
   */
 diff --git a/src/i18n/permission-strings.test.mjs b/src/i18n/permission-strings.test.mjs
-index 00a3ff115580ed002381aa1bf97fe63384ac3991..c82d316544c160008845f466339fd6585917599a 100644
+index 023c81abd9e91bf4c7bb203966e3b27473b46e82..c9a9bebff3c8599e657c4b497b5267d0432e57b2 100644
 --- a/src/i18n/permission-strings.test.mjs
 +++ b/src/i18n/permission-strings.test.mjs
-@@ -489,6 +489,10 @@ test('(B)⑩ 自作のネイティブ（modules/）：権限の API の名前を
+@@ -498,6 +498,10 @@ test('(B)⑩ 自作のネイティブ（modules/）：権限の API の名前を
      const p = native(`import Foundation\nfunc f() { _ = ${api}(nil) }\n`);
      ok(isNative(p).some((x) => x.message.includes('ZzNew.swift') && x.message.includes(api)), `${api}: ${JSON.stringify(p)}`);
    }
@@ -114,7 +114,7 @@ index 00a3ff115580ed002381aa1bf97fe63384ac3991..c82d316544c160008845f466339fd658
    deepEqual(isNative(native('// PHPhotoLibrary CLLocationManager\nfunc f() {}\n')), []);
    deepEqual(isNative(native('func f() { _ = PHPhotoLibrary.shared() }\n', 'src/native/ZzNew.swift')), []);
 diff --git a/src/lib/ai/ai-voice-recognition-core.test.mjs b/src/lib/ai/ai-voice-recognition-core.test.mjs
-index c047e143e8f5103779e5206b73b9c24b356d428b..1733083d88010c021e85b1a549d0ad3d32f082e4 100644
+index ebb78b7c6ccae5477789c62766c870656e6abd7b..09d9779326452b906d61ec34e27c3a7c83d09e13 100644
 --- a/src/lib/ai/ai-voice-recognition-core.test.mjs
 +++ b/src/lib/ai/ai-voice-recognition-core.test.mjs
 @@ -9,7 +9,7 @@
@@ -128,7 +128,7 @@ index c047e143e8f5103779e5206b73b9c24b356d428b..1733083d88010c021e85b1a549d0ad3d
   */
 @@ -192,6 +192,7 @@ test('R-9 認識中のエラーの正規化：native のコード → 画面向
      'not-allowed': 'permission_denied',
-     'service-not-allowed': 'permission_denied',
+     'service-not-allowed': 'service_unavailable',
      'language-not-supported': 'language_not_supported',
 +    'dictation-disabled': 'language_not_supported',
      'no-speech': 'no_speech',
@@ -177,7 +177,7 @@ index c047e143e8f5103779e5206b73b9c24b356d428b..1733083d88010c021e85b1a549d0ad3d
    const probeUses = findAll(ENTRY, (n) => ts.isPropertyAssignment(n) && n.name.getText() === 'probe');
    assert.ok(probeUses.length >= 1);
 diff --git a/src/lib/ai/ai-voice-recognition-core.ts b/src/lib/ai/ai-voice-recognition-core.ts
-index 56941d41aa8b4131b1e9d9321426ab7160e964e4..ba3d791644a0272d216f8baef8681a0952769544 100644
+index 26d4ce840defd4d1b41cabbe40d5e125626a0be5..11a084f343407c840965b14082ce67495bdb4ca0 100644
 --- a/src/lib/ai/ai-voice-recognition-core.ts
 +++ b/src/lib/ai/ai-voice-recognition-core.ts
 @@ -8,12 +8,10 @@
@@ -214,10 +214,10 @@ index 56941d41aa8b4131b1e9d9321426ab7160e964e4..ba3d791644a0272d216f8baef8681a09
   */
  export type OnDeviceLocaleProbe = (locale: string) => boolean | Promise<boolean>;
  
-@@ -250,6 +248,8 @@ export function normalizeStrictRecognitionError(nativeCode: unknown): StrictReco
-     case 'not-allowed':
-     case 'service-not-allowed':
+@@ -253,6 +251,8 @@ export function normalizeStrictRecognitionError(nativeCode: unknown): StrictReco
        return 'permission_denied';
+     case 'service-not-allowed':
+       return 'service_unavailable';
 +    // `dictation-disabled`：端末の設定で Siri か音声入力が切（自作の native の 201）。画面の文は、今在る「この端末の中で文字にできません」を使う
 +    case 'dictation-disabled':
      case 'language-not-supported':
@@ -277,7 +277,7 @@ index 86305de1852b969e19d97209eb8c1d6d6ec2a6be..dc573cf8e5f3f7708a7ebe37d29e3060
    }
    return next(specifier, context);
 diff --git a/src/lib/ai/ai-voice-recognition.test.mjs b/src/lib/ai/ai-voice-recognition.test.mjs
-index 3603f0740f3634b56a1493e8fa0a61c55711938f..b5e5b25e4cdbd95c49f54390e6d0f77f98169660 100644
+index 643f9a72b1f787fdb0a8afad79ff1b354d95b32a..76cc31d3fb44ab5c948ef33833559bfe7ef3c691 100644
 --- a/src/lib/ai/ai-voice-recognition.test.mjs
 +++ b/src/lib/ai/ai-voice-recognition.test.mjs
 @@ -2,10 +2,10 @@

@@ -87,7 +87,7 @@ EAS Build は **Human の GO が要る**。ほかの native の変更とまと�
 | kLSR 102 | 資産が入っていない | `language-not-supported` → この言語は使えない |
 | kLSR 201 | Siri か音声入力が切 | `dictation-disabled` → 同じ文（「決める事」の 3） |
 | kAF 1110 | 声を認識できなかった | `no-speech` → 声が聞き取れませんでした |
-| kAF 1700 | 許可が無い | `service-not-allowed` → 許可の断りの文 |
+| kAF 1700 | 許可が無い | `not-allowed` → 許可の断りの文 |
 | kLSR 300・301／kAF 203・1100・1101・1107 | 用意の失敗・取り消し／認識の失敗・前の認識が動いている・認識の処理との接続が切れた | `recognition-failed` → 聞き取りに失敗しました |
 
 1101・1107 は依存が `network` と呼ぶが、Apple の説明は「speech process との接続」なので、通信の失敗にしない。

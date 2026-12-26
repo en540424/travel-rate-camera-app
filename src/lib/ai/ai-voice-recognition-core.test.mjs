@@ -190,7 +190,7 @@ test('R-8 開始：begin が投げても・開始しなかった結果でも、�
 test('R-9 認識中のエラーの正規化：native のコード → 画面向け（未知のコード・文字列でない値は failed）', () => {
   const table = {
     'not-allowed': 'permission_denied',
-    'service-not-allowed': 'permission_denied',
+    'service-not-allowed': 'service_unavailable',
     'language-not-supported': 'language_not_supported',
     'no-speech': 'no_speech',
     'speech-timeout': 'no_speech',

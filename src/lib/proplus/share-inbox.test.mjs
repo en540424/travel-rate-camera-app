@@ -395,7 +395,7 @@ async function screen(w, o = {}) {
   const errorLine = cap('ThemedText');
   const alerts = [];
   const saves = [];
-  const nav = { backs: 0 };
+  const nav = { backs: 0, focused: true };
   const data = { current: seeded().s };
   const ctl = { hold: false, result: { ok: true } };
   const apply = (op) => new Promise((resolve) => {
@@ -407,7 +407,7 @@ async function screen(w, o = {}) {
   const i18n = { useT: () => t, useAppLanguage: () => 'ja' };
   const useOpenedTrip = () => Opened.OPENED_TRIP_IDLE;
   const useApplyFlow = load('hooks/use-apply-flow.ts', {
-    'expo-router': { router: { back: () => { nav.backs++; }, replace: () => { nav.backs++; } }, useFocusEffect: () => {}, useNavigation: () => ({ isFocused: () => true, getState: () => ({ index: 1 }) }) },
+    'expo-router': { router: { back: () => { nav.backs++; }, replace: () => { nav.backs++; } }, useFocusEffect: () => {}, useNavigation: () => ({ isFocused: () => nav.focused, getState: () => ({ index: 1 }) }) },
     '@/hooks/use-trip-reader': { useTripReader: () => ({ readAllTrips: async () => [{ id: 1 }] }) },
     '@/i18n': i18n,
     '@/lib/proplus/screen-flow-core': Flow,
@@ -446,7 +446,7 @@ async function screen(w, o = {}) {
     '@/components/ui/PrimaryButton': names('PrimaryButton'),
     '@/components/ui/SecondaryButton': names('SecondaryButton'),
     '@/hooks/use-apply-flow': useApplyFlow,
-    '@/hooks/use-discard-guard': { useDiscardGuard: (active, keys, discard) => { ctl.guard = active; ctl.discard = discard; } },
+    '@/hooks/use-discard-guard': { useDiscardGuard: (active, keys, discard, holding) => { ctl.guard = active; ctl.discard = discard; ctl.holding = holding; } },
     '@/hooks/use-itinerary-import': o.itinerary ? { useItineraryImport: () => o.itinerary } : useItineraryImport,
     '@/hooks/use-opened-trip': { useOpenedTrip },
     '@/hooks/use-proplus': { useProPlusAccess: () => rights((s) => s.access), useProPlusData: () => ({ data: data.current, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
@@ -567,6 +567,24 @@ test('画面：保存の途中は 2 回押しても 1 回。途中で画面を�
     s.saves[0].finish({ ok });
     await flush();
     assert.deepEqual(w.names(), ok ? [] : [name(1)]);
+  }
+});
+
+test('画面：保存の途中の印は、書いている間だけ真。前面でない間に成功して戻りを預かっている間は、偽（リンクを捨て続けない）', async (tc) => {
+  for (const focused of [true, false]) {
+    tc.mock.timers.reset();
+    const w = filled(tc, [[name(1), G]]);
+    const s = await screen(w);
+    await s.type('店');
+    assert.equal(s.ctl.holding(), false);
+    s.ctl.hold = true;
+    s.nav.focused = focused;
+    await s.save();
+    assert.equal(s.ctl.holding(), true);
+    await s.act(() => s.saves[0].finish({ ok: true }));
+    assert.equal(s.ctl.holding(), false, `focused=${focused}`);
+    assert.equal(s.nav.backs, focused ? 1 : 0);
+    await s.view.unmount();
   }
 });
 

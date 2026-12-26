@@ -585,6 +585,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'translation.error.hostUnavailable': 'Impossible de lancer la traduction. Veuillez réessayer.',
   'translation.error.failed': 'Traduction impossible. Vérifiez votre connexion et réessayez.',
   'translation.speechError.permissionDenied': 'L’accès au micro et à la reconnaissance vocale n’est pas autorisé. Autorisez-le dans Réglages.',
+  'translation.speechError.serviceUnavailable': 'La saisie vocale n’est pas disponible pour le moment. Vérifiez la connexion et que la dictée est activée dans Réglages → Général → Clavier, puis réessayez.',
   'translation.speechError.promptDenied': 'Autorisez l’accès au micro et à la reconnaissance vocale pour utiliser la saisie vocale.',
   'translation.speechError.network': 'La voix n’a pas pu être reconnue faute de connexion. Réessayez dans un endroit où le signal est meilleur.',
   'translation.speechError.noSpeech': 'Votre voix n’a pas pu être reconnue. Veuillez réessayer.',

@@ -277,7 +277,7 @@ final class TabirateOnDeviceSpeechEngine {
     case ("kLSRErrorDomain", 102): return "language-not-supported" // 言語の資産が入っていない
     case ("kLSRErrorDomain", 201): return "dictation-disabled" // Siri か音声入力が切
     case ("kAFAssistantErrorDomain", 1110): return "no-speech"
-    case ("kAFAssistantErrorDomain", 1700): return "service-not-allowed" // 許可が無い（マイクの許可は始める前に見ているので、音声認識の方）
+    case ("kAFAssistantErrorDomain", 1700): return "not-allowed" // 許可が無い（マイクの許可は始める前に見ているので、音声認識の方）
     case (NSURLErrorDomain, _): return "network"
     default: return "recognition-failed"
     }

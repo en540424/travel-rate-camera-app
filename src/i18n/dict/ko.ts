@@ -585,6 +585,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'translation.error.hostUnavailable': '번역을 시작할 수 없습니다. 다시 시도해 주세요.',
   'translation.error.failed': '번역하지 못했습니다. 통신 상태를 확인한 후 다시 시도해 주세요.',
   'translation.speechError.permissionDenied': '마이크와 음성 인식 사용이 허용되지 않았습니다. 설정에서 허용해 주세요.',
+  'translation.speechError.serviceUnavailable': '지금은 음성 입력을 사용할 수 없습니다. 인터넷 연결과 ‘설정’ → ‘일반’ → ‘키보드’의 받아쓰기가 켜져 있는지 확인한 후 다시 시도해 주세요.',
   'translation.speechError.promptDenied': '마이크와 음성 인식 사용을 허용하면 음성 입력을 사용할 수 있습니다.',
   'translation.speechError.network': '통신할 수 없어 음성을 인식하지 못했습니다. 신호가 좋은 곳에서 다시 시도해 주세요.',
   'translation.speechError.noSpeech': '음성을 인식하지 못했습니다. 다시 시도해 주세요.',

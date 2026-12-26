@@ -724,7 +724,8 @@ export function applyFlowHookViolations(code) {
     ['tool replace', 'replace: (href) => router.replace(href),'], ['tool messages and setters', 'fallbackError, unavailableError, setBusy, setErrors, setDeleting,'],
     ['resume on focus', 'resumeDeferredLeave(tools());'], ['run body', 'void runApplyFlow(buildApplyFlowDeps(tools(), () => apply(op), opts));'],
     ['fallback update', "fallback.current = args.fallback ?? '/proplus';"], ['fallback initial value', "useRef<Href>('/proplus')"],
-    ['return value', 'return { busy, errors, deleting, run, clearErrors };'],
+    ['return value', 'return { busy, errors, deleting, run, clearErrors, isRunning };'],
+    ['running flag', 'const isRunning = useCallback((): boolean => gate.current.running(), []);'],
   ];
   for (const [name, expected] of WIRING) if (!text.includes(expected)) add('wiring', `${name}: ${expected}`);
   return out;

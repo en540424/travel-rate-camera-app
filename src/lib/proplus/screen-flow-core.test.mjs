@@ -20,6 +20,14 @@ test('門：入ったら閉じ、出るまで次は入れない。同期で切�
   assert.equal(g.enter(), true, '出た後は入れる');
 });
 
+test('門：`settle` を呼ばない使い方でも、出れば書き込みの印は下りる（印が真のまま残らない）', () => {
+  const g = F.createBusyGate();
+  g.enter();
+  assert.equal(g.running(), true);
+  g.exit();
+  assert.equal(g.running(), false);
+});
+
 test('連打の門：窓の間は通さない。窓を過ぎたら通す（時計は渡す）', () => {
   let t = 1000;
   const g = F.createTapGate(() => t, 700);

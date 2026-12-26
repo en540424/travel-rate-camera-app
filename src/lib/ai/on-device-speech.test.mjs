@@ -298,7 +298,7 @@ const ENGINE_BODIES = {
     case ("kLSRErrorDomain", 102): return "language-not-supported"
     case ("kLSRErrorDomain", 201): return "dictation-disabled"
     case ("kAFAssistantErrorDomain", 1110): return "no-speech"
-    case ("kAFAssistantErrorDomain", 1700): return "service-not-allowed"
+    case ("kAFAssistantErrorDomain", 1700): return "not-allowed"
     case (NSURLErrorDomain, _): return "network"
     default: return "recognition-failed"
     }`,
@@ -470,7 +470,6 @@ test('失敗の名前：Swift が送る名前を、入口が画面の種類へ�
     'not-allowed': 'permission_denied',
     'recognition-failed': 'failed',
     'recognizer-unavailable': 'failed',
-    'service-not-allowed': 'permission_denied',
   });
 });
 

@@ -107,6 +107,7 @@ const ERROR_MESSAGE_KEYS: Record<Exclude<MemoTranslationErrorCode, 'cancelled'>,
 /** 音声入力の失敗をユーザー向け文言のキーへ。`aborted`（利用者の停止操作）はここへ来ない */
 const SPEECH_ERROR_MESSAGE_KEYS: Record<SpeechRecognitionErrorCode, MessageKey> = {
   permission_denied: 'translation.speechError.permissionDenied',
+  service_unavailable: 'translation.speechError.serviceUnavailable',
   network: 'translation.speechError.network',
   no_speech: 'translation.speechError.noSpeech',
   audio_capture: 'translation.speechError.audioCapture',

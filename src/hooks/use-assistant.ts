@@ -643,6 +643,8 @@ export function useAssistant(args: AssistantArgs, recordStore?: AssistRecords) {
     reloadRecords: () => recordStore?.reload(),
     /** 記録の分類を書いている */
     recordBusy,
+    /** 描き直しを待たずに読む版（書き始めた直後の、保存の途中の印に使う） */
+    isRecordBusy: () => recordBusyRef.current,
     /** この画面で記録へ書いた（ほかの読み取りは古いかもしれない） */
     recordWrote: recordState.wrote,
     /** 記録の分類の、最後の追加・取り消しの結果 */
