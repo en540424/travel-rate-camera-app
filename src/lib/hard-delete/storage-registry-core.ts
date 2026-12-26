@@ -75,6 +75,8 @@ export const STORAGE_REGISTRY: readonly StorageEntry[] = [
   entry('cache', 'expo-image', 'gate', 'image display cache holds photo copies'),
   entry('cache', 'Camera', 'gate', 'captured photo copies'),
   entry('cache', 'ImagePicker', 'gate', 'picked photo copies'),
+  entry('cache', 'DocumentPicker', 'gate', 'picked file copies'),
+  entry('cache', 'AttachmentShare', 'gate', 'attachment copies handed to the share sheet'),
 
   // OS
   entry('os', 'scheduled notifications', 'px06', 'reminders'),
@@ -159,6 +161,8 @@ export const STORAGE_CODE_FILES = {
     'src/lib/hard-delete/all-delete.native.ts',
     'src/lib/hard-delete/temp-files.native.ts',
     'src/lib/hard-delete/trip-delete.native.ts',
+    'src/lib/proplus/attachment-share.ts',
+    'src/lib/proplus/document-picker-bridge.ts',
     'src/lib/proplus/proplus-storage.ts',
     'src/lib/proplus/share-inbox.ts',
     'src/lib/proplus/widget-bridge-runtime.ts',

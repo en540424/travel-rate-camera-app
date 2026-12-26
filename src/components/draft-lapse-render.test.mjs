@@ -101,6 +101,11 @@ async function screen(file, params, s = {}) {
     ...flowStubs,
     'expo-image-picker': { launchImageLibraryAsync: async () => ({ canceled: false, assets: [{ uri: PICKED, mimeType: 'image/png', fileSize: 7 }] }) },
   });
+  // ファイルの部品は無い（今の開発用アプリと同じ）：ファイルの入口は出ず、写真・URL の動きは変わらない
+  const documentAdd = await loadReal('hooks/use-attachment-document-add.ts', {
+    ...flowStubs,
+    '@/lib/proplus/document-picker-bridge': { documentPickerBridge: () => null },
+  });
   const settled = () => s.rights === 'settled';
   const proplusHooks = {
     useContractLapsed: () => settled() && s.access === 'read_only',
@@ -134,6 +139,7 @@ async function screen(file, params, s = {}) {
     '@/hooks/use-all-trip-names': { useAllTripNames: () => ({ status: 'ready', trips: [] }) },
     '@/hooks/use-apply-flow': applyFlow,
     '@/hooks/use-attachment-image-add': imageAdd,
+    '@/hooks/use-attachment-document-add': documentAdd,
     '@/hooks/use-now': { useNow: () => new Date('2026-12-26T00:00:00.000Z') },
     '@/hooks/use-opened-trip': { useOpenedTrip: () => openedCore.OPENED_TRIP_IDLE },
     '@/hooks/use-proplus': proplusHooks,

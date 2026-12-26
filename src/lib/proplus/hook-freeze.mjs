@@ -50,6 +50,9 @@ export const FROZEN_HOOK_PATHS = [
   'src/hooks/use-attachment-image-add.ts',
   'src/hooks/use-open-attachment-url.ts',
   'src/hooks/attachment-file-uri.ts',
+  // 添付の PDF・ファイル（PP-07）：選んで追加する流れ・共有の窓で開く
+  'src/hooks/use-attachment-document-add.ts',
+  'src/hooks/use-open-attachment-file.ts',
   // 予定・場所の編集（単位3）：端末のカレンダー・Google への追加・現在地を取る流れ（判断は events-screen-core・places-screen-core の純粋関数）
   'src/hooks/use-event-calendar.ts',
   'src/hooks/use-place-location.ts',

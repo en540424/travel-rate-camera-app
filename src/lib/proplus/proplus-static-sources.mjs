@@ -262,7 +262,7 @@ export function proplusScreenViolations(code) {
       // 保存・削除の流れ（`useApplyFlow`）も、画像の追加の流れ（`useAttachmentImageAdd`）も。形は `{ fallback: { pathname: '…', params: routeTripParams(route) } }`、
       // または `{ fallback: listEditFallback({ …, route }) }`（リストの編集は種類・範囲の引数も持つので、経路の旅行は `listEditFallback` の `route` が足す）
       const fallbackArg = /\bparseRouteOwner\s*\(/.test(body) ? OWNER_FALLBACK_ARG : FALLBACK_ARG;
-      for (const hook of ['useApplyFlow', 'useAttachmentImageAdd']) {
+      for (const hook of ['useApplyFlow', 'useAttachmentImageAdd', 'useAttachmentDocumentAdd']) {
         for (const m of body.matchAll(new RegExp(`\\b${hook}\\s*\\(`, 'g'))) {
           const inner = balancedInner(body, m.index + m[0].length - 1);
           if (inner === null || !fallbackArg.test(inner)) add('tripPin', `${hook} fallback does not carry the route trip: ${inner}`);
@@ -295,7 +295,7 @@ export function proplusScreenViolations(code) {
   // PP-07：持ち主つきの添付。持ち主は経路の引数から決めて状態の決めへ渡し、保存に使うのは状態の決めが返した `owner` だけ（旅行の直書きで落とさない）
   for (const m of body.matchAll(/\btype\s*:\s*(['"`])trip\1/g)) add('attachOwner', body.slice(Math.max(0, m.index - 30), m.index + 20));
   for (const m of body.matchAll(/\bowner=\{([^}]*)\}/g)) if (m[1].trim() !== 'state.owner') add('attachOwner', m[0]);
-  for (const m of body.matchAll(/\b(?:buildSaveUrlOp|imageAdd\.add)\s*\(/g)) {
+  for (const m of body.matchAll(/\b(?:buildSaveUrlOp|imageAdd\.add|documentAdd\.add)\s*\(/g)) {
     const inner = balancedInner(body, m.index + m[0].length - 1) ?? '';
     if (!/[{,]\s*owner\s*[,}]/.test(inner)) add('attachOwner', m[0] + inner);
   }
@@ -780,7 +780,9 @@ export const ATTACHMENT_ALLOW_PATHS = [
   'src/app/proplus/attachments-add.tsx',
   'src/app/proplus/attachments-detail.tsx',
   'src/hooks/use-attachment-image-add.ts',
+  'src/hooks/use-attachment-document-add.ts',
   'src/hooks/use-open-attachment-url.ts',
+  'src/hooks/use-open-attachment-file.ts',
   'src/hooks/attachment-file-uri.ts',
   // H-X72：添付の画面（と地図）が使う、横並びのボタンを積む hook
   'src/hooks/use-stack-when-wrapped.ts',
@@ -875,6 +877,7 @@ export const SEARCH_IMPORT_ALLOW = {
     // 予定の日付と時刻の文（表示の書式と、端末の時間帯を読むだけ。予定の画面と同じ部品）
     '@/i18n/region-format': ['REGION_FORMAT'],
     '@/lib/proplus/device-services': ['deviceTimeZone'],
+    '@/utils/format': ['formatDisplayNumberText'],
     '@/utils/locale-date-core': ['formatEventTimeLocal'],
     '@/lib/proplus/screen-flow-core': ['createTapGate', 'internalHref'],
     '@/lib/proplus/search-screen-core': [
@@ -882,9 +885,30 @@ export const SEARCH_IMPORT_ALLOW = {
       'SEARCH_NOTICE_KEYS', 'SEARCH_QUERY_MAX_LENGTH', 'SearchRow',
     ],
   },
+  'src/hooks/use-attachment-document-add.ts': {
+    'expo-router': ['router', 'useFocusEffect', 'useNavigation', 'Href'],
+    react: ['useCallback', 'useEffect', 'useRef', 'useState'],
+    '@/hooks/use-trip-reader': ['useTripReader'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/attachments-file-core': ['runFileAdd', 'runFilePick', 'PickedDocument'],
+    '@/lib/proplus/document-picker-bridge': ['documentPickerBridge'],
+    '@/lib/proplus/proplus-v2-core': ['AttachmentOwner'],
+    '@/lib/proplus/screen-flow-core': ['buildApplyFlowDeps', 'createBusyGate', 'createLeaveDeferral', 'resumeDeferredLeave', 'runApplyFlow', 'FlowTools'],
+    '@/stores/proplus-store': ['useProPlusStore'],
+  },
+  'src/hooks/use-open-attachment-file.ts': {
+    react: ['useCallback', 'useRef', 'useState'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/attachment-share': ['attachmentShareDeps'],
+    '@/lib/proplus/attachments-file-core': ['SHARE_FILE_ERROR_KEYS', 'shareAttachmentFile'],
+    '@/lib/proplus/attachments-screen-core': ['ATTACHMENT_KIND_KEYS'],
+    '@/lib/proplus/proplus-v2-core': ['Attachment'],
+    '@/lib/proplus/screen-flow-core': ['createBusyGate'],
+  },
   'src/app/proplus/attachments.tsx': {
     'expo-router': ['router', 'useLocalSearchParams'],
     react: ['useRef'],
+    '@/hooks/use-attachment-document-add': ['documentAddAvailable'],
     'react-native': ['ScrollView', 'View'],
     '@/components/proplus/no-trip-guide': ['NoTripGuide'],
     '@/components/proplus/proplus-ui': ['AccessNotice', 'joinSubParts', 'Notice', 'pp', 'Row'],
@@ -907,7 +931,11 @@ export const SEARCH_IMPORT_ALLOW = {
   },
   'src/app/proplus/attachments-add.tsx': {
     'expo-router': ['useLocalSearchParams'],
-    react: ['useRef', 'useState'],
+    react: ['useEffect', 'useRef', 'useState'],
+    '@/components/ui/GhostButton': ['GhostButton'],
+    '@/hooks/use-attachment-document-add': ['documentAddAvailable', 'useAttachmentDocumentAdd'],
+    '@/lib/proplus/attachments-file-core': ['PickedDocument'],
+    '@/utils/format': ['formatDisplayNumberText'],
     'react-native': ['ScrollView', 'View'],
     '@/lib/proplus/draft-notice-core': ['notAddedShown'],
     '@/components/proplus/no-trip-guide': ['NoTripGuide'],
@@ -925,6 +953,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/lib/proplus/proplus-v2-core': ['AttachmentOwner'],
     '@/lib/proplus/attachments-ops-core': ['buildSaveUrlOp'],
     '@/lib/proplus/attachments-screen-core': [
+      'ATTACHMENT_KIND_KEYS', 'attachmentFileMaxMb', 'formatMegabytes',
       'applyAttachmentPatch', 'ATTACHMENT_WRITE_NOTICE_KEYS', 'attachmentAddControls', 'attachmentBlockParams', 'attachmentLimitView',
       'checkAttachmentDraft', 'EMPTY_ATTACHMENT_DRAFT', 'parseAddMode', 'resolveAttachmentEdit', 'AttachmentAddMode', 'AttachmentDraft',
       'sameAttachmentDraft',
@@ -946,6 +975,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/hooks/use-all-trip-names': ['useAllTripNames'],
     '@/hooks/use-apply-flow': ['useApplyFlow', 'ApplyFlow'],
     '@/hooks/use-open-attachment-url': ['useOpenAttachmentUrl'],
+    '@/hooks/use-open-attachment-file': ['useOpenAttachmentFile'],
     '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
     '@/i18n': ['useT'],
     '@/lib/proplus/attachments-ops-core': ['buildRemoveAttachmentOp'],

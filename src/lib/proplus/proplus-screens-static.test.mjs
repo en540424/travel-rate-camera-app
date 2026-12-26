@@ -974,6 +974,8 @@ const ATT_DETAIL = 'src/app/proplus/attachments-detail.tsx';
 const ATT_LIST = 'src/app/proplus/attachments.tsx';
 const ATT_IMAGE_HOOK = 'src/hooks/use-attachment-image-add.ts';
 const ATT_OPEN_HOOK = 'src/hooks/use-open-attachment-url.ts';
+const ATT_FILE_HOOK = 'src/hooks/use-attachment-document-add.ts';
+const ATT_SHARE_HOOK = 'src/hooks/use-open-attachment-file.ts';
 
 /** 下タブの中に実在する画面の道（`openTab` に直に書いてよい行き先） */
 const tabPaths = () =>
@@ -1096,7 +1098,7 @@ test('W-17：添付の画面・hook は import の許可リストと外へ出る
   const attScreens = fs.readdirSync(dir).filter((n) => /^attachments.*\.tsx$/.test(n)).map((n) => `${dir}/${n}`).sort();
   assert.deepEqual(attScreens, [ATT_ADD, ATT_DETAIL, ATT_LIST].sort(), '添付の画面を足したら、許可リスト・EXPECTED_RUNS・この一覧へ足す');
   for (const p of attScreens) assert.ok(ATTACHMENT_ALLOW_PATHS.includes(p), `${p}: 許可リストの対象`);
-  assert.deepEqual([...ATTACHMENT_ALLOW_PATHS].sort(), [...attScreens, ATT_IMAGE_HOOK, ATT_OPEN_HOOK, 'src/hooks/attachment-file-uri.ts', 'src/hooks/use-stack-when-wrapped.ts', 'src/components/proplus/attachment-entry.tsx'].sort());
+  assert.deepEqual([...ATTACHMENT_ALLOW_PATHS].sort(), [...attScreens, ATT_IMAGE_HOOK, ATT_FILE_HOOK, ATT_OPEN_HOOK, ATT_SHARE_HOOK, 'src/hooks/attachment-file-uri.ts', 'src/hooks/use-stack-when-wrapped.ts', 'src/components/proplus/attachment-entry.tsx'].sort());
   for (const p of ATTACHMENT_ALLOW_PATHS) {
     assert.ok(Object.hasOwn(SEARCH_IMPORT_ALLOW, p), `${p}: 許可リストにある`);
     assert.deepEqual(allowListViolations(codeOf(p), p), [], p);
@@ -1162,7 +1164,7 @@ test('W-17：画像は縮めない（quality: 1・編集なし・1枚・画像�
   const code = codeOf(ATT_IMAGE_HOOK);
   assert.match(code, /mediaTypes: \['images'\], allowsMultipleSelection: false, allowsEditing: false, quality: 1/);
   assert.equal(/requestMediaLibraryPermissionsAsync|requestCameraPermissionsAsync|launchCameraAsync|expo-image-manipulator|expo-document-picker/.test(code), false);
-  assert.ok(FROZEN_HOOK_PATHS.includes(ATT_IMAGE_HOOK) && FROZEN_HOOK_PATHS.includes(ATT_OPEN_HOOK) && FROZEN_HOOK_PATHS.includes('src/hooks/attachment-file-uri.ts'), '新しい hook は本文を固定する');
+  assert.ok(FROZEN_HOOK_PATHS.includes(ATT_FILE_HOOK) && FROZEN_HOOK_PATHS.includes(ATT_SHARE_HOOK) && FROZEN_HOOK_PATHS.includes(ATT_IMAGE_HOOK) && FROZEN_HOOK_PATHS.includes(ATT_OPEN_HOOK) && FROZEN_HOOK_PATHS.includes('src/hooks/attachment-file-uri.ts'), '新しい hook は本文を固定する');
   assert.deepEqual(Object.keys(FROZEN_HOOK_BODIES).sort(), [...FROZEN_HOOK_PATHS].sort());
 });
 
@@ -1195,6 +1197,8 @@ const ATT_MUTATIONS = [
   ['A23 詳細：部品の key から経路の引数の鍵を外す', ATT_DETAIL, 'key={`${state.attachment.id}:${settledPin.key}`}', 'key={state.attachment.id}', ['tripPin']],
   ['A24 詳細：固定を今の経路の引数に合わせない', ATT_DETAIL, 'const settledPin = settleOpenedPin(pin, activeTripId, route);', 'const settledPin = pin;', ['tripPin']],
   // PP-07：持ち主つきの添付（別の物・旅行の添付へ付く書き換え）
+  ['A33 追加：ファイルの追加の戻り先が経路の旅行を持たない', ATT_ADD, "const documentAdd = useAttachmentDocumentAdd({ fallback: { pathname: '/proplus/attachments', params: ownerFallbackParams(route, ownerRoute) } });", "const documentAdd = useAttachmentDocumentAdd({ fallback: '/proplus/attachments' });", ['tripPin']],
+  ['A34 追加：ファイルの追加の持ち主を作った値にする', ATT_ADD, 'documentAdd.add({ tripId, owner, title: draft.title }, picked', 'documentAdd.add({ tripId, owner: Object.assign({}, owner), title: draft.title }, picked', ['attachOwner']],
   ['A31 追加：URL の追加の戻り先が持ち主を落とす', ATT_ADD, "const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: ownerFallbackParams(route, ownerRoute) } });", "const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });", ['tripPin']],
   ['A32 追加：画像の追加の戻り先が持ち主を落とす', ATT_ADD, "useAttachmentImageAdd({ fallback: { pathname: '/proplus/attachments', params: ownerFallbackParams(route, ownerRoute) } });", "useAttachmentImageAdd({ fallback: { pathname: '/proplus/attachments', params: routeTripParams(route) } });", ['tripPin']],
   ['A30 追加：状態の決めへ旅行の持ち主を直書き', ATT_ADD, 'deleting: flow.deleting, target,', "deleting: flow.deleting, target: { kind: 'trip' },", ['attachOwner']],
@@ -1202,7 +1206,7 @@ const ATT_MUTATIONS = [
   ['A26 追加：持ち主を旅行にすり替える', ATT_ADD, 'const target = resolveAttachmentTarget({ state: data, route, ownerRoute });', "const target = { kind: 'trip' };", ['attachOwner']],
   ['A27 追加：フォームへ旅行の持ち主を渡す', ATT_ADD, 'owner={state.owner}', "owner={{ type: 'trip' }}", ['attachOwner']],
   ['A28 追加：URL の保存の持ち主を旅行にする', ATT_ADD, 'buildSaveUrlOp({ tripId, owner, draft })', "buildSaveUrlOp({ tripId, owner: { type: 'trip' }, draft })", ['attachOwner']],
-  ['A31 追加：フォームの中で旅行の持ち主を作る（二重引用符）', ATT_ADD, 'function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd, editable, onTyped }: FormProps) {', 'function AttachmentAddForm({ addMode, tripId, banner, flow, imageAdd, editable, onTyped }: FormProps) { const owner = { type: "trip" } as const;', ['attachOwner']],
+  ['A31 追加：フォームの中で旅行の持ち主を作る（二重引用符）', ATT_ADD, 'function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd, editable, onTyped, documentAdd }: FormProps) {', 'function AttachmentAddForm({ addMode, tripId, banner, flow, imageAdd, editable, onTyped, documentAdd }: FormProps) { const owner = { type: "trip" } as const;', ['attachOwner']],
   ['A29 追加：画像の追加の持ち主を旅行にする', ATT_ADD, 'imageAdd.add({ tripId, owner, title: draft.title });', "imageAdd.add({ tripId, owner: { type: 'trip' }, title: draft.title });", ['attachOwner']],
 ];
 

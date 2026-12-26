@@ -2,7 +2,7 @@
  * PP-07 添付の画面の純粋関数（W-17。React・expo・辞書の値に依らない。`node --test` で検証）。
  * 設計書 §5-2（`Attachment`）・§5-3（添付の追加・削除・掃除）・§5-7（上限）・§6-2/§6-3（権限）・INV-14・INV-17・INV-24。
  *
- * この単位が作るのは、**画像**（`expo-image-picker`）と **URL** の追加・一覧・開く・削除だけ。PDF・ファイルは `expo-document-picker` が入る Build の後（入口を出さない）。
+ * 追加は、**画像**（`expo-image-picker`）・**URL**・**PDF とファイル**（`expo-document-picker`。部品が無い環境では入口を出さない。選ぶ所の判断は `attachments-file-core.ts`）。
  * 画像を縮めること（`expo-image-manipulator`）もしない：選んだ画像はそのまま保存し、上限（`PROPLUS_LIMITS.imageMaxBytes`）を超える画像は断る。
  * 添付の持ち主は、旅行（経路の引数 `owner` が無い）か、予定・メモ・リストの項目（`owner` がある）。持ち主の読み取りと確かめは `attachment-owner-core.ts`。
  * **持ち主を取る関数の引数は省略できない**（省略が旅行の添付にならないように）。
@@ -33,7 +33,7 @@ import {
 /** バイト → MiB の換算の単位（上限の数ではない。上限は `PROPLUS_LIMITS`） */
 export const BYTES_PER_MIB = 1024 * 1024;
 
-type Translate = (key: MessageKey, params?: Params) => string;
+export type Translate = (key: MessageKey, params?: Params) => string;
 
 // ─── 画面の状態 ───────────────────────────────────────────────────────────────────
 
@@ -110,11 +110,12 @@ export function attachmentsNoTripMessageKey(_editable: boolean): MessageKey {
   return NO_TRIP_MESSAGE_KEY;
 }
 
-/** 追加の画面の種類（画像・URL） */
-export type AttachmentAddMode = 'image' | 'url';
+/** 追加の画面の種類（画像・URL・PDF とファイル） */
+export type AttachmentAddMode = 'image' | 'url' | 'file';
 
-/** 画面の引数（`mode`）から追加の種類を決める。`url` だけが URL、それ以外（無い・知らない値）は画像 */
-export function parseAddMode(param: unknown): AttachmentAddMode {
+/** 画面の引数（`mode`）から追加の種類を決める。`url` は URL・`file` は部品がある時だけファイル、それ以外（無い・知らない値）は画像 */
+export function parseAddMode(param: unknown, filesAvailable = false): AttachmentAddMode {
+  if (param === 'file' && filesAvailable) return 'file';
   return param === 'url' ? 'url' : 'image';
 }
 
@@ -418,7 +419,7 @@ export type AttachmentDraftCheck = {
   urlInvalid: boolean;
 };
 
-/** core の `addAttachment` が返す題名・URL の失敗と同じ判定。`mode: 'image'` は題名だけ見る */
+/** core の `addAttachment` が返す題名・URL の失敗と同じ判定。`mode: 'image'`・`'file'` は題名だけ見る */
 export function checkAttachmentDraft(d: AttachmentDraft, mode: AttachmentAddMode): AttachmentDraftCheck {
   const title = trimmed(d.title);
   const issues: ProPlusIssue[] = [];
@@ -436,6 +437,11 @@ export function checkAttachmentDraft(d: AttachmentDraft, mode: AttachmentAddMode
   return { issues, canSave: issues.length === 0, titleRemaining: PROPLUS_LIMITS.attachmentTitleMax - charCount(title), titleOver, urlInvalid };
 }
 
+/** PDF・ファイル1つの上限（MB の整数。案内の文へ入れる） */
+export function attachmentFileMaxMb(): number {
+  return Math.floor(PROPLUS_LIMITS.fileMaxBytes / BYTES_PER_MIB);
+}
+
 /** 追加の部品の出し分け（画面はこの結果を描くだけ） */
 export type AttachmentAddControls = {
   fieldsEditable: boolean;
@@ -443,16 +449,22 @@ export type AttachmentAddControls = {
   /** 追加（URL）・写真を選ぶ（画像）を押せるか：書ける・保存中でない・入力が通る・上限で止まっていない */
   saveEnabled: boolean;
   saveLabel: MessageKey;
+  /** ファイルを選ぶ（`mode: 'file'` だけ）を押せるか。題名は選んだ後でも直せるので見ない */
+  pickEnabled?: boolean;
 };
 
 export function attachmentAddControls(a: {
   mode: AttachmentAddMode; editable: boolean; busy: boolean; draft: AttachmentDraft; block: AttachmentAddBlock | null;
+  /** `mode: 'file'`：ファイルを選んである */
+  picked?: boolean;
 }): AttachmentAddControls {
+  const open = a.editable && !a.busy && a.block === null;
   return {
     fieldsEditable: a.editable,
     showUrlField: a.mode === 'url',
-    saveEnabled: a.editable && !a.busy && a.block === null && checkAttachmentDraft(a.draft, a.mode).canSave,
-    saveLabel: a.mode === 'url' ? 'proplus.ui.add' : 'proplus.attachments.image.pick',
+    saveEnabled: open && (a.mode !== 'file' || a.picked === true) && checkAttachmentDraft(a.draft, a.mode).canSave,
+    saveLabel: a.mode === 'image' ? 'proplus.attachments.image.pick' : 'proplus.ui.add',
+    ...(a.mode === 'file' ? { pickEnabled: open } : {}),
   };
 }
 
@@ -479,6 +491,8 @@ export type AttachmentDetailView = {
   openRefused: boolean;
   /** アプリの中で見せる画像（種類が画像で、相対パスの検査を通る時だけ）の相対パス */
   imageRelPath: string | null;
+  /** 共有の窓で開くファイル（種類が PDF・ファイルで、相対パスの検査を通る時だけ）の相対パス。アプリの中では描かない */
+  fileRelPath: string | null;
   sizeMb: string | null;
   ownerKey: MessageKey | null;
   ownerParams?: Params;
@@ -495,6 +509,7 @@ export function buildAttachmentDetail(attachment: Attachment, actions: Attachmen
     urlText: attachment.kind !== 'url' ? null : openUrl ?? (typeof attachment.url === 'string' ? attachment.url : null),
     openRefused: attachment.kind === 'url' && openUrl === null,
     imageRelPath: attachment.kind === 'image' && isValidAttachmentRelPath(attachment.relPath) ? attachment.relPath : null,
+    fileRelPath: (attachment.kind === 'pdf' || attachment.kind === 'file') && isValidAttachmentRelPath(attachment.relPath) ? attachment.relPath : null,
     sizeMb: attachment.kind !== 'url' && typeof attachment.byteSize === 'number' ? formatMegabytes(attachment.byteSize) : null,
     ...ownerLine(attachment.owner, owners?.state),
     canDelete: actions.delete,

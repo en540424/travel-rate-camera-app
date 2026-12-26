@@ -219,6 +219,8 @@ export function device(stored = marker()) {
   put(`${CACHE}travelrate_history.csv`, 'csv');
   put(`${CACHE}Camera/x.jpg`, 'x');
   put(`${CACHE}ImagePicker/y.jpg`, 'y');
+  put(`${CACHE}DocumentPicker/z.pdf`, 'z');
+  put(`${CACHE}AttachmentShare/att-1/予約.pdf`, 's');
   put(`${CACHE}keep.txt`, 'keep');
   for (const key of GATE_KEYS) dev.kv.set(key, `value of ${key}`);
   dev.kv.set(TKEY, J({ v: 1, tripId: 9, startedAt: AT, wasActive: false, photos: [], done: true }));

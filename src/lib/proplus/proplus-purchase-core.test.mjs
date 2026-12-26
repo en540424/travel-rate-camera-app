@@ -278,7 +278,7 @@ test('ja の文：ラベル・無料体験・比較表・機能一覧が置き�
     { key: 'packing', label: '持ち物リスト', sub: '持って行く物を、チェックしながら準備できます。', status: 'available' },
     { key: 'shopping', label: '買い物リスト', sub: '旅行で買う物と、ふだん買う物を書き留められます。', status: 'available' },
     { key: 'reminders', label: 'リマインダー', sub: '旅行のやることを、日時と一緒に控えておけます。', status: 'available' },
-    { key: 'attachments', label: '添付', sub: '予定やメモに、画像やリンクを付けられます。', status: 'available' },
+    { key: 'attachments', label: '添付', sub: '予定やメモに、画像・ファイル・リンクを付けられます。', status: 'available' },
     { key: 'search', label: '横断検索', sub: '予定・場所・メモ・リストなどを、まとめて探せます。', status: 'available' },
     { key: 'aiText', label: 'AIテキスト翻訳', sub: '長めの文章や会話文を、AIで自然な訳にします（毎月の利用枠あり）。', status: 'available' },
     { key: 'aiVoice', label: 'AIリアルタイム音声翻訳', sub: '話した言葉をその場で訳して読み上げます（毎月の利用枠あり）。', status: 'available' },
