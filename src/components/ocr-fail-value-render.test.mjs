@@ -15,6 +15,7 @@ register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
 const prices = await import('../utils/extract-prices.ts');
 const memoText = await import('../utils/memo-text.ts');
 const marker = await import('../lib/live-text-core.ts');
+const { getOcrLanguagesForCurrency } = await import('../config/ocr-languages.ts');
 const ts = require('typescript');
 
 const realWarn = console.warn;
@@ -24,7 +25,7 @@ afterEach(() => (console.warn = realWarn));
 const nothing = () => null;
 
 /** 「読み取る」を1回押して、渡った値を返す */
-async function scan({ photo = { uri: 'file:///p.jpg' }, takeFails = false, vision = '', visionFails = false, legacy = [], legacyFails = false } = {}) {
+async function scan({ photo = { uri: 'file:///p.jpg' }, takeFails = false, vision = '', visionFails = false, legacy = [], legacyFails = false, currency = 'USD', asked = [] } = {}) {
   const got = { texts: [], photos: [] };
   let press;
   const pinch = new Proxy({}, { get: () => () => pinch });
@@ -52,14 +53,14 @@ async function scan({ photo = { uri: 'file:///p.jpg' }, takeFails = false, visio
     '@/hooks/use-announce': { Announce: nothing },
     '@/components/live-text/SmartCameraLayer': { SmartCameraLayer: nothing },
     '@/components/live-text/LiveTextScanner': { isLiveTextPlatformSupported: false },
-    '@/config/ocr-languages': { getOcrLanguagesForCurrency: () => ['en-US'] },
+    '@/config/ocr-languages': { getOcrLanguagesForCurrency },
     '@/i18n': { useT: () => (key) => key },
     '@/theme/tokens': { color: {} },
-    '../../../modules/vision-ocr': { recognizeText: async () => { if (visionFails) throw new Error('vision'); return { fullText: vision }; } },
+    '../../../modules/vision-ocr': { recognizeText: async (_uri, options) => { asked.push(options); if (visionFails) throw new Error('vision'); return { fullText: vision }; } },
     'expo-text-extractor': { extractTextFromImage: async () => { if (legacyFails) throw new Error('extract 404'); return legacy; } },
   });
   const view = await render(h(CameraPreview, {
-    currency: 'USD', rate: 150, onOcrResult: (text) => got.texts.push(text), onPhotoCapture: (uri) => got.photos.push(uri),
+    currency, rate: 150, onOcrResult: (text) => got.texts.push(text), onPhotoCapture: (uri) => got.photos.push(uri),
   }));
   await view.act(async () => { await press(); });
   await view.unmount();
@@ -80,6 +81,52 @@ test('文字が無い・失敗は null（読み取った文字を渡さない）
   deepEqual(await scan({ visionFails: true, legacyFails: true }), { texts: [null], photos }, '読み取りの失敗');
   deepEqual(await scan({ takeFails: true }), { texts: [null], photos: [] }, '撮影の失敗');
   deepEqual(await scan({ photo: {} }), { texts: [null], photos: [] }, '写真の場所が無い');
+});
+
+/* ───────────── 認識の言語は、通貨の表の値を渡す ───────────── */
+
+// 表の値が `['en-US']` でない通貨を含める（固定の値に置き換わったら落ちる）
+const CURRENCIES = ['USD', 'CNY', 'THB', 'JPY'];
+
+test('撮って読む時の認識の言語は、旅行の通貨の表の値', async () => {
+  for (const currency of CURRENCIES) {
+    const asked = [];
+    await scan({ vision: 'x', currency, asked });
+    deepEqual(asked, [{ languages: getOcrLanguagesForCurrency(currency) }], currency);
+  }
+});
+
+test('スマートカメラの認識の言語は、旅行の通貨の表の値', async () => {
+  for (const currency of CURRENCIES) {
+    const asked = [];
+    const { SmartCameraLayer } = load('components/live-text/SmartCameraLayer.tsx', {
+      'expo-symbols': { SymbolView: nothing },
+      'react-native': { Pressable: host('btn'), StyleSheet: { create: (o) => o, absoluteFill: {} }, View: host('view') },
+      '@/components/themed-text': { ThemedText: host('text') },
+      '@/hooks/use-announce': { Announce: nothing },
+      '@/components/live-text/LiveTextScanner': { LiveTextScanner: ({ languages }) => { asked.push(languages); return null; } },
+      '@/components/live-text/LocalLanguageRow': { LocalLanguageRow: nothing },
+      '@/config/ocr-languages': { getOcrLanguagesForCurrency },
+      '@/config/translation-language-names': { getLanguageDisplayName: (code) => code },
+      '@/hooks/use-live-text-translation': {
+        useLiveTextFrames: () => ({ tracked: [], frameSize: null, onFrame: nothing }),
+        useSceneTranslationQueue: () => ({ lookup: nothing, notice: null, activate: nothing }),
+      },
+      '@/lib/live-text-core': marker,
+      '@/i18n': { useT: () => (key) => key },
+      '@/lib/translation-notice-core': { fallbackNotice: () => null, noTargetNotice: () => null, noticeText: () => '', unsupportedNotice: () => null },
+      '@/lib/translation-plan-core': { lineSourceForNative: () => null },
+      '@/theme/tokens': { color: {} },
+      '@/utils/conversion-display-core': { conversionText: () => null, smartCameraToggleLabels: () => ({ on: '', off: '', hint: '' }) },
+      '@/utils/extract-prices': { extractConfidentPriceCandidates: () => [] },
+      '@/utils/price-unit-note': { orderedScreenEvidence: () => ({}) },
+      '@/utils/format': { formatForeign: () => '' },
+    });
+    const view = await render(h(SmartCameraLayer, { currency, conversion: null, plan: null, supported: null, targetLanguage: null, unsupportedTarget: null, fallbackFrom: null, localLanguage: null, onChooseLocalLanguage: nothing, enabled: true, onToggle: nothing, cameraReady: true, paused: false }));
+    await view.unmount();
+    ok(asked.length > 0, `${currency}: 認識の部品が描かれていない`);
+    for (const languages of asked) deepEqual(languages, getOcrLanguagesForCurrency(currency), currency);
+  }
 });
 
 /* ───────────── ホームの受け取り ───────────── */

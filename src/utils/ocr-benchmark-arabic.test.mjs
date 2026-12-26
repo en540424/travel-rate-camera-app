@@ -16,7 +16,8 @@ const { CURRENCY_CODES } = await import('../constants/currencies.ts');
 const ts = createRequire(import.meta.url)('typescript');
 
 const ROOT = new URL('../../', import.meta.url);
-const ARABIC = /^ars?(-|$)/;
+const ARABIC = /^ars?([-_]|$)/;
+const { getVisionLanguagesForSource } = await import('../lib/live-text-core.ts');
 
 /** `src/`・`modules/` の製品のコード（試験は除く） */
 function productFiles(dir) {
@@ -41,9 +42,35 @@ test('製品の認識の言語に、アラビア文字の言語は 1 つも無�
   for (const code of CURRENCY_CODES) equal(getOcrLanguagesForCurrency(code).some((l) => ARABIC.test(l)), false, code);
 });
 
+/** コードの中の文字列のうち、アラビア文字の言語の名前（`ar`・`ars`・`ar-AE` など。コメントは数えない） */
+function arabicLiterals(path, source) {
+  const found = [];
+  const visit = (node) => {
+    if (ts.isStringLiteralLike(node) && ARABIC.test(node.text)) found.push(node.text);
+    ts.forEachChild(node, visit);
+  };
+  visit(ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true));
+  return found;
+}
+
+test('Vision へ言語を渡すコードに、アラビア文字の言語の名前（ar・ar-AE などの短い形も）を書かない', () => {
+  // Vision・ライブの認識を呼ぶ所、言語の並びを作る所、認識の部品へ languages を渡す所
+  const speaks = /modules\/(vision-ocr|live-text)|languages=\{|getVisionLanguagesForSource|getOcrLanguagesForCurrency\(currency: CurrencyCode\)/;
+  const callers = FILES.filter(([p, s]) => p.startsWith('src/') && speaks.test(s));
+  for (const path of ['src/config/ocr-languages.ts', 'src/components/camera/CameraPreview.native.tsx', 'src/components/live-text/SmartCameraLayer.tsx', 'src/components/live-text/LiveTranslationCamera.tsx', 'src/lib/photo-text-recognition.ts', 'src/lib/live-text-core.ts', 'src/utils/ocr-benchmark.ts']) {
+    ok(callers.some(([p]) => p === path), `${path} を見ていない`);
+  }
+  for (const [path, source] of callers) deepEqual(arabicLiterals(path, source), path === 'src/utils/ocr-benchmark.ts' ? ['ar-SA'] : [], path);
+  // 翻訳の元がアラビア語でも、認識の言語は英語だけ
+  for (const source of ['ar', 'ar-SA', 'ar-AE', 'ars']) deepEqual(getVisionLanguagesForSource(source), ['en-US'], source);
+  // 比べる画面でも、アラビア文字の言語を使うのは 1 つの組だけ
+  const arms = [...bench.DEFAULT_BENCHMARK_ARMS, ...bench.EXTRA_BENCHMARK_ARMS];
+  deepEqual(arms.filter((a) => a.options?.languages?.some((l) => ARABIC.test(l))).map((a) => a.id), ['vision_ar_en']);
+});
+
 test('ar-SA を書くのは比べる部品だけ・比べる部品を読み込むのはホーム画面だけ', () => {
   deepEqual(FILES.filter(([, s]) => /['"`]ars?-SA['"`]/.test(s)).map(([p]) => p), ['src/utils/ocr-benchmark.ts']);
-  deepEqual(FILES.filter(([, s]) => /from ['"][^'"]*\/ocr-benchmark['"]|import\(['"][^'"]*\/ocr-benchmark['"]\)/.test(s)).map(([p]) => p), ['src/app/(tabs)/index.tsx']);
+  deepEqual(FILES.filter(([, s]) => /(\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"`][^'"`]*\/ocr-benchmark(\.ts)?['"`]/.test(s)).map(([p]) => p), ['src/app/(tabs)/index.tsx']);
 });
 
 test('ホーム画面の比べる部品の使い道は、全部 __DEV__ の内側（本番の Build では描かれず、押せない）', () => {
