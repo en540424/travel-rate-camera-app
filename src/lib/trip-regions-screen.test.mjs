@@ -248,3 +248,25 @@ test('編集：国・地域を読めない間は、選べない欄にする', as
   const field = find(screen.render(), 'TripRegionsField').props;
   deepEqual([field.loaded, field.failed], [false, true]);
 });
+
+test('編集：保存済みも選んだ国も無い時は、保存できなくても知らせない。保存済みを外せなければ知らせる', async () => {
+  for (const [stored, expected] of [[[], []], [['FR'], [t('tripRegions.saveFailed')]]]) {
+    const { env, screen } = await edit({ regionsActive: true, regionsStored: stored, regionSaveOk: false });
+    field(screen).props.onChange([]);
+    await screen.settle();
+    await screen.press(t('tripEdit.button.save'));
+    deepEqual(env.log.alerts.map((a) => a.title), expected, String(stored));
+  }
+});
+
+test('編集：保存済みを外した後に、読み直しも保存も失敗した時は知らせる（保存済みの国が在るかを読めていない）', async () => {
+  const { env, screen } = await edit({ regionsActive: true, regionsStored: ['FR'], regionSaveOk: false });
+  field(screen).props.onChange([]);
+  await screen.settle();
+  Object.assign(env.scn, { regionsStored: [], regionsFailed: true });
+  screen.render();
+  await screen.settle();
+  equal(field(screen).props.failed, true, '読み直しの失敗が画面に届いている');
+  await screen.press(t('tripEdit.button.save'));
+  deepEqual(env.log.alerts.map((a) => a.title), [t('tripRegions.saveFailed')]);
+});

@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 import ts from 'typescript';
 
+import { loadModuleText, readSrc } from '../../tools/test-helpers/screen-harness-w10b.mjs';
 import { callsOf, declarationCount, findAll, norm, parseSource, variableInitializer } from './ts-source-helpers.mjs';
 
 globalThis.__DEV__ = false;
@@ -1137,4 +1138,277 @@ test('配線：本番の store（preferences・Web）は予約の引数を渡さ
   equal(norm(fn.parameters[1]), 'schedule: StallScheduler = timeoutScheduler');
   equal(norm(variableInitializer(core, 'timeoutScheduler')).includes('setTimeout(callback, ms)'), true);
   equal(norm(variableInitializer(core, 'timeoutScheduler')).includes('clearTimeout(id)'), true);
+});
+
+// ─── 9. 壊れた入れ物・壊れた行（2026-12-26・`c48901ac` の検品の残り）──────────────────────────
+
+/** キーごと消せる偽の kv。`fail` に入れた口は投げる */
+function box(initial) {
+  const b = { value: initial, removed: 0, sets: 0, fail: new Set() };
+  const must = (name) => { if (b.fail.has(name)) throw new Error(name); };
+  b.kv = {
+    get: async () => { must('get'); return b.value; },
+    set: async (next) => { must('set'); b.sets += 1; b.value = next; },
+    remove: async () => { must('remove'); b.removed += 1; b.value = null; },
+  };
+  return b;
+}
+const BROKEN = ['{"1":"de","2":"fr"', '[1]', 'null', '1', '"x"', `{"2":"fr","9":"${'x'.repeat(lc.MAX_STORED_LENGTH)}"}`];
+const made = (b) => lc.createTripLocalLanguageStore(b.kv, fakeScheduler().schedule);
+
+test('壊れた入れ物：選ばない限り触らず、選んで保存したら作り直す。写しは broken', async () => {
+  for (const broken of BROKEN) {
+    const b = box(broken);
+    const store = made(b);
+    await store.load();
+    deepEqual([store.getSnapshot().problem, b.value], ['broken', broken], broken.slice(0, 20));
+    equal(await store.choose(3, 'fr'), true);
+    deepEqual(JSON.parse(b.value), { 3: 'fr' });
+    equal(store.getSnapshot().problem, null);
+  }
+});
+
+test('読み取りそのものの失敗：上書きせず、choose は false・写しは read。読めるようになったら同じ言語の選び直しで保存する', async () => {
+  const b = box('{"2":"de"}');
+  b.fail.add('get');
+  const store = made(b);
+  await store.load();
+  equal(store.getSnapshot().problem, 'read');
+  equal(await store.choose(1, 'fr'), false);
+  deepEqual([b.sets, store.getSnapshot().problem], [0, 'read']);
+  b.fail.clear();
+  equal(await store.choose(1, 'fr'), true);
+  deepEqual(JSON.parse(b.value), { 1: 'fr', 2: 'de' });
+});
+
+test('書けなかった選択は、同じ言語の選び直しで書き直す。書けている選び直しは書かない', async () => {
+  const b = box(null);
+  const store = made(b);
+  await store.load();
+  b.fail.add('set');
+  equal(await store.choose(1, 'fr'), false);
+  b.fail.clear();
+  equal(await store.choose(1, 'fr'), true);
+  deepEqual(JSON.parse(b.value), { 1: 'fr' });
+  equal(await store.choose(1, 'fr'), true);
+  equal(b.sets, 1);
+});
+
+test('壊れた状態で旅行 2 を選ぶ → 旅行 1 を完全削除 → 起動し直しても旅行 2 の選択が残る', async () => {
+  const b = box('{broken');
+  const store = made(b);
+  await store.load();
+  await store.choose(2, 'de');
+  equal(await store.remove(1), true);
+  const next = made(b);
+  await next.load();
+  equal(next.getSnapshot().map.get('2'), 'de');
+});
+
+test('良い読みの後に壊れた時の完全削除：良い写しから書き戻し、ほかの旅行の分を失わない。書けない時は失敗', async () => {
+  const b = box('{"1":"fr","2":"de"}');
+  const store = made(b);
+  await store.load();
+  b.value = '{broken';
+  b.fail.add('set');
+  equal(await store.remove(1), false);
+  deepEqual([b.value, b.removed], ['{broken', 0]);
+  b.fail.clear();
+  equal(await store.remove(1), true);
+  deepEqual([JSON.parse(b.value), b.removed], [{ 2: 'de' }, 0]);
+});
+
+test('完全削除した旅行の選択は、後から選んでも戻らない（壊れた入れ物・普通の入れ物）', async () => {
+  for (const initial of ['{broken', '{"1":"fr","2":"de"}']) {
+    const b = box(initial);
+    const store = made(b);
+    const removing = store.remove(1);
+    const choosing = store.choose(1, 'it');
+    equal(await removing, true, initial);
+    await choosing;
+    await store.choose(1, 'es');
+    await store.choose(3, 'pt');
+    equal(JSON.parse(b.value)['1'], undefined, b.value);
+    equal(store.getSnapshot().map.has('1'), false);
+  }
+});
+
+test('形の違う行の旅行の完全削除：JSON のままのキーで見る', async () => {
+  for (const row of ['7', '["fr"]', 'null', '""', '"french_long"']) {
+    const b = box(`{"1":${row},"2":"de"}`);
+    equal(await made(b).remove(1), true, row);
+    deepEqual(JSON.parse(b.value), { 2: 'de' }, row);
+    const stuck = box(`{"1":${row}}`);
+    stuck.kv.set = async () => {};
+    equal(await made(stuck).remove(1), false, `効かない書き込み ${row}`);
+  }
+});
+
+test('形の違う行は、別の旅行の選択・削除で消えない。その旅行を選べば置き換わる', async () => {
+  const b = box('{"1":7,"2":"de","3":["fr"]}');
+  const store = made(b);
+  await store.load();
+  await store.choose(2, 'it');
+  equal(await store.remove(2), true);
+  deepEqual(JSON.parse(b.value), { 1: 7, 3: ['fr'] });
+  await store.choose(1, 'pt');
+  deepEqual(JSON.parse(b.value), { 1: 'pt', 3: ['fr'] });
+});
+
+test('形の違う行を残すと上限の長さを超える時は、形の違う行を捨てる（入れ物ごと壊さない）', async () => {
+  const b = box(`{"9":"${'x'.repeat(lc.MAX_STORED_LENGTH - 10)}"}`);
+  equal(await made(b).choose(1, 'fr'), true);
+  deepEqual(JSON.parse(b.value), { 1: 'fr' });
+});
+
+test('壊れた入れ物の完全削除：消す口が効いたのに投げても成功', async () => {
+  const b = box('{broken');
+  b.kv.remove = async () => { b.value = null; throw new Error('after'); };
+  equal(await made(b).remove(1), true);
+});
+
+test('配線：端末の置き場の読む・書く・消すは、どれも決まったキー。ほかのキーは残る', async () => {
+  const data = new Map([['other', '1']]);
+  const keys = new Set();
+  const Storage = {
+    getItemAsync: async (key) => { keys.add(key); return data.get(key) ?? null; },
+    setItemAsync: async (key, value) => { keys.add(key); data.set(key, value); },
+    removeItemAsync: async (key) => { keys.add(key); return data.delete(key); },
+  };
+  const { tripLocalLanguageStore } = loadModuleText(readSrc('lib/trip-local-language-preferences.ts'), 'trip-local-language-preferences.ts',
+    { 'expo-sqlite/kv-store': { Storage }, '@/lib/trip-local-language-core': lc }, {});
+  equal(await tripLocalLanguageStore.choose(5, 'fr'), true);
+  deepEqual(JSON.parse(data.get('translation_local_language_v1')), { 5: 'fr' });
+  data.set('translation_local_language_v1', '{broken');
+  equal(await tripLocalLanguageStore.remove(5), true);
+  // 良い写しは消した旅行だけなので、キーごと消える
+  deepEqual([[...data.keys()], [...keys]], [['other'], ['translation_local_language_v1']]);
+});
+
+test('写し：形の違う行の旅行は「まだ入れていない」と分かれる。選んで置き換えるか、完全削除で外れる', async () => {
+  const b = box('{"1":7,"2":"de","3":["fr"]}');
+  const store = made(b);
+  await store.load();
+  deepEqual([...store.getSnapshot().brokenTrips], ['1', '3']);
+  await store.choose(1, 'fr');
+  deepEqual([...store.getSnapshot().brokenTrips], ['3']);
+  await store.remove(3);
+  deepEqual([...store.getSnapshot().brokenTrips], []);
+});
+
+test('書き込みが効いたのに投げる時は、保存できた扱い', async () => {
+  const b = box(null);
+  b.kv.set = async (next) => { b.value = next; throw new Error('after'); };
+  equal(await made(b).choose(1, 'fr'), true);
+});
+
+test('保存できなかった時だけ知らせる。画面の hook は choose の結果をその知らせへつなぐ', async () => {
+  const alerts = [];
+  const hook = loadModuleText(readSrc('hooks/use-trip-local-language.ts'), 'use-trip-local-language.ts', {
+    react: {}, 'react-native': { Alert: { alert: (title) => alerts.push(title) } }, '@/i18n': { getT: () => (key) => key },
+    '@/lib/trip-local-language-preferences': {}, '@/lib/trip-local-language-core': lc,
+  }, {});
+  hook.alertUnsavedLocalLanguage(Promise.resolve(true));
+  await tick();
+  deepEqual(alerts, []);
+  hook.alertUnsavedLocalLanguage(Promise.resolve(false));
+  await tick();
+  deepEqual(alerts, ['trip.alert.saveFailed.title']);
+  ok(read('../hooks/use-screen-translation.ts').includes('alertUnsavedLocalLanguage(tripLocalLanguageStore.choose(tripId, code))'));
+});
+
+test('完全削除の書き込みが失敗した後は、同じ言語の選び直しで書き直す。消した旅行は戻らない', async () => {
+  for (const failing of ['set', 'get']) {
+    const b = box('{"1":"fr","2":"de"}');
+    const store = made(b);
+    await store.load();
+    b.value = '{broken';
+    b.fail.add(failing);
+    equal(await store.remove(1), false, failing);
+    b.fail.clear();
+    equal(await store.choose(2, 'de'), true);
+    deepEqual(JSON.parse(b.value), { 2: 'de' }, failing);
+  }
+});
+
+test('完全削除の最中の選び直しは、その削除が失敗したら、保存できたと答えない。次の選び直しで書き直す', async () => {
+  const b = box('{"1":"fr","2":"de"}');
+  const store = made(b);
+  await store.load();
+  b.value = '{broken';
+  b.fail.add('set');
+  const [removed, chosen] = await Promise.all([store.remove(1), store.choose(2, 'de')]);
+  deepEqual([removed, chosen], [false, false]);
+  b.fail.clear();
+  equal(await store.choose(2, 'de'), true);
+  deepEqual(JSON.parse(b.value), { 2: 'de' });
+});
+
+test('保存が失敗した後は、行の無い旅行の完全削除が済んでも、同じ言語の選び直しで書き直す', async () => {
+  const b = box(null);
+  const store = made(b);
+  await store.load();
+  b.fail.add('set');
+  equal(await store.choose(2, 'de'), false);
+  b.fail.clear();
+  equal(await store.remove(1), true);
+  equal(await store.choose(2, 'de'), true);
+  deepEqual(JSON.parse(b.value), { 2: 'de' });
+});
+
+test('続けて選んだ時は、最後の選択の結果だけを知らせる', async () => {
+  const alerts = [];
+  const hook = loadModuleText(readSrc('hooks/use-trip-local-language.ts'), 'use-trip-local-language.ts', {
+    react: {}, 'react-native': { Alert: { alert: (title) => alerts.push(title) } }, '@/i18n': { getT: () => (key) => key },
+    '@/lib/trip-local-language-preferences': {}, '@/lib/trip-local-language-core': lc,
+  }, {});
+  const run = async (results, codes) => {
+    alerts.length = 0;
+    const b = box(null);
+    const store = made(b);
+    await store.load();
+    let n = 0;
+    b.kv.set = async (next) => { if (!results[n++]) throw new Error('set'); b.value = next; };
+    for (const code of codes) hook.alertUnsavedLocalLanguage(store.choose(1, code));
+    await tick();
+    return alerts.length;
+  };
+  equal(await run([false, false, false], ['fr', 'de', 'it']), 1, '全部失敗でも 1 つ');
+  equal(await run([false, true], ['fr', 'de']), 0, '最後が保存できた');
+  alerts.length = 0;
+  hook.alertUnsavedLocalLanguage(Promise.resolve(true));
+  hook.alertUnsavedLocalLanguage(Promise.resolve(false));
+  await tick();
+  equal(alerts.length, 1, '最後が失敗');
+  equal(await run([false], ['fr', 'fr']), 1, '書いている最中の同じ言語の選び直しは、その書き込みの結果');
+  equal(await run([true], ['fr', 'fr']), 0);
+});
+
+test('読みが例外の間に完全削除が失敗した旅行の、形の違う行は、復旧の後の別の旅行の選択で書き戻さない', async () => {
+  const b = box('{"1":7,"3":"de"}');
+  b.fail.add('get');
+  const store = made(b);
+  await store.load();
+  equal(await store.remove(1), false);
+  b.fail.clear();
+  equal(await store.choose(2, 'fr'), true);
+  deepEqual(JSON.parse(b.value), { 2: 'fr', 3: 'de' });
+});
+
+test('壊れた入れ物で、選択と完全削除を待たずに続けても、消した旅行の値は一度も書かない', async () => {
+  const b = box('{broken');
+  const written = [];
+  b.kv.set = async (next) => { written.push(next); b.value = next; };
+  const store = made(b);
+  await Promise.all([store.choose(1, 'fr'), store.remove(1)]);
+  for (const value of written) equal(JSON.parse(value)['1'], undefined, value);
+});
+
+test('壊れた時の完全削除：ほかの旅行が形の違う行だけでも、キーごと消さずに残す', async () => {
+  const b = box('{"1":"fr","2":7}');
+  const store = made(b);
+  await store.load();
+  b.value = '{broken';
+  equal(await store.remove(1), true);
+  deepEqual([JSON.parse(b.value), b.removed], [{ 2: 7 }, 0]);
 });

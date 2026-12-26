@@ -180,13 +180,12 @@ test('検索：名前（表示言語と日本語）とコードで当たる。�
   deepEqual(by('zzzz'), []);
 });
 
-test('壊れた入れ物は「読めない」：保存でほかの旅行の行を消さない', async () => {
+test('壊れた入れ物は空と読まない：読み直しだけ・空の保存では書き換えない', async () => {
   for (const broken of ['{"2":["KR"],"3":["JP"]', '[1]', 'null', `{"2":["KR"],"9":"${'x'.repeat(R.MAX_STORED_LENGTH)}"}`]) {
     let value = broken;
     const store = R.createTripRegionsStore({ get: async () => value, set: async (next) => { value = next; } });
     await store.load();
-    equal(store.getSnapshot().status, 'failed');
-    equal(await store.save(1, ['FR']), false);
+    equal(store.getSnapshot().status, 'broken');
     equal(await store.save(1, []), false);
     equal(value, broken);
   }
@@ -255,4 +254,164 @@ test('検索：記号と全角の違いを当てる。別の呼び方で当た�
   equal(by('en', 'UK')[0], 'GB');
   ok(by('en', 'UK').includes('UA'));
   equal(by('vi', 'Mỹ')[0], 'US');
+});
+
+// ─── 壊れた入れ物・壊れた行（2026-12-26・`c48901ac` の検品の残り）──────────────────────────────
+
+/** 行の有無は、絞った表でなく JSON のままのキーで見る */
+const rawKeys = (value) => Object.keys(JSON.parse(value)).sort();
+const BROKEN = ['{"2":["KR"],"3":["JP"]', '[1]', 'null', '1', '"x"', `{"2":["KR"],"9":"${'x'.repeat(R.MAX_STORED_LENGTH)}"}`];
+
+test('壊れた入れ物：読みは「broken」（失敗と区別）。選ばない限り触らず、選んで保存したら作り直す', async () => {
+  for (const broken of BROKEN) {
+    const box = removable(broken);
+    const store = R.createTripRegionsStore(box.kv);
+    await store.load();
+    equal(store.getSnapshot().status, 'broken', broken.slice(0, 20));
+    equal(await store.save(1, []), false);
+    deepEqual([box.value, box.removed], [broken, 0]);
+    equal(await store.save(1, ['FR']), true);
+    deepEqual(JSON.parse(box.value), { 1: ['FR'] });
+    equal(store.getSnapshot().status, 'ready');
+  }
+});
+
+test('読み取りそのものの失敗は「failed」で、壊れていても上書きしない', async () => {
+  const box = removable('{broken');
+  box.fail.add('get');
+  const store = R.createTripRegionsStore(box.kv);
+  await store.load();
+  equal(store.getSnapshot().status, 'failed');
+  equal(await store.save(1, ['FR']), false);
+  equal(box.value, '{broken');
+});
+
+test('良い読みの後に壊れた時：書き戻しは良い写しが元（保存・完全削除のどちらでも、ほかの旅行の分を失わない）', async () => {
+  const good = '{"1":["FR"],"2":["KR"]}';
+  const a = removable(good);
+  const saving = R.createTripRegionsStore(a.kv);
+  await saving.load();
+  a.value = '{broken';
+  await saving.load();
+  deepEqual([saving.getSnapshot().status, [...R.regionsOf(saving.getSnapshot().map, 2)]], ['broken', ['KR']]);
+  equal(await saving.save(3, ['JP']), true);
+  deepEqual(JSON.parse(a.value), { 1: ['FR'], 2: ['KR'], 3: ['JP'] });
+
+  const b = removable(good);
+  const removing = R.createTripRegionsStore(b.kv);
+  await removing.load();
+  b.value = '{broken';
+  equal(await removing.remove(1), true);
+  deepEqual([JSON.parse(b.value), b.removed], [{ 2: ['KR'] }, 0]);
+});
+
+test('良い写しが完全削除する旅行だけなら、キーごと消す。書き戻せない時は失敗（ほかの旅行の分を消さない）', async () => {
+  const only = removable('{"1":["FR"]}');
+  const store = R.createTripRegionsStore(only.kv);
+  await store.load();
+  only.value = '{broken';
+  equal(await store.remove(1), true);
+  equal(only.value, null);
+
+  const two = removable('{"1":["FR"],"2":["KR"]}');
+  const other = R.createTripRegionsStore(two.kv);
+  await other.load();
+  two.value = '{broken';
+  two.fail.add('set');
+  equal(await other.remove(1), false);
+  deepEqual([two.value, two.removed], ['{broken', 0]);
+});
+
+test('完全削除した旅行の値は、後から来た保存でも戻らない（壊れた入れ物・普通の入れ物）', async () => {
+  for (const initial of ['{broken', '{"1":["FR"],"2":["KR"]}']) {
+    const box = removable(initial);
+    const store = R.createTripRegionsStore(box.kv);
+    const removing = store.remove(1);
+    const saving = store.save(1, ['JP']);
+    deepEqual([await removing, await saving], [true, false], initial);
+    equal(await store.save(1, ['IT']), false);
+    ok(box.value === null || !rawKeys(box.value).includes('1'), box.value);
+  }
+});
+
+test('完全削除が失敗して行が残っていても、次の保存で消した旅行の値は書き戻さない', async () => {
+  const box = removable('{"1":["FR"],"2":["KR"]}');
+  const store = R.createTripRegionsStore(box.kv);
+  await store.load();
+  box.value = '{broken';
+  box.fail.add('set');
+  equal(await store.remove(1), false);
+  box.fail.clear();
+  equal(await store.save(3, ['JP']), true);
+  deepEqual(JSON.parse(box.value), { 2: ['KR'], 3: ['JP'] });
+});
+
+test('形の違う行の旅行の完全削除：JSON のままのキーで見て、行が消えるまで true にしない', async () => {
+  for (const row of ['"FR"', '["XX"]', 'null', '[]']) {
+    const box = removable(`{"1":${row},"2":["KR"]}`);
+    equal(await R.createTripRegionsStore(box.kv).remove(1), true, row);
+    deepEqual(JSON.parse(box.value), { 2: ['KR'] }, row);
+    const stuck = removable(`{"1":${row}}`);
+    stuck.kv.set = async () => {};
+    equal(await R.createTripRegionsStore(stuck.kv).remove(1), false, `効かない書き込み ${row}`);
+  }
+});
+
+test('形の違う行は、別の旅行の保存・削除で消えない。その旅行を選べば置き換わる', async () => {
+  const box = removable('{"1":"FR","2":["KR"],"3":["XX"]}');
+  const store = R.createTripRegionsStore(box.kv);
+  equal(await store.save(2, ['JP']), true);
+  equal(await store.remove(2), true);
+  deepEqual(JSON.parse(box.value), { 1: 'FR', 3: ['XX'] });
+  equal(await store.save(1, ['IT']), true);
+  deepEqual(JSON.parse(box.value), { 1: ['IT'], 3: ['XX'] });
+});
+
+test('形の違う行を残すと上限の長さを超える時は、形の違う行を捨てる（入れ物ごと壊さない）', async () => {
+  const box = removable(`{"9":"${'x'.repeat(R.MAX_STORED_LENGTH - 10)}"}`);
+  equal(await R.createTripRegionsStore(box.kv).save(1, ['FR']), true);
+  deepEqual(JSON.parse(box.value), { 1: ['FR'] });
+});
+
+test('壊れた入れ物の完全削除：消す口が効いたのに投げても成功', async () => {
+  const box = removable('{broken');
+  box.kv.remove = async () => { box.value = null; throw new Error('after'); };
+  equal(await R.createTripRegionsStore(box.kv).remove(1), true);
+});
+
+test('完全削除した旅行の保存は、入れ物に触れない（消せなかった壊れた入れ物を、消した旅行の保存で作り直さない）', async () => {
+  const box = removable('{broken');
+  box.fail.add('remove');
+  const store = R.createTripRegionsStore(box.kv);
+  equal(await store.remove(1), false);
+  equal(await store.save(1, ['JP']), false);
+  equal(box.value, '{broken');
+});
+
+test('写し：形の違う行の旅行は「まだ入れていない」と分かれる。空で保存すればその行は消える', async () => {
+  const box = removable('{"1":"FR","2":["KR"],"3":["XX"]}');
+  const store = R.createTripRegionsStore(box.kv);
+  await store.load();
+  deepEqual([...store.getSnapshot().brokenTrips], ['1', '3']);
+  equal(await store.save(1, []), true);
+  deepEqual(JSON.parse(box.value), { 2: ['KR'], 3: ['XX'] });
+  deepEqual([...store.getSnapshot().brokenTrips], ['3']);
+});
+
+test('書き込みが効いたのに投げる時は、保存も完全削除も成功', async () => {
+  const box = removable('{"2":["KR"]}');
+  box.kv.set = async (next) => { box.value = next; throw new Error('after'); };
+  const store = R.createTripRegionsStore(box.kv);
+  equal(await store.save(1, ['FR']), true);
+  equal(await store.remove(1), true);
+  deepEqual(JSON.parse(box.value), { 2: ['KR'] });
+});
+
+test('壊れた時に、良い写しに在る国を全部外して保存すると、その行を除いて作り直す', async () => {
+  const box = removable('{"1":["FR"],"2":["KR"]}');
+  const store = R.createTripRegionsStore(box.kv);
+  await store.load();
+  box.value = '{broken';
+  equal(await store.save(1, []), true);
+  deepEqual(JSON.parse(box.value), { 2: ['KR'] });
 });
