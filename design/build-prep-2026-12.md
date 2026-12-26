@@ -111,7 +111,7 @@ Apple のチーム ID は書かなくてよい見込み：plugin は「無い」
 - 保存していない変更が在る時は作らない（`check-build.mjs` が止める）
 - 公開用に置く変数の一覧を `build-scope.json` の `expoDevNames.production` に決める（**未記入**）。検証用の印は、一覧に書いてあっても道具が止める
 - 公開用は、上に加えて `npm run check:release`（`RELEASE_PREP.md` §3-1）
-- `eas.json` に `cli.requireCommit: true` を入れた（決定 21 の「保存していない変更が在る時は作れない」・2026-12-26）。EAS は、最後の commit の中身だけを送る。未 commit の変更が在ると、対話では「commit するか」を聞く（**そこで commit させず、止めて見直す**）。対話でない時は止まる。`eas.json` は公開の承認の対象なので、公開の承認はこの後の版で取る
+- `eas.json` に `cli.requireCommit: true` を入れた（決定 21 の「保存していない変更が在る時は作れない」・2026-12-26）。EAS は、最後の commit の中身だけを送る。未 commit の変更が在ると、対話では「commit するか」を聞く（**そこで commit させず、止めて見直す**）。対話でない時は止まる。公開の承認の指紋は `eas.json` の中身を含まない。`check:release` は作業フォルダーの、Build の番号の照合は Build の commit の `eas.json` に、同じ検査を通す。見るのは、`build.production` の形（違えば不合格。決まった形の定義は指紋に入る）と `cli.requireCommit`（無ければ注意だけ）
 
 ## 7. 後で足す物
 
@@ -130,4 +130,5 @@ Apple のチーム ID は書かなくてよい見込み：plugin は「無い」
 - **Apple への登録は増えない見込み**：端末の中の通知だけなので、プッシュ通知の印（`aps-environment`）を `modules/local-notifications` の plugin が全部の設定で外す。§3 の 4 で Apple の画面に Push Notifications の capability や鍵の登録が出たら、進めずに止める
 - 確かめた：`expo config --type introspect` を、直す前（`b5174609`）と後で、`eas.json` の 5 つの profile と env なしの 6 通りで比べた。iOS と Android の結果（Info.plist・entitlements・manifest ほか）は同じ。違いは plugin の一覧・plugin の版の記録・autolink の一覧（`expo-notifications`・`expo-application`・`expo-document-picker`）だけ
 - 確かめていない：組み立て・署名・実機での予約と表示と許可と押した時の画面の移り方。
-- **プッシュ通知の鍵は作らない**：`eas.json` に `cli.promptToConfigurePushNotifications: false` を足した。Expo の文書では、`expo-notifications` が依存に在ると、iOS の署名を用意する時に、プッシュ通知の鍵を作るかを聞かれる。`false` で聞かれない。それでも聞かれたら、作らずに止める。`eas.json` は公開の承認の指紋の対象なので、承認が「未」のうちに入れた（`requireCommit` と同じ）
+- **プッシュ通知の鍵は作らない**：`eas.json` に `cli.promptToConfigurePushNotifications: false` を足した。Expo の文書では、`expo-notifications` が依存に在ると、iOS の署名を用意する時に、プッシュ通知の鍵を作るかを聞かれる。`false` で聞かれない。それでも聞かれたら、作らずに止める。この欄は公開の承認の指紋にも `check:release` の検査にも入らない（`scripts/release/release-lib.mjs`）
+- 提出の後に Apple から「プッシュ通知の印が無い」（ITMS-90078）の知らせが来ても、`aps-environment` を足さない（端末の中の通知だけのため。知らせが来るかは未確認）

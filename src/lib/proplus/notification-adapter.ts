@@ -31,6 +31,8 @@ export function createNotificationPort(): NotificationPort | null {
   const channel = () => (Platform.OS === 'android'
     ? Notifications.setNotificationChannelAsync(CHANNEL, { name: CHANNEL, importance: Notifications.AndroidImportance.DEFAULT })
     : Promise.resolve(null));
+  /** 同じ 1 回が、覚えた 1 件と知らせの両方で来ても 1 回だけ開く（番号は使い回すので、出た時刻も見る）。購読し直しても忘れない */
+  const opened = new Set<string>();
   return {
     schedule: async (n) => {
       await channel();
@@ -55,8 +57,6 @@ export function createNotificationPort(): NotificationPort | null {
       return permission(await Notifications.requestPermissionsAsync());
     },
     addTapListener: (cb) => {
-      /** 同じ 1 回が、覚えた 1 件と知らせの両方で来ても 1 回だけ開く（番号は使い回すので、出た時刻も見る） */
-      const opened = new Set<string>();
       const open = (r: Notifications.NotificationResponse) => {
         Notifications.clearLastNotificationResponse(); // 開いている間に押した分も残さない（購読し直した時に二度開かない）
         const key = `${r.notification.request.identifier}|${r.notification.date}`;

@@ -118,6 +118,19 @@ test('覚えた 1 件と、遅れて届く知らせの両方で来ても 1 回�
   assert.deepEqual(opened, [ID(1), ID(1)]);
 });
 
+test('開いた後に購読し直し、同じ 1 回が遅れて届いても開かない', () => {
+  const w = world();
+  const opened = [];
+  const stop = w.port.addTapListener((id) => opened.push(id));
+  w.tap(ID(1), 100);
+  stop();
+  w.port.addTapListener((id) => opened.push(id));
+  w.emit('onDidReceiveNotificationResponse', w.response(ID(1), 100));
+  assert.deepEqual(opened, [ID(1)]);
+  w.tap(ID(2), 100);
+  assert.deepEqual(opened, [ID(1), ID(2)]);
+});
+
 test('返らない時：時間切れまで待ち、同期は済まなかったとして降り、全部の取り消しは時間切れで失敗する', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const kv = { get: async () => null, set: async () => {} };

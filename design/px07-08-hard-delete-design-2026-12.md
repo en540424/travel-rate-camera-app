@@ -479,7 +479,7 @@ DELETE FROM exchange_rates;
 
 `resetAll` が `done` でも、`notAttached`（下）が空でなければ、その相手には何もしていない。HD-06 は `notAttached` も見る。
 
-**`notAttached` は、門では知らせない**（HD-07）。この版には通知・ウィジェット・Watch が入っておらず、残る物が無いため（流れの返り値は残す）。`expo-notifications`、または widget・watch の target が入った時は、対応する口をつなぐか知らせを戻すまで、静的な試験（`gate-core.test.mjs`）が落ちる。
+**`notAttached` は、門では知らせない**（HD-07）。部品の在る組み立てでは消す口がつながっており、部品の無い組み立てには残る物が無いため（流れの返り値は残す）。`expo-notifications` は 2026-12-27 に入り、口は `proplus-store.ts` につないである（次の組み立てから動く・公開の門は閉）。口の無いまま通知の部品や widget・watch の target を足すと、口をつなぐか知らせを戻すまで、静的な試験（`gate-core.test.mjs`）が落ちる。
 
 **聞き直し（2-1）**：前に確認した削除を、別の日に黙って流さないため。
 

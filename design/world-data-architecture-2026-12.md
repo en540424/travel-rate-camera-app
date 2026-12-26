@@ -1531,9 +1531,9 @@ export type ProPlusStateV2 = {
 - 限界：失効の後にアプリを一度も開かないと、既に予約した分（50件まで。日数の上限は無い）は鳴る。50件を超える分は、アプリを開いた時に順に予約する（画面に件数を出す）。端末の通知の許可が無い時は予約しない（画面に案内）。Watch への通知は iPhone の通知の転送に任せる
 - 通知の文：リマインダーの `title` と予定の名前。翻訳の内容は入れない
 
-#### 5-4 の追記：W-16b の JS の側（2026-12-24。ネイティブの部品はまだ入れていない）
+#### 5-4 の追記：W-16b の JS の側（2026-12-24。ネイティブの部品は 2026-12-27 に入れた：次の組み立てから動く・公開の門は閉）
 
-- 置き場：`lib/proplus/notification-scheduler.ts`（実行と OS の口の型 `NotificationPort`）・`notification-bridge.ts`（部品の有無）・`notification-adapter.ts`（口の実体。**今は null**）・`notification-signal.ts`・`hooks/use-notification-sync.ts`（契機）・`components/proplus/notification-permission-notice.tsx`（許可の案内）
+- 置き場：`lib/proplus/notification-scheduler.ts`（実行と OS の口の型 `NotificationPort`）・`notification-bridge.ts`（部品の有無）・`notification-adapter.ts`（口の実体。2026-12-27 に部品をつないだ。Web は null）・`notification-signal.ts`・`hooks/use-notification-sync.ts`（契機）・`components/proplus/notification-permission-notice.tsx`（許可の案内）
 - 番号は `proplus-reminder:<reminderId>`。同期は1本の列。**OS の中身が正**：予約の `content.data` に `fireAt` と `sig`（題名・予定の名前の短いハッシュ。文そのものは入れない）を入れ、一覧で読み返して計画する。`data` が無い・形が違う予約は予約し直す。対応表は、一覧が読めない時の控えと PX-07 の相手
 - 済まなかった同期（`sync` が false）は、5 秒おきに 3 回まで（`NOTIFICATION_RETRY_MS`・`NOTIFICATION_RETRY_MAX`）と、背景へ移る時にやり直す。回数は、保存などの契機と前面への復帰で数え直す
 - 旅行の完全削除は、旅行の行を消した直後に合図を出す（後の手順が止まっても、消した旅行の予約を取り消す）

@@ -45,8 +45,9 @@ function failedTexts(view: Extract<AllDeleteView, { kind: 'failed' }>): GateText
 }
 
 /**
- * 完了の文（§3-7 の表）と、触らなかった写真の知らせ。`notAttached` は出さない：この版には通知・ウィジェット・Watch が無く、残る物が無い
- * （どれかを入れる時は、口をつなぐか知らせを戻す。`gate-core.test.mjs` の静的な試験が落ちる）
+ * 完了の文（§3-7 の表）と、触らなかった写真の知らせ。`notAttached` は出さない：通知・ウィジェット・Watch は、部品の在る組み立てでは
+ * 消す口をつないであり（`proplus-store.ts`）、部品の無い組み立てには残る物が無い（通知の部品は次の組み立てから。Pro+ の公開の門は閉）。
+ * 口の無いまま部品を足すと、口をつなぐか知らせを戻すまで、`gate-core.test.mjs` の静的な試験が落ちる
  */
 function doneTexts(view: Extract<AllDeleteView, { kind: 'done' }>): GateText[] {
   const key: MessageKey = view.kept
