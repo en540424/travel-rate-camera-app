@@ -100,6 +100,13 @@ test('5 設定タブ：為替から取り込むのは useFxEntryVisible だけ�
   equal(rows.length, 1, '為替の行は1つ');
   ok(/\{fxEntryVisible && <SettingRow label=\{t\('fx\.settings\.title'\)\}/.test(code), '門の外へは出さない');
   ok(code.includes("router.push('/fx-settings')"), '設定の画面へ進む（同意の画面ではない）');
+  // 設定タブから分けた部品（UX-02 U3：現在の旅行のカードと切り替え）も、為替を取り込まない・`useTrips()` を呼ばない
+  for (const rel of ['components/domain/CurrentTripCard.tsx', 'components/domain/ActiveTripSwitchSheets.tsx', 'hooks/use-active-trip-switch.ts']) {
+    const part = strip(read(rel));
+    ok(part.length > 500, `${rel} が空でない`);
+    deepEqual(importsOf(part).filter(({ spec }) => /fx/.test(spec)), [], `${rel} が為替を取り込む`);
+    ok(!/useFxActions|useFx\(|useTrips\(/.test(part.replace(/typeof useTrips/g, '')), `${rel} が useTrips・useFx を呼ぶ`);
+  }
 });
 
 test('6 _layout.tsx：fx-settings・fx-consent の2画面を足した。同意の画面は modal', () => {

@@ -2,11 +2,11 @@
  * 試験の道具（W-10c）：設定タブ（`src/app/(tabs)/settings.tsx`）を、W-10b の道具（`screen-env-w10b.mjs`）の偽の物の上に、タブが取り込む残りの物の偽を足して動かす。
  * 為替の入口は **本物の `hooks/use-fx-actions.ts`（`useFxEntryVisible`・`useFxActions`）＋本物の核＋数える置き場** のまま（読み書きの数を数える）。
  * `useTrips()` は呼ばれた数を数える（`counts.useTrips`）：設定タブの為替の門が `useTrips()` を持ち込む（本番の DB の読みが増える）かを、呼び出しの数で見られる（W-10c 検品・小-1）。
- * ほかの部品は、木に印を残すだけの偽。
+ * ほかの部品は、木に印を残すだけの偽。ただし、設定タブから分けた旅行のカードと切り替え（`SPLIT`）は**本物のソース**を読み、描画の場所で展開する（木は、分ける前と同じ形になる）。
  *
  * 置き場が `src` の外なのは、`src` の動的 import・require を数える静的な試験に、この道具の `new Function` を数えさせないため。
  */
-import { component, loadModuleText, readSrc, real } from './screen-harness-w10b.mjs';
+import { component, createElement, Fragment, loadModuleText, readSrc, real } from './screen-harness-w10b.mjs';
 import { CORES, loadScreen, makeEnv, tripRow } from './screen-env-w10b.mjs';
 
 const [PERIOD, PLAN] = await Promise.all([real('utils/trip-period-core.ts'), real('lib/plan-tier-core.ts')]);
@@ -83,5 +83,37 @@ export async function makeSettingsEnv(scn = {}, options = {}) {
   return { env, extra, counts };
 }
 
-/** 設定タブの本文 `text` を読み込む（`extra` は `makeSettingsEnv` が返した物） */
-export const loadSettingsTab = (text, env, extra, fileName = 'settings.tsx') => loadScreen(text, env, fileName, { extraModules: extra });
+/** 設定タブから分けた本物の物（取り込む順。後の物は前の物を取り込まない） */
+const SPLIT = [
+  ['@/hooks/use-active-trip-switch', 'hooks/use-active-trip-switch.ts'],
+  ['@/components/domain/CurrentTripCard', 'components/domain/CurrentTripCard.tsx'],
+  ['@/components/domain/ActiveTripSwitchSheets', 'components/domain/ActiveTripSwitchSheets.tsx'],
+];
+
+/** 分けた部品は、要素にした場所でそのまま呼ぶ（道具は関数の部品を描かないので）。`Fragment` は中身だけにする（画面に出る物は同じ） */
+function expandingReact(React) {
+  return {
+    ...React,
+    createElement: (type, props, ...children) => {
+      if (type?.expand !== true) return createElement(type, props, ...children);
+      const out = type({ ...props, children });
+      return out?.type === Fragment ? out.children : out;
+    },
+  };
+}
+
+/**
+ * 設定タブの本文 `text` を読み込む（`extra` は `makeSettingsEnv` が返した物。呼ぶ前に差し替えた偽は、分けた部品にも効く）。
+ * `options.splitTexts[指定子]` は、分けた物の別の版（変異の確認用）。分ける前の版の本文は、分けた物を取り込まないのでそのまま動く
+ */
+export async function loadSettingsTab(text, env, extra, fileName = 'settings.tsx', options = {}) {
+  const React = expandingReact(env.React);
+  const split = { ...extra };
+  for (const [spec, rel] of SPLIT) {
+    if (!text.includes(spec)) continue;
+    const mod = loadModuleText(options.splitTexts?.[spec] ?? readSrc(rel), rel.split('/').pop(), { ...env.modules, ...split, react: React }, React);
+    for (const [name, value] of Object.entries(mod)) if (/^[A-Z]/.test(name)) value.expand = true;
+    split[spec] = mod;
+  }
+  return loadScreen(text, { ...env, React }, fileName, { extraModules: split });
+}
