@@ -540,3 +540,13 @@ test('戻り先（検品 E17）：画面が useApplyFlow へ渡す fallback を�
     assert.deepEqual(h.log.filter((x) => x.startsWith('replace:') || x === 'back'), ['replace:/proplus/schedule'], `${name}: 先頭の画面では予定の一覧へ置き換え（戻らない）`);
   }
 });
+
+// 欄を 1 つ見落とすと、その欄だけに打った物が、契約が切れた時に黙って消える
+test('下書きの比べ方：どの欄を 1 つ変えても「打った」に数える', () => {
+  const blank = { title: '', kind: 'other', allDay: false, date: '2027-01-02', time: '', endTime: '', tz: 'Asia/Tokyo', placeId: null, memo: '', endDate: '', endsTz: '' };
+  const changed = { title: '題', kind: 'flight', allDay: true, date: '2027-01-03', time: '10:00', endTime: '11:00', tz: 'Europe/Paris', placeId: 'p1', memo: 'メモ', endDate: '2027-01-04', endsTz: 'Asia/Seoul' };
+  assert.equal(S.sameEventDraft(blank, { ...blank }), true);
+  for (const [field, value] of Object.entries(changed)) assert.equal(S.sameEventDraft({ ...blank, [field]: value }, blank), false, field);
+  const opened = S.openEventDraft({ event: null, dateParam: undefined, formTrip: null, lastTz: undefined, deviceTz: 'UTC', today: '2027-01-02' });
+  assert.deepEqual(Object.keys(opened).sort(), Object.keys(changed).sort(), '欄が増えたら、この試験に足す');
+});

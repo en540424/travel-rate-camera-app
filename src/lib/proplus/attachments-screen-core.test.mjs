@@ -582,3 +582,12 @@ test('Pro+ のホーム・layout：添付の入口と3つの画面（一覧・�
   assert.ok(rows.includes("case 'attachments': return row('proplus.attachments.title', t('proplus.attachments.home.count'"));
   assert.ok(fs.readFileSync('src/lib/trip-records-entry-core.ts', 'utf8').includes("pathname: '/proplus/attachments'"));
 });
+
+// 欄を 1 つ見落とすと、その欄だけに打った物が、契約が切れた時に黙って消える
+test('下書きの比べ方：どの欄を 1 つ変えても「打った」に数える', () => {
+  const blank = S.EMPTY_ATTACHMENT_DRAFT;
+  const changed = { title: '題', url: 'https://example.com/' };
+  assert.equal(S.sameAttachmentDraft(blank, { ...blank }), true);
+  for (const [field, value] of Object.entries(changed)) assert.equal(S.sameAttachmentDraft({ ...blank, [field]: value }, blank), false, field);
+  assert.deepEqual(Object.keys(blank).sort(), Object.keys(changed).sort(), '欄が増えたら、比べ方とこの試験に足す');
+});

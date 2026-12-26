@@ -642,3 +642,16 @@ test('追加（場所）：現在地を 2 回押して 1 回目が失敗して�
   await v.r.act(() => second(DENIED));
   await v.r.unmount();
 });
+
+test('追加（場所）：打ってから現在地を待つ間に契約が切れ、現在地が失敗しても、打った文は残る', async () => {
+  const NAME = t('proplus.place.name.label');
+  const s = { access: 'full', create: true };
+  const v = await screen('place-edit', s);
+  await v.r.act(() => v.inputs.get(NAME).onChangeText('書きかけ'));
+  await v.r.act(() => s.presses[t('proplus.place.fillHere')]());
+  await v.set({ access: 'read_only' });
+  await v.r.act(() => s.located(DENIED));
+  await v.set({ access: 'read_only' }); // 欄の控えを、失敗の後の描画で取り直す
+  equal(v.inputs.get(NAME)?.value, '書きかけ', v.r.text());
+  await v.r.unmount();
+});

@@ -544,3 +544,11 @@ test('場所の記録の札：閲覧のみは紐付いた物を選んでから�
   // 書ける人も、紐付いた物が先（残りは新しい順の今までの並び）
   assert.deepEqual(ids('full'), [65, ...records.slice(0, S.PLACE_RECORD_CHIPS_MAX - 1).map((r) => r.id)]);
 });
+
+// 欄を 1 つ見落とすと、その欄だけに打った物が、契約が切れた時に黙って消える
+test('下書きの比べ方：どの欄を 1 つ変えても「打った」に数える', () => {
+  const blank = S.openPlaceDraft(null, null);
+  const changed = { name: '店', memo: 'メモ', lat: '35.0', lng: '139.0', linkText: 'https://maps.apple.com/', linkPick: 'https://maps.apple.com/' };
+  assert.equal(S.samePlaceDraft(blank, { ...blank }), true);
+  for (const [field, value] of Object.entries(changed)) assert.equal(S.samePlaceDraft({ ...blank, [field]: value }, blank), false, field);
+});
