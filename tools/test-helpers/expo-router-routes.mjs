@@ -64,6 +64,9 @@ export const nativeIntent = () =>
     '@/lib/deep-link-core': load('lib/deep-link-core.ts', { '@/config/apple-companion': load('config/apple-companion.ts') }),
   });
 
+/** 言語の選択の画面に出る言語（試験が替える） */
+export const selectable = { languages: ['th'] };
+
 /** 本物の言語の選択の画面（対応言語の一覧だけ代役） */
 const languageSelect = () =>
   load('app/translation-language-select.tsx', {
@@ -75,7 +78,7 @@ const languageSelect = () =>
       matchesLanguageQuery: () => true,
       sortLanguageCodesByName: (list) => [...list],
     },
-    '@/hooks/use-supported-language-list': { useSupportedLanguageList: () => ['th'] },
+    '@/hooks/use-supported-language-list': { useSupportedLanguageList: () => selectable.languages },
     '@/i18n': { useT: () => (key) => key, getSourceT: () => (key) => key, useAppLanguage: () => 'ja' },
     '@/theme/tokens': theme()['@/theme/tokens'],
   }).default;

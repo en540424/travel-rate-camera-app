@@ -231,7 +231,7 @@ const N12 = [
   },
   {
     label: '翻訳の言語の選択（本物の画面の行を押す）',
-    code: ['app/translation-language-select.tsx', "router.navigate({ pathname: '/translation', params: { picked: code, field, other } });"],
+    code: ['app/translation-language-select.tsx', "router.dismissTo({ pathname: '/translation', params: { picked: code, field, other } });"],
     depths: [1],
     open: async () => {
       await app.press('tabs.translation');
@@ -240,7 +240,7 @@ const N12 = [
     href: picked,
     asIs: () => app.act(() => device.pressables.find((p) => p.accessibilityState?.selected === false && typeof p.style === 'function').onPress()),
     result: '(tabs)/translation',
-    counts: { 1: [2, 1, 1] },
+    counts: { 1: [1, 1, 1] },
     params: picked.params,
   },
 ];

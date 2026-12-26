@@ -384,6 +384,9 @@ export default function TranslationScreen() {
    * 触っていないはずのsourceが巻き戻る不具合が実機で再現した。route paramsという
    * ナビゲーション自体が運ぶデータに乗せることで、どのコンポーネントインスタンスが
    * 戻り値を受け取っても値が一致するようにし、この経路依存の不具合を構造的になくす。
+   *
+   * 戻り先は、開いた元のこの画面（`dismissTo`）。入力中の文・写真・入力方法は残る。
+   * この画面が新しく作られるのは、言語選択の画面を直に開いた時だけで、その時も`other`で触っていない側が届く。
    */
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
@@ -398,6 +401,8 @@ export default function TranslationScreen() {
     );
     // 言語が変わった時点で既存の訳文は古い条件の結果になるため破棄する
     clearResult();
+    // 同じ画面へ戻るので、前の言語の音声認識の失敗も下げる（権限の知らせは言語に関係ないので残す）
+    setSpeechError((current) => (current?.kind === 'recognition' ? null : current));
     // 消費済みparamsを消し、再フォーカス時に同じ選択が再適用されるのを防ぐ
     router.setParams({ picked: undefined, field: undefined, other: undefined });
   }, [params.picked, params.field, params.other]);

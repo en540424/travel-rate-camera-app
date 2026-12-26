@@ -188,6 +188,8 @@ export async function startApp(routes, { url = null } = {}) {
   return {
     act,
     root,
+    /** 描いている全部の文字（下に隠れた画面の分も） */
+    text: () => view.text(),
     focused,
     /** root の Stack の画面の名前の並び */
     stack: () => root().routes.map((r) => r.name),
