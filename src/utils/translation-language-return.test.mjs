@@ -51,6 +51,13 @@ const sceneService = {
 const empty = () => null;
 const HOST_ATTACH_MS = 80;
 const wait = (ms) => app.act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+/** 決まった時間でなく、形になるまで待つ（PC が重い時に、待つ時間どうしの前後が入れ替わらないように） */
+async function until(done, max = 10_000) {
+  for (const end = Date.now() + max; !done(); ) {
+    ok(Date.now() < end, '待っていた形にならない');
+    await wait(5);
+  }
+}
 function translationScreen() {
   const rn = require('react-native');
   const usePhotoTranslation = load('hooks/use-photo-translation.ts', {
@@ -329,8 +336,10 @@ test('写真：ホスト以外の失敗は、送り直さない', async () => {
 test('写真：送り直しを待つ間にもう一度言語を替えたら、古い言語では送り直さない', async () => {
   await photoReady();
   await pick('target', 'th');
-  await wait(HOST_ATTACH_MS * 2);
+  // 1 回目の失敗を見たらすぐ替える（送り直しまでの待ちが終わる前に）
+  await until(() => world.scene.some((call) => call.pair === 'en>th'));
   await app.act(() => device.pressables.find((p) => p.accessibilityLabel === 'translation.lang.swap').onPress());
+  await until(() => world.photo.state.phase === 'done');
   await wait(700);
   equal(world.scene.filter((call) => call.pair === 'en>th').length, 1, JSON.stringify(world.scene));
   equal(world.photo.state.errorCode, null);
