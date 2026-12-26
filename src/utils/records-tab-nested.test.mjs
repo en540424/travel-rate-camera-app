@@ -485,6 +485,23 @@ test('U9a：「続ける」（と、答えずに閉じた）なら買い物の�
   app = undefined;
 });
 
+test('U9a：確認が答えなしに消えた後、もう一度「記録として保存」→「破棄」：名前が入る。そこで「続ける」なら残らない', async () => {
+  for (const [style, after, name] of [['destructive', ['(tabs)'], 'm'], ['cancel', ['(tabs)', 'proplus'], null]]) {
+    const names = await guardedAssist();
+    await saveFromLists(names);
+    await app.act(() => {
+      names.putRecordName('m');
+      openTab(handoff);
+    });
+    equal(device.alerts.length, 2, '前の確認は答えないまま、新しい確認');
+    await answer(style);
+    deepEqual(app.stack(), after);
+    equal(names.takeRecordName(), name);
+    await app.close();
+  }
+  app = undefined;
+});
+
 test('戻る時の確認：戻る・`router.replace`・スワイプの形の `POP` は、「破棄」で 1 画面だけ', async () => {
   const swipe = () => {
     const stack = app.route('proplus').state;

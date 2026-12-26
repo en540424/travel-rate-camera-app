@@ -16,7 +16,7 @@ import { useEffect, useRef } from 'react';
 import { useUnsavedScreen } from '@/hooks/use-unsaved-screen';
 import { useT, type MessageKey } from '@/i18n';
 import { confirmDiscard } from '@/lib/discard-confirm';
-import { dropRecordName } from '@/stores/record-name-handoff';
+import { recordNameDropper } from '@/stores/record-name-handoff';
 
 export function useDiscardGuard(active: boolean, keys: { title: MessageKey; body: MessageKey; keep?: MessageKey; leave?: MessageKey }, discard?: () => void): void {
   const t = useT();
@@ -37,7 +37,7 @@ export function useDiscardGuard(active: boolean, keys: { title: MessageKey; body
       () => {
         if (inStack.current && (!front || navigation.isFocused())) navigation.dispatch({ source: undefined, ...data.action });
       },
-      { discard: () => {}, keys, stay: dropRecordName },
+      { discard: () => {}, keys, stay: recordNameDropper() },
     );
   });
 }

@@ -125,7 +125,7 @@ export const FROZEN_HOOK_BODIES = {
     "import { useUnsavedScreen } from '@/hooks/use-unsaved-screen';",
     "import { useT, type MessageKey } from '@/i18n';",
     "import { confirmDiscard } from '@/lib/discard-confirm';",
-    "import { dropRecordName } from '@/stores/record-name-handoff';",
-    "export function useDiscardGuard(active: boolean, keys: { title: MessageKey; body: MessageKey; keep?: MessageKey; leave?: MessageKey; }, discard?: () => void): void { const t = useT(); const navigation = useNavigation(); const inStack = useRef(true); useEffect(() => { inStack.current = true; return () => { inStack.current = false; }; }, []); useUnsavedScreen(active, { discard }); usePreventRemove(active, ({ data }) => { const front = navigation.isFocused(); confirmDiscard(t, () => { if (inStack.current && (!front || navigation.isFocused())) navigation.dispatch({ source: undefined, ...data.action }); }, { discard: () => { }, keys, stay: dropRecordName }); }); }",
+    "import { recordNameDropper } from '@/stores/record-name-handoff';",
+    "export function useDiscardGuard(active: boolean, keys: { title: MessageKey; body: MessageKey; keep?: MessageKey; leave?: MessageKey; }, discard?: () => void): void { const t = useT(); const navigation = useNavigation(); const inStack = useRef(true); useEffect(() => { inStack.current = true; return () => { inStack.current = false; }; }, []); useUnsavedScreen(active, { discard }); usePreventRemove(active, ({ data }) => { const front = navigation.isFocused(); confirmDiscard(t, () => { if (inStack.current && (!front || navigation.isFocused())) navigation.dispatch({ source: undefined, ...data.action }); }, { discard: () => { }, keys, stay: recordNameDropper() }); }); }",
   ],
 };

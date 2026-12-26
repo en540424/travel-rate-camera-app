@@ -194,6 +194,10 @@ test('翻訳タブ：AI 翻訳の行は、通常の形では一番下（言語�
   ok(/body=\{t\('translation\.unavailable\.body'\)\}[\s\S]*<AiTranslateEntry style=\{styles\.aiEntryUnavailable\} \/>/.test(unavailable), '使えない形');
 });
 
+test('旅行タブ：題は縮む（虫眼鏡と歯車の 2 つが並んでも、大きい文字で押し出さない）', () => {
+  ok(/\n  title: \{\s*flexShrink: 1,/.test(source('app/(tabs)/trip.tsx')));
+});
+
 test('旅行タブ：虫眼鏡は歯車の左', () => {
   ok(/<ProPlusSearchButton \/>\s*<SettingsGearButton \/>/.test(source('app/(tabs)/trip.tsx')));
 });
