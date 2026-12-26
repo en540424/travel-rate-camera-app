@@ -135,3 +135,13 @@ test('置き場が無い（Web）：読み込み済みになり、画面の中�
   await store.close(7);
   assert.deepEqual(ids(store), [7]);
 });
+
+test('書けなかった旅行は、次に×を押した時に一緒に書く', async () => {
+  const kv = memoryKv();
+  const store = createIntroClosedStore(kv);
+  kv.fail.add('set');
+  await store.close(7);
+  kv.fail.clear();
+  await store.close(8);
+  assert.equal(kv.value, '[7,8]');
+});

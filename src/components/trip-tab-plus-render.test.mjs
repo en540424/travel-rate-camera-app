@@ -16,7 +16,7 @@ const REAL = {};
 for (const spec of [
   '@/lib/proplus/trip-hub-core', '@/lib/proplus/trip-hub-screen-core', '@/lib/proplus/trip-tab-hub-core', '@/lib/proplus/opened-trip-core',
   '@/lib/proplus/screen-flow-core', '@/lib/proplus/schedule-nav-core', '@/lib/proplus/proplus-access-core', '@/lib/proplus/proplus-permissions-core',
-  '@/lib/proplus/proplus-boot-core', '@/lib/proplus/proplus-store-core', '@/lib/proplus/trip-intro-closed-core', '@/lib/rights-settled-core',
+  '@/lib/proplus/ask-route-core', '@/lib/proplus/proplus-boot-core', '@/lib/proplus/proplus-store-core', '@/lib/proplus/trip-intro-closed-core', '@/lib/rights-settled-core',
   '@/lib/plan-tier-core', '@/utils/locale-date-core',
 ]) REAL[spec] = await import(new URL(`../${spec.slice(2)}.ts`, import.meta.url));
 const { EMPTY_PROPLUS_STATE_V2 } = await import('../lib/proplus/proplus-v2-core.ts');
@@ -69,12 +69,12 @@ function memoryKv(initial = null) {
  * 旅行タブ（本物の `trip.tsx`）を描く
  */
 async function mount(o = {}) {
-  const { plan = 'free', data = EMPTY_PROPLUS_STATE_V2, rights = 'settled', gate = true, kv = memoryKv(), loadStatus = { status: 'ok' }, activeTripId = 7, startsOn = null } = o;
+  const { saveUnknown = false, qa = false, devPreview = false, planNotice = null, assistant = true, slow = null, plan = 'free', data = EMPTY_PROPLUS_STATE_V2, rights = 'settled', gate = true, kv = memoryKv(), loadStatus = { status: 'ok' }, activeTripId = 7, startsOn = null } = o;
   const log = { loads: 0, tripReads: [], sections: 0, pushes: [], press: new Map(), seen: [], retries: 0 };
-  const world = { failRead: o.failRead ?? false, slow: null };
+  const world = { failRead: o.failRead ?? false, slow };
   const purchases = create(() => ({ ...RIGHTS[rights], planTier: plan, isPro: plan !== 'free' }));
   const files = create(() => ({
-    data, loadStatus, deleteIncomplete: false, saveUnknown: false, source: null, filesPresent: false,
+    data, loadStatus, deleteIncomplete: false, saveUnknown, source: null, filesPresent: false,
     status: loadStatus.status === 'blocked' ? 'blocked' : loadStatus.status === 'loading' ? 'loading' : 'idle',
     blockedReason: loadStatus.status === 'blocked' ? loadStatus.reason : null,
     load: async () => { log.loads += 1; },
@@ -94,7 +94,7 @@ async function mount(o = {}) {
   const router = { push: (x) => log.pushes.push(x) };
   const tokens = { color: {}, radius: {}, spacing: {} };
   const i18n = { useT: () => t, useAppLanguage: () => 'ja' };
-  const flags = { SHOW_PRO: true, SHOW_PRO_PLUS: gate, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false };
+  const flags = { SHOW_PRO: true, SHOW_PRO_PLUS: gate, DEV_PRO_PLUS_PREVIEW: devPreview, PRO_PLUS_QA: qa, SHOW_AI_ASSISTANT: assistant };
   const common = { ...REAL, 'react-native': rn, 'expo-router': { router, useFocusEffect, useIsFocused: () => true }, '@/theme/tokens': tokens, '@/i18n': i18n };
 
   const useProplus = load('hooks/use-proplus.ts', {
@@ -141,10 +141,11 @@ async function mount(o = {}) {
   const plus = load('components/proplus/trip-tab-plus.tsx', {
     ...common, ...parts,
     react: React,
-    '@/components/domain/DevPlanSection': { useDevPlanNoticeText: () => null },
+    '@/components/domain/DevPlanSection': { useDevPlanNoticeText: () => planNotice },
     '@/components/proplus/share-inbox-notice': { ShareInboxNotice: () => h('view', null, '(受け箱)\n') },
     '@/components/proplus/trip-hub-sections': sections,
-    '@/config/assist-gate': { canConsult: (a, s, d) => a === 'full' && s.status === 'ok' && !d },
+    // AI の相談の入口は本物の門
+    '@/config/assist-gate': load('config/assist-gate.ts', { '@/lib/proplus/ask-route-core': REAL['@/lib/proplus/ask-route-core'], './feature-flags': flags }),
     '@/config/feature-flags': flags,
     '@/hooks/use-proplus': useProplus,
     '@/hooks/use-rate-labels': { useRateLabels: () => ({ noConversion: '変換なし', rateUnset: 'レート未設定' }) },
@@ -371,4 +372,75 @@ test('旅行が無い：日常の買い物の行だけ（紹介・案内は出�
   assert.ok(app.text().includes(t('proplus.lists.shopping.title')) && app.intros() === 0, app.text());
   assert.equal(app.log.tripReads.length, 0);
   await app.close();
+});
+
+/** 画面の帯と紹介の数（読めない保存の帯も数える） */
+const notices = (app, reason) => app.bands() + app.intros() + (app.text().split(t('proplus.ui.access.blocked', { reason })).length - 1);
+
+test('旅行が無い・旅行の行が読めない × 権利が決まっていない：帯（確かめられない時は再試行つき）がちょうど 1 つ', async () => {
+  for (const rights of ['checking', 'failed']) {
+    for (const data of [EMPTY_PROPLUS_STATE_V2, DATA]) {
+      for (const [name, o] of [['旅行なし', { activeTripId: null }], ['行が読めない', { failRead: true }]]) {
+        const label = `${name}/${rights}/データ=${data === DATA}`;
+        const app = await mount({ rights, data, ...o });
+        assert.equal(app.bands(), 1, `${label}\n${app.text()}`);
+        assert.ok(app.text().includes(t(rights === 'checking' ? 'currentPlan.checking' : 'currentPlan.failed.title')), label);
+        assert.equal(app.intros(), 0, label);
+        if (rights === 'failed') {
+          await app.tap(t('currentPlan.retry'));
+          assert.equal(app.log.retries, 1, label);
+        }
+        await app.close();
+      }
+    }
+  }
+});
+
+test('帯と紹介はどの組でも 2 つ以上にならない。決まった人の旅行なしには帯を足さない・読み込み中の保存には出さない', async () => {
+  let combos = 0;
+  for (const plan of ['free', 'pro', 'pro_plus']) for (const rights of Object.keys(RIGHTS)) for (const data of [EMPTY_PROPLUS_STATE_V2, DATA]) {
+    for (const loadStatus of [{ status: 'ok' }, { status: 'loading' }, { status: 'blocked', reason: 'read_error' }]) {
+      for (const trip of [{}, { activeTripId: null }, { failRead: true }]) for (const closed of [false, true]) {
+        const label = `${plan}/${rights}/${data === DATA}/${loadStatus.status}/${JSON.stringify(trip)}/${closed}`;
+        const app = await mount({ plan, rights, data, loadStatus, ...trip, kv: memoryKv(closed ? '[7]' : null) });
+        const n = notices(app, 'read_error');
+        assert.ok(n <= 1, `${label}\n${app.text()}`);
+        if (rights === 'settled' && data !== DATA && trip.activeTripId === null) assert.equal(app.bands(), 0, label);
+        if (loadStatus.status === 'loading' && data !== DATA && plan !== 'pro_plus') assert.equal(n, 0, label);
+        combos += 1;
+        await app.close();
+      }
+    }
+  }
+  assert.equal(combos, 324);
+});
+
+test('保存の結果が分からない時の文・読み込み中の文・開発と検証用の注意書き', async () => {
+  const unknown = await mount({ plan: 'pro_plus', data: DATA, saveUnknown: true });
+  assert.ok(unknown.text().includes(t('proplus.notes.saveUnknown')), unknown.text());
+  await unknown.close();
+  const slow = await mount({ plan: 'pro_plus', data: DATA, slow: new Promise(() => {}) });
+  assert.ok(slow.text().includes(t('proplus.ui.loading')), slow.text());
+  await slow.close();
+  const none = await mount({});
+  for (const key of ['proplus.home.devNotice', 'proplus.home.qaNotice']) assert.ok(!none.text().includes(t(key)), key);
+  await none.close();
+  // 開発の Build は契約を装う。検証用の Build は装わない
+  for (const [o, part] of [[{ devPreview: true }, t('proplus.home.devNotice')], [{ qa: true }, t('proplus.home.qaNotice')], [{ planNotice: '(選んだプラン)' }, '(選んだプラン)']]) {
+    const app = await mount(o);
+    assert.ok(app.text().includes(part), part);
+    await app.close();
+  }
+});
+
+test('閉じた印を読むのは紹介の対象の人だけ。AI に相談の門が閉の Build は行を出さない', async () => {
+  for (const [plan, data] of [['pro_plus', DATA], ['pro_plus', EMPTY_PROPLUS_STATE_V2], ['free', DATA]]) {
+    const app = await mount({ plan, data });
+    await app.refocus();
+    assert.equal(app.kv.reads, 0, plan);
+    await app.close();
+  }
+  const closed = await mount({ plan: 'pro_plus', data: DATA, assistant: false });
+  assert.ok(!closed.text().includes(t('proplus.assist.title')), closed.text());
+  await closed.close();
 });

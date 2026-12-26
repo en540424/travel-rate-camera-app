@@ -25,7 +25,7 @@ import { deviceTimeZone } from '@/lib/proplus/device-services';
 import { parseRouteTripId } from '@/lib/proplus/opened-trip-core';
 import { tripIntroClosedStore } from '@/lib/proplus/trip-intro-closed';
 import { buildTripHubScreen } from '@/lib/proplus/trip-hub-screen-core';
-import { buildTripTabHub } from '@/lib/proplus/trip-tab-hub-core';
+import { buildTripTabHub, needsRightsNotice } from '@/lib/proplus/trip-tab-hub-core';
 import { useTripStore } from '@/stores/trip-store';
 import { spacing } from '@/theme/tokens';
 import { continuingUntil, formatEventTimeLocal } from '@/utils/locale-date-core';
@@ -58,15 +58,17 @@ function TripTabPlusBody({ onRetry }: { onRetry: () => void }) {
   }, [upsell]);
   // 確認中・確かめられない間は隠さない（紹介の場所に帯が出る）。読めていない間は、紹介が一瞬見えて消えるのを防ぐために隠す
   const introHidden = settled && (!intro.loaded || (activeTripId !== null && intro.closed.has(activeTripId)));
-  const screen = useMemo(
-    () => buildTripTabHub(buildTripHubScreen({
+  const source = useMemo(
+    () => buildTripHubScreen({
       route: NO_ROUTE, base: hub.base, plus: hub.plus, access: hub.access, activeTripId, data, introHidden, consult,
       deviceTz: deviceTimeZone(), t, rateLabels,
       eventTime: (e) => formatEventTimeLocal(e, t, REGION_FORMAT.clock, language),
       untilText: (e, date) => continuingUntil(e, date, t, REGION_FORMAT.clock, language),
-    }), hub.access),
+    }),
     [hub.base, hub.plus, hub.access, activeTripId, data, introHidden, consult, t, language, rateLabels],
   );
+  const screen = buildTripTabHub(source, hub.access);
+  const rightsNotice = needsRightsNotice(source, hub.access, settled, hub.plus.kind === 'loading');
   const { navRow, hero, section } = tripHubRenderers({
     t, hub, settled,
     onHideIntro: () => void tripIntroClosedStore.close(activeTripId),
@@ -79,6 +81,7 @@ function TripTabPlusBody({ onRetry }: { onRetry: () => void }) {
       {simulated && <Notice>{t('proplus.home.devNotice')}</Notice>}
       {devPlanNotice != null && <Notice>{devPlanNotice}</Notice>}
       {PRO_PLUS_QA && <Notice>{t('proplus.home.qaNotice')}</Notice>}
+      {rightsNotice && <AccessNotice access={hub.access} />}
       {(screen.kind === 'trip' || screen.kind === 'noTrip') && (
         <>
           {screen.accessNotice && <AccessNotice access={hub.access} blocked={screen.blocked} />}

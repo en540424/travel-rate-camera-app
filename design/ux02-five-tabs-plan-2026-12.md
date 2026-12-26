@@ -375,6 +375,8 @@ if (route.name === RECORDS_ROUTE) {
    | 読めない（`failed`） | `full`・`read_only` だけ、今の文と「やり直し」。`upsell` は何も出さない | 同じ |
    | 見つからない（`notFound`） | 何も出さない | 使用中の旅行を消した直後だけ起きる。カードが次の旅行に変わる |
 
+上の表の「旅行なし」と「読めない」は、権利が決まった人の形。確認中・確かめられない間で、帯も紹介も出ない時は、旅行タブが `AccessNotice`（確認中／再試行）を 1 つ出す（U8b の検品の直し。§5-2）。
+
 **変えない所**：`trip-hub-core.ts`・`trip-hub-screen-core.ts`・`use-trip-hub*`・しおりの画面の見た目
 **先に落ちる試験**：`trip-tab-hub-core.test.mjs`（新・6 つの権利 × 上の表の形）。部品化は `trip-hub-screen-run` が、直す前と同じ描画である事を見る
 **直す今の試験**：`trip-hub-screen-run`（部品の表に新しい部品を本物で足す）・`proplus-screens-static`（新しい部品も P4b の決まりの中）・`proplus-mutation-check.mjs`（`trip-hub.tsx` の描画を当て先にしている物のパス）・`use-apple-companion.test`・`use-fx-lapse-px05`・`schedule-screen-harness`・`b4-trip-records-entry`・`assist-screen-core`・`assist-screen-run`（`trip-hub.tsx` を読む物）
