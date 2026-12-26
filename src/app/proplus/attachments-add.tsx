@@ -1,7 +1,8 @@
 /**
  * 添付の追加（PP-07・W-17）。`mode=image`：題名を決めて写真を選ぶ（選んだ画像は**縮めずそのまま**保存。上限を超える画像は断る）。`mode=url`：題名と https の URL を入れて足す。
  * 状態・入力の検査・上限の判断・部品の出し分けは `lib/proplus/attachments-screen-core.ts`、URL の保存の入力は `attachments-ops-core.ts`、画像の追加は
- * `hooks/use-attachment-image-add.ts`（画像を選ぶ → ファイルを置く → 行を足して保存。置く・消す手順は engine の `addAttachmentFile`）、結果から「戻る・残って理由を出す」と
+ * `hooks/use-attachment-image-add.ts`（画像を選ぶ → ファイルを置く → 行を足して保存。置く・消す手順は engine の `addAttachmentFile`）、PDF・ファイル（`mode=file`。部品がある時だけ）は
+ * `hooks/use-attachment-document-add.ts`（選ぶ → 題名はファイル名が入る → 追加。`cache` の写しは追加の後・断った後・画面を離れた後に消す）、結果から「戻る・残って理由を出す」と
  * 二重の押下は `lib/proplus/screen-flow-core.ts`。この画面は描くだけで、`access` は案内の部品へ渡すだけ・`apply` の結果は読まない（静的テストで固定）。
  * - 見るだけ（`read_only`）が直接開いた時は、フォームを出さず閲覧のみの案内だけ（`denied`）
  * - 追加は、**開いた時の旅行**へ保存する（途中で使用中の旅行が変わっても、別の旅行へ保存しない）
@@ -13,16 +14,18 @@
  * 題名・URL・選んだ画像をログへ出さない。
  */
 import { useLocalSearchParams } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Notice, pp, ProPlusError } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
+import { GhostButton } from '@/components/ui/GhostButton';
 import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
+import { documentAddAvailable, useAttachmentDocumentAdd } from '@/hooks/use-attachment-document-add';
 import { useAttachmentImageAdd } from '@/hooks/use-attachment-image-add';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useNoContract, useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
@@ -31,7 +34,7 @@ import { notAddedShown } from '@/lib/proplus/draft-notice-core';
 import { attachmentOwnerKey, ownerFallbackParams, parseRouteOwner, resolveAttachmentTarget } from '@/lib/proplus/attachment-owner-core';
 import { buildSaveUrlOp } from '@/lib/proplus/attachments-ops-core';
 import {
-  applyAttachmentPatch, ATTACHMENT_WRITE_NOTICE_KEYS, attachmentAddControls, attachmentBlockParams, attachmentLimitView,
+  applyAttachmentPatch, ATTACHMENT_KIND_KEYS, ATTACHMENT_WRITE_NOTICE_KEYS, attachmentAddControls, attachmentBlockParams, attachmentFileMaxMb, attachmentLimitView, formatMegabytes,
   checkAttachmentDraft, EMPTY_ATTACHMENT_DRAFT, parseAddMode, resolveAttachmentEdit,
   type AttachmentAddMode, type AttachmentDraft,
   sameAttachmentDraft,
@@ -39,8 +42,10 @@ import {
 import {
   initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, settleOpenedPin, type OpenedPin, type OpenedTripBanner,
 } from '@/lib/proplus/opened-trip-core';
+import type { PickedDocument } from '@/lib/proplus/attachments-file-core';
 import type { AttachmentOwner } from '@/lib/proplus/proplus-v2-core';
 import { useTripStore } from '@/stores/trip-store';
+import { formatDisplayNumberText } from '@/utils/format';
 
 const KEYBOARD_BAR_ID = 'proplus-attachments-add';
 
@@ -71,11 +76,12 @@ export default function AttachmentAddScreen() {
   const ownerRoute = parseRouteOwner(ownerParam);
   const flow = useApplyFlow({ fallback: { pathname: '/proplus/attachments', params: ownerFallbackParams(route, ownerRoute) } });
   const imageAdd = useAttachmentImageAdd({ fallback: { pathname: '/proplus/attachments', params: ownerFallbackParams(route, ownerRoute) } });
+  const documentAdd = useAttachmentDocumentAdd({ fallback: { pathname: '/proplus/attachments', params: ownerFallbackParams(route, ownerRoute) } });
   const target = resolveAttachmentTarget({ state: data, route, ownerRoute });
   const state = resolveAttachmentEdit({
     access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, openedGate: opened.gate, attachmentId: null, attachments: data.attachments, deleting: flow.deleting, target,
-    // 写真を選んでいる・追加している間は、題が始めのままでも畳まない
-    keepDraft: typedKey === draftKey || imageAdd.busy,
+    // 写真・ファイルを選んでいる・追加している間は、題が始めのままでも畳まない
+    keepDraft: typedKey === draftKey || imageAdd.busy || documentAdd.busy,
   });
   // 追加のフォームでなくなった（外れた）ら、下書きは無いので印も消す
   if (typedKey !== null && state.kind !== 'create') setTypedKey(null);
@@ -121,7 +127,7 @@ export default function AttachmentAddScreen() {
     case 'detail':
       return <ScrollView style={pp.screen} contentContainerStyle={pp.content}><AccessNotice access={access} /></ScrollView>;
     case 'create':
-      return <AttachmentAddForm key={`${mode ?? 'image'}:${attachmentOwnerKey(state.owner)}:${settledPin.key}`} addMode={parseAddMode(mode)} tripId={state.tripId} owner={state.owner} banner={opened.banner} flow={flow} imageAdd={imageAdd} editable={state.editable !== false} onTyped={(dirty) => setTypedKey(dirty ? draftKey : null)} />;
+      return <AttachmentAddForm key={`${mode ?? 'image'}:${attachmentOwnerKey(state.owner)}:${settledPin.key}`} addMode={parseAddMode(mode, documentAddAvailable())} tripId={state.tripId} owner={state.owner} banner={opened.banner} flow={flow} imageAdd={imageAdd} editable={state.editable !== false} onTyped={(dirty) => setTypedKey(dirty ? draftKey : null)} documentAdd={documentAdd} />;
   }
 }
 
@@ -137,11 +143,12 @@ type FormProps = {
   imageAdd: ReturnType<typeof useAttachmentImageAdd>;
   /** 偽は、追加の途中で書けなくなって残した下書き */
   editable: boolean;
-  /** 欄に値を入れた */
+  /** 欄に値を入れた・ファイルを選んだ */
   onTyped: (dirty: boolean) => void;
+  documentAdd: ReturnType<typeof useAttachmentDocumentAdd>;
 };
 
-function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd, editable, onTyped }: FormProps) {
+function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd, editable, onTyped, documentAdd }: FormProps) {
   const t = useT();
   const access = useProPlusAccess();
   const { data, saveUnknown } = useProPlusData();
@@ -154,14 +161,29 @@ function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd, edi
   const [blank] = useState(draft);
   const latest = useRef(draft);
 
+  // 選んだファイル（`cache` の写し）。画面を離れた後・選び直した後の写しは消す。離れた後に選んだ結果が届いた時も消す
+  const [picked, setPicked] = useState<PickedDocument | null>(null);
+  const pickedRef = useRef<PickedDocument | null>(null);
+  const alive = useRef(true);
+  const autoTitle = useRef<string | null>(null);
+  const { release } = documentAdd;
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      if (pickedRef.current !== null) release(pickedRef.current.uri);
+    };
+  }, [release]);
+
   const limit = attachmentLimitView(data.attachments, tripId, owner);
   const check = checkAttachmentDraft(draft, addMode);
-  const controls = attachmentAddControls({ mode: addMode, editable, busy: flow.busy || imageAdd.busy, draft, block: limit.block });
+  const busy = flow.busy || imageAdd.busy || documentAdd.busy;
+  const controls = attachmentAddControls({ mode: addMode, editable, busy, draft, block: limit.block, picked: picked !== null });
   // 追加の途中で残した下書き：契約が無いと言い切れる間は、欄を文字だけにする（予定・場所と同じ。確認中・確かめられない間は欄の形を変えない）
   const plain = useNoContract();
   const set = (patch: Partial<AttachmentDraft>) => {
     latest.current = applyAttachmentPatch(latest.current, patch, controls.fieldsEditable);
-    if (controls.fieldsEditable) onTyped(!sameAttachmentDraft(latest.current, blank));
+    if (controls.fieldsEditable) onTyped(pickedRef.current !== null || !sameAttachmentDraft(latest.current, blank));
     setDraft((d) => applyAttachmentPatch(d, patch, controls.fieldsEditable));
   };
 
@@ -174,6 +196,30 @@ function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd, edi
   function pick() {
     if (!controls.saveEnabled) return;
     imageAdd.add({ tripId, owner, title: draft.title });
+  }
+
+  function pickFile() {
+    if (controls.pickEnabled !== true) return;
+    documentAdd.pick((file) => {
+      if (!alive.current) return release(file.uri);
+      if (pickedRef.current !== null) release(pickedRef.current.uri);
+      pickedRef.current = file;
+      setPicked(file);
+      onTyped(true);
+      // 題名は、人が打っていない時だけ、ファイル名にする
+      if (latest.current.title === '' || latest.current.title === autoTitle.current) {
+        autoTitle.current = file.title;
+        set({ title: file.title });
+      }
+    });
+  }
+
+  function addFile() {
+    if (!controls.saveEnabled || picked === null) return;
+    documentAdd.add({ tripId, owner, title: draft.title }, picked, () => {
+      pickedRef.current = null;
+      setPicked(null);
+    });
   }
 
   const counter = (remaining: number) => (remaining >= 0 ? t('proplus.notes.counter.left', { count: remaining }) : t('proplus.notes.counter.over', { count: -remaining }));
@@ -189,7 +235,7 @@ function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd, edi
         <AccessNotice access={access} />
         {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
         {limit.block !== null && <Notice>{t(limit.blockKeys[limit.block], attachmentBlockParams(limit, limit.block))}</Notice>}
-        {notAddedShown({ plain, busy: flow.busy || imageAdd.busy, saveUnknown }) && <Notice>{t('proplus.edit.notAdded')}</Notice>}
+        {notAddedShown({ plain, busy, saveUnknown }) && <Notice>{t('proplus.edit.notAdded')}</Notice>}
         {/* 文字数は core と同じコードポイントで数える。RN の maxLength は UTF-16 の長さで数えて絵文字を早く止めるので使わない */}
         <FormInput
           plain={plain}
@@ -220,11 +266,27 @@ function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd, edi
             error={check.urlInvalid ? t('proplus.attachments.error.urlInvalid', { max: limit.urlMax }) : undefined}
           />
         )}
-        {editable && !controls.showUrlField && <ThemedText style={pp.muted}>{t('proplus.attachments.image.hint', { maxMb: limit.imageMaxMb })}</ThemedText>}
+        {editable && addMode === 'image' && <ThemedText style={pp.muted}>{t('proplus.attachments.image.hint', { maxMb: limit.imageMaxMb })}</ThemedText>}
+        {editable && addMode === 'file' && <ThemedText style={pp.muted}>{t('proplus.attachments.file.hint', { maxMb: attachmentFileMaxMb() })}</ThemedText>}
+        {picked !== null && (
+          <ThemedText style={pp.muted}>
+            {t('proplus.ui.listJoin', { a: t(ATTACHMENT_KIND_KEYS[picked.kind]), b: t('proplus.attachments.row.size', { mb: formatDisplayNumberText(formatMegabytes(picked.byteSize)) }) })}
+          </ThemedText>
+        )}
         {/* 追加に失敗した時は、入力を残したまま理由を出す */}
         <ProPlusError token={flow.errors}>{flow.errors}</ProPlusError>
         <ProPlusError token={imageAdd.errors}>{imageAdd.errors}</ProPlusError>
-        {editable && (
+        <ProPlusError token={documentAdd.errors}>{documentAdd.errors}</ProPlusError>
+        {editable && addMode === 'file' && picked === null && (
+          <PrimaryButton title={t('proplus.attachments.file.pick')} onPress={pickFile} loading={documentAdd.busy} disabled={controls.pickEnabled !== true} />
+        )}
+        {editable && addMode === 'file' && picked !== null && (
+          <>
+            <PrimaryButton title={t(controls.saveLabel)} onPress={addFile} loading={documentAdd.busy} disabled={!controls.saveEnabled} />
+            <GhostButton title={t('proplus.attachments.file.repick')} disabled={controls.pickEnabled !== true} onPress={pickFile} />
+          </>
+        )}
+        {editable && addMode !== 'file' && (
           <PrimaryButton
             title={t(controls.saveLabel)}
             onPress={controls.showUrlField ? save : pick}

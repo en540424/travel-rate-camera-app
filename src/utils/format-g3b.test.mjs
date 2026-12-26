@@ -312,7 +312,8 @@ test('(C) 静的：許可の表を抜ける書き換えを止める（画面に 
 test('(C) 静的：添付の大きさ（sizeMb）を出すのは proplus/attachments.tsx・attachments-detail.tsx だけで、必ず formatDisplayNumberText を通す（GX-18 と添付の画面の取り込みの時に足した）', () => {
   const core = 'lib/proplus/attachments-screen-core.ts';
   const users = realFiles().filter(([rel, text]) => /\.sizeMb\b/.test(code(text)) && rel !== core).map(([rel]) => rel).sort();
-  deepEqual(users, ['app/proplus/attachments-detail.tsx', 'app/proplus/attachments.tsx']);
+  // 期待の変更の理由（PP-07・決定18）：PDF・ファイルの大きさを、追加の画面（選んだ物）と検索の行にも出す。どれも formatDisplayNumberText を通す（下で確かめる）
+  deepEqual(users, ['app/proplus/attachments-detail.tsx', 'app/proplus/attachments.tsx', 'lib/proplus/search-screen-core.ts']);
   // 画面で sizeMb を使うのは「null でないかの確認」と「formatDisplayNumberText へ渡す」の2通りだけ
   for (const [name, v] of [['attachments.tsx', 'row'], ['attachments-detail.tsx', 'detail']]) {
     const text = code(read('app', 'proplus', name));
@@ -324,7 +325,10 @@ test('(C) 静的：添付の大きさ（sizeMb）を出すのは proplus/attachm
     equal(uses, guarded + wrapped, `${name}: sizeMb をそのまま出す所が無い`);
   }
   const callers = realFiles().filter(([rel, text]) => /\bformatMegabytes\(/.test(code(text)) && rel !== core).map(([rel]) => rel);
-  deepEqual(callers, [], 'formatMegabytes を core の外から直に呼ばない（画面は sizeMb を受け取る）');
+  deepEqual(callers.sort(), ['app/proplus/attachments-add.tsx', 'lib/proplus/search-screen-core.ts'], 'formatMegabytes を core の外から直に呼ぶのは、追加の画面と検索の行だけ');
+  ok(code(read('app', 'proplus', 'attachments-add.tsx')).includes("t('proplus.attachments.row.size', { mb: formatDisplayNumberText(formatMegabytes(picked.byteSize)) })"), '追加の画面の大きさ');
+  ok(code(read('lib', 'proplus', 'search-screen-core.ts')).includes("t('proplus.attachments.row.size', { mb: opts.numberText?.(fact.sizeMb) ?? fact.sizeMb })"), '検索の行の大きさ');
+  ok(code(read('app', 'proplus', 'search.tsx')).includes('numberText: formatDisplayNumberText }'), '検索の画面は数の書式を渡す');
   ok(code(read('lib', 'proplus', 'attachments-screen-core.ts')).includes('return (Math.ceil((bytes / BYTES_PER_MIB) * 10) / 10).toFixed(1);'), 'MB の数の式（切り上げ・小数1桁）');
 });
 

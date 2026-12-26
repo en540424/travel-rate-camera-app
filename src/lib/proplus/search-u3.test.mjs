@@ -424,7 +424,7 @@ test('予定の文：日付・時刻・現地時間の注記。終日で何日�
 
 test('画面は、行の日付と時刻・チェックの状態を補足の先頭に出す', () => {
   const screen = readFileSync(new URL('../../app/proplus/search.tsx', import.meta.url), 'utf8');
-  assert.ok(screen.includes('sub={joinSubParts([factText(row.fact, t, { deviceTz, timeOf }), scopeText(row.scope, t), row.excerpt], t)}'));
+  assert.ok(screen.includes('sub={joinSubParts([factText(row.fact, t, { deviceTz, timeOf, numberText: formatDisplayNumberText }), scopeText(row.scope, t), row.excerpt], t)}'));
   assert.ok(screen.includes('formatEventTimeLocal(e, t, REGION_FORMAT.clock, language)'));
 });
 

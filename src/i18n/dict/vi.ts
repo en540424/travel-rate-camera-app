@@ -2018,6 +2018,18 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.attachments.error.pickFailed': 'Không thể chọn ảnh. Vui lòng thử lại',
   'proplus.attachments.error.unsupportedImage': 'Không thể thêm ảnh ở định dạng này',
   'proplus.attachments.error.openFailed': 'Không thể mở URL',
+  'proplus.attachments.add.file': 'Thêm tệp',
+  'proplus.attachments.file.pick': 'Chọn tệp',
+  'proplus.attachments.file.repick': 'Chọn lại',
+  'proplus.attachments.file.hint': 'PDF và các tệp khác được lưu nguyên vẹn (tối đa {maxMb} MB mỗi tệp).',
+  'proplus.attachments.detail.openFile': 'Mở hoặc chia sẻ',
+  'proplus.attachments.error.filePickFailed': 'Không thể chọn tệp. Nếu tệp nằm trên đám mây, hãy tải về thiết bị rồi thử lại',
+  'proplus.attachments.error.fileUnreadable': 'Không thể đọc tệp. Vui lòng chọn lại',
+  'proplus.attachments.error.fileGone': 'Không tìm thấy tệp đã chọn. Vui lòng chọn lại',
+  'proplus.attachments.error.fileEmpty': 'Không thể thêm tệp rỗng',
+  'proplus.attachments.error.fileFolder': 'Không thể thêm tệp dạng thư mục',
+  'proplus.attachments.error.fileMissing': 'Không tìm thấy tệp đã lưu',
+  'proplus.attachments.error.openFileFailed': 'Không thể mở tệp',
 
   // --- proplus.search (W-18) ---
   'proplus.search.title': 'Tìm kiếm',

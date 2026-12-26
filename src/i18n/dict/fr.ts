@@ -2016,6 +2016,18 @@ export const fr: Record<MessageKey, DictValue> = {
   'proplus.attachments.error.pickFailed': 'Impossible de choisir la photo. Veuillez réessayer',
   'proplus.attachments.error.unsupportedImage': 'Ce format d’image ne peut pas être ajouté',
   'proplus.attachments.error.openFailed': 'Impossible d’ouvrir l’URL',
+  'proplus.attachments.add.file': 'Ajouter un fichier',
+  'proplus.attachments.file.pick': 'Choisir un fichier',
+  'proplus.attachments.file.repick': 'Choisir un autre fichier',
+  'proplus.attachments.file.hint': 'Les PDF et autres fichiers sont enregistrés tels quels (jusqu’à {maxMb} Mo par fichier).',
+  'proplus.attachments.detail.openFile': 'Ouvrir ou partager',
+  'proplus.attachments.error.filePickFailed': 'Impossible de choisir le fichier. S’il est dans le cloud, téléchargez-le sur votre appareil et réessayez',
+  'proplus.attachments.error.fileUnreadable': 'Impossible de lire le fichier. Veuillez le choisir à nouveau',
+  'proplus.attachments.error.fileGone': 'Le fichier choisi est introuvable. Veuillez le choisir à nouveau',
+  'proplus.attachments.error.fileEmpty': 'Impossible d’ajouter un fichier vide',
+  'proplus.attachments.error.fileFolder': 'Impossible d’ajouter un fichier au format dossier',
+  'proplus.attachments.error.fileMissing': 'Le fichier enregistré est introuvable',
+  'proplus.attachments.error.openFileFailed': 'Impossible d’ouvrir le fichier',
 
   // --- proplus.search (W-18) ---
   'proplus.search.title': 'Recherche',

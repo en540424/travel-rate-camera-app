@@ -373,7 +373,7 @@ const M = [
   ['B2a-57 画像の追加の hook：保存の時の旅行の確かめを外す（開いている旅行が保存の時にあるか見ない）', IMGHOOK, [['{ leaveOnSuccess: true, requireTripId: req.tripId },', '{ leaveOnSuccess: true, requireTripId: null },']], { by: ['hook の固定：結ぶだけの hook', 'B2a-14'] }],
 
   // ── 静的な規則そのもの（空振りしていないか） ──
-  ['B2a-60 tripPin：戻り先の確かめを `useApplyFlow` だけに限る（画像の追加の戻り先が見張られない）', STATIC, [["for (const hook of ['useApplyFlow', 'useAttachmentImageAdd']) {", "for (const hook of ['useApplyFlow']) {"]], { by: ['W-17：添付の画面の規則は空振りしていない'] }],
+  ['B2a-60 tripPin：戻り先の確かめを `useApplyFlow` だけに限る（画像の追加の戻り先が見張られない）', STATIC, [["for (const hook of ['useApplyFlow', 'useAttachmentImageAdd', 'useAttachmentDocumentAdd']) {", "for (const hook of ['useApplyFlow']) {"]], { by: ['W-17：添付の画面の規則は空振りしていない'] }],
   ['B2a-61 tripPin：戻り先の確かめを、`listEditFallback({ …, route })` の形だけにする（`{ pathname, params }` の形を認めない）', STATIC, [["(?:\\{\\s*pathname\\s*:\\s*'[^']+'\\s*,\\s*params\\s*:\\s*routeTripParams\\(\\s*route\\s*\\)\\s*,?\\s*\\}|listEditFallback\\(", "(?:listEditFallback\\("]], { by: ['正しい書き方は止めない'] }],
   ['B2a-62 tripPin：戻り先の確かめを、`route` を渡す条件なしにする（`listEditFallback({ … })` の route が無くても通る）', STATIC, [["listEditFallback\\(\\s*\\{(?:[^{}]*,)?\\s*route\\s*(?:,[^{}]*)?\\}\\s*\\)", "listEditFallback\\(\\s*\\{[^{}]*\\}\\s*\\)"]], { by: ['誤った書き方を実際の画面（メモ'] }],
   ['B2a-63 リマインダー：終了の案内を追加の時だけにする（D7：編集にも出す。経路の無い利用で、終了した旅行のリマインダーを id で開いた時の案内が消える）', REDIT, [["{tripEnded && <Notice>{t('proplus.reminders.edit.tripEnded')}</Notice>}", "{tripEnded && mode === 'create' && <Notice>{t('proplus.reminders.edit.tripEnded')}</Notice>}"]], { by: ['B2a-16'] }],

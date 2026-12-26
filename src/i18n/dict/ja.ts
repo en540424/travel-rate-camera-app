@@ -2019,6 +2019,18 @@ export const ja = {
   'proplus.attachments.error.pickFailed': '写真を選べませんでした。もう一度お試しください',
   'proplus.attachments.error.unsupportedImage': 'この形式の画像は追加できません',
   'proplus.attachments.error.openFailed': 'URLを開けませんでした',
+  'proplus.attachments.add.file': 'ファイルを追加',
+  'proplus.attachments.file.pick': 'ファイルを選ぶ',
+  'proplus.attachments.file.repick': '選び直す',
+  'proplus.attachments.file.hint': 'PDFやそのほかのファイルを、そのまま保存します（1つ{maxMb}MBまで）。',
+  'proplus.attachments.detail.openFile': '開く・共有',
+  'proplus.attachments.error.filePickFailed': 'ファイルを選べませんでした。クラウドにあるファイルは、端末にダウンロードしてからもう一度お試しください',
+  'proplus.attachments.error.fileUnreadable': 'ファイルを読めませんでした。もう一度選んでください',
+  'proplus.attachments.error.fileGone': '選んだファイルが見つかりません。もう一度選んでください',
+  'proplus.attachments.error.fileEmpty': '中身が空のファイルは追加できません',
+  'proplus.attachments.error.fileFolder': 'フォルダー形式のファイルは追加できません',
+  'proplus.attachments.error.fileMissing': '保存したファイルが見つかりません',
+  'proplus.attachments.error.openFileFailed': 'ファイルを開けませんでした',
 
   // --- proplus.search (W-18) ---
   'proplus.search.title': '横断検索',

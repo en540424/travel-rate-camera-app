@@ -2016,6 +2016,18 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.attachments.error.pickFailed': 'Tidak dapat memilih foto. Coba lagi',
   'proplus.attachments.error.unsupportedImage': 'Gambar dengan format ini tidak dapat ditambahkan',
   'proplus.attachments.error.openFailed': 'Tidak dapat membuka URL',
+  'proplus.attachments.add.file': 'Tambah berkas',
+  'proplus.attachments.file.pick': 'Pilih berkas',
+  'proplus.attachments.file.repick': 'Pilih berkas lain',
+  'proplus.attachments.file.hint': 'PDF dan berkas lain disimpan apa adanya (maksimal {maxMb} MB per berkas).',
+  'proplus.attachments.detail.openFile': 'Buka atau bagikan',
+  'proplus.attachments.error.filePickFailed': 'Tidak dapat memilih berkas. Jika berkas ada di cloud, unduh ke perangkat lalu coba lagi',
+  'proplus.attachments.error.fileUnreadable': 'Tidak dapat membaca berkas. Pilih lagi',
+  'proplus.attachments.error.fileGone': 'Berkas yang dipilih tidak ditemukan. Pilih lagi',
+  'proplus.attachments.error.fileEmpty': 'Berkas kosong tidak dapat ditambahkan',
+  'proplus.attachments.error.fileFolder': 'Berkas berformat folder tidak dapat ditambahkan',
+  'proplus.attachments.error.fileMissing': 'Berkas yang disimpan tidak ditemukan',
+  'proplus.attachments.error.openFileFailed': 'Tidak dapat membuka berkas',
 
   // --- proplus.search (W-18) ---
   'proplus.search.title': 'Pencarian',

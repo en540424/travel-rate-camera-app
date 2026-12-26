@@ -2019,6 +2019,18 @@ export const en: Record<MessageKey, DictValue> = {
   'proplus.attachments.error.pickFailed': 'We couldn’t choose the photo. Please try again',
   'proplus.attachments.error.unsupportedImage': 'This image format can’t be added',
   'proplus.attachments.error.openFailed': 'We couldn’t open the URL',
+  'proplus.attachments.add.file': 'Add file',
+  'proplus.attachments.file.pick': 'Choose a file',
+  'proplus.attachments.file.repick': 'Choose a different file',
+  'proplus.attachments.file.hint': 'PDFs and other files are saved as they are (up to {maxMb} MB each).',
+  'proplus.attachments.detail.openFile': 'Open or share',
+  'proplus.attachments.error.filePickFailed': 'We couldn’t choose the file. If it is stored in the cloud, download it to your device and try again',
+  'proplus.attachments.error.fileUnreadable': 'We couldn’t read the file. Please choose it again',
+  'proplus.attachments.error.fileGone': 'The file you chose can’t be found. Please choose it again',
+  'proplus.attachments.error.fileEmpty': 'Empty files can’t be added',
+  'proplus.attachments.error.fileFolder': 'Files in folder format can’t be added',
+  'proplus.attachments.error.fileMissing': 'The saved file can’t be found',
+  'proplus.attachments.error.openFileFailed': 'We couldn’t open the file',
 
   // --- proplus.search (W-18) ---
   'proplus.search.title': 'Search',

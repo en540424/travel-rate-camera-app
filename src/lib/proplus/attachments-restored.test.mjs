@@ -33,6 +33,7 @@ async function shown(source, lang = 'ja', given) {
     '@/components/ui/EmptyState': { EmptyState: () => null },
     '@/components/ui/PrimaryButton': { PrimaryButton: () => null },
     '@/components/ui/SectionCard': { SectionCard: host('card') },
+    '@/hooks/use-attachment-document-add': { documentAddAvailable: () => false },
     '@/hooks/use-opened-trip': { useOpenedTrip: () => undefined },
     '@/hooks/use-proplus': { useProPlusAccess: () => 'full', useProPlusData: () => store },
     '@/hooks/use-stack-when-wrapped': { useStackWhenWrapped: () => ({ rowStyle: null, buttonStyle: (s) => s, onTitleLayout: () => {} }) },

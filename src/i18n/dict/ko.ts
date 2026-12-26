@@ -2016,6 +2016,18 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.attachments.error.pickFailed': '사진을 선택할 수 없었습니다. 다시 시도해 주세요',
   'proplus.attachments.error.unsupportedImage': '이 형식의 이미지는 추가할 수 없습니다',
   'proplus.attachments.error.openFailed': 'URL을 열 수 없었습니다',
+  'proplus.attachments.add.file': '파일 추가',
+  'proplus.attachments.file.pick': '파일 선택',
+  'proplus.attachments.file.repick': '다시 선택',
+  'proplus.attachments.file.hint': 'PDF와 그 밖의 파일을 그대로 저장합니다(1개당 최대 {maxMb}MB).',
+  'proplus.attachments.detail.openFile': '열기 · 공유',
+  'proplus.attachments.error.filePickFailed': '파일을 선택할 수 없었습니다. 클라우드에 있는 파일은 기기에 다운로드한 후 다시 시도해 주세요',
+  'proplus.attachments.error.fileUnreadable': '파일을 읽을 수 없었습니다. 다시 선택해 주세요',
+  'proplus.attachments.error.fileGone': '선택한 파일을 찾을 수 없습니다. 다시 선택해 주세요',
+  'proplus.attachments.error.fileEmpty': '내용이 없는 파일은 추가할 수 없습니다',
+  'proplus.attachments.error.fileFolder': '폴더 형식의 파일은 추가할 수 없습니다',
+  'proplus.attachments.error.fileMissing': '저장한 파일을 찾을 수 없습니다',
+  'proplus.attachments.error.openFileFailed': '파일을 열 수 없었습니다',
 
   // --- proplus.search (W-18) ---
   'proplus.search.title': '검색',

@@ -2019,6 +2019,18 @@ export const it: Record<MessageKey, DictValue> = {
   'proplus.attachments.error.pickFailed': 'Impossibile scegliere la foto. Riprova',
   'proplus.attachments.error.unsupportedImage': 'Non è possibile aggiungere immagini in questo formato',
   'proplus.attachments.error.openFailed': 'Impossibile aprire l’URL',
+  'proplus.attachments.add.file': 'Aggiungi file',
+  'proplus.attachments.file.pick': 'Scegli un file',
+  'proplus.attachments.file.repick': 'Scegli un altro file',
+  'proplus.attachments.file.hint': 'I PDF e gli altri file vengono salvati così come sono (fino a {maxMb} MB per file).',
+  'proplus.attachments.detail.openFile': 'Apri o condividi',
+  'proplus.attachments.error.filePickFailed': 'Impossibile scegliere il file. Se si trova nel cloud, scaricalo sul dispositivo e riprova',
+  'proplus.attachments.error.fileUnreadable': 'Impossibile leggere il file. Sceglilo di nuovo',
+  'proplus.attachments.error.fileGone': 'Il file scelto non è stato trovato. Sceglilo di nuovo',
+  'proplus.attachments.error.fileEmpty': 'Non è possibile aggiungere file vuoti',
+  'proplus.attachments.error.fileFolder': 'Non è possibile aggiungere file in formato cartella',
+  'proplus.attachments.error.fileMissing': 'Il file salvato non è stato trovato',
+  'proplus.attachments.error.openFileFailed': 'Impossibile aprire il file',
 
   // --- proplus.search (W-18) ---
   'proplus.search.title': 'Ricerca',

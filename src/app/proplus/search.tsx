@@ -31,6 +31,7 @@ import {
   factText, groupHeadingCountKey, pickSearchTerm, resolveSearchScreen, scopeText, SEARCH_DEBOUNCE_MS, SEARCH_GROUP_HEADINGS, SEARCH_NOTICE_KEYS, SEARCH_QUERY_MAX_LENGTH,
   type SearchRow,
 } from '@/lib/proplus/search-screen-core';
+import { formatDisplayNumberText } from '@/utils/format';
 import { formatEventTimeLocal } from '@/utils/locale-date-core';
 
 const KEYBOARD_BAR_ID = 'proplus-search';
@@ -107,7 +108,7 @@ export default function SearchScreen() {
                     <Row
                       key={row.key}
                       title={row.title}
-                      sub={joinSubParts([factText(row.fact, t, { deviceTz, timeOf }), scopeText(row.scope, t), row.excerpt], t)}
+                      sub={joinSubParts([factText(row.fact, t, { deviceTz, timeOf, numberText: formatDisplayNumberText }), scopeText(row.scope, t), row.excerpt], t)}
                       onPress={row.target.kind === 'route' ? () => open(row) : undefined}
                     />
                   ))}

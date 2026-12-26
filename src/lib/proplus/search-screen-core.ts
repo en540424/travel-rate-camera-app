@@ -20,10 +20,11 @@ import type { AppLanguage, MessageKey, TypedTranslator } from '@/i18n';
 
 import { WEEKDAY_SHORT_KEYS } from '../../i18n/weekday-keys';
 
+import { ATTACHMENT_KIND_KEYS, formatMegabytes } from './attachments-screen-core';
 import type { ProPlusAccess } from './proplus-access-core';
 import { proPlusCapability } from './proplus-permissions-core';
 import { foldTries, normalizeForSearch, parseSearchQuery, SEARCH_FIELDS, searchNeedle, searchProPlus, type SearchGroup } from './proplus-search-core';
-import type { ProPlusBlockedReason, ProPlusLoadStatus, ProPlusStateV2 } from './proplus-v2-core';
+import type { Attachment, ProPlusBlockedReason, ProPlusLoadStatus, ProPlusStateV2 } from './proplus-v2-core';
 import { findTermSpan, type ParsedSearch } from './search-terms-core';
 import { eventZoneNote, isValidTimeZone, parseLocal, type EventTimes } from './trip-events-core';
 
@@ -274,7 +275,9 @@ export type SearchRow = {
 
 export type SearchFact =
   | ({ kind: 'event_time' } & EventTimes)
-  | { kind: 'checked'; value: boolean };
+  | { kind: 'checked'; value: boolean }
+  /** PDF・ファイルの添付（種類の名前と大きさ）。画像・URL の行は補足を足さない */
+  | { kind: 'attachment'; kindKey: MessageKey; sizeMb: string | null };
 
 /**
  * `YYYY-MM-DD…` の日付の文（年つき。検索は全部の旅行にまたがるので、去年の予定と読み違えないように）。読めなければ null
@@ -293,9 +296,14 @@ function factDate(local: unknown, t: TypedTranslator): string | null {
  */
 export function factText(
   fact: SearchFact | null, t: TypedTranslator,
-  opts: { deviceTz: string; timeOf: (e: EventTimes) => string },
+  opts: { deviceTz: string; timeOf: (e: EventTimes) => string; numberText?: (n: string) => string },
 ): string | null {
   if (fact === null) return null;
+  if (fact.kind === 'attachment') {
+    const kind = t(fact.kindKey as 'proplus.attachments.kind.pdf');
+    if (fact.sizeMb === null) return kind;
+    return t('proplus.ui.listJoin', { a: kind, b: t('proplus.attachments.row.size', { mb: opts.numberText?.(fact.sizeMb) ?? fact.sizeMb }) });
+  }
   if (fact.kind === 'checked') return t(fact.value ? 'proplus.lists.row.checked' : 'proplus.lists.row.unchecked');
   const date = factDate(fact.startsLocal, t);
   if (date === null) return null;
@@ -384,6 +392,11 @@ function rowOf(
   };
 }
 
+function attachmentFact(a: Attachment): SearchFact | null {
+  if (a.kind !== 'pdf' && a.kind !== 'file') return null;
+  return { kind: 'attachment', kindKey: ATTACHMENT_KIND_KEYS[a.kind], sizeMb: typeof a.byteSize === 'number' ? formatMegabytes(a.byteSize) : null };
+}
+
 function groupOf(kind: SearchGroupKind, g: SearchGroup<unknown>, rows: SearchRow[]): SearchGroupView {
   const rest = g.total - rows.length;
   return { kind, count: g.total, countIsLowerBound: false, rows, more: rest > 0 ? { kind: 'count', count: rest } : { kind: 'none' } };
@@ -411,7 +424,7 @@ export function buildSearchView(i: {
     listItems: groupOf('listItems', r.listItems, r.listItems.items.map((x) => rowOf('listItems', x.id, x.title, F.listItems(x), [x.memo], x.tripId, names, parsed,
       { kind: 'checked', value: x.checked }))),
     reminders: groupOf('reminders', r.reminders, r.reminders.items.map((x) => rowOf('reminders', x.id, x.title, F.reminders(x), [], x.tripId, names, parsed))),
-    attachments: groupOf('attachments', r.attachments, r.attachments.items.map((a) => rowOf('attachments', a.id, a.title, F.attachments(a), [a.url], a.tripId, names, parsed))),
+    attachments: groupOf('attachments', r.attachments, r.attachments.items.map((a) => rowOf('attachments', a.id, a.title, F.attachments(a), [a.url], a.tripId, names, parsed, attachmentFact(a)))),
   };
   const groups: SearchGroupView[] = [];
   for (const kind of SEARCH_GROUP_ORDER) {

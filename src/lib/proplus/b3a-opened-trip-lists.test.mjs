@@ -468,7 +468,10 @@ test('B3a-15 添付の一覧の画面：経路の旅行で一覧・追加（画�
   assert.match(code, /router\.push\(\{ pathname: '\/proplus\/attachments-add', params: imageAddParams \}\)/);
   assert.match(code, /router\.push\(\{ pathname: '\/proplus\/attachments-add', params: urlAddParams \}\)/);
   assert.match(code, /router\.push\(\{ pathname: '\/proplus\/attachments-detail', params: \{ id \} \}\)/, '詳細は添付自身の旅行（id だけ）');
-  assert.equal((code.match(/router\.(?:push|navigate|replace)\(/g) ?? []).length, 3);
+  // 期待の変更の理由（PP-07・決定18）：PDF・ファイルの追加の入口が 1 つ増えた（経路の旅行・持ち主は画像・URL と同じ渡し方）
+  assert.match(code, /const fileAddParams = ownerAddParams\(route, ownerRoute, \{ mode: 'file' \}\);/);
+  assert.match(code, /router\.push\(\{ pathname: '\/proplus\/attachments-add', params: fileAddParams \}\)/);
+  assert.equal((code.match(/router\.(?:push|navigate|replace)\(/g) ?? []).length, 4);
   assert.match(code, /const banner = openedTripBannerMessage\(opened\.banner\);/);
   assert.match(code, /t\('proplus\.attachments\.subtitle', \{ name: opened\.name \}\)/);
 });

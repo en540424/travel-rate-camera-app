@@ -2016,6 +2016,18 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.attachments.error.pickFailed': 'เลือกรูปภาพไม่สำเร็จ โปรดลองอีกครั้ง',
   'proplus.attachments.error.unsupportedImage': 'เพิ่มรูปภาพรูปแบบนี้ไม่ได้',
   'proplus.attachments.error.openFailed': 'เปิด URL ไม่ได้',
+  'proplus.attachments.add.file': 'เพิ่มไฟล์',
+  'proplus.attachments.file.pick': 'เลือกไฟล์',
+  'proplus.attachments.file.repick': 'เลือกใหม่',
+  'proplus.attachments.file.hint': 'PDF และไฟล์อื่น ๆ จะบันทึกตามเดิม (สูงสุด {maxMb} MB ต่อไฟล์)',
+  'proplus.attachments.detail.openFile': 'เปิดหรือแชร์',
+  'proplus.attachments.error.filePickFailed': 'เลือกไฟล์ไม่สำเร็จ หากไฟล์อยู่บนคลาวด์ โปรดดาวน์โหลดลงอุปกรณ์แล้วลองอีกครั้ง',
+  'proplus.attachments.error.fileUnreadable': 'อ่านไฟล์ไม่สำเร็จ โปรดเลือกอีกครั้ง',
+  'proplus.attachments.error.fileGone': 'ไม่พบไฟล์ที่เลือก โปรดเลือกอีกครั้ง',
+  'proplus.attachments.error.fileEmpty': 'เพิ่มไฟล์ว่างไม่ได้',
+  'proplus.attachments.error.fileFolder': 'เพิ่มไฟล์รูปแบบโฟลเดอร์ไม่ได้',
+  'proplus.attachments.error.fileMissing': 'ไม่พบไฟล์ที่บันทึกไว้',
+  'proplus.attachments.error.openFileFailed': 'เปิดไฟล์ไม่ได้',
 
   // --- proplus.search (W-18) ---
   'proplus.search.title': 'ค้นหา',

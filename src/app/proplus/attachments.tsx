@@ -1,5 +1,5 @@
 /**
- * 添付の一覧（PP-07・W-17）。使用中の旅行の添付を、作った順に出す。画像と URL を足せる（PDF・ファイルは `expo-document-picker` が入る Build の後：入口を出さない）。
+ * 添付の一覧（PP-07・W-17）。使用中の旅行の添付を、作った順に出す。画像・URL・PDF とファイルを足せる（ファイルの入口は部品がある時だけ）。
  * 状態・行の見え方・上限の判断・権限ごとの出し分けは `lib/proplus/attachments-screen-core.ts`。この画面は描くだけで、`access` は案内の部品へ渡すだけ・
  * store の `apply` は持たない・保存はしない（追加・削除は `attachments-add.tsx`・`attachments-detail.tsx`）。静的テストで固定：`proplus-static-sources.mjs`。
  * 見るだけ（`read_only`）では追加の入口が出ない（行を押して開くことはできる）。`upsell` では中身を出さず案内だけ。添付の題名・URL・ファイルをログへ出さない。
@@ -19,6 +19,7 @@ import { ThemedText } from '@/components/themed-text';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
+import { documentAddAvailable } from '@/hooks/use-attachment-document-add';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useStackWhenWrapped } from '@/hooks/use-stack-when-wrapped';
@@ -34,7 +35,9 @@ import { formatDisplayNumberText } from '@/utils/format';
 
 export default function AttachmentsScreen() {
   const t = useT();
-  const addStack = useStackWhenWrapped([t('proplus.attachments.add.image'), t('proplus.attachments.add.url')]);
+  const filesAvailable = documentAddAvailable();
+  const baseTitles = [t('proplus.attachments.add.image'), t('proplus.attachments.add.url')];
+  const addStack = useStackWhenWrapped(filesAvailable ? baseTitles.concat(t('proplus.attachments.add.file')) : baseTitles);
   const access = useProPlusAccess();
   const { tripId: tripParam, owner: ownerParam } = useLocalSearchParams<{ tripId?: string | string[]; owner?: string | string[] }>();
   const { data, loadStatus, deleteIncomplete, saveUnknown, source } = useProPlusData();
@@ -51,6 +54,7 @@ export default function AttachmentsScreen() {
   // 追加の画面へ渡す引数（画像・URL の種類 `mode` に、経路で開いた時は `tripId`、持ち主がある時は `owner` を足す）
   const imageAddParams = ownerAddParams(route, ownerRoute, { mode: 'image' });
   const urlAddParams = ownerAddParams(route, ownerRoute, { mode: 'url' });
+  const fileAddParams = ownerAddParams(route, ownerRoute, { mode: 'file' });
   // 画面を開く操作の連打を止める（同じ画面が2枚重ならない）。押された時の処理の中でだけ触る
   const tapGate = useRef(createTapGate(Date.now));
 
@@ -100,6 +104,9 @@ export default function AttachmentsScreen() {
   const openUrlAdd = () => {
     if (tapGate.current.tap()) router.push({ pathname: '/proplus/attachments-add', params: urlAddParams });
   };
+  const openFileAdd = () => {
+    if (tapGate.current.tap()) router.push({ pathname: '/proplus/attachments-add', params: fileAddParams });
+  };
   const openDetail = (id: string) => {
     if (tapGate.current.tap()) router.push({ pathname: '/proplus/attachments-detail', params: { id } });
   };
@@ -118,6 +125,7 @@ export default function AttachmentsScreen() {
         <View style={[pp.rowButtons, addStack.rowStyle]}>
           <PrimaryButton title={t('proplus.attachments.add.image')} onPress={openImageAdd} disabled={view.addBlock !== null} style={addStack.buttonStyle({ flex: 1 })} onTitleLayout={addStack.onTitleLayout} />
           <PrimaryButton title={t('proplus.attachments.add.url')} onPress={openUrlAdd} disabled={view.addBlock !== null} style={addStack.buttonStyle({ flex: 1 })} onTitleLayout={addStack.onTitleLayout} />
+          {filesAvailable && <PrimaryButton title={t('proplus.attachments.add.file')} onPress={openFileAdd} disabled={view.addBlock !== null} style={addStack.buttonStyle({ flex: 1 })} onTitleLayout={addStack.onTitleLayout} />}
         </View>
       )}
       {view.addBlock !== null && <Notice>{t(view.limit.blockKeys[view.addBlock], attachmentBlockParams(view.limit, view.addBlock))}</Notice>}
