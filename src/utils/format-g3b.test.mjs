@@ -223,7 +223,7 @@ test('(C) 静的：format.ts の formatPlainAmount は、フラグが偽の分�
 });
 
 test('(C) 静的：画面の4か所が書式の関数を通る（カレンダーの外貨・レートの設定の換算の例・OCR の価格・Pro+ の地図の距離）', () => {
-  const cal = read('app', '(tabs)', 'calendar', 'index.tsx');
+  const cal = read('app', '(tabs)', '(records)', 'calendar', 'index.tsx');
   ok(cal.includes('joinSymbolAndAmount(c, formatPlainAmount(item.foreign_amount))'));
   ok(/import \{ formatHomeAmount, formatPlainAmount, formatTripRate \} from '@\/utils\/format';/.test(cal));
   const setup = read('app', 'rate-setup.tsx');
@@ -293,8 +293,8 @@ test('(C) 静的：許可の表を抜ける書き換えを止める（画面に 
   const files = realFiles();
   const withEdit = (rel, f) => files.map(([r, t]) => [r, r === rel ? f(lf(t)) : t]);
   const cases = [
-    ['calendar：元の式（引数なし）へ戻す', 'app/(tabs)/calendar/index.tsx', (t) => t.replace('formatPlainAmount(item.foreign_amount)', 'item.foreign_amount.toLocaleString()')],
-    ['calendar：ロケール指定の式を足す', 'app/(tabs)/calendar/index.tsx', (t) => t.replace('formatPlainAmount(item.foreign_amount)', "item.foreign_amount.toLocaleString('en-US')")],
+    ['calendar：元の式（引数なし）へ戻す', 'app/(tabs)/(records)/calendar/index.tsx', (t) => t.replace('formatPlainAmount(item.foreign_amount)', 'item.foreign_amount.toLocaleString()')],
+    ['calendar：ロケール指定の式を足す', 'app/(tabs)/(records)/calendar/index.tsx', (t) => t.replace('formatPlainAmount(item.foreign_amount)', "item.foreign_amount.toLocaleString('en-US')")],
     ['rate-setup：元の式へ戻す（toFixed）', 'app/rate-setup.tsx', (t) => t.replace('formatFixed2Amount(amt)', 'amt.toFixed(2)')],
     ['rate-setup：元の式へ戻す（toLocaleString）', 'app/rate-setup.tsx', (t) => t.replace('formatPlainAmount(amt)', 'amt.toLocaleString()')],
     ['index：価格を toFixed で整える', 'app/(tabs)/index.tsx', (t) => t.replace('formatDisplayNumberText(selectedPrice)', 'Number(selectedPrice).toFixed(2)')],

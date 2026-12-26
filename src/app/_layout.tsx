@@ -60,7 +60,7 @@ export default function RootLayout() {
             <Stack.Screen name="app-info" options={{ headerShown: true, title: t('settings.row.about') }} />
             <Stack.Screen name="pro" options={{ headerShown: true, title: t('nav.pro') }} />
             <Stack.Screen name="purchase-confirm" options={{ headerShown: true, title: t('nav.purchaseConfirm') }} />
-            {/* item-detail / item-edit は(tabs)/history/配下のネストStackに移動済み（下タブを表示するため）。 */}
+            {/* item-detail / item-edit は(tabs)/(records)/history/配下のネストStackに移動済み（下タブを表示するため）。 */}
             <Stack.Screen name="trip-create" options={{ headerShown: true, title: t('nav.tripCreate') }} />
             <Stack.Screen name="pro-features" options={{ headerShown: true, title: t('proFeatures.lead') }} />
             <Stack.Screen name="trip-list" options={{ headerShown: true, title: t('tripList.title') }} />

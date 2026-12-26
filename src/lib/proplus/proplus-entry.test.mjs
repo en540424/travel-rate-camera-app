@@ -52,7 +52,7 @@ test('新しい入口はすべて Pro+ の入口の判定を通る（ソース�
   }
   ok(read('src/app/pro.tsx').includes("router.push('/purchase-confirm')"));
   // カレンダーの導線
-  const cal = read('src/app/(tabs)/calendar/index.tsx');
+  const cal = read('src/app/(tabs)/(records)/calendar/index.tsx');
   ok(/\{proPlusEntryVisible && \([\s\S]*?\/proplus\/schedule/.test(cal));
   // 設定の Pro+ の節（行はすべて同じ判定の中）
   const settings = read('src/app/(tabs)/settings.tsx');
@@ -129,7 +129,7 @@ test('戻る：入れ子の Stack の最初の画面だけ独自の戻るボタ�
   equal(N.proPlusExitFallback('item-edit'), '/history');
   for (const r of ['index', 'ai-translate', 'plans', 'unknown']) equal(N.proPlusExitFallback(r), '/settings');
   // 戻り先の下タブは実在する
-  for (const tab of ['calendar/index', 'history/index', 'settings']) ok(existsSync(new URL(`src/app/(tabs)/${tab}.tsx`, root)), tab);
+  for (const tab of ['(records)/calendar/index', '(records)/history/index', 'settings']) ok(existsSync(new URL(`src/app/(tabs)/${tab}.tsx`, root)), tab);
   // 画面群の layout は最初の画面にだけ headerLeft を足す（2つ目以降は標準の戻るボタン）・戻るは router.back を先に試す
   const layout = read('src/app/proplus/_layout.tsx');
   ok(/isFirstInStack\(navigation\.getState\(\), route\.key\)\s*\?\s*\{ headerLeft:/.test(layout));
@@ -145,13 +145,13 @@ test('地図で選んだ地点の受け渡し：範囲外・数でない値は�
 });
 
 test('普段の画面の Pro+ の入口（カレンダー・履歴・記録の詳細）は、どれも Pro+ の入口の判定の内側（本番は出ない）', () => {
-  const cal = read('src/app/(tabs)/calendar/index.tsx');
+  const cal = read('src/app/(tabs)/(records)/calendar/index.tsx');
   ok(/\{proPlusEntryVisible && \(\s*<ProPlusShortcut[\s\S]*?\/proplus\/schedule[\s\S]*?\/proplus\/event-edit/.test(cal));
   // 予定の追加は Pro+ の時だけ
   ok(/const proPlusCanAdd = useProPlusAccess\(\) === 'full';/.test(cal) && /\.\.\.\(proPlusCanAdd\s*\?/.test(cal));
-  const hist = read('src/app/(tabs)/history/index.tsx');
+  const hist = read('src/app/(tabs)/(records)/history/index.tsx');
   ok(/\{proPlusEntryVisible && \(\s*<ProPlusShortcut[\s\S]*?\/proplus\/map/.test(hist));
-  const detail = read('src/app/(tabs)/history/item-detail.tsx');
+  const detail = read('src/app/(tabs)/(records)/history/item-detail.tsx');
   ok(/\{proPlusEntryVisible && <RecordPlaceRow /.test(detail));
   // 下タブは増やさない（7つのまま）
   const tabs = read('src/app/(tabs)/_layout.tsx');
@@ -193,8 +193,8 @@ test('買い物マップの場所のカード（2026-12-02）：場所の段は�
   ok(/opacity=\{selectedId != null && p\.id !== selectedId \? 0\.45 : 1\}/.test(canvas), '選択中はどの種類のピンでも分かる');
   ok(!/p\.id === selectedId \? '#0A766E'/.test(canvas));
   // Pro+ の Stack に詳細・編集（履歴と同じ画面の再export）
-  ok(/export \{ default \} from '\.\.\/\(tabs\)\/history\/item-detail';/.test(read('src/app/proplus/item-detail.tsx')));
-  ok(/export \{ default \} from '\.\.\/\(tabs\)\/history\/item-edit';/.test(read('src/app/proplus/item-edit.tsx')));
+  ok(/export \{ default \} from '\.\.\/\(tabs\)\/\(records\)\/history\/item-detail';/.test(read('src/app/proplus/item-detail.tsx')));
+  ok(/export \{ default \} from '\.\.\/\(tabs\)\/\(records\)\/history\/item-edit';/.test(read('src/app/proplus/item-edit.tsx')));
   const layout = read('src/app/proplus/_layout.tsx');
   ok(layout.includes(`<Stack.Screen name="item-detail" options={{ title: t('itemDetail.title') }} />`));
   ok(/<Stack\.Screen name="item-edit" options=\{\{ title: t\('common\.edit'\)/.test(layout));

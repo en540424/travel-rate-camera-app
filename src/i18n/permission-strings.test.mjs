@@ -334,10 +334,10 @@ test('(B)⑩ 用途の表：表から行を外す（converter.tsx・Pro+ の添�
   deepEqual(usesCheck(), []);
   // 走査が見つけるファイルは、今のコードで写真・カメラを使う全部（表とは別に固定する）
   const filesOf = (label) => scanApiUses(SOURCES).filter((x) => x.rule.label.startsWith(label)).map((x) => x.file).sort();
-  deepEqual(filesOf('写真ライブラリ'), [ADD_SCREEN, ATTACH_HOOK, CONVERTER, 'src/app/(tabs)/history/item-edit.tsx', 'src/app/(tabs)/index.tsx', 'src/app/(tabs)/translation.tsx'].sort());
+  deepEqual(filesOf('写真ライブラリ'), [ADD_SCREEN, ATTACH_HOOK, CONVERTER, 'src/app/(tabs)/(records)/history/item-edit.tsx', 'src/app/(tabs)/index.tsx', 'src/app/(tabs)/translation.tsx'].sort());
   deepEqual(filesOf('カメラ'), [
     ADD_SCREEN,
-    'src/app/(tabs)/history/item-edit.tsx',
+    'src/app/(tabs)/(records)/history/item-edit.tsx',
     'src/app/(tabs)/index.tsx',
     'src/app/(tabs)/translation.tsx',
     'src/components/camera/CameraPreview.native.tsx',
@@ -911,13 +911,13 @@ test('(E) 写真・カメラの用途は、文に書いた用途の全部（写�
   deepEqual(rows(PHOTO_KEY), [
     'attachment:src/hooks/use-attachment-image-add.ts',
     'photo-translate:src/app/(tabs)/translation.tsx',
+    'record-photo:src/app/(tabs)/(records)/history/item-edit.tsx',
     'record-photo:src/app/(tabs)/converter.tsx',
-    'record-photo:src/app/(tabs)/history/item-edit.tsx',
     'record-photo:src/app/(tabs)/index.tsx',
     'record-photo:src/app/trip-record-add.tsx',
   ]);
   deepEqual(rows('NSCameraUsageDescription'), [
-    'product-photo:src/app/(tabs)/history/item-edit.tsx',
+    'product-photo:src/app/(tabs)/(records)/history/item-edit.tsx',
     'product-photo:src/app/(tabs)/index.tsx',
     'product-photo:src/app/trip-record-add.tsx',
     'scan-price:src/components/camera/CameraPreview.native.tsx',

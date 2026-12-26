@@ -223,7 +223,7 @@ const SCREENS = {
       },
       '@/hooks/use-history': realHistory(),
     });
-    const act = await show(load('app/(tabs)/history/item-detail.tsx', stubs).default);
+    const act = await show(load('app/(tabs)/(records)/history/item-detail.tsx', stubs).default);
     await act(() => press.findLast((p) => p.label === 'common.delete').onPress());
     await confirm(w, act);
   },
@@ -237,7 +237,7 @@ const SCREENS = {
         '@/db/queries/trips': T,
       }),
     });
-    const act = await show(load('app/(tabs)/calendar/index.tsx', stubs).default);
+    const act = await show(load('app/(tabs)/(records)/calendar/index.tsx', stubs).default);
     await act(() => press.findLast((p) => p.label.includes('date.today')).onPress());
     const card = cards.findLast((c) => c.text.split(' ').includes(`r${target}`));
     await act(() => card.act({ nativeEvent: { actionName: 'delete' } }));

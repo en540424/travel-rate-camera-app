@@ -56,7 +56,7 @@ async function mount(groups, { extraCount = 0 } = {}) {
   const log = { press: new Map(), rows: 0, header: 0 };
   const firstText = (node) =>
     typeof node === 'string' ? node : Array.isArray(node) ? node.map(firstText).find(Boolean) : node?.props ? firstText(node.props.children) : undefined;
-  const Screen = load('app/(tabs)/history/index.tsx', {
+  const Screen = load('app/(tabs)/(records)/history/index.tsx', {
     'expo-router': { router: { push() {} }, useFocusEffect: () => {} },
     'react-native': {
       FlatList: ({ data, ListHeaderComponent, ListEmptyComponent }) => {

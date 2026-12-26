@@ -285,7 +285,7 @@ test('sumBudgetTotalsInMinorUnits：有限でない額は 0・is_purchased の n
 
 test('配線：native の3画面は旅行の基準通貨を残り予算へ渡す・Web の集計は新しい関数を通る', () => {
   const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
-  for (const p of ['../../app/(tabs)/index.tsx', '../../app/(tabs)/history/index.tsx', '../../components/domain/CurrentTripCard.tsx']) {
+  for (const p of ['../../app/(tabs)/index.tsx', '../../app/(tabs)/(records)/history/index.tsx', '../../components/domain/CurrentTripCard.tsx']) {
     ok(read(p).includes('getTripStatsForDisplay(budgetTotals, tripBudgetJpy, activeTrip?.id, activeTrip?.target_currency)'), p);
   }
   ok(read('../../hooks/use-all-history.web.ts').includes('budgetTotalsByTripFromRows(rows, trips)'));

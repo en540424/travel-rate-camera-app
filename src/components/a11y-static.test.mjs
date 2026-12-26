@@ -23,7 +23,7 @@ const SKIP = {
 /** 数えない違反（ファイル・規則・件数・理由） */
 const EXCEPTIONS = {
   // カードの中のボタン（写真・切り替え・削除／この旅行を使う）は、外側の accessibilityActions から押せる（下の試験が対を見る）
-  'app/(tabs)/calendar/index.tsx': { nested: 3 },
+  'app/(tabs)/(records)/calendar/index.tsx': { nested: 3 },
   'app/trip-list.tsx': { nested: 1 },
   'components/domain/CurrentPlanCard.tsx': { nested: 1 }, // 再試行が在る時は、外側を accessible={false} にしている（構文の上では入れ子）
 };
@@ -56,7 +56,7 @@ test('見ないファイル・例外は、在るファイルだけ', () => {
 test('カードの中のボタンは、カードの読み上げの操作からも同じ動きを呼べる', () => {
   const read = (f) => readFileSync(new URL(f, SRC), 'utf8').replace(/\r\n/g, '\n');
   const cases = [
-    ['app/(tabs)/calendar/index.tsx', [['photo', 'setPhotoModalUri(item.image_uri!)'], ['status', 'togglePurchased(item.id, item.is_purchased ?? 0)'], ['delete', 'handleDeleteItem(item)']]],
+    ['app/(tabs)/(records)/calendar/index.tsx', [['photo', 'setPhotoModalUri(item.image_uri!)'], ['status', 'togglePurchased(item.id, item.is_purchased ?? 0)'], ['delete', 'handleDeleteItem(item)']]],
     ['app/trip-list.tsx', [['use', 'void handleSwitchTrip(t.id)']]],
   ];
   for (const [file, actions] of cases) {
@@ -77,7 +77,7 @@ test('選択中・スイッチの状態は、画面の見え方と同じ値を�
     ['app/trip-create.tsx', 'accessibilityState={{ selected }}>'],
     ['app/trip-edit.tsx', 'const selected = currency === code;'],
     ['app/trip-edit.tsx', 'accessibilityState={{ selected }}>'],
-    ['app/(tabs)/calendar/index.tsx', 'accessibilityState={{ selected: isSelected }}>'],
+    ['app/(tabs)/(records)/calendar/index.tsx', 'accessibilityState={{ selected: isSelected }}>'],
     ['app/trip-edit.tsx', 'accessibilityRole="switch"\n            accessibilityState={{ checked: makeActive || isAlreadyActive, disabled: isAlreadyActive }}>'],
   ];
   for (const [file, part] of cases) {

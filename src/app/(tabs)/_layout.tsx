@@ -40,7 +40,8 @@ export default function TabsLayout() {
       screenListeners={({ navigation, route }) => ({
         tabPress: (e) => {
           if (!useUnsavedChangesStore.getState().hasUnsavedChanges) {
-            triggerTabScrollReset(route.name);
+            // 登録簿のキーは面の名前だけ（`(records)/history` → `history`）
+            triggerTabScrollReset(route.name.slice(route.name.lastIndexOf('/') + 1));
             return;
           }
           e.preventDefault();
@@ -108,7 +109,7 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="history"
+        name="(records)/history"
         options={{
           title: t('tabs.history'),
           tabBarIcon: ({ color }) => (
@@ -117,7 +118,7 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="calendar"
+        name="(records)/calendar"
         options={{
           title: t('tabs.calendar'),
           tabBarIcon: ({ color }) => (
@@ -126,7 +127,7 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="analytics"
+        name="(records)/analytics"
         options={{
           title: t('tabs.analytics'),
           tabBarIcon: ({ color }) => (

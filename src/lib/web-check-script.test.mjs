@@ -30,7 +30,7 @@ test('src/app/ の全部の画面が「見る」か「開けない」の片方�
 });
 
 test('経路と URL の道：(tabs) と末尾の index は出ない・最初の画面は /', () => {
-  const paths = ['(tabs)/index', '(tabs)/history/index', '(tabs)/analytics', 'proplus/index', 'proplus/notes', 'trip-edit'].map(urlPathOf);
+  const paths = ['(tabs)/index', '(tabs)/(records)/history/index', '(tabs)/(records)/analytics', 'proplus/index', 'proplus/notes', 'trip-edit'].map(urlPathOf);
   deepEqual(paths, ['/', '/history', '/analytics', '/proplus', '/proplus/notes', '/trip-edit']);
   deepEqual(['/', '/history/', '/proplus'].map(normalizePath), ['/', '/history', '/proplus']);
 });

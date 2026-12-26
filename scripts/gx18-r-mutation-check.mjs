@@ -14,9 +14,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LDC = 'src/utils/locale-date-core.ts';
 const INDEX = 'src/i18n/index.ts';
 const REGION = 'src/i18n/region-format.ts';
-const ANA = 'src/app/(tabs)/analytics.tsx';
-const HIST = 'src/app/(tabs)/history/index.tsx';
-const DETAIL = 'src/app/(tabs)/history/item-detail.tsx';
+const ANA = 'src/app/(tabs)/(records)/analytics.tsx';
+const HIST = 'src/app/(tabs)/(records)/history/index.tsx';
+const DETAIL = 'src/app/(tabs)/(records)/history/item-detail.tsx';
 const SCHED = 'src/app/proplus/schedule.tsx';
 
 const TESTS = [

@@ -79,7 +79,7 @@
     ]
   },
   "names": {
-    "app/(tabs)/calendar/index.tsx": [
+    "app/(tabs)/(records)/calendar/index.tsx": [
       "Pressable accessibilityLabel={t('analytics.prev.month')}",
       "Pressable accessibilityLabel={t('analytics.next.month')}",
       "Pressable accessibilityLabel={[ formatDateLabel(cell.dateKey, t), isToday ? t('date.today') : null, hasEntries ? t('count.records', { count: rows.length }) : null, hasCandidate ? t('converter.status.candidate') : null, hasPurchased ? t('converter.status.purchased') : null, ].filter(Boolean).join(', ')}",

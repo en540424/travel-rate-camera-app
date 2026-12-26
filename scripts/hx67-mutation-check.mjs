@@ -13,7 +13,7 @@ guardCli(import.meta.url);
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ADD = 'src/app/trip-record-add.tsx';
-const EDIT = 'src/app/(tabs)/history/item-edit.tsx';
+const EDIT = 'src/app/(tabs)/(records)/history/item-edit.tsx';
 
 const TESTS = ['src/components/photo-in-use-render.test.mjs'];
 

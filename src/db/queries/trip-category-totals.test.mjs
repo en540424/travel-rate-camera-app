@@ -108,7 +108,7 @@ test('記録が無い旅行は空・旅行の行が無ければ null・読めな
 });
 
 test('分析の画面は、同じ部品を同じ順で使っている（画面の数え方が変わったら、こちらも見直す）', () => {
-  const src = readFileSync(new URL('../../app/(tabs)/analytics.tsx', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../../app/(tabs)/(records)/analytics.tsx', import.meta.url), 'utf8');
   assert.match(src, /categoryTotalsFromMinor\(aggregateByCategory\(summary\.categoryInputs\), summary, primaryUnits\)/);
   assert.match(src, /\{ homeCurrency: primaryHome, units: primaryUnits \}/);
   assert.match(src, /isPurchased: row\.is_purchased === 1/);

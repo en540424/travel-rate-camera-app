@@ -12,7 +12,7 @@ guardCli(import.meta.url);
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LDC = 'src/utils/locale-date-core.ts';
-const CAL = 'src/app/(tabs)/calendar/index.tsx';
+const CAL = 'src/app/(tabs)/(records)/calendar/index.tsx';
 const RFC = 'src/utils/region-format-core.ts';
 const REGION = 'src/i18n/region-format.ts';
 

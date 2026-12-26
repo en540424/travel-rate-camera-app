@@ -110,7 +110,7 @@ test('旅行の一覧・切り替えシート：tripShortRateText に旅行の�
 });
 
 test('記録の詳細：出所の行は recordRateSourceRowText の結果が null でない時だけ描く（!= null）。引数は記録の行と辞書の文', () => {
-  const D = '../app/(tabs)/history/item-detail.tsx';
+  const D = '../app/(tabs)/(records)/history/item-detail.tsx';
   const args = callArgs(D, 'recordRateSourceRowText');
   equal(args.length, 1);
   equal(args[0][0], 'item');

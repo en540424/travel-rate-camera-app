@@ -10,8 +10,8 @@ const WIDTHS = [320, 375, 393, 430];
 const AMOUNTS = ['¥1,234,567', '¥12,345,678', '¥123,456,789'];
 // [箱, 画面のファイル, 金額の字の大きさ]
 const SITES = [
-  ['historySummary', 'app/(tabs)/history/index.tsx', 33],
-  ['itemDetailHero', 'app/(tabs)/history/item-detail.tsx', 38],
+  ['historySummary', 'app/(tabs)/(records)/history/index.tsx', 33],
+  ['itemDetailHero', 'app/(tabs)/(records)/history/item-detail.tsx', 38],
   ['tripListActive', 'app/trip-list.tsx', 30],
 ];
 

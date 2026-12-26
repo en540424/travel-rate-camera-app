@@ -208,7 +208,7 @@ test('静的（§2-5）：記号と数を直接つなぐ書き方が utils/forma
 test('静的（§2-5）：6か所は joinSymbolAndAmount（または書式の関数）を通し、直さない所（入力欄の横の記号の札）はそのまま', () => {
   // G3b（2026-12-04）：数の文字は書式の関数（formatPlainAmount・formatFixed2Amount・formatDisplayNumberText）を通る。つなぐのは今も joinSymbolAndAmount
   const must = [
-    ['../app/(tabs)/calendar/index.tsx', 'joinSymbolAndAmount(c, formatPlainAmount(item.foreign_amount))'],
+    ['../app/(tabs)/(records)/calendar/index.tsx', 'joinSymbolAndAmount(c, formatPlainAmount(item.foreign_amount))'],
     ['../app/(tabs)/index.tsx', 'joinSymbolAndAmount(c, formatDisplayNumberText(selectedPrice))'],
     ['../app/(tabs)/index.tsx', "{isSelected ? '✓ ' : ''}{joinSymbolAndAmount(c, formatDisplayNumberText(p))}"],
     ['../app/rate-setup.tsx', 'joinSymbolAndAmount(c, c.decimals > 0 ? formatFixed2Amount(amt) : formatPlainAmount(amt))'],
@@ -217,7 +217,7 @@ test('静的（§2-5）：6か所は joinSymbolAndAmount（または書式の関
   for (const [rel, text] of must) ok(read(rel).includes(text), `${rel}: ${text}`);
   // 直さない所（記号とコードだけを札として出す）
   ok(read('../app/(tabs)/converter.tsx').includes('`${currencyInfo.symbol} ${currency}`'));
-  ok(read('../app/(tabs)/history/item-edit.tsx').includes('`${CURRENCIES[item.currency].symbol} ${item.currency}`'));
+  ok(read('../app/(tabs)/(records)/history/item-edit.tsx').includes('`${CURRENCIES[item.currency].symbol} ${item.currency}`'));
   ok(read('../app/(tabs)/index.tsx').includes('isReverse ? homeSymbol(homeCurrency) : c.symbol'));
 });
 
@@ -391,7 +391,7 @@ test('国旗の表の検査は、行を消す・取り違える変異で落ち�
 });
 
 test('カレンダーの日のセル：画像のある通貨は今までどおり画像の経路（flagImage != null の分岐）を通る', () => {
-  const cal = read('../app/(tabs)/calendar/index.tsx');
+  const cal = read('../app/(tabs)/(records)/calendar/index.tsx');
   ok(cal.includes('const flagImage = flagCurrency != null ? FLAG_IMAGES[flagCurrency] : undefined;'));
   ok(cal.includes('{flagImage != null ? ('));
   ok(cal.includes('source={flagImage}'));
