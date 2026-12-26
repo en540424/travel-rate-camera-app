@@ -31,7 +31,8 @@ export function buildTripTabHub(screen: HubScreen, access: ProPlusAccess): TripT
       let hero: HubHero | null = null;
       const sections: TripTabSection[] = [];
       for (const s of screen.sections) {
-        if (s.kind === 'head') hero = s.hero.kind === 'money' ? null : s.hero;
+        // 使えない人には、大きい 1 枚を出さない（お金の形のほかに、Pro+ の保存の読み込み中の形が来る）
+        if (s.kind === 'head') hero = s.hero.kind === 'money' || (access !== 'full' && access !== 'read_only') ? null : s.hero;
         else if (s.kind === 'rows') {
           const rows = s.rows.filter((row) => row.key !== 'records');
           if (rows.length > 0) sections.push({ ...s, rows });

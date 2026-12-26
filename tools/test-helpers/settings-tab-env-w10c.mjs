@@ -36,6 +36,8 @@ export async function makeSettingsEnv(scn = {}, options = {}) {
     'expo-router': { ...modules['expo-router'], router: { ...modules['expo-router'].router, canGoBack: () => true }, Stack: { Screen: component('Stack.Screen') } },
     'expo-router/react-navigation': comps('HeaderBackButton'),
     '@/components/domain/SettingsGearButton': comps('SettingsGearButton'),
+    // 旅行タブの Pro+ の区画（UX-02 U8b）は印だけ（中身は trip-tab-plus-render.test.mjs）
+    '@/components/proplus/trip-tab-plus': comps('TripTabPlus'),
     '@/components/ui': comps('SettingRow', 'SettingSection'),
     '@/components/domain/ActiveTripSwitchSheet': comps('ActiveTripSwitchSheet'),
     // 「AIの同意」の行（H-X87）は為替の比べの外（行の出し分けは hx87-ai-consents.test.mjs）。何も描かない
@@ -48,6 +50,7 @@ export async function makeSettingsEnv(scn = {}, options = {}) {
     '@/components/proplus/plan-compare': { useFeatureStatusLabel: () => (s) => `status:${s}` },
     '@/hooks/use-proplus': {
       useProPlusAccess: () => scn.proPlusAccess ?? 'hidden',
+      useProPlusEntryVisible: () => (scn.proPlusAccess ?? 'hidden') !== 'hidden',
       useProPlusDataDelete: () => ({ visible: (scn.proPlusAccess ?? 'hidden') !== 'hidden', run: () => {} }),
       useProPlusFeatures: () => ({ features: [{ key: 'map', status: 'available' }, { key: 'schedule', status: 'available' }, { key: 'aiText', status: 'soon' }, { key: 'aiVoice', status: 'soon' }], hasVoice: true }),
     },

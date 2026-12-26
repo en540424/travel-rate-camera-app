@@ -114,6 +114,8 @@ test('U6 `useTrips()` は 1 回の描画で 1 回。どの組も書かない・�
       ok(app.renders() >= 1, label);
       equal(app.counts.useTrips, app.renders(), `useTrips() は 1 回：${label}`);
       equal(l.kvReads, freeRead ? 1 : 0, `読みの数：${label}`);
+      // 公開の門が閉（この道具の既定）：Pro+ の区画は置かない（UX-02 U8b。区画の読みは部品の中だけ）
+      equal(find(app.s.tree, 'TripTabPlus').length, 0, `Pro+ の区画：${label}`);
       equal(l.kvWrites + l.consentWrites.length + l.periodicWrites.length + l.refresh.length, 0, `書かない・取得しない：${label}`);
       const gateOn = plan !== 'free' && sourceReady && !web;
       equal(app.fxRows(), gateOn || (freeRead && consent === 'present') ? 1 : 0, `為替の行：${label}`);

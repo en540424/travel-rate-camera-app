@@ -132,6 +132,7 @@
 | kv `fx_state_v1` | 残す | 消す | X の番号・時刻・理由の種類だけが残り得る。中身は無く、次の取得で上書きされる |
 | kv `home_currency_v1`・`currency_recent_v1`・`csv_format_v1`・`smart_camera_enabled_v1`・`tts_voice_preferences_v1` | 残す | 消す | 端末の設定 |
 | kv `ask_route_counts_v1`（PP-10 の層ごとの件数） | 残す | 消す | 件数だけで、旅行の情報が無い |
+| kv `proplus_intro_closed_v1`（紹介を閉じた旅行の id。UX-02 U8b） | 残す（id は使い回さない） | 消す | UX-02 の計画 §6 |
 | kv `proplus_notifications_v1` | X のリマインダーのうち、取り消しに成功した分だけ外す | 消す（PX-06 の手順） | 通知の対応表 |
 | kv `proplus_watch_ops_v1` | 残す | 消す（PX-06 の手順） | 操作の番号だけ |
 | kv `proplus_delete_pending_v1` | 残す | PX-06 の手順に任せる | PX-06 の印 |
@@ -612,7 +613,7 @@ DELETE FROM exchange_rates;
 
 | 誰が消すか | kv のキー |
 |---|---|
-| 門（手順 8） | `fx_snapshot_v1`・`fx_state_v1`・`fx_settings_v1`・`currency_recent_v1`・`home_currency_v1`・`csv_format_v1`・`smart_camera_enabled_v1`・`tts_voice_preferences_v1`・`translation_local_language_v1`・`trip_regions_v1`・`trip_delete_pending_v1`・`ask_route_counts_v1` |
+| 門（手順 8） | `fx_snapshot_v1`・`fx_state_v1`・`fx_settings_v1`・`currency_recent_v1`・`home_currency_v1`・`csv_format_v1`・`smart_camera_enabled_v1`・`tts_voice_preferences_v1`・`translation_local_language_v1`・`trip_regions_v1`・`proplus_intro_closed_v1`・`trip_delete_pending_v1`・`ask_route_counts_v1` |
 | PX-06 の手順 | `proplus_delete_pending_v1`・`proplus_notifications_v1`・`proplus_watch_ops_v1`。門は触れない。`derived_left` の時だけ、手順 9 で残っていてよい |
 | 門（手順 10） | `all_data_delete_pending_v1` |
 | 消さない | `dev_plan_override_v1` |

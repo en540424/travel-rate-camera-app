@@ -67,6 +67,7 @@ function p1(s) {
     settings: [k('settings.row.proPlus'), k('proplusHome.compare'), k('proplus.feature.map.title'), k('proplus.feature.schedule.title')],
     history: [k('history.proPlusMap.title')],
     calendar: [k('calendar.proPlus.body'), k('calendar.proPlus.add')],
+    trip: [k('proplus.feature.schedule.title')],
   }[s.name] ?? [];
   if (s.name === 'ai-translate') return aiTranslateAway;
   // Pro+ の契約がある人に、Pro+ を勧める「Free・Pro・Pro+ の違い」は出さない
@@ -88,6 +89,7 @@ function p2(s) {
       settings: [k('settings.row.proPlus'), k('proplus.dataDelete.row')],
       history: [k('history.proPlusMap.title'), readOnly],
       calendar: [k('calendar.proPlus.readOnly'), k('calendar.proPlus.view')],
+      trip: [k('proplus.feature.schedule.title'), readOnly],
       'pro-features': [k('proplusCallout.title')],
     }[s.name] ?? [];
     return { expect: [...s.expect, ...add], forbid: s.name === 'calendar' ? [k('calendar.proPlus.add')] : [], forbidControls: ['calendar.proPlus.add'] };
@@ -112,6 +114,7 @@ function upsellOnly(s) {
       settings: [k('settings.row.proPlus'), k('proplusHome.compare')],
       'history-empty': [k('history.proPlusMap.title'), shortcutUpsell],
       calendar: [k('calendar.proPlus.upsell'), k('calendar.proPlus.view')],
+      trip: [k('proplus.hub.upsell')],
       'pro-features': [k('proplusCallout.title')],
     }[s.name] ?? [];
     return {

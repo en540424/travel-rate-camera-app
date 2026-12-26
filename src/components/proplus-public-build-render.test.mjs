@@ -56,6 +56,7 @@ function world(build, gateway, old = false, lang = 'ja', extraFlags = {}, rights
   const i18n = { useT: () => t };
   const core = load('lib/proplus/proplus-purchase-core.ts', {}, source('lib/proplus/proplus-purchase-core.ts'));
   const hook = load('hooks/use-proplus.ts', {
+    'expo-router': {},
     'react-native': rn,
     '@/config/ai-gateway': { AI_CONVERSATION_READY: GATEWAYS[gateway].voice },
     '@/config/ai-gateway-resolved': { RESOLVED_AI_GATEWAY_URL: GATEWAYS[gateway].url },

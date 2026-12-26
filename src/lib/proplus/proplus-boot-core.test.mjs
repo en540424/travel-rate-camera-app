@@ -54,9 +54,13 @@ test('H1（静的）：ProPlusBoot と useProPlusData の load は shouldLoadPro
   assert.ok(/if \(shouldLoadProPlusOnBoot\(\{ flagEnabled: FLAGS\.flagEnabled \}\)\) void load\(\)/.test(boot), 'ProPlusBoot の load がフラグの判定を通っていない');
   assert.equal((boot.match(/\bload\(\)/g) ?? []).length, 1);
   assert.ok(/if \(shouldRunCleanupOnBoot\(\{ loadStatus: loadState, source \}\)\) void runCleanup\(\)/.test(boot));
-  const data = hook.slice(hook.indexOf('export function useProPlusData'));
+  const data = hook.slice(hook.indexOf('export function useProPlusData'), hook.indexOf('export function useProPlusDataOnFocus'));
   assert.ok(/if \(shouldLoadOnScreenOpen\(\{ flagEnabled: FLAGS\.flagEnabled, status, blockedReason, saveUnknown \}\)\) void load\(\)/.test(data));
   assert.equal((data.match(/\bload\(\)/g) ?? []).length, 1);
+  // 前に来るたびに読む形（旅行タブ）も同じ判定を通る。`load()` は 1 か所
+  const onFocus = hook.slice(hook.indexOf('export function useProPlusDataOnFocus'));
+  assert.ok(/const open = \{ flagEnabled: FLAGS\.flagEnabled, status: now\.status, blockedReason: now\.blockedReason, saveUnknown: now\.saveUnknown \};\s*if \(shouldLoadOnScreenOpen\(open\)\) void load\(\);/.test(onFocus));
+  assert.equal((onFocus.match(/\bload\(\)/g) ?? []).length, 1);
   // 判定関数はフラグだけで決まる
   assert.ok(/return input\.flagEnabled === true;/.test(readSource('src/lib/proplus/proplus-boot-core.ts')));
 });
