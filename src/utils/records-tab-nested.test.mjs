@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, test } from 'node:test';
 
 import { device, expoRouter, h, Host, load, mounted, React, require, screen, startApp, store } from '../../tools/test-helpers/expo-router-app.mjs';
-import { currentRoutes, fiveTabRoutes, navigations, page, reactNavigation, received, scrollReset, shared } from '../../tools/test-helpers/expo-router-routes.mjs';
+import { currentRoutes, fiveTabRoutes, navigations, page, proPlusGate, reactNavigation, received, scrollReset, shared } from '../../tools/test-helpers/expo-router-routes.mjs';
 
 const { TabActions } = reactNavigation;
 /** 本物の移り方の部品（`components/navigation/open-tab.ts`） */
@@ -1126,7 +1126,7 @@ test('U10：プランの画面の「Proの購入へ進む」→ 完了の 3 つ�
   const confirm = source('app/purchase-confirm.tsx');
   ok(confirm.includes("router.replace('/purchase-complete');"), 'purchase-confirm の呼び方が変わった');
   const exits = [
-    ["router.dismissAll(); router.navigate('/');", () => (expoRouter.router.dismissAll(), expoRouter.router.navigate('/'))],
+    ["openTab('/');", () => openTab('/')],
     ["router.dismissAll(); router.navigate('/settings');", () => (expoRouter.router.dismissAll(), expoRouter.router.navigate('/settings'))],
     ['onPress={() => router.dismissAll()}', () => expoRouter.router.dismissAll()],
   ];
@@ -1155,4 +1155,96 @@ test('U10：プランの画面の「Proの購入へ進む」→ 完了の 3 つ�
       app = undefined;
     }
   }
+});
+
+// ─── UX-02 U11 の後：購入の完了の「カメラへ」（本物の `purchase-complete.tsx`）───
+
+/** 本物の購入の完了の画面と、書きかけ（本物の `useDiscardGuard`）を入れた道。`draft` は書きかけを置く画面の名前 */
+function completeRoutes(draft) {
+  // `pro`・`purchase-confirm` は名前だけの画面（移り方だけを見るので、公開の門の開閉で同じ物でよい）
+  const routes = withSettings();
+  const buttons = new Map();
+  const Button = ({ title, onPress }) => {
+    React.useEffect(() => void buttons.set(title, onPress));
+    return h('b', null, title);
+  };
+  const { default: Complete } = load('app/purchase-complete.tsx', {
+    'expo-router': expoRouter,
+    'react-native': require('react-native'),
+    '@/components/navigation/open-tab': load('components/navigation/open-tab.ts', { 'expo-router': expoRouter }),
+    '@/components/themed-text': { ThemedText: Host },
+    '@/components/ui': { GhostButton: Button, PrimaryButton: Button, SecondaryButton: Button },
+    '@/config/feature-flags': { SHOW_PRO: true },
+    '@/i18n': { useT: () => (key) => key },
+    '@/theme/tokens': load('theme/tokens.ts'),
+  });
+  routes['purchase-complete'] = screen('purchase-complete', Complete);
+  if (draft) {
+    const { useUnsavedScreen } = load('hooks/use-unsaved-screen.ts', { '@/stores/unsaved-changes-store': shared.unsaved });
+    const { useDiscardGuard } = load('hooks/use-discard-guard.ts', {
+      'expo-router': expoRouter,
+      'expo-router/react-navigation': reactNavigation,
+      '@/hooks/use-unsaved-screen': { useUnsavedScreen },
+      '@/i18n': { useT: () => (key) => key },
+      '@/lib/discard-confirm': shared.confirm,
+      '@/stores/record-name-handoff': nameStore(),
+    });
+    routes[draft] = page(draft, () => (useDiscardGuard(true, { title: 'a', body: 'b' }), null));
+  }
+  return { routes, buttons };
+}
+/** プランの画面 → Pro の購入の画面 → 完了（`purchase-confirm` は置き換えで完了へ）→「カメラへ」 */
+async function buyProAndGoCamera(buttons) {
+  for (const href of ['/pro', '/purchase-confirm']) await app.router('push', href);
+  await app.router('replace', '/purchase-complete');
+  await app.act(() => buttons.get('purchaseComplete.toMain')());
+}
+/** 下に書きかけの在る組：門が開は相談・取り込み、公開の形（門が閉）は記録の追加 */
+const DRAFTS = [['full', 'proplus/assist'], ['full', 'proplus/import'], ['hidden', 'trip-record-add']];
+
+test('購入の完了の「カメラへ」：下に書きかけが在る時は確認が 1 回。「続ける」は書きかけが残り、「破棄」はカメラ。`(tabs)` は 1 枚', async () => {
+  for (const [access, draft] of DRAFTS) {
+    for (const style of ['cancel', 'destructive']) {
+      proPlusGate.access = access;
+      const where = `${access} ${draft} ${style}`;
+      const { routes, buttons } = completeRoutes(draft);
+      await start(routes);
+      const key = app.tabs()[0].key;
+      await app.router('push', `/${draft}`);
+      await buyProAndGoCamera(buttons);
+      equal(device.alerts.length, 1, where);
+      equal(app.tabs().length, 1, where);
+      await answer(style);
+      equal(device.alerts.length, 1, `確認は 1 回：${where}`);
+      equal(app.tabs().length, 1, `(tabs) は 1 枚：${where}（${app.stack().join(' > ')}）`);
+      equal(app.tabs()[0].key, key, where);
+      equal(mounted.get(draft), style === 'cancel' ? 1 : 0, `書きかけ：${where}`);
+      if (style === 'destructive') {
+        deepEqual(app.stack(), ['(tabs)'], where);
+        expect('(tabs)/index', key, where);
+      }
+      await app.close();
+      app = undefined;
+    }
+  }
+  proPlusGate.access = 'full';
+});
+
+test('購入の完了の「カメラへ」：書きかけが無ければ、下タブのどこから来ても `(tabs)` が 1 枚でカメラ（門が開・閉）', async () => {
+  for (const access of ['full', 'hidden']) {
+    for (const tab of ['tabs.camera', 'tabs.translation', 'tabs.converter', 'tabs.records', 'tabs.trip']) {
+      proPlusGate.access = access;
+      const { routes, buttons } = completeRoutes();
+      await start(routes);
+      const key = app.tabs()[0].key;
+      await app.press(tab);
+      await buyProAndGoCamera(buttons);
+      deepEqual(app.stack(), ['(tabs)'], `${access} ${tab}`);
+      expect('(tabs)/index', key, `${access} ${tab}`);
+      equal(device.alerts.length, 0, tab);
+      await app.close();
+      app = undefined;
+    }
+  }
+  proPlusGate.access = 'full';
 });

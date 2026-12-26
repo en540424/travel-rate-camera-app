@@ -13,7 +13,7 @@ const RELOAD = async () => {};
 const [PERIOD, PLAN, BUDGET] = await Promise.all([real('utils/trip-period-core.ts'), real('lib/plan-tier-core.ts'), real('utils/budget-core.ts')]);
 
 /**
- * 設定タブの環境。`scn.proPlusAccess`（'hidden'｜'shown'）・`scn.trip`（使用中の旅行。null＝無い）を足せる
+ * 設定タブの環境。`scn.proPlusAccess`（'hidden'｜'shown'）・`scn.proPlusDeleteVisible`・`scn.trip`（使用中の旅行。null＝無い）を足せる
  * @param {object} scn W-10b の `makeEnv` のシナリオ（plan・sourceReady・web・consent ほか）。`plan` は描画のたびに読む（試験が後から変えられる＝Pro から無料版へ下がった形）
  * @param {{ fxActionsText?: string }} options `fxActionsText`＝`hooks/use-fx-actions.ts` の別の版（`git show <旧い版>:src/hooks/use-fx-actions.ts`。今の版と同じ道具で比べる）。省略は今の版
  */
@@ -51,7 +51,8 @@ export async function makeSettingsEnv(scn = {}, options = {}) {
     '@/hooks/use-proplus': {
       useProPlusAccess: () => scn.proPlusAccess ?? 'hidden',
       useProPlusEntryVisible: () => (scn.proPlusAccess ?? 'hidden') !== 'hidden',
-      useProPlusDataDelete: () => ({ visible: (scn.proPlusAccess ?? 'hidden') !== 'hidden', run: () => {} }),
+      // 行の `visible` は公開の門と別に替えられる（`scn.proPlusDeleteVisible`）。指定が無ければ、門が開の時に真
+      useProPlusDataDelete: () => ({ visible: scn.proPlusDeleteVisible ?? (scn.proPlusAccess ?? 'hidden') !== 'hidden', run: () => {} }),
       useProPlusFeatures: () => ({ features: [{ key: 'map', status: 'available' }, { key: 'schedule', status: 'available' }, { key: 'aiText', status: 'soon' }, { key: 'aiVoice', status: 'soon' }], hasVoice: true }),
     },
     // `reload` は旅行タブが読む（毎回同じ物。`useFocusEffect` の deps）

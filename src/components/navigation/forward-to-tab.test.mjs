@@ -123,7 +123,7 @@ function withDraft() {
     '@/hooks/use-unsaved-screen': { useUnsavedScreen },
     '@/i18n': { useT: () => (key) => key },
     '@/lib/discard-confirm': shared.confirm,
-    '@/stores/record-name-handoff': { dropRecordName: () => {} },
+    '@/stores/record-name-handoff': { recordNameDropper: () => () => {} },
   });
   routes['trip-record-add'] = page('trip-record-add', () => (useDiscardGuard(true, { title: 'a', body: 'b' }), null));
   return routes;

@@ -230,6 +230,15 @@ test('U7b：節の順はプラン → 通貨 → データ → サポート → 
   }
 });
 
+test('「Pro+のデータを削除」の行は、公開の門が開で、消す物が在る（`visible`）時だけ', async () => {
+  for (const proPlusAccess of ['hidden', 'shown']) for (const proPlusDeleteVisible of [false, true]) {
+    const app = await open({ plan: 'pro_plus', trip: tripRow(), proPlusAccess, proPlusDeleteVisible });
+    const shown = app.rows().some((p) => p.label === ja('proplus.dataDelete.row'));
+    equal(shown, proPlusAccess === 'shown' && proPlusDeleteVisible, `${proPlusAccess}/visible=${proPlusDeleteVisible}`);
+    app.s.unmount();
+  }
+});
+
 /** 旅行の行がまだ設定に在った版（U7a の直前）。移した 3 行のほかは、行の並び・値・押した先が同じ */
 const BEFORE = execFileSync('git', ['show', '3179094a:src/app/(tabs)/settings.tsx'], { encoding: 'utf8', maxBuffer: 1 << 24 }).replace(/\r\n/g, '\n');
 const MOVED_ROWS = ['settings.row.tripList', 'settings.row.rateSetup', 'fx.settings.title'].map(ja);
