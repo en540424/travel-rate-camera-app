@@ -21,7 +21,7 @@ async function others(root) {
   return list.filter((p) => p.headless && !mine.has(p.ProcessId)).length;
 }
 const n0 = await others(0);
-if (n0 > 0 || free() < 3 || disk() < 3) { say(`始めない：画面の試験 ${n0} 個・空き ${free().toFixed(2)}GB・ディスク ${disk().toFixed(1)}GB`); process.exit(75); }
+if (n0 > 0 || free() < 3 || disk() < 5) { say(`始めない：画面の試験 ${n0} 個・空き ${free().toFixed(2)}GB・ディスク ${disk().toFixed(1)}GB`); process.exit(75); }
 const LOCK = 'C:/Users/envie/trc-heavy.lock';
 try { fs.mkdirSync(LOCK); } catch { say('ロックがある'); process.exit(74); }
 fs.writeFileSync(`${LOCK}/owner.json`, JSON.stringify({ pid: process.pid, cmd, at: new Date().toISOString() }));

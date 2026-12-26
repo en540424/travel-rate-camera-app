@@ -5,7 +5,7 @@
 | 物 | 役目 |
 |---|---|
 | `mem.ps1` | 今の空きと、画面なしブラウザの数を出す |
-| `gated.mjs`・`procs.ps1` | 門：空き 3GB 以上・画面なしブラウザ 0・C の空き 3GB 以上の時だけ始め、途中で足りなくなったら自分の子だけを止める。ロックは `C:/Users/envie/trc-heavy.lock/` |
+| `gated.mjs`・`procs.ps1` | 門：空き 3GB 以上・画面なしブラウザ 0・C の空き 5GB 以上の時だけ始め、途中で足りなくなったら自分の子だけを止める。ロックは `C:/Users/envie/trc-heavy.lock/` |
 | `queue.mjs <jobs.json> [--wait-min N]` | 列を上から 1 本ずつ。`PAUSE` が在る間は始めない |
 | `split-tests.mjs <repo> <名前> <本数>` | 型・lint・全体の試験（48 本くらい）の列 `jobs-<名前>.json` を作る。記録は `q-<名前>/` |
 | `sum-tests.mjs <q-名前のフォルダー>` | 全体の試験の集計（件数・失敗・取り消し・落ちた試験の名前） |
