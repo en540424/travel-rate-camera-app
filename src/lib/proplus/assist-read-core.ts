@@ -137,7 +137,7 @@ export function finishAssistRead(state: AssistReadState, result: AssistAskResult
 export type AssistCharge = 'charged' | 'unchanged' | 'unsaid';
 
 export type AssistNotice =
-  | 'region' | 'consent' | 'offline' | 'busy' | 'rate_limited' | 'result_lost' | 'not_read' | 'pro_plus' | 'pending_link'
+  | 'region' | 'consent' | 'consent_missing' | 'offline' | 'busy' | 'rate_limited' | 'result_lost' | 'not_read' | 'pro_plus' | 'pending_link'
   | 'quota_short' | 'too_long' | 'out_of_scope' | 'need_more' | 'rejected' | 'temporary' | 'unavailable' | 'unknown';
 
 export type AssistJudgement = {
@@ -199,6 +199,8 @@ export type AssistAnswer =
 /** 中継のクライアントの結果を、答えと案か知らせにする。`input` は送った時の番号の表と今の状態、`sent` は `beginAssistRead` が返した状態 */
 export function readAssistResult(result: AssistAskResult, input: AssistReadInput, sent: Pick<AssistReadState, 'lost'>): AssistAnswer {
   if (!result.ok) {
+    // 端末が送る直前に同意の無さで止めた（中継の版の断りではない）：同意が要ると言う。「もう一度」は同意を読み直して同意の画面へ進む
+    if (result.code === 'consent_required' && result.sent === false) return { ok: false, notice: 'consent_missing', retry: true, quota: 'unsaid' };
     const j = judgeAssistFailure(result.code, result.counted, sent.lost);
     // 中継が受け付けていないと分かり、前の結果も失っていなければ、「減ったか分からない」と言わない
     const unchanged = unsentResult(result) && !sent.lost && j.quota === 'unsaid' && UNSENT_UNCHANGED.includes(j.notice);
@@ -214,6 +216,7 @@ export const ASSIST_NOTICE_KEYS: Record<AssistNotice, MessageKey> = {
   region: 'proplus.ask.blocked.region',
   // 端末はいつも今のアプリの同意の版を送る。断られるのは版が古い時か、中継の登録表が新しい版をまだ知らない時（中継を先に出す）。同意し直しでは通らない
   consent: 'proplus.assist.error.update',
+  consent_missing: 'proplus.ask.blocked.consent',
   offline: 'proplus.itinerary.error.offline',
   busy: 'proplus.assist.error.busy',
   rate_limited: 'proplus.itinerary.error.rateLimited',

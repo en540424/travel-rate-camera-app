@@ -823,3 +823,60 @@ test('H-X87：画面を開いた後で同意を取り消したら、次の翻訳
   await eventually(() => assert.ok(s.has(t('aiTranslate.consent.title'))));
   assert.equal(sent, 1);
 });
+
+test('H-X87：会話の後に別の画面で同意を取り消して戻る：残量を照会せず、同意のカードとボタンが出て、会話は始められない', async () => {
+  const s = await mount();
+  await s.press(START);
+  await s.connected();
+  await s.press(END);
+  await act(() => s.socket().handlers.onMessage({ type: 'closed', reason: 'normal' }));
+  await s.focus(false);
+  await act();
+  const calls = h.gateway.calls;
+  h.consent = false;
+  await s.focus(true);
+  await eventually(() => assert.ok(s.has(t('aiTranslate.consent.title'))));
+  await act();
+  assert.equal(h.gateway.calls, calls, '取り消しの後は照会しない');
+  assert.equal(s.button(t('aiTranslate.consent.agree')).disabled, false);
+  assert.equal(s.button(START).disabled, true);
+});
+
+test('H-X87：残量の照会は、直前に同意を読み直す（戻る前でも、取り消した後は照会しない）', async () => {
+  const s = await mount();
+  const calls = h.gateway.calls;
+  // 会話の終わりの照会：画面は離れていないので、同意の印は前のまま
+  await s.press(START);
+  await s.connected();
+  const before = h.gateway.calls;
+  assert.ok(before > calls);
+  h.consent = false;
+  await s.press(END);
+  await act(() => s.socket().handlers.onMessage({ type: 'closed', reason: 'normal' }));
+  await eventually(() => assert.ok(s.has(t('aiTranslate.consent.title'))));
+  assert.equal(h.gateway.calls, before);
+});
+
+test('H-X87：会話を始める時の確認で同意が無いと分かった時も、同意のカードとボタンが出る', async () => {
+  const s = await mount();
+  h.consent = false;
+  const calls = h.gateway.calls;
+  await s.press(START);
+  await eventually(() => assert.ok(s.has(t('aiTranslate.consent.title'))));
+  assert.equal(s.button(t('aiTranslate.consent.agree')).disabled, false);
+  assert.equal(h.gateway.sockets.length, 0);
+  assert.equal(h.gateway.calls, calls);
+});
+
+test('H-X87：会話をしていなくても、画面に戻るたびに同意を読み直す（カードが出る・照会しない・会話は始められない）', async () => {
+  const s = await mount();
+  await s.focus(false);
+  await act();
+  const calls = h.gateway.calls;
+  h.consent = false;
+  await s.focus(true);
+  await eventually(() => assert.ok(s.has(t('aiTranslate.consent.title'))));
+  assert.equal(h.gateway.calls, calls);
+  assert.equal(s.button(t('aiTranslate.consent.agree')).disabled, false);
+  assert.equal(s.button(START).disabled, true);
+});

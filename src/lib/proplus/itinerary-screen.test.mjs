@@ -74,7 +74,7 @@ function screen(o = {}) {
       '@/config/feature-flags': flags,
       '@/lib/ai/ai-gateway-client': { getAiGateway: () => { counts.gateway += 1; return gateway; } },
       '@/lib/ai/ai-itinerary-consent': {
-        hasAiItineraryConsent: async () => { counts.consentRead += 1; return consented; },
+        hasAiItineraryConsent: async () => { counts.consentRead += 1; const now = consented; o.afterConsentRead?.(() => { consented = false; }, counts.consentRead); return now; },
         saveAiItineraryConsent: async () => { if (o.saveFails) return false; consented = true; return true; },
       },
       '@/lib/proplus/itinerary-draft-core': real.Draft,
@@ -925,4 +925,45 @@ test('T48 中1：続けて戻っても照会は同時に 1 本', async () => {
   await s.settle();
   await s.back();
   assert.equal(s.counts.quota, 2);
+});
+
+test('H-X87：利用者が読み取りを押していない照会は、直前に同意を読み直す（取り消した後は照会しない）', async () => {
+  // 貼った直後の 1 回：1 度目の読み取りの後で取り消された
+  const first = await ready({ afterConsentRead: (revoke, n) => { if (n === 1) revoke(); } });
+  assert.equal(first.counts.quota, 0);
+  // 照会の「もう一度」
+  const retry = await ready({ quota: () => ({ ok: false, code: 'offline' }) });
+  assert.equal(retry.counts.quota, 1);
+  retry.revokeConsent();
+  retry.panel().retryQuota();
+  await retry.settle();
+  assert.equal(retry.counts.quota, 1);
+  // 結果を失った後の取り直し
+  let s;
+  s = await ready({ extract: async () => { s.revokeConsent(); return { ok: false, code: 'offline' }; } });
+  await s.read();
+  assert.deepEqual([s.sent.length, s.counts.quota], [1, 1]);
+});
+
+test('端末が同意の無さで送るのを止めた時は、アプリの更新ではなく同意が要ると言う。中継の断りは今までどおり', async () => {
+  for (const [sent, key] of [[false, 'proplus.ask.blocked.consent'], [undefined, 'proplus.itinerary.error.update']]) {
+    const s = await ready({ extract: async () => ({ ok: false, code: 'consent_required', ...(sent === false ? { sent } : {}) }) });
+    await s.read();
+    assert.equal(real.Screen.itineraryNoticeView(s.panel().screen.message).key, key);
+  }
+});
+
+test('H-X87：同意の無さで止まった後の「もう一度」は、同意の欄を開く。照会の失敗の後に取り消した「もう一度」は、古い知らせを消す', async () => {
+  let s;
+  s = await ready({ extract: async () => { s.revokeConsent(); return { ok: false, code: 'consent_required', sent: false }; } });
+  await s.read();
+  assert.equal(s.panel().screen.message.retry, true);
+  await s.read();
+  assert.deepEqual([s.sent.length, s.panel().screen.consentOpen], [1, true]);
+  const q = await ready({ quota: () => ({ ok: false, code: 'offline' }) });
+  assert.ok(q.panel().quotaFailure);
+  q.revokeConsent();
+  q.panel().retryQuota();
+  await q.settle();
+  assert.deepEqual([q.counts.quota, q.panel().quotaFailure], [1, null]);
 });

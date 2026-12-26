@@ -150,7 +150,7 @@ test('文のキーは 13 言語の辞書に在る。同意の文は 3 つ', () =
     const body = dict['proplus.assist.consent.body'];
     for (const word of ['{app}', 'Anthropic', 'Claude', '18']) assert.ok(body.includes(word), `${lang} ${word}`);
   }
-  assert.equal(Object.keys(R.ASSIST_NOTICE_KEYS).length, 17);
+  assert.equal(Object.keys(R.ASSIST_NOTICE_KEYS).length, 18);
   assert.equal(C.normalizeErrorCode('out_of_scope'), 'out_of_scope');
 });
 
@@ -219,4 +219,12 @@ test('送っていないと分かる失敗：回数が減ったか分からな�
   const kept = R.finishAssistRead(lost, { ok: false, code: 'unknown', sent: false });
   assert.deepEqual([kept.key, kept.lost], ['k', true]);
   assert.equal(R.readAssistResult({ ok: false, code: 'offline' }, {}, { lost: false }).quota, 'unsaid', '送ったかもしれない offline は今までどおり');
+});
+
+test('H-X87：端末が同意の無さで送るのを止めた時（sent: false）は「同意が必要」。中継の断りはアプリの更新のまま', () => {
+  for (const [sent, key] of [[false, 'proplus.ask.blocked.consent'], [undefined, 'proplus.assist.error.update']]) {
+    const answer = R.readAssistResult({ ok: false, code: 'consent_required', ...(sent === false ? { sent } : {}) }, {}, { lost: false });
+    assert.equal(R.ASSIST_NOTICE_KEYS[answer.notice], key);
+    assert.equal(answer.retry, sent === false);
+  }
 });

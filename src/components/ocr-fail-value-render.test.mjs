@@ -207,6 +207,10 @@ test('ホーム：文字が無い時は「全文をメモにコピー」を出�
   equal(attr.length, 1);
   let node = attr[0];
   while (node && !(ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken)) node = node.parent;
-  equal(node.left.getText(AST), "ocrResult.raw !== ''");
+  const shows = new Function('ocrResult', `return ${node.left.getText(AST)};`);
+  for (const raw of ['', ' ', '\n', ' \n\t　\n']) {
+    equal(shows({ raw }), false, JSON.stringify(raw));
+  }
+  equal(shows({ raw: ' 100 ' }), true);
   ok(SOURCE.includes("{ocrResult.raw || t('home.ocrRaw.none')}"), '欄には今在る文が出る');
 });

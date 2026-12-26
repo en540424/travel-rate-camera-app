@@ -28,6 +28,10 @@ function fakeDb(ids) {
     rows,
     fail: false,
     reads: 0,
+    inTx: false,
+    async isInTransactionAsync() {
+      return db.inTx;
+    },
     async runAsync(sql, arg) {
       if (sql.includes('WHERE id = ?')) rows.delete(arg);
       else if (sql.includes('WHERE trip_id = ?')) { for (const id of rows) if (id % 2 === arg % 2) rows.delete(id); }
@@ -182,4 +186,94 @@ test('DB が返らない時は時間切れにする（後に続く Pro+ の保�
   assert.deepEqual(await Promise.race([Promise.all([job, saved]), stuck]), ['timeout', true]);
   clearTimeout(timer);
   assert.equal(w.linked().length, 5);
+});
+
+/** 手で離す待ち */
+function gate() {
+  let release;
+  const wait = new Promise((resolve) => (release = resolve));
+  return { wait, release };
+}
+const soon = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test('ほかの処理の取引の中では読まない：取引が戻されても結び付きは外れない。取引が終わったら読んで外す。削除は待たせない', async (t) => {
+  const w = await world();
+  t.after(w.off);
+  const db = fakeDb([1, 2, 3, 4, 5]);
+  // 取引の中の削除。片付けが動き出しても、取引の間は読まない
+  db.inTx = true;
+  await H.deleteHistory(db, 1);
+  await soon();
+  assert.equal(db.reads, 0);
+  db.rows.add(1); // ROLLBACK
+  db.inTx = false;
+  assert.deepEqual(await w.done(), ['fulfilled']);
+  assert.deepEqual(w.linked(), [1, 2, 3, 4, 5]);
+  // 取引が確定した時は、終わった後に読んで外す
+  db.inTx = true;
+  await H.deleteHistory(db, 2);
+  await soon();
+  db.inTx = false;
+  await w.done();
+  assert.deepEqual(w.linked(), [1, 3, 4, 5]);
+});
+
+test('読んでいる間に取引が始まっていたら、その値は使わずに読み直す', async (t) => {
+  const w = await world();
+  t.after(w.off);
+  const db = fakeDb([1, 2, 3, 4, 5]);
+  const read = db.getAllAsync;
+  db.getAllAsync = async (...args) => {
+    if (db.reads === 0) {
+      db.inTx = true;
+      db.rows.delete(3); // 取引の中の未確定の削除
+      const out = await read(...args);
+      setTimeout(() => { db.rows.add(3); db.inTx = false; }, 30); // ROLLBACK
+      return out;
+    }
+    return read(...args);
+  };
+  await H.deleteHistory(db, 1);
+  assert.deepEqual(await w.done(), ['fulfilled']);
+  assert.deepEqual(w.linked(), [2, 3, 4, 5]);
+});
+
+test('取引がいつまでも終わらない・確かめる口が無い時は、何も外さず次の機会に任せる（engine の時間の上限より先にやめる）', async () => {
+  for (const spoil of [(db) => { db.inTx = true; }, (db) => { delete db.isInTransactionAsync; }]) {
+    const w = await world();
+    const db = fakeDb([1, 2, 3, 4, 5]);
+    spoil(db);
+    const before = performance.now();
+    await H.deleteHistory(db, 1);
+    assert.ok(performance.now() - before < 500, '削除は待たない');
+    assert.deepEqual(await w.done(), ['rejected']);
+    assert.ok(performance.now() - before < E.PROPLUS_HOOK_TIMEOUT_MS / 2);
+    assert.deepEqual([db.reads, w.linked()], [0, [1, 2, 3, 4, 5]]);
+    w.off();
+  }
+});
+
+test('D03：読んでいる間に書けない状態になったら、何も書かない', async () => {
+  const w = await world();
+  w.off();
+  const g = gate();
+  const job = w.engine.reconcileAllRecords(async () => { await g.wait; return []; });
+  await soon(0);
+  w.engine.setAccess('read_only');
+  g.release();
+  await job;
+  assert.deepEqual(w.linked(), [1, 2, 3, 4, 5]);
+});
+
+test('D18：片付けは保存の列の中：読んでいる間に足した結び付きは外れない', async () => {
+  const w = await world();
+  w.off();
+  const g = gate();
+  const job = w.engine.reconcileAllRecords(async (linked) => { await g.wait; return linked; });
+  await soon(0);
+  const added = w.engine.apply((s) => ({ ok: true, state: { ...s, links: [...s.links, { historyId: 9, placeId: 'manual' }] }, value: null }));
+  await soon(0);
+  g.release();
+  await Promise.all([job, added]);
+  assert.deepEqual(w.linked(), [1, 2, 3, 4, 5, 9]);
 });

@@ -238,7 +238,7 @@ const M = [
   ['PA130 前面に戻っても確かめ直さない', HOOK, [['setReturned((n) => n + 1);', 'setReturned((n) => n);']], { by: ['F-2'] }],
   ['PA131 許可の時間切れを通信の文にする', CONV, [['s.step === \'permission\' ? { issue: \'permission_timeout\' } : { code: \'offline\' }', '{ code: \'offline\' }']], { by: ['F-3'] }],
   ['PA132 最後の訳が来ない事を知らせない', CONV, [['waiting ? { issue: \'last_reply_missing\', sendStop: true } : {}', '{}']], { by: ['F-3'] }],
-  ['PA133 停止・予算の理由を「準備中」にする', CONV, [['g.reason === \'kill_switch\' || g.reason === \'budget\' ? \'budget_stop\' : \'unconfigured\'', '\'unconfigured\'']], { by: ['F-3'] }],
+  ['PA133 停止・予算の理由を「準備中」にする', CONV, [['g.reason === undefined || g.reason === \'unconfigured\' ? \'unconfigured\' : \'budget_stop\'', '\'unconfigured\'']], { by: ['F-3'] }],
   ['PA134 通信の断に戻っても前の失敗の理由を残す', CONV, [['    s.resumeError = null;\n    return scheduleRetry(d);', '    return scheduleRetry(d);']], { by: ['F-3b'] }],
   ['PA135 「もう一度」が行を捨てるだけにする', SCREEN, [['else if (conversationView.start && !conversationView.start.disabled) startVoice();', 'else conversation.reset();']], { by: ['F-4'] }],
   ['PA136 新しく始めると前の行を捨てる', CONV, [['        entries: s.entries,\n', '']], { by: ['F-4'] }],

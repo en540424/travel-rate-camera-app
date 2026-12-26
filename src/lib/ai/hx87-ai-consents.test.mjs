@@ -63,7 +63,7 @@ test('取り消し：選んだ 1 つだけが消え、その機能は次に同�
   }
 });
 
-async function openScreen(w, open = { translate: false, assistant: false, itinerary: false }) {
+async function openScreen(w, open = { translate: false, assistant: false, itinerary: false }, hasVoice = true) {
   const alerts = [];
   let buttons = [];
   const component = load('app/ai-consents.tsx', {
@@ -71,6 +71,7 @@ async function openScreen(w, open = { translate: false, assistant: false, itiner
     'react-native': { Alert: { alert: (title, body, b) => alerts.push({ title, body, buttons: b }) }, ScrollView: host('scroll'), View: host('view'), StyleSheet: { create: (x) => x }, Pressable: ({ children, onPress, accessibilityLabel }) => { buttons.push({ label: accessibilityLabel, onPress }); return h('button', null, children); } },
     '@/components/themed-text': { ThemedText: host('text') },
     '@/components/domain/AiConsentsRow': { useAiConsentEntrances: () => open },
+    '@/hooks/use-proplus': { useProPlusFeatures: () => ({ hasVoice }) },
     '@/i18n': { useT: () => t },
     '@/lib/ai/ai-consents': w.all,
     '@/theme/tokens': theme,
@@ -214,4 +215,48 @@ test('設定の画面：行は出す時だけ子にする（区切り線が余�
   assert.match(screen, /const showAiConsents = useAiConsentsRowVisible\(\);/);
   assert.match(screen, /\{showAiConsents && <AiConsentsRow \/>\}/);
   assert.equal(screen.split('<AiConsentsRow').length - 1, 1);
+});
+
+test('翻訳の行の名前は、翻訳の画面の題と同じ分け方（音声の無い版は「テキスト翻訳」の名前）', async () => {
+  for (const [hasVoice, key, other] of [[true, 'proplus.compare.aiTranslate', 'proplus.feature.aiText.title'], [false, 'proplus.feature.aiText.title', 'proplus.compare.aiTranslate']]) {
+    const w = { ...world(), React };
+    await w.save.translate();
+    const s = await openScreen(w, undefined, hasVoice);
+    await s.app.act(settle);
+    assert.ok(s.shown().includes(t(key)) && !s.shown().includes(t(other)), s.shown());
+    assert.deepEqual(s.labels(), [s.labelOf(key)]);
+    await s.press(s.labelOf(key));
+    assert.equal(s.alerts[0].body, t('aiConsents.confirm.body', { name: t(key) }));
+    await s.app.unmount();
+  }
+});
+
+test('送る前の確認：記録を読めない・壊れている時は「同意していない」側（送らない側）', async () => {
+  for (const kind of ['translate', 'assistant', 'itinerary']) {
+    const w = world();
+    await w.save[kind]();
+    assert.equal(await w.has[kind](), true);
+    w.fs.failRead = true;
+    assert.equal(await w.has[kind](), false, `${kind} 読めない`);
+    w.fs.failRead = false;
+    for (const key of w.fs.files.keys()) w.fs.files.set(key, '{');
+    assert.equal(await w.has[kind](), false, `${kind} 壊れている`);
+  }
+});
+
+test('画面：確かめの「取り消す」を続けて 2 回押しても、取り消しは 1 回だけ（失敗の知らせを重ねない）', async () => {
+  const w = { ...world(), React };
+  await w.save.translate();
+  const s = await openScreen(w);
+  await s.app.act(settle);
+  w.fs.failDelete = true;
+  await s.press(s.labelOf('proplus.compare.aiTranslate'));
+  await s.app.act(async () => {
+    s.alerts[0].buttons[1].onPress();
+    s.alerts[0].buttons[1].onPress();
+    await settle();
+    await settle();
+  });
+  assert.deepEqual(s.alerts.map((a) => a.title), [t('aiConsents.confirm.title'), t('aiConsents.failed.title')]);
+  await s.app.unmount();
 });

@@ -469,16 +469,34 @@ export async function updateCategory(
   );
 }
 
-/** 削除の後の合図（Pro+ の場所との結び付きの片付け）。読むのは聞き手が必要とした時だけ */
+/** 取引が終わるのを待つ間隔と回数（合わせて約 2 秒。片付けは Pro+ の保存の列を持つので短くする） */
+const OUTSIDE_POLL_MS = 100;
+const OUTSIDE_POLLS = 20;
+
+async function readExistingIds(db: SQLiteDatabase, ids: number[]): Promise<number[]> {
+  const found: number[] = [];
+  for (let i = 0; i < ids.length; i += 500) {
+    const part = ids.slice(i, i + 500);
+    const rows = await db.getAllAsync<{ id: number }>(`SELECT id FROM conversion_history WHERE id IN (${part.map(() => '?').join(',')})`, ...part);
+    found.push(...rows.map((r) => r.id));
+  }
+  return found;
+}
+
+/**
+ * 削除の後の合図（Pro+ の場所との結び付きの片付け）。読むのは聞き手が必要とした時だけ。
+ * ほかの処理の取引の中で読んだ物は、戻されると事実でなくなる（`withTransactionAsync` は排他でなく、同じ接続の読み書きが混ざる）。
+ * 読む前と後で取引の外の時だけ使い、駄目なら投げる（何も外さず、次の削除の時にまとめて合わせる）
+ */
 function recordsDeleted(db: SQLiteDatabase): void {
   notifyRecordsDeleted(async (ids) => {
-    const found: number[] = [];
-    for (let i = 0; i < ids.length; i += 500) {
-      const part = ids.slice(i, i + 500);
-      const rows = await db.getAllAsync<{ id: number }>(`SELECT id FROM conversion_history WHERE id IN (${part.map(() => '?').join(',')})`, ...part);
-      found.push(...rows.map((r) => r.id));
+    for (let poll = 0; poll <= OUTSIDE_POLLS; poll += 1) {
+      if (poll > 0) await new Promise((resolve) => setTimeout(resolve, OUTSIDE_POLL_MS));
+      if ((await db.isInTransactionAsync()) !== false) continue;
+      const found = await readExistingIds(db, ids);
+      if ((await db.isInTransactionAsync()) === false) return found;
     }
-    return found;
+    throw new Error('record links: inside a transaction');
   });
 }
 

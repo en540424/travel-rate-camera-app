@@ -1144,3 +1144,14 @@ test('前の結果を失った後の「やめる」では、送っていない�
   await w.settle();
   assert.deepEqual(w.view().notice, { kind: 'discarded', quota: 'unsaid' });
 });
+
+test('H-X87：端末が同意の無さで止めた後の「もう一度」は、確認を経て同意の画面へ進む', async () => {
+  const w = world({ consented: true });
+  w.env.ask = () => { w.env.consented = false; return Promise.resolve({ ok: false, code: 'consent_required', sent: false }); };
+  await w.do((a) => a.start('packing_missing'));
+  await w.do((a) => a.send());
+  assert.deepEqual([w.view().stage.at, w.view().stage.judgement.notice, w.view().stage.judgement.retry], ['failed', 'consent_missing', true]);
+  await w.do((a) => a.send());
+  if (!w.view().consentOpen) await w.do((a) => a.send());
+  assert.deepEqual([w.view().consentOpen, w.sent.length], [true, 1]);
+});

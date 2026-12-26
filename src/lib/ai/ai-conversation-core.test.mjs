@@ -953,7 +953,7 @@ test('F-3 終わりの原因：許可の時間切れ・最後の訳が来ない�
   quiet.wait(C.CONVERSATION_TIMING.drainMs);
   assert.deepEqual([quiet.state.end.reason, quiet.state.end.issue], ['stopped', null]);
 
-  for (const [reason, code] of [['kill_switch', 'budget_stop'], ['budget', 'budget_stop'], ['unconfigured', 'unconfigured'], ['budget_unset', 'unconfigured'], ['other', 'unconfigured'], [undefined, 'unconfigured']]) {
+  for (const [reason, code] of [['kill_switch', 'budget_stop'], ['budget', 'budget_stop'], ['unconfigured', 'unconfigured'], ['budget_unset', 'budget_stop'], ['price_unavailable', 'budget_stop'], ['other', 'budget_stop'], [undefined, 'unconfigured']]) {
     const m = toPreparing();
     m.send({ type: 'checked', run: 1, consent: true, gate: { ...GATE, service: false, reason }, self: null, partner: null });
     assert.equal(m.state.end.code, code, String(reason));

@@ -2092,7 +2092,7 @@ export default function CameraScreen() {
                         {ocrResult.raw || t('home.ocrRaw.none')}
                       </ThemedText>
                       {/* 読み取った文字が無い時はコピーを出さない（空を写すと、入力済みのメモが消えるため。H-X80） */}
-                      {ocrResult.raw !== '' && (
+                      {ocrResult.raw.trim() !== '' && (
                         <TouchableOpacity
                           style={styles.ocrCopyBtn}
                           onPress={handleCopyRawToMemo}

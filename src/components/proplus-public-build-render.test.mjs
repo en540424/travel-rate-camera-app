@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { register } from 'node:module';
 import { test } from 'node:test';
 
-import { h, host, load, render } from '../../tools/test-helpers/mini-render.mjs';
+import { h, host, load, React, render } from '../../tools/test-helpers/mini-render.mjs';
 
 register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
 const { DICTIONARIES } = await import('../i18n/dict/index.ts');
@@ -300,7 +300,7 @@ async function aiScreen(build, gateway) {
   const Screen = load('app/proplus/ai-translate.tsx', {
     ...common,
     ...cores,
-    'expo-router': { router: {}, useFocusEffect: () => {}, Redirect: ({ href }) => h('redirect', null, `戻る:${href}`) },
+    'expo-router': { router: {}, useFocusEffect: (run) => React.useEffect(run, [run]), Redirect: ({ href }) => h('redirect', null, `戻る:${href}`) },
     '@/components/proplus/conversation-panel': panel,
     '@/components/ui/FormInput': part('FormInput'),
     '@/components/ui/KeyboardDoneBar': { KeyboardDoneBar: () => null },

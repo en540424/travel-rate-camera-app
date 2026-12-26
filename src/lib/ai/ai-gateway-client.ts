@@ -151,6 +151,8 @@ function createHttpGateway(base: string): AiGateway {
     const id = appUserId();
     if (!id) return { early: 'not_entitled' };
     for (let attempt = 0; ; attempt += 1) {
+      // 本人確認の交換（`/v1/auth/session`）も通信なので、同意が無ければその前に止める（H-X87）
+      if (consented && !(await consented())) return { early: 'consent_required' };
       const tok = await getGatewayToken(base, id, { force: attempt > 0 });
       if (!tok.ok) return { early: tok.code };
       // 本文を送る直前に同意を読み直す（トークンの待ちの間・401 の後の送り直しの前に取り消され得る。H-X87）
@@ -165,6 +167,7 @@ function createHttpGateway(base: string): AiGateway {
       }
       // 403 not_entitled：商品の変更・再購読の後の古い取引のトークンかもしれない。そのトークンにつき1回だけ交換し直して送り直す
       if (r && shouldReexchangeAfterDenied(r.status, r.body?.error, attempt)) {
+        if (consented && !(await consented())) return { early: 'consent_required' };
         const fresh = await reexchangeAfterDenied(base, id, tok.token);
         // 交換し直せなかったが、拒否と確定していない（証拠・通信・一時停止など）：中継の「契約が無い」をそのまま出さない
         if (fresh?.ok === false) return { early: fresh.code };
@@ -202,6 +205,8 @@ function createHttpGateway(base: string): AiGateway {
       }
       // 成功の応答なのに訳文を読めない（受信の途中の切断など）：中継は回数に数えた後
       if (r.status === 200) return { ok: false, code: 'unknown', resultLost: true, quota: quotaFromJson(r.body.quota as Record<string, unknown>) };
+      // 中継の答えは必ず JSON。読めない本文は手前の層の画面か途中の切断で、中継は数えた後かもしれない：同じキーで送り直せるようにする（`countedResult` と同じ）
+      if (r.unreadable) return { ok: false, code: 'offline' };
       return { ok: false, code: toTranslationErrorCode(r.body.error), quota: quotaFromJson(r.body.quota as Record<string, unknown>) };
     },
     async extractItinerary(req, key): Promise<ItineraryExtractResult> {

@@ -117,3 +117,15 @@ test('残す：記録の名前と大文字・小文字だけが違う', async ()
     deepEqual(deleted, []);
   }
 });
+
+test('残す：documentDirectory が無い時は、相対パスの写真も消さない（DB も読まない）', async () => {
+  const { deps, deleted } = await setup();
+  // 読めた上で、どの記録も使っていない形にする（消さない理由が「読めない」にならないように）
+  let reads = 0;
+  deps.readImageUris = async () => {
+    reads += 1;
+    return [];
+  };
+  for (const docsDir of [null, '']) equal(await discardUnsavedPhoto({ ...deps, docsDir }, 'photos/5000.jpg'), 'kept');
+  deepEqual([deleted, reads], [[], 0]);
+});

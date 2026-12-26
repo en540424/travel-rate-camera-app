@@ -680,6 +680,7 @@ export const ITINERARY_NOTICE_KEYS: Record<ItineraryNotice, MessageKey> = {
   region: 'proplus.itinerary.error.region',
   // 端末の同意が有効なのに中継が断った：同意を取り直さず、アプリの更新を案内する
   consent: 'proplus.itinerary.error.update',
+  consent_missing: 'proplus.ask.blocked.consent',
   offline: 'proplus.itinerary.error.offline',
   busy: 'proplus.itinerary.error.busy',
   rate_limited: 'proplus.itinerary.error.rateLimited',

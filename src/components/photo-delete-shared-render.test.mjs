@@ -90,6 +90,8 @@ function commonStubs(w) {
     documentDirectory: DOCS,
     deleteAsync: async (uri) => {
       w.deletes.push(uri);
+      // 片付けが終わらない間を作る（`w.holdDelete`）
+      await w.holdDelete;
       w.files.delete(uri);
     },
   };
@@ -251,7 +253,7 @@ const SCREENS = {
       '@/components/domain/AllDataDeleteSheet': { AllDataDelete: nothing },
       '@/components/ui': { SettingRow: ({ label, onPress }) => ((rows[label] = onPress), null), SettingSection: host('section') },
       '@/config/feature-flags': { SHOW_PRO: true },
-      '@/hooks/data-work-mark': { DATA_WORK_MARK: { current: 0 } },
+      '@/hooks/data-work-mark': { DATA_WORK_MARK: (w.mark ??= { current: 0 }) },
       '@/hooks/history-save-mark': { HISTORY_SAVE_MARK: { current: false } },
       '@/hooks/use-history': realHistory(),
       '@/lib/csv-export-core': {},
@@ -313,6 +315,7 @@ for (const [screen, run] of Object.entries(SCREENS)) {
     await run(w, 0);
     deepEqual(await w.memos(), ['r0']);
     deepEqual(w.deletes, []);
+    equal(w.reads, 0, '写真の片付け（読み直し）へ進まない');
     equal(w.backs, 0, '画面を戻らない');
     equal(w.alerts.at(-1).title, all ? 'dataManagement.alert.clearFailed.title' : 'itemDetail.alert.deleteFailed.title');
   });
@@ -396,4 +399,15 @@ test('いろいろな共有の形（決まった種・60通り×4画面）：消
     }
   }
   equal(removed > 0, true);
+});
+
+test('すべて削除：写真の片付けが終わるまで、データの作業の印を持つ', async () => {
+  const w = await openWorld([[A]]);
+  let release;
+  w.holdDelete = new Promise((resolve) => (release = resolve));
+  await SCREENS['すべて削除'](w, 0);
+  deepEqual([w.deletes, w.mark.current], [[A], 1], '片付けの途中');
+  release();
+  await flush();
+  equal(w.mark.current, 0);
 });
