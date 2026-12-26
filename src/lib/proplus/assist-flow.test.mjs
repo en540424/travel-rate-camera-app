@@ -1152,6 +1152,7 @@ test('H-X87：端末が同意の無さで止めた後の「もう一度」は、
   await w.do((a) => a.send());
   assert.deepEqual([w.view().stage.at, w.view().stage.judgement.notice, w.view().stage.judgement.retry], ['failed', 'consent_missing', true]);
   await w.do((a) => a.send());
-  if (!w.view().consentOpen) await w.do((a) => a.send());
+  assert.deepEqual([w.view().stage.at, w.view().consentOpen, w.sent.length], ['confirm', false, 1]);
+  await w.do((a) => a.send());
   assert.deepEqual([w.view().consentOpen, w.sent.length], [true, 1]);
 });

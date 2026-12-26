@@ -74,7 +74,7 @@ function screen(o = {}) {
       '@/config/feature-flags': flags,
       '@/lib/ai/ai-gateway-client': { getAiGateway: () => { counts.gateway += 1; return gateway; } },
       '@/lib/ai/ai-itinerary-consent': {
-        hasAiItineraryConsent: async () => { counts.consentRead += 1; const now = consented; o.afterConsentRead?.(() => { consented = false; }, counts.consentRead); return now; },
+        hasAiItineraryConsent: async () => { counts.consentRead += 1; await o.consentHold?.(counts.consentRead); const now = consented; o.afterConsentRead?.(() => { consented = false; }, counts.consentRead); return now; },
         saveAiItineraryConsent: async () => { if (o.saveFails) return false; consented = true; return true; },
       },
       '@/lib/proplus/itinerary-draft-core': real.Draft,
@@ -966,4 +966,17 @@ test('H-X87：同意の無さで止まった後の「もう一度」は、同意
   q.panel().retryQuota();
   await q.settle();
   assert.deepEqual([q.counts.quota, q.panel().quotaFailure], [1, null]);
+});
+
+test('H-X87：開いた後の 1 回の照会は、同意を読んでいる間に重ねない。待つ間に「読み取る」が照会していたら足さない', async () => {
+  let release;
+  const s = await ready({ consentHold: (n) => (n === 2 ? new Promise((r) => { release = r; }) : undefined) });
+  await s.settle();
+  await s.settle();
+  assert.deepEqual([s.counts.consentRead, s.counts.quota], [2, 0]);
+  await s.read();
+  const asked = s.counts.quota;
+  release();
+  await s.settle();
+  assert.deepEqual([asked, s.counts.quota], [1, 1]);
 });

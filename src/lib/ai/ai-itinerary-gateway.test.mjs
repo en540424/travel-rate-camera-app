@@ -169,7 +169,7 @@ test('中継の形でない断り（error の文字列が無い）は offline：
   fakeFetch({ status: 500, body: { error: 'something_new' } });
   assert.equal((await gw.extractItinerary(REQ, KEY)).code, 'unknown');
   fakeFetch({ status: 502, body: {} });
-  assert.equal((await gw.translateText({ text: 'a', direction: 'from_ja', partnerLang: 'en' }, KEY)).code, 'unknown', '翻訳は変えない');
+  assert.equal((await gw.translateText({ text: 'a', direction: 'from_ja', partnerLang: 'en' }, KEY)).code, 'offline', '翻訳もそろえる');
 });
 
 test('トークンを取れない時は、その語を返して中継へ送らない', async () => {
@@ -195,7 +195,7 @@ test('時間切れ：取り込みだけ 35 秒。翻訳と quota は 20 秒の�
   assert.deepEqual(await timeouts(() => gw.getQuota()), [20_000]);
   // 401 の後の送り直しにも同じ時間切れを使う
   let n = 0;
-  globalThis.fetch = async () => ({ status: n++ === 0 ? 401 : 200, json: async () => RELAY_OK });
+  globalThis.fetch = async () => (n++ === 0 ? { status: 401, json: async () => ({ error: 'not_entitled' }) } : { status: 200, json: async () => RELAY_OK });
   assert.deepEqual(await timeouts(() => gw.extractItinerary(REQ, KEY)), [35_000, 35_000]);
 });
 

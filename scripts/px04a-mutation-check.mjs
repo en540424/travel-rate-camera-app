@@ -253,7 +253,7 @@ const M = [
   ['PA145 聞いている側も押せる', VIEW, [[' || (turn.kind === \'mic\' && turn.side === side),', ',']], { by: ['V-2'] }],
   ['PA146 送った後に知らせない', CONV, [['else if (s.listenStop === \'side_switch\') s.notice = \'sent_before_switch\';', '']], { by: ['F-13'] }],
   ['PA147 確かめられない側を「文字にできません」の知らせ', CONV, [['? \'language_unverified\' : \'language_unavailable\';', '? \'language_unavailable\' : \'language_unavailable\';']], { by: ['F-14'] }],
-  ['PA148 権利が無くなっても会話を続ける', SCREEN, [['if (voiceActive && !usable) revokeVoice();', '']], { by: ['F-16'] }],
+  ['PA148 権利が無くなっても会話を続ける', SCREEN, [['(!usable || consent === false)) revoke', 'consent === false) revoke']], { by: ['F-16'] }],
   ['PA149 部品：話すボタンの disabled を外す', PANEL, [['              disabled={b.disabled}\n', '']], { by: ['N-2'] }],
   ['PA150 部品：話す側を逆にする', PANEL, [['onPress={() => onTalk(b.side)}', 'onPress={() => onTalk(b.side === \'self\' ? \'partner\' : \'self\')}']], { by: ['N-2'] }],
   ['PA151 部品：終了ボタンの disabled を外す', PANEL, [['onPress={onEnd} disabled={view.end.disabled}', 'onPress={onEnd}']], { by: ['N-3'] }],
