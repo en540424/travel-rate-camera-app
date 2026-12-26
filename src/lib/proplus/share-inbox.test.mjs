@@ -1046,28 +1046,8 @@ test('App Group は公開版が先', () => {
 
 const SNAPSHOT = { loaded: true, closed: new Set() };
 
-test('案内の置き場：ホームに 1 つ。予定は書ける時だけで、開いている旅行を渡す', async () => {
+test('案内の置き場：旅行タブの区画に 1 つ。予定は書ける時だけで、開いている旅行を渡す', async () => {
   const names = (...n) => Object.fromEntries(n.map((x) => [x, host(x)]));
-  const fn = () => 0;
-  const Home = load('app/proplus/index.tsx', {
-    'expo-router': { router: {} }, 'react-native': { ScrollView: host('scroll') },
-    '@/components/domain/DevPlanSection': { useDevPlanNoticeText: () => null },
-    '@/components/proplus/no-trip-guide': names('NoTripGuide'),
-    '@/components/proplus/plan-compare': { PRO_PLUS_FEATURE_ROUTES: {}, ...names('ProPlusFeatureList') },
-    '@/components/proplus/proplus-ui': { ...names('AccessNotice', 'Notice'), pp: {} },
-    '@/components/proplus/share-inbox-notice': { ShareInboxNotice: () => h('view', null, 'INBOX') },
-    '@/components/themed-text': names('ThemedText'), '@/components/ui/SectionCard': names('SectionCard'), '@/components/ui/SettingRow': names('SettingRow'),
-    '@/config/assist-gate': { canConsult: () => false }, '@/config/feature-flags': { PRO_PLUS_QA: false },
-    '@/hooks/use-proplus': { useProPlusAccess: () => 'full', useProPlusData: () => ({ data: { places: [], events: [] }, loadStatus: { status: 'ok' } }), useProPlusFeatures: () => ({ features: [] }), useProPlusSimulated: () => false, useNoContract: () => false, useRightsSettled: () => true, useRightsState: () => 'settled' },
-    '@/hooks/use-purchases': { usePlanTier: () => 'proplus' }, '@/i18n': { useT: () => t },
-    '@/lib/proplus/attachments-screen-core': { countLiveAttachments: fn }, '@/lib/proplus/lists-screen-core': { countLiveListItems: fn },
-    '@/lib/proplus/no-trip-guide-core': { showHomeNoTripGuide: () => false }, '@/lib/proplus/notes-screen-core': { countLiveNotes: fn }, '@/lib/proplus/home-counts-core': { homeTripData: (d) => d },
-    '@/lib/proplus/reminders-screen-core': { countLiveReminders: fn }, '@/lib/proplus/proplus-purchase-core': { tierLabel: () => '' },
-    '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: null }) },
-  }).default;
-  const home = await render(h(Home));
-  assert.equal(home.text().split('INBOX').length, 2);
-
   const source = readSource(new URL('../../app/proplus/schedule.tsx', import.meta.url));
   const notices = (o) => findAll(mountScreen(source, {
     access: 'full', blocked: null, status: 'ready', deviceTz: 'Asia/Tokyo', nowMs: NOW, params: {}, data: { events: [], places: [] },
@@ -1080,7 +1060,8 @@ test('案内の置き場：ホームに 1 つ。予定は書ける時だけで�
   // 旅行タブの Pro+ の区画（UX-02 U8b）：知らせは 1 つ。引数を渡さない（使用中の旅行）
   const queries = [];
   const Plus = load('components/proplus/trip-tab-plus.tsx', {
-    'react-native': { StyleSheet: { create: (o) => o } },
+    'react-native': { StyleSheet: { create: (o) => o }, Platform: { OS: 'ios' } },
+    '@/components/domain/AiTranslateEntry': { AiTranslateEntry: () => null },
     '@/components/domain/DevPlanSection': { useDevPlanNoticeText: () => null },
     '@/components/proplus/proplus-ui': { ...names('AccessNotice', 'Notice'), pp: {} },
     '@/components/proplus/share-inbox-notice': { ShareInboxNotice: (props) => { queries.push(props.query); return h('view', null, 'INBOX'); } },

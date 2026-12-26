@@ -69,12 +69,15 @@ test('U7a：旅行のカード・旅行管理・レート設定・為替の行�
       const rows = app.rows().map((p) => p.label);
       for (const key of ['settings.row.tripList', 'settings.row.rateSetup', 'fx.settings.title', 'nav.tripRecords', 'nav.tripCreate']) ok(!rows.includes(ja(key)), `${label}: ${key}`);
       for (const key of ['homeCurrency.label', 'settings.row.currencySelect', 'settings.row.dataManagement', 'settings.row.help', 'settings.row.about']) ok(rows.includes(ja(key)), `${label}: ${key}`);
+      // Pro+ の節と入口の行は無い。残るのはデータの削除の行だけ（UX-02 U9b）
+      for (const key of ['proplus.feature.map.title', 'proplus.feature.schedule.title', 'proplus.compare.aiTranslate']) ok(!rows.includes(ja(key)), `${label}: ${key}`);
+      equal(rows.includes(ja('proplus.dataDelete.row')), proPlusAccess === 'shown', label);
       const texts = find(app.s.tree, 'ThemedText').map(textOf);
       ok(!texts.includes(ja('settings.currentTrip.label')), label);
       ok(!texts.includes(ja('settings.title')), `${label}: 題は上の帯が出す`);
       ok(texts.includes(ja('settings.currency.caption')), label);
       deepEqual(find(app.s.tree, 'SettingSection').map((n) => n.props.title), [
-        ja('trip.form.currency.label'), ja('settings.section.data'), ...(proPlusAccess === 'shown' ? ['Pro+'] : []), ja('settings.section.support'), ja('settings.section.appInfo'),
+        ja('trip.form.currency.label'), ja('settings.section.data'), ja('settings.section.support'), ja('settings.section.appInfo'),
       ], label);
       equal(find(app.s.tree, 'ActiveTripSwitchSheet').length + find(app.s.tree, 'TripLimitSheet').length, 0, label);
       equal(find(app.s.tree, 'SafeAreaView').length, 0, `${label}: 上の帯の下にもう一度余白を足さない`);
@@ -195,7 +198,7 @@ const blocks = (tree) => kids(find(tree, 'ScrollView')[0]).map((n) => {
   return kids(n).map((c) => (nameOf(c) === 'SettingSection' ? [c.props.title, ...kids(c).map((r) => r.props.label)] : textOf(c)));
 });
 
-test('U7b：節の順はプラン → 通貨 → データ → Pro+ → サポート → 表示言語 → アプリ情報 → 開発用。空の節は無い', async () => {
+test('U7b：節の順はプラン → 通貨 → データ → サポート → 表示言語 → アプリ情報 → 開発用（Pro+ の節は無い＝UX-02 U9b）。空の節は無い', async () => {
   const currency = [[ja('trip.form.currency.label'), ja('homeCurrency.label'), ja('settings.row.currencySelect')], ja('settings.currency.caption')];
   for (const dev of [false, true]) for (const plan of ['free', 'pro', 'pro_plus']) for (const trip of [tripRow(), null]) for (const proPlusAccess of ['hidden', 'shown']) for (const aiConsents of [false, true]) {
     const label = `dev=${dev}/${plan}/trip=${trip !== null}/${proPlusAccess}/ai=${aiConsents}`;
@@ -206,7 +209,6 @@ test('U7b：節の順はプラン → 通貨 → データ → Pro+ → サポ�
         'CurrentPlanCard',
         currency,
         ja('settings.section.data'),
-        ...(proPlusAccess === 'shown' ? ['Pro+'] : []),
         ja('settings.section.support'),
         'LanguagePreviewSection',
         ja('settings.section.appInfo'),
@@ -217,7 +219,10 @@ test('U7b：節の順はプラン → 通貨 → データ → Pro+ → サポ�
       for (const section of sections) ok(kids(section).length > 0, `${label}: 空の節 ${section.props.title}`);
       // 条件つきの行は、出さない時は子にしない（区切り線が余らない）
       const data = sections.find((n) => n.props.title === ja('settings.section.data'));
-      deepEqual(kids(data).map(nameOf), ['SettingRow', ...(aiConsents ? ['AiConsentsRow'] : [])], label);
+      // Pro+ のデータの削除の行は「データ」の節の最後（UX-02 U9b）
+      const remove = proPlusAccess === 'shown';
+      deepEqual(kids(data).map(nameOf), ['SettingRow', ...(aiConsents ? ['AiConsentsRow'] : []), ...(remove ? ['SettingRow'] : [])], label);
+      if (remove) equal(kids(data).at(-1).props.label, ja('proplus.dataDelete.row'), label);
       app.s.unmount();
     } finally {
       globalThis.__DEV__ = false;
@@ -228,23 +233,30 @@ test('U7b：節の順はプラン → 通貨 → データ → Pro+ → サポ�
 /** 旅行の行がまだ設定に在った版（U7a の直前）。移した 3 行のほかは、行の並び・値・押した先が同じ */
 const BEFORE = execFileSync('git', ['show', '3179094a:src/app/(tabs)/settings.tsx'], { encoding: 'utf8', maxBuffer: 1 << 24 }).replace(/\r\n/g, '\n');
 const MOVED_ROWS = ['settings.row.tripList', 'settings.row.rateSetup', 'fx.settings.title'].map(ja);
+/** UX-02 U9b で設定から消した Pro+ の節の行（消したキーは、直す前の版ではキーの名前のまま出る） */
+const PRO_PLUS_ROWS = ['proplus.feature.map.title', 'proplus.feature.schedule.title', 'proplus.feature.aiText.title', 'proplus.compare.aiTranslate', 'proplusHome.compare', 'settings.row.proPlus', 'settings.row.proPlusQa'].map((key) => ja(key) ?? key);
 
-test('U7a：設定に残る行の並び・値・押した先は、移す前と同じ', async () => {
+test('U7a：設定に残る行の並び・値・押した先は、移す前と同じ（U9b で消した Pro+ の節の行を除く）', async () => {
   for (const plan of ['free', 'pro', 'pro_plus']) for (const trip of [tripRow(), null]) for (const proPlusAccess of ['hidden', 'shown']) {
     const scn = { plan, trip, proPlusAccess, sourceReady: true, web: false, consent: 'present' };
     const label = `${plan}/trip=${trip !== null}/${proPlusAccess}`;
     const seen = async (text) => {
       const app = await open({ ...scn }, { text });
-      const rows = app.rows().filter((p) => !MOVED_ROWS.includes(p.label));
+      const all = app.rows();
+      const rows = all.filter((p) => !MOVED_ROWS.includes(p.label) && !PRO_PLUS_ROWS.includes(p.label));
+      const proPlusRows = all.filter((p) => PRO_PLUS_ROWS.includes(p.label)).length;
       const view = rows.map((p) => ({ label: p.label, value: p.value ?? null, wrap: p.wrapLabel === true }));
       for (const row of rows) row.onPress();
       await app.s.settle();
       const pushed = app.env.log.router.filter((r) => r[0] === 'push').map((r) => r[1]);
       app.s.unmount();
-      return { view, pushed };
+      return { view, pushed, proPlusRows };
     };
     const [before, after] = [await seen(BEFORE), await seen(readSrc('app/settings.tsx'))];
-    deepEqual(after, before, label);
+    deepEqual([after.view, after.pushed], [before.view, before.pushed], label);
+    // 直す前の版は、Pro+ の入口が見える時だけ Pro+ の行を持つ。今の版はどちらでも持たない
+    equal(before.proPlusRows > 0, proPlusAccess === 'shown', label);
+    equal(after.proPlusRows, 0, label);
     ok(after.view.length >= 5 && after.pushed.length >= 4, `空どうしを比べていない：${label}`);
   }
 });

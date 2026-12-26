@@ -366,11 +366,10 @@ test('節ごとの描画を部品にしても、直す前（8cc0017a）と同じ
 
 const source = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 
-test('入口：Pro+ の layout に題つきで登録・ホームは使用中の旅行がある時だけ「使える機能」の上の 1 行（旅行の記録の行は b4 の試験）', () => {
+test('入口：Pro+ の layout に題つきで登録・使用中の旅行の中身は旅行タブの区画（旅行の記録の行は b4 の試験）', () => {
   assert.match(source('app/proplus/_layout.tsx'), /<Stack\.Screen name="trip-hub" options=\{\{ title: t\('proplus\.hub\.title'\) \}\} \/>/);
-  const home = source('app/proplus/index.tsx');
-  assert.match(home, /\{activeTrip != null && \(\s*<SectionCard padding=\{0\}>\s*<SettingRow label=\{t\('proplus\.hub\.title'\)\} value=\{activeTrip\.name\} shrinkValue onPress=\{\(\) => router\.push\('\/proplus\/trip-hub'\)\} \/>/);
-  assert.ok(home.indexOf("'/proplus/trip-hub'") < home.indexOf("t('proplusHome.section.features')"));
+  // Pro+ のホームは無い（UX-02 U9b）。使用中の旅行のしおりの中身は、旅行タブの区画に出る
+  assert.ok(source('app/(tabs)/trip.tsx').includes('{proPlusEntryVisible && <TripTabPlus />}'));
 });
 
 test('画面が知らせを描く：読めない・保存の結果が不明・閲覧のみの旅行・契約切れ', async () => {

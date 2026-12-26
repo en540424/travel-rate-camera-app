@@ -2,14 +2,14 @@
  * UX-02 U1：道の試験の画面の一覧。`currentRoutes` は今の `src/app` のファイルから（`_layout` は本物を読む）、
  * `fiveTabRoutes` は計画の形（5 つのタブ・`(records)`・root の `settings`。試験の中で組む。製品のファイルが在る事を前提にしない）。
  */
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { Host, React, expoRouter, h, load, reactNavigation, require, screen } from './expo-router-app.mjs';
 
 const APP = resolve(dirname(fileURLToPath(import.meta.url)), '../../src/app');
-const { Stack, Tabs, router, useFocusEffect, useNavigation } = expoRouter;
+const { Stack, Tabs, useNavigation } = expoRouter;
 const pass = ({ children }) => children;
 const empty = () => null;
 
@@ -47,13 +47,30 @@ const rootLayout = () =>
     '@/i18n': { applyDeviceLanguage: () => {}, useT: () => (key) => key },
   });
 
-/** 本物の `proplus/_layout.tsx`（公開の門は開） */
+/** Pro+ の公開の門と権利（`proplus/_layout.tsx` が見る値）。試験が替える。`hidden`＝門が閉 */
+export const proPlusGate = { access: 'full' };
+
+/** 本物の転送の部品（`components/navigation/forward-to-tab.tsx`）と、その下の本物の `openTab`。部品が無い版では無し（直す前の版で試験が落ちる事を見るため） */
+function forwardModules() {
+  if (!existsSync(resolve(APP, '../components/navigation/forward-to-tab.tsx'))) return null;
+  const openTab = load('components/navigation/open-tab.ts', { 'expo-router': expoRouter });
+  return { '@/components/navigation/forward-to-tab': load('components/navigation/forward-to-tab.tsx', { 'expo-router': expoRouter, '@/components/navigation/open-tab': openTab, '@/stores/unsaved-changes-store': shared.unsaved }) };
+}
+
+/** 本物の `proplus/index.tsx`（旅行タブへの転送） */
+function proPlusIndex() {
+  const modules = forwardModules();
+  return page('proplus/index', modules ? load('app/proplus/index.tsx', modules).default : undefined);
+}
+
+/** 本物の `proplus/_layout.tsx` */
 const proPlusLayout = () =>
   load('app/proplus/_layout.tsx', {
     'expo-router': expoRouter,
+    ...forwardModules(),
     '@/components/proplus/proplus-back-button': { ProPlusBackButton: empty },
     '@/components/proplus/proplus-trip-gate': { ProPlusTripGate: pass },
-    '@/hooks/use-proplus': { useProPlusAccess: () => 'active', useProPlusFeatures: () => ({ hasVoice: false }) },
+    '@/hooks/use-proplus': { useProPlusAccess: () => proPlusGate.access, useProPlusFeatures: () => ({ hasVoice: false }) },
     '@/i18n': { useT: () => (key) => key },
     '@/lib/proplus/proplus-nav-core': load('lib/proplus/proplus-nav-core.ts'),
   });
@@ -139,6 +156,7 @@ export function currentRoutes() {
         '@/utils/tab-scroll-reset': scrollReset,
       });
     else if (key.endsWith('_layout')) routes[key] = load(`app/${file}`, { 'expo-router': expoRouter, '@/i18n': { useT: () => (k) => k } });
+    else if (key === 'proplus/index') routes[key] = proPlusIndex();
     else routes[key] = page(key);
   }
   routes['(tabs)/translation'] = page('(tabs)/translation', Translation);
@@ -154,12 +172,6 @@ const faceStack = () => h(Stack, { screenOptions: { headerShown: false } }, ['in
 const fiveTabs = () =>
   h(Tabs, { screenOptions: { headerShown: false } }, tab('index', 'tabs.camera'), tab('translation', 'tabs.translation'), tab('converter', 'tabs.converter'), tab('(records)', 'tabs.records'), tab('trip', 'tabs.trip'));
 
-/** `/proplus` の転送（計画の 2-3：前に来た時に `dismissTo('/trip')`） */
-function ForwardToTrip() {
-  useFocusEffect(React.useCallback(() => router.dismissTo('/trip'), []));
-  return null;
-}
-
 /** 計画の形。`override` で、画面を差し替える */
 export function fiveTabRoutes(override = {}) {
   const routes = {
@@ -170,7 +182,7 @@ export function fiveTabRoutes(override = {}) {
     '(tabs)/(records)/history/_layout': { default: faceStack, unstable_settings: { anchor: 'index' } },
     '(tabs)/(records)/calendar/_layout': { default: faceStack, unstable_settings: { anchor: 'index' } },
     'proplus/_layout': proPlusLayout(),
-    'proplus/index': page('proplus/index', ForwardToTrip),
+    'proplus/index': proPlusIndex(),
     'translation-language-select': page('translation-language-select', languageSelect()),
   };
   const names = [

@@ -97,6 +97,12 @@ const NTG = `${T}/no-trip-guide-core.ts`;
 const NTGT = `${T}/no-trip-guide-core.test.mjs`;
 const NTGC = 'src/components/proplus/no-trip-guide.tsx';
 const PHOME = 'src/app/proplus/index.tsx';
+const FORWARD = 'src/components/navigation/forward-to-tab.tsx';
+const FORWARDT = 'src/components/navigation/forward-to-tab.test.mjs';
+const SETTINGS9B = 'src/app/settings.tsx';
+const ENTRIEST = 'src/components/proplus-new-entries-render.test.mjs';
+const TRIPPLUS = 'src/components/proplus/trip-tab-plus.tsx';
+const TRIPPLUST = 'src/components/trip-tab-plus-render.test.mjs';
 const NOTESS = 'src/app/proplus/notes.tsx';
 const ATTSCREEN = 'src/app/proplus/attachments.tsx';
 const SCHEDS = 'src/app/proplus/schedule.tsx';
@@ -286,7 +292,7 @@ const MUTANTS = [
   { id: 'A-H7 Web の読み取りが保存する', file: READERWEB, find: "const rows = parseWebTripRows(", replace: "localStorage.setItem('travelrate:trips', '[]');\n    const rows = parseWebTripRows(", tests: [STATICT] },
   { id: 'A-H8 門が読み込み中でも画面を出す', file: GATE_C, find: "if (view === 'content') return <>{children}</>;", replace: "if (view !== 'failed') return <>{children}</>;", tests: [STATICT] },
   { id: 'A-H9 門が読めなかった時にやり直しを出さない', file: GATE_C, find: "<PrimaryButton title={t('proplus.ui.tripLoadRetry')} onPress={retry} />", replace: "", tests: [STATICT] },
-  { id: 'A-H10 layout が公開フラグの確かめを外す（偽の利用者の旅行の表も読む）', file: PLAYOUT, find: "  if (access === 'hidden') return <Redirect href=\"/\" />;\n  return (\n    <ProPlusTripGate>", replace: "  return (\n    <ProPlusTripGate>", tests: [STATICT] },
+  { id: 'A-H10 layout が公開フラグの確かめを外す（偽の利用者の旅行の表も読む）', file: PLAYOUT, find: "  if (access === 'hidden') return <ForwardToTab href=\"/\" />;\n  return (\n    <ProPlusTripGate>", replace: "  return (\n    <ProPlusTripGate>", tests: [STATICT] },
   { id: 'A-H11 layout 自身が boot の hook を、公開フラグの確かめより前に呼ぶ', file: PLAYOUT, find: "  const t = useT();\n  if (access === 'hidden')", replace: "  const t = useT();\n  useTripBoot();\n  if (access === 'hidden')", tests: [STATICT] },
   { id: 'A-H12 やり直しが読み直さない（世代を進めない）', file: BOOTHOOK, find: "setAttempt((n) => n + 1);", replace: "", tests: [STATICT] },
   // ── 指摘 B：hook の本文の固定（検品者の書き換え B1〜B4 と、すり替え）──
@@ -803,11 +809,12 @@ const MUTANTS = [
   { id: "HX28-8 ホーム：旅行があっても案内を出す", file: NTG, find: "return activeTripId === null;", replace: "return true;", tests: [NTGT] },
   { id: "HX28-9 ホーム：旅行が無い時に案内を出さない（向きを逆にする）", file: NTG, find: "return activeTripId === null;", replace: "return activeTripId !== null;", tests: [NTGT] },
   { id: "HX28-10 ホーム：id が 0 の旅行を「無い」とする（偽の値の取り違え）", file: NTG, find: "return activeTripId === null;", replace: "return !activeTripId;", tests: [NTGT] },
-  { id: "HX28-11 ホーム：案内の条件を外して常に出す", file: PHOME, find: "{showHomeNoTripGuide(activeTrip?.id ?? null) && <NoTripGuide />}", replace: "{<NoTripGuide />}", tests: [NTGT] },
-  { id: "HX28-12 ホーム：旅行を見ず、常に「旅行なし」として判定する", file: PHOME, find: "showHomeNoTripGuide(activeTrip?.id ?? null)", replace: "showHomeNoTripGuide(null)", tests: [NTGT] },
-  { id: "HX28-13 ホーム：案内を機能の一覧より下へ出す", file: PHOME, find: "      {showHomeNoTripGuide(activeTrip?.id ?? null) && <NoTripGuide />}\n      {/* Pro+ の機能（説明と状態つき。押すとその画面へ）。状態は共通の hook から（2026-12-02 Pro+ の総点検） */}\n      <ThemedText style={pp.h2} accessibilityRole=\"header\">{t('proplusHome.section.features')}</ThemedText>\n      <ThemedText style={pp.muted}>{t(hasPreparing ? 'proplusHome.intro' : 'proplusHome.introAllAvailable')}</ThemedText>\n      <ProPlusFeatureList features={features} routes={PRO_PLUS_FEATURE_ROUTES} hideAvailable={noContract} />\n", replace: "      {/* Pro+ の機能（説明と状態つき。押すとその画面へ）。状態は共通の hook から（2026-12-02 Pro+ の総点検） */}\n      <ThemedText style={pp.h2} accessibilityRole=\"header\">{t('proplusHome.section.features')}</ThemedText>\n      <ThemedText style={pp.muted}>{t(hasPreparing ? 'proplusHome.intro' : 'proplusHome.introAllAvailable')}</ThemedText>\n      <ProPlusFeatureList features={features} routes={PRO_PLUS_FEATURE_ROUTES} hideAvailable={noContract} />\n      {showHomeNoTripGuide(activeTrip?.id ?? null) && <NoTripGuide />}\n", tests: [NTGT] },
-  { id: "HX28-14 ホーム：使用中の旅行を読むだけでなく、旅行を選ぶ hook（useTrips）を呼ぶ", file: PHOME, find: "  const activeTrip = useTripStore((s) => s.activeTrip);\n", replace: "  const activeTrip = useTripStore((s) => s.activeTrip);\n  useTrips();\n", tests: [NTGT] },
-  { id: "HX28-15 ホーム：使用中の旅行を store へ書く（旅行を選ぶ）", file: PHOME, find: "  const activeTrip = useTripStore((s) => s.activeTrip);\n", replace: "  const activeTrip = useTripStore((s) => s.activeTrip);\n  useTripStore.getState().setActiveTrip(activeTrip);\n", tests: [NTGT] },
+  // UX-02 U9b：Pro+ のホームを転送にし、古い入口を消した（ホームの案内の HX28-11〜15 は、見る画面が無くなったので外した）
+  { id: "U9B-01 転送：dismissTo の代わりに replace する（(tabs) が 2 枚）", file: FORWARD, find: "else openTab(href);", replace: "else router.replace(href);", tests: [FORWARDT] },
+  { id: "U9B-02 転送：下の未保存の入力の画面を見ない（空の転送の画面が残る）", file: FORWARD, find: "if (unsaved.hasDirtyScreen() && !unsaved.hasUnsavedChanges && router.canGoBack()) router.back();\n      else openTab(href);", replace: "openTab(href);", tests: [FORWARDT] },
+  { id: "U9B-03 /proplus の行き先をカメラにする", file: PHOME, find: "<ForwardToTab href=\"/trip\" />", replace: "<ForwardToTab href=\"/\" />", tests: [FORWARDT] },
+  { id: "U9B-04 設定：Pro+ のデータの削除の行の出る条件を外す", file: SETTINGS9B, find: "proPlusAccess !== 'hidden' && proPlusDelete.visible && <SettingRow", replace: "proPlusAccess !== 'hidden' && <SettingRow", tests: [ENTRIEST] },
+  { id: "U9B-05 旅行タブ：旅行が無い時の地図の行を移し忘れる", file: TRIPPLUS, find: "...(hub.plus.kind === 'no_trip' ? [{", replace: "...(false ? [{", tests: [TRIPPLUST] },
   { id: "HX28-16 門：読み込み中でも画面（ホーム）を描く（読み込み中に案内が出る）", file: GATE_C, find: "if (view === 'content') return <>{children}</>;", replace: "if (view !== 'failed') return <>{children}</>;", tests: [NTGT, STATICT] },
   { id: "HX28-17 門の判定：読み込み中を content とする", file: ABOOT, find: "if (status === 'loading') return 'loading';", replace: "if (status === 'loading') return 'content';", tests: [NTGT, ABOOTT] },
   { id: "HX28-18 起動の結果：使用中の旅行が無い時に先頭の旅行を選ぶ（勝手に選ぶ）", file: ABOOT, find: "const trip = pickActiveTrip(rows);\n  if (trip === null) return { kind: 'none' };", replace: "const trip = pickActiveTrip(rows) ?? rows[0] ?? null;\n  if (trip === null) return { kind: 'none' };", tests: [NTGT, ABOOTT] },
@@ -845,7 +852,7 @@ const MUTANTS = [
   { id: "HX28-49 辞書（de）：案内の文に「終了（Beendete）」の語が混ざる", file: 'src/i18n/dict/de.ts', find: "'proplus.ui.noTrip.message': 'Es gibt keine laufende (verwendete) Reise.',", replace: "'proplus.ui.noTrip.message': 'Es gibt keine laufende (verwendete) Reise. Beendete Reisen zählen nicht.',", tests: [NTGT] },
   { id: "HX28-50 辞書（it）：一覧のボタンの文から「終了した（terminati）を含む」を落とす", file: 'src/i18n/dict/it.ts', find: "'proplus.ui.noTrip.list': 'Viaggi (anche terminati)',", replace: "'proplus.ui.noTrip.list': 'Viaggi',", tests: [NTGT] },
   { id: "HX28-51 辞書（vi）：一覧のボタンの文から「終了した（đã kết thúc）を含む」を落とす", file: 'src/i18n/dict/vi.ts', find: "'proplus.ui.noTrip.list': 'Chuyến đi (kể cả đã kết thúc)',", replace: "'proplus.ui.noTrip.list': 'Chuyến đi',", tests: [NTGT] },
-  { id: "HX28-52 layout：ホームの画面を門の外へ出す（門を通さない Stack を、門より前で返す）", file: PLAYOUT, find: "  if (access === 'hidden') return <Redirect href=\"/\" />;", replace: "  if (access === 'hidden') return <Redirect href=\"/\" />;\n  return <Stack><Stack.Screen name=\"index\" options={{ title: 'Pro+' }} /></Stack>;", tests: [NTGT] },
+  { id: "HX28-52 layout：ホームの画面を門の外へ出す（門を通さない Stack を、門より前で返す）", file: PLAYOUT, find: "  if (access === 'hidden') return <ForwardToTab href=\"/\" />;", replace: "  if (access === 'hidden') return <ForwardToTab href=\"/\" />;\n  return <Stack><Stack.Screen name=\"index\" options={{ title: 'Pro+' }} /></Stack>;", tests: [NTGT] },
   // ─── 単位 8 の検品の直し（2026-12-06）：中1 地図／中2 今日の memo／小1 自動の選び／小2 AppState／小3 並び・上限 ───
   { id: "U8F-01 地図の部品：現在地を範囲の決めへ渡さない（場所の指定だけが範囲になり、現在地が外に残る）", file: "src/components/proplus/map-canvas.native.tsx", find: "const region = mapCanvasRegion({ pins, here, focus, center });", replace: "const region = mapCanvasRegion({ pins, here: null, focus, center });", tests: ["src/lib/proplus/schedule-nav-screens.test.mjs","src/lib/proplus/schedule-screen-run.test.mjs"] },
   { id: "U8F-02 地図の core：場所と現在地の両方が入る枝を使わない", file: "src/lib/proplus/places-core.ts", find: "if (center && here && regionAround(center) !== null && regionAround(here) !== null) {", replace: "if (false && center && here && regionAround(center) !== null && regionAround(here) !== null) {", tests: ["src/lib/proplus/schedule-nav-core.test.mjs","src/lib/proplus/schedule-screen-run.test.mjs"] },

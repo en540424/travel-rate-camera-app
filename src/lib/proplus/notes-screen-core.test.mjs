@@ -565,7 +565,7 @@ test('静的：画面は DB・課金・添付・リマインダー・検索・�
 });
 
 test('静的：画面で使う proplus.notes.* のキーが、全13言語の辞書にある（辞書の外に文言を書かない）', () => {
-  const files = [SCREENS.notes, SCREENS.edit, read('./notes-screen-core.ts'), read('./notes-ops-core.ts'), read('../../app/proplus/index.tsx'), read('../../app/proplus/_layout.tsx')];
+  const files = [SCREENS.notes, SCREENS.edit, read('./notes-screen-core.ts'), read('./notes-ops-core.ts'), read('./trip-hub-screen-core.ts'), read('../../app/proplus/_layout.tsx')];
   const used = new Set();
   for (const f of files) for (const m of stripComments(f).matchAll(/'(proplus\.notes\.[A-Za-z0-9.]+)'/g)) used.add(m[1]);
   assert.ok(used.size >= 25, `使うキーが少なすぎる: ${used.size}`);
@@ -576,13 +576,13 @@ test('静的：画面で使う proplus.notes.* のキーが、全13言語の辞�
   for (const k of dictKeys) assert.ok(used.has(k) || mapped.has(k), `未使用のキー ${k}`);
 });
 
-test('静的：画面の登録（_layout）と入口（Pro+ のまとめの画面に1行）。下タブを足さない', () => {
+test('静的：画面の登録（_layout）と入口（旅行タブとしおりに1行）。下タブを足さない', () => {
   const layout = read('../../app/proplus/_layout.tsx');
   assert.match(layout, /Stack\.Screen name="notes" /);
   assert.match(layout, /Stack\.Screen name="notes-edit" /);
-  const home = read('../../app/proplus/index.tsx');
-  assert.equal((home.match(/'\/proplus\/notes'/g) ?? []).length, 1, '入口は1行');
-  assert.match(home, /countLiveNotes/);
+  const rows = read('./trip-hub-screen-core.ts');
+  assert.equal(rows.split("case 'notes': return row('proplus.notes.title', t('proplus.notes.home.count', { count: s.notes }));").length - 1, 1, '入口は1行');
+  assert.equal((read('../trip-records-entry-core.ts').match(/pathname: '\/proplus\/notes'/g) ?? []).length, 1);
   assert.equal(fs.existsSync(new URL('../../app/(tabs)/notes.tsx', import.meta.url)), false);
 });
 

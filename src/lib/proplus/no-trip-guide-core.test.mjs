@@ -90,8 +90,10 @@ test('ホームは門の中：layout の門の children だけにホームの St
   assert.match(layout, /import \{ ProPlusTripGate \} from '@\/components\/proplus\/proplus-trip-gate';/, '門は本物の部品を import する');
   assert.equal((layout.match(/ProPlusTripGate/g) ?? []).length, 3, '門の名前は import・開く・閉じるの3か所だけ');
   assert.match(codeOf('src/components/proplus/proplus-trip-gate.tsx'), /if \(view === 'content'\) return <>\{children\}<\/>;/);
-  const home = codeOf('src/app/proplus/index.tsx');
-  assert.equal(/use-trip-boot|useTripBoot|use-trips|useTrips\b/.test(home), false, 'ホームは読み込みを起こさない（門だけが起こす）');
+  // ホームは旅行タブへの転送だけ（UX-02 U9b）。転送も読み込みを起こさない
+  for (const f of ['src/app/proplus/index.tsx', 'src/components/navigation/forward-to-tab.tsx']) {
+    assert.equal(/use-trip-boot|useTripBoot|use-trips|useTrips\b/.test(codeOf(f)), false, `${f} は読み込みを起こさない（門だけが起こす）`);
+  }
 });
 
 test('「旅行の一覧（終了した旅行を含む）」の約束：道の行き先の一覧の画面は、終了した旅行（archived_at がある旅行）も読み、並びに入れ、終了の印を付けて出す', () => {
@@ -159,7 +161,7 @@ test('辞書：「終了」の語（旅行の一覧の終了の印 trip.badge.en
 
 test('辞書：旧い「旅行を選ぶ」系の文は13言語から消えていて、画面・core・試験の表のどこにも参照が残っていない', () => {
   for (const lang of APP_LANGUAGES) for (const k of RETIRED_KEYS) assert.equal(Object.hasOwn(DICTIONARIES[lang], k), false, `${lang} ${k}`);
-  const files = [...SCREEN_FILES, HOME, 'src/lib/proplus/notes-screen-core.ts', 'src/lib/proplus/reminders-screen-core.ts', 'src/lib/proplus/lists-screen-core.ts', 'src/lib/proplus/attachments-screen-core.ts', COMPONENT, CORE];
+  const files = [...SCREEN_FILES, 'src/lib/proplus/notes-screen-core.ts', 'src/lib/proplus/reminders-screen-core.ts', 'src/lib/proplus/lists-screen-core.ts', 'src/lib/proplus/attachments-screen-core.ts', COMPONENT, CORE];
   for (const f of files) for (const k of RETIRED_KEYS) assert.equal(codeOf(f).includes(`'${k}'`), false, `${f}: ${k}`);
 });
 
@@ -209,7 +211,6 @@ const WITH_CORE_KEY = {
 };
 const WITHOUT_KEY = [`${A}schedule.tsx`, `${A}event-edit.tsx`, `${A}attachments-add.tsx`, `${A}attachments-detail.tsx`, `${A}notes-edit.tsx`, `${A}import.tsx`, `${A}trip-hub.tsx`, `${A}assist.tsx`];
 const SCREEN_FILES = [...Object.keys(WITH_CORE_KEY), ...WITHOUT_KEY];
-const HOME = `${A}index.tsx`;
 const COMPONENT = 'src/components/proplus/no-trip-guide.tsx';
 const CORE = 'src/lib/proplus/no-trip-guide-core.ts';
 
@@ -248,32 +249,18 @@ test('部品 NoTripGuide：文は core の文のキー（messageKey があれば
   assert.match(code, /import \{ SecondaryButton \} from '@\/components\/ui\/SecondaryButton';/);
 });
 
-test('Pro+ のホーム：使用中の旅行が無い時だけ、案内を feature の一覧より上（AccessNotice の後）に出す。旅行は読むだけ', () => {
-  const code = codeOf(HOME);
-  assert.match(code, /import \{ NoTripGuide \} from '@\/components\/proplus\/no-trip-guide';/);
-  assert.match(code, /import \{ showHomeNoTripGuide \} from '@\/lib\/proplus\/no-trip-guide-core';/);
-  assert.match(code, /const activeTrip = useTripStore\(\(s\) => s\.activeTrip\);/);
-  const guide = "{showHomeNoTripGuide(activeTrip?.id ?? null) && <NoTripGuide />}";
-  assert.equal(code.split(guide).length - 1, 1, '案内はホームに1つ・旅行が無い時だけの条件つき');
-  const at = code.indexOf(guide);
-  assert.ok(code.indexOf('<AccessNotice') < at, 'AccessNotice の後');
-  assert.ok(at < code.indexOf("t('proplusHome.section.features')"), '機能の一覧より上');
-  // PP-01：案内より上に、使用中の旅行がある時だけの「旅のしおり」のカードがある（案内とは同時に出ない）。件数の一覧は地図の行で見分ける
-  assert.ok(at < code.indexOf("t('proplus.feature.map.title')"), '件数の一覧より上');
-});
-
-test('選ばない・書かない：新しい core・部品・ホーム・15画面は、旅行を選ぶ・store や DB へ書く・通貨に触れる道を持たない（useTripStore は activeTrip を読むだけ）', () => {
+test('選ばない・書かない：新しい core・部品・15画面は、旅行を選ぶ・store や DB へ書く・通貨に触れる道を持たない（useTripStore は activeTrip を読むだけ）', () => {
   const FORBIDDEN = /\buseTrips\b|hooks\/use-trips|use-trip-boot|\buseTripBoot\b|\bsetActiveTrip\b|\bswitchTrip\b|settings-store|\buseSettingsStore\b|\bsetSelectedCurrency\b|\.runAsync|\.execAsync|\bINSERT\b|\bUPDATE |\bDELETE |localStorage\.setItem|\.getState\(\)|\bapply\(/;
-  for (const f of [CORE, COMPONENT, HOME, ...SCREEN_FILES]) {
+  for (const f of [CORE, COMPONENT, ...SCREEN_FILES]) {
     const code = codeOf(f);
     assert.equal(FORBIDDEN.test(code), false, `${f}: ${FORBIDDEN.exec(code)?.[0]}`);
     // useTripStore は import の後は `(s) => s.activeTrip` の形だけ（セレクターで読むだけ。set・getState・別のセレクターを書かない）
     const rest = code.replace(/import \{ useTripStore \} from '@\/stores\/trip-store';/, '');
     for (const m of rest.matchAll(/useTripStore/g)) assert.ok(rest.slice(m.index).startsWith('useTripStore((s) => s.activeTrip)'), `${f}: useTripStore の使い方`);
   }
-  // core と部品は trip-store を import すらしない（旅行の id はホームが読んで渡す）
+  // core と部品は trip-store を import すらしない
   for (const f of [CORE, COMPONENT]) assert.equal(/trip-store/.test(codeOf(f)), false, f);
-  // 案内の部品を使うのは、ホームと14画面だけ（旅行を選ぶ・書く道に使われない）
+  // 案内の部品を使うのは、この15画面だけ（旅行を選ぶ・書く道に使われない）
   const importers = [];
   const walk = (dir) => {
     for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -283,7 +270,7 @@ test('選ばない・書かない：新しい core・部品・ホーム・15画�
     }
   };
   walk('src');
-  assert.deepEqual(importers.sort(), [HOME, ...SCREEN_FILES].sort());
+  assert.deepEqual(importers.sort(), [...SCREEN_FILES].sort());
 });
 
 test('辞書の外に日本語を書かない：新しい core・部品に日本語の直書きが無い（文は辞書のキー）', () => {

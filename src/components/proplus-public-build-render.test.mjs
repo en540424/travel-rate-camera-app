@@ -1,9 +1,9 @@
 /**
- * T09（H-R2：未完成の入口を公開版に出さない）：Pro+ のホーム・比較表・設定を、本物の hook（`use-proplus.ts`）と部品で描いて確かめる。
+ * T09（H-R2：未完成の入口を公開版に出さない）：AI 翻訳の行・比較表・設定を、本物の hook（`use-proplus.ts`）と部品で描いて確かめる。
  * - 公開用の Build（`__DEV__` でなく `PRO_PLUS_QA` でもない）で中継が無い時：AI の行・入口が無く、「準備中」の行が 1 つも無い。押せる行の行き先は正しい
  * - 中継が入ると自動で出る（音声が準備中なら、テキストだけを出し、比較表の行の名前もテキスト翻訳にする）
  * - 開発用と検証用の Build：`652b7c0`（直す前）の版と、見える文・押せる物・行き先が全部同じ
- * - 説明の文（ホームの前置き・Pro の画面の案内・プラン画面）も出している機能に合わせる：公開用・中継なしでは、13 言語のどれでも
+ * - 説明の文（Pro の画面の案内・プラン画面）も出している機能に合わせる：公開用・中継なしでは、13 言語のどれでも
  *   「準備中」と「AI」の語が本文に 1 つも出ない。出し分けの条件は `useProPlusFeatures` の `hasAi`・`hasPreparing` だけ
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
@@ -17,7 +17,6 @@ register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
 const { DICTIONARIES } = await import('../i18n/dict/index.ts');
 const { createTranslator } = await import('../i18n/i18n-core.ts');
 const { makeSettingsEnv, loadSettingsTab } = await import('../../tools/test-helpers/settings-tab-env-w10c.mjs');
-const { flatten } = await import('../../tools/test-helpers/screen-harness-w10b.mjs');
 const t = createTranslator(DICTIONARIES, 'ja');
 const accessCore = await import('../lib/proplus/proplus-access-core.ts');
 const rightsCore = await import('../lib/rights-settled-core.ts');
@@ -86,37 +85,21 @@ function world(build, gateway, old = false, lang = 'ja', extraFlags = {}, rights
     '@/lib/proplus/screen-flow-core': { internalHref: (x) => x },
     '@/theme/tokens': { color: {}, radius: {}, shadow: {} },
   }, source('components/proplus/plan-compare.tsx'));
-  const zero = () => 0;
-  const home = load('app/proplus/index.tsx', {
-    'expo-router': { router },
+  // 翻訳タブ（iOS 以外は旅行タブ）の AI 翻訳の行。Pro+ のホームと設定の Pro+ の節は無い（UX-02 U9b）
+  const { AiTranslateEntry } = load('components/domain/AiTranslateEntry.tsx', {
+    'expo-router': { router: { navigate: (to) => router.push(to) } },
     'react-native': rn,
-    '@/components/domain/DevPlanSection': { useDevPlanNoticeText: () => null },
-    '@/components/proplus/no-trip-guide': { NoTripGuide: () => null },
     '@/components/proplus/plan-compare': compare,
-    '@/components/proplus/proplus-ui': { AccessNotice: () => null, Notice: host('notice'), pp: {} },
-    '@/components/themed-text': ui,
-    '@/components/ui/SectionCard': { SectionCard: host('card') },
     '@/components/ui/SettingRow': {
       SettingRow: ({ label, value, onPress }) => {
         presses.push({ label, run: onPress });
         return h('row', null, label, value ?? '');
       },
     },
-    '@/components/proplus/share-inbox-notice': { ShareInboxNotice: () => null },
-    '@/config/assist-gate': { canConsult: () => false },
-    '@/config/feature-flags': flags,
+    '@/components/ui/SettingSection': { SettingSection: host('section') },
     '@/hooks/use-proplus': hook,
-    '@/hooks/use-purchases': { usePlanTier: () => 'pro_plus' },
     '@/i18n': i18n,
-    '@/lib/proplus/attachments-screen-core': { countLiveAttachments: zero },
-    '@/lib/proplus/lists-screen-core': { countLiveListItems: zero },
-    '@/lib/proplus/home-counts-core': { homeTripData: (d) => ({ ...d, places: d.places ?? [], events: d.events ?? [] }) },
-    '@/lib/proplus/no-trip-guide-core': { showHomeNoTripGuide: () => false },
-    '@/lib/proplus/notes-screen-core': { countLiveNotes: zero },
-    '@/lib/proplus/reminders-screen-core': { countLiveReminders: zero },
-    '@/lib/proplus/proplus-purchase-core': core,
-    '@/stores/trip-store': { useTripStore: () => null },
-  }, source('app/proplus/index.tsx')).default;
+  });
   /** 描いた `ThemedText`（プラン画面の注記の欄を数える） */
   const texts = [];
   const button = ({ title }) => h('button', null, title);
@@ -144,7 +127,7 @@ function world(build, gateway, old = false, lang = 'ja', extraFlags = {}, rights
     '@/theme/tokens': { color: {}, radius: {}, shadow: {} },
     '@/utils/history-date-core': {},
   }, source('app/proplus/plans.tsx')).default;
-  return { hook, compare, home, plans, presses, pushed, texts, t, lang };
+  return { hook, compare, AiTranslateEntry, plans, presses, pushed, texts, t, lang };
 }
 
 /** プラン画面の注記の欄（12pt・行の高さ 18 の文）。出さない時は欄そのものが無い */
@@ -167,45 +150,30 @@ async function draw(w, element) {
 
 const Table = ({ w }) => h(w.compare.PlanComparisonTable, { rows: w.hook.useProPlusFeatures().comparison });
 const screens = async (w) => ({
-  home: await draw(w, h(w.home)),
+  entry: await draw(w, h(w.AiTranslateEntry)),
   table: await draw(w, h(Table, { w })),
   callout: await draw(w, h(w.compare.ProPlusPlanCallout)),
   plans: (w.texts.length = 0, await draw(w, h(w.plans))),
 });
 
-/** 設定タブの見える物と、AI翻訳の行 */
-async function settings(w, old = false, { proPlusOnly = false } = {}) {
+/** 設定の見える物 */
+async function settings(w) {
   const { env, extra } = await makeSettingsEnv({ proPlusAccess: 'shown' });
   extra['@/i18n'] = { ...env.modules['@/i18n'], useT: () => w.t };
-  extra['@/hooks/use-proplus'] = { ...extra['@/hooks/use-proplus'], useProPlusFeatures: () => w.hook.useProPlusFeatures() };
-  extra['@/components/proplus/plan-compare'] = w.compare;
-  const text = (old ? before('app/(tabs)/settings.tsx') : (await import('node:fs')).readFileSync(new URL('../app/settings.tsx', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  const text = (await import('node:fs')).readFileSync(new URL('../app/settings.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const s = await loadSettingsTab(text, env, extra);
   try {
     s.render();
     await s.settle();
-    if (!proPlusOnly) return s.snapshot();
-    const section = proPlusSectionOf(s.tree);
-    ok(section, 'Pro+ の節が在る');
-    return flatten(section);
+    return s.snapshot();
   } finally {
     s.unmount();
   }
 }
-function proPlusSectionOf(node) {
-  if (node === null || typeof node !== 'object') return null;
-  if (!Array.isArray(node) && node.type?.displayName === 'SettingSection' && node.props.title === 'Pro+') return node;
-  for (const child of Array.isArray(node) ? node : node.children) {
-    const found = proPlusSectionOf(child);
-    if (found) return found;
-  }
-  return null;
-}
-const aiRow = (view) => view.filter((x) => x.t === 'SettingRow' && x.label === t('proplus.compare.aiTranslate'));
 /** 設定タブの本文（行の名前・値と、地の文） */
 const bodyOf = (view) => view.flatMap((x) => [x.label, x.value, x.t === 'text' ? x.v : null]).filter(Boolean).join('|');
 
-test('公開用の Build・中継なし：13 言語のどれでも、ホーム・比較表・案内・設定・プラン画面に「準備中」も「AI」も無い。押した先は行のとおり', async () => {
+test('公開用の Build・中継なし：13 言語のどれでも、比較表・案内・設定・プラン画面に「準備中」も「AI」も無く、AI 翻訳の行も出ない', async () => {
   deepEqual(Object.keys(AI_WORD).sort(), Object.keys(DICTIONARIES).sort());
   for (const lang of Object.keys(DICTIONARIES)) {
     const w = world('public', 'none', false, lang);
@@ -215,18 +183,12 @@ test('公開用の Build・中継なし：13 言語のどれでも、ホーム�
     deepEqual(noteTexts(w), [], lang);
     ok(w.texts.every((x) => x.text !== ''), `${lang}: 空の文の欄がある`);
     ok(drawn.plans.text.includes(w.t('proplusPlans.hero.bodyNoAi')), lang);
-    ok(drawn.home.text.includes(w.t('proplusHome.introAllAvailable')), lang);
+    deepEqual(drawn.entry, { text: '', presses: [] }, `${lang}: AI翻訳の画面への入口が無い`);
     ok(drawn.callout.text.includes(w.t('proplusCallout.bodyAllAvailable')), lang);
     ok(drawn.table.text.includes(w.t('proplus.feature.schedule.title')), `${lang}: 比較表は描けている`);
-    ok(!drawn.home.presses.some(([, to]) => to === '/proplus/ai-translate'), 'AI翻訳の画面への入口が無い');
-    deepEqual(drawn.home.presses.slice(0, 2), [
-      [w.t('proplus.ui.listJoin', { a: w.t('proplus.feature.map.title'), b: w.t('plan.value.available') }), '/proplus/map'],
-      [w.t('proplus.ui.listJoin', { a: w.t('proplus.feature.schedule.title'), b: w.t('plan.value.available') }), '/proplus/schedule'],
-    ], lang);
     const view = await settings(w);
-    equal(view.filter((x) => x.t === 'SettingRow' && x.label === w.t('proplus.compare.aiTranslate')).length, 0, lang);
     ok(!hasWords(lang, bodyOf(view)), `${lang} 設定: ${bodyOf(view)}`);
-    ok(view.some((x) => x.t === 'SettingRow' && x.label === w.t('proplus.feature.map.title')), `${lang}: 設定の Pro+ の節は描けている`);
+    ok(view.some((x) => x.t === 'SettingRow' && x.label === w.t('settings.row.dataManagement')), `${lang}: 設定は描けている`);
   }
 });
 
@@ -243,21 +205,15 @@ test('公開用の Build・中継あり：テキスト翻訳が出る。音声�
       ok(drawn.plans.text.includes(hero), `${lang} ${gateway}: ${drawn.plans.text}`);
       // テキストだけの前置きは、機能の名前（AIテキスト翻訳）で言う
       if (gateway === 'text') ok(hero.toLowerCase().includes(w.t('proplus.feature.aiText.title').toLowerCase()), `${lang}: ${hero}`);
-      ok(drawn.home.text.includes(w.t('proplusHome.introAllAvailable')), lang);
       ok(drawn.callout.text.includes(w.t('proplusCallout.bodyAllAvailable')), lang);
-      const voice = w.t('proplus.feature.aiVoice.title');
-      equal(drawn.home.text.includes(voice), gateway === 'voice', gateway);
-      equal(drawn.home.presses.filter(([, to]) => to === '/proplus/ai-translate').length, gateway === 'voice' ? 2 : 1, gateway);
       const label = gateway === 'voice' ? w.t('proplus.compare.aiTranslate') : w.t('proplus.feature.aiText.title');
+      deepEqual(drawn.entry.presses, [[label, '/proplus/ai-translate']], `${lang} ${gateway}`);
       ok(drawn.table.text.endsWith(`${label}|—|—|○`), `${gateway}: ${drawn.table.text}`);
-      const view = await settings(w);
-      deepEqual(view.filter((x) => x.t === 'SettingRow' && x.label === label).map((x) => x.value), [null], gateway);
       if (gateway === 'text') {
         const whole = w.t('proplus.compare.aiTranslate');
         // 言語によっては「AIテキスト翻訳」の中に「AI翻訳」の綴りが入る（it など）。テキストの名前を除いてから探す
         const said = (text) => text.split(label).join('').includes(whole);
-        for (const name of ['home', 'table', 'callout']) ok(!said(drawn[name].text), `${lang} ${name}: ${drawn[name].text}`);
-        ok(!said(bodyOf(view)), `${lang} 設定`);
+        for (const name of ['entry', 'table', 'callout']) ok(!said(drawn[name].text), `${lang} ${name}: ${drawn[name].text}`);
         ok(!drawn.plans.text.includes(w.t('proplusPlans.hero.body')), lang);
       }
     }
@@ -384,7 +340,8 @@ test('AI翻訳の画面の題：音声翻訳を出さない版では「AIテキ�
     const Stack = ({ children }) => h('stack', null, children);
     Stack.Screen = function Screen({ name, options }) { titles[name] = options.title; return null; };
     const Layout = load('app/proplus/_layout.tsx', {
-      'expo-router': { Redirect: () => null, Stack },
+      'expo-router': { Stack },
+      '@/components/navigation/forward-to-tab': { ForwardToTab: () => null },
       '@/components/proplus/proplus-back-button': { ProPlusBackButton: () => null },
       '@/components/proplus/proplus-trip-gate': { ProPlusTripGate: ({ children }) => h('gate', null, children) },
       '@/hooks/use-proplus': { ...w.hook, useProPlusAccess: () => 'full' },
@@ -405,7 +362,6 @@ test('AI翻訳の画面の題：音声翻訳を出さない版では「AIテキ�
 
 /** 使えない行が 1 つも無い時に替わる文（直す前の文 → 今の文） */
 const SHORTENED = [
-  ['proplusHome.intro', 'proplusHome.introAllAvailable'],
   ['proplusCallout.body', 'proplusCallout.bodyAllAvailable'],
   ['proplusPlans.features.note', 'proplusPlans.features.quotaNote'],
 ];
@@ -420,24 +376,26 @@ function withoutAddedTools(drawn) {
   };
   rows.forEach((key, i) => {
     const sub = t(`proplus.feature.${key}.sub`);
-    cut(drawn.home, `|${names[i]}|${sub}|${t('plan.value.available')}|›`);
     cut(drawn.plans, `|${names[i]}|${sub}|${t('plan.value.available')}`);
     cut(drawn.table, `|${names[i]}|—|—|○`);
     cut(drawn.callout, `|${names[i]}|—|—|○`);
     cut(drawn.plans, `|${names[i]}|—|—|○`);
   });
-  const added = names.map((name) => t('proplus.ui.listJoin', { a: name, b: t('plan.value.available') }));
-  equal(drawn.home.presses.filter(([label]) => added.includes(label)).length, rows.length);
-  drawn.home.presses = drawn.home.presses.filter(([label]) => !added.includes(label));
   return drawn;
 }
+
+/** 直す前の版と比べる物（比較表・案内・プラン画面。Pro+ のホームと設定の Pro+ の節は無くなった） */
+const compared = async (w) => {
+  const { entry, ...rest } = await screens(w);
+  return rest;
+};
 
 test(`開発用と検証用の Build：直す前（${BEFORE}）と同じ。違うのは、使えない行が 1 つも無い時（音声まで使える）の説明の文だけ`, async () => {
   for (const build of ['dev', 'qa']) {
     for (const gateway of Object.keys(GATEWAYS)) {
       const oldWorld = world(build, gateway, true);
       const newWorld = world(build, gateway);
-      const expected = await screens(oldWorld);
+      const expected = await compared(oldWorld);
       if (gateway === 'voice') {
         for (const screen of Object.values(expected)) {
           for (const [from, to] of SHORTENED) screen.text = screen.text.replace(t(from), t(to));
@@ -445,17 +403,7 @@ test(`開発用と検証用の Build：直す前（${BEFORE}）と同じ。違�
       }
       // T48：開発用・検証用の Build は旅程の読み取りと相談も出すので、プラン画面の地域の注記だけは AI の機能全体の言い方に変わる
       for (const screen of Object.values(expected)) screen.text = screen.text.replace(t('proplusPlans.features.regionNote'), t('proplusPlans.features.regionNoteAll'));
-      // H-X87：使用中の旅行が無い時、ホームの件数の行は地図の場所のほかは件数を出さない。替わる並びだけを完全一致で当ててから比べる
-      const rows = ['proplus.feature.schedule.title', 'proplus.notes.title', 'proplus.lists.packing.title', 'proplus.lists.shopping.title', 'proplus.reminders.title', 'proplus.attachments.title'];
-      const counts = ['proplus.home.eventCount', 'proplus.notes.home.count', 'proplus.lists.home.count', 'proplus.lists.home.count', 'proplus.reminders.home.count', 'proplus.attachments.home.count'];
-      const counted = `|${rows.map((label, i) => `${t(label)}|${t(counts[i], { count: 0 })}`).join('|')}|`;
-      equal(expected.home.text.split(counted).length, 2, '直す前の版の件数の並び');
-      expected.home.text = expected.home.text.replace(counted, `|${rows.map((label) => t(label)).join('|')}|`);
-      deepEqual(withoutAddedTools(await screens(newWorld)), expected, `${build}/${gateway}`);
-      // UX-02 U7a で設定から旅行の行が移ったので、比べるのは Pro+ の節の行だけ
-      const proPlus = await settings(newWorld, false, { proPlusOnly: true });
-      ok(proPlus.filter((x) => x.t === 'SettingRow').length >= 4, `${build}/${gateway}: 空どうしを比べていない`);
-      deepEqual(proPlus, await settings(oldWorld, true, { proPlusOnly: true }), `${build}/${gateway} 設定`);
+      deepEqual(withoutAddedTools(await compared(newWorld)), expected, `${build}/${gateway}`);
     }
   }
 });
@@ -463,26 +411,21 @@ test(`開発用と検証用の Build：直す前（${BEFORE}）と同じ。違�
 test('感度：直す前の版は、公開用・中継なしで「準備中」と「AI」の語が出ていた（13 言語）', async () => {
   for (const lang of Object.keys(DICTIONARIES)) {
     const old = await screens(world('public', 'none', true, lang));
-    for (const name of ['home', 'table', 'callout', 'plans']) ok(hasWords(lang, old[name].text), `${lang} ${name}`);
+    for (const name of ['table', 'callout', 'plans']) ok(hasWords(lang, old[name].text), `${lang} ${name}`);
   }
-  equal(aiRow(await settings(world('public', 'none', true), true)).length, 1);
 });
 
-test('ホームとプラン画面：確認中と取得の失敗を描く。プランの名前を出さず、再試行は押している間は重ねない', async () => {
+test('プラン画面：確認中と取得の失敗を描く。プランの名前を出さず、再試行は押している間は重ねない', async () => {
   const store = create(() => ({ isConfigured: true, isInitialized: false, isLoading: true, customerInfo: null }));
   let calls = 0;
   let finish = null;
   const refresh = () => { calls += 1; return new Promise((resolve) => { finish = resolve; }); };
   const w = world('public', 'none', false, 'ja', {}, { store, refresh });
-  const home = await render(h(w.home));
-  const planRow = () => { const p = w.presses.filter((x) => x.label === t('nav.proplus.plans')).at(-1); return p.run; };
-  ok(home.text().includes(`${t('nav.proplus.plans')}|${t('currentPlan.checking')}`), home.text());
-  equal(planRow(), undefined, '確認中は押せない');
-  await home.act(() => store.setState({ isInitialized: true, isLoading: false }));
-  ok(home.text().includes(`${t('nav.proplus.plans')}|${t('currentPlan.failed.title')}`), home.text());
-  equal(typeof planRow(), 'function', '失敗の時はプラン画面（再試行が在る）へ行ける');
-  await home.unmount();
-
+  const first = await render(h(w.plans));
+  ok(first.text().includes(t('currentPlan.checking')), first.text());
+  await first.unmount();
+  w.presses.length = 0;
+  store.setState({ isInitialized: true, isLoading: false });
   const plans = await render(h(w.plans));
   const retry = () => w.presses.filter((x) => x.child === t('currentPlan.retry')).at(-1)?.run;
   ok(plans.text().includes(t('currentPlan.failed.title')), plans.text());
@@ -494,22 +437,4 @@ test('ホームとプラン画面：確認中と取得の失敗を描く。プ�
   await plans.act(() => store.setState({ customerInfo: {} }));
   ok(!plans.text().includes(t('currentPlan.failed.title')) && !plans.text().includes(t('currentPlan.retry')), plans.text());
   await plans.unmount();
-});
-
-test('ホームの結線（質問票 78-2）：契約の無い人・切れた人には「利用可」を出さない。確認中・確かめられない間は今までどおり', async () => {
-  const store = (state) => ({ store: create(() => ({ isConfigured: true, customerInfo: null, ...state })), refresh: async () => {} });
-  const home = async (access, rights) => {
-    const w = world('public', 'none', false, 'ja', {}, rights, access);
-    const r = await render(h(w.home));
-    const text = r.text();
-    await r.unmount();
-    return text;
-  };
-  const available = `|${t('plan.value.available')}|`;
-  for (const access of ['upsell', 'read_only']) {
-    ok(!(await home(access, null)).includes(available), `${access} 確認済み`);
-    ok((await home(access, store({ isInitialized: false, isLoading: true }))).includes(available), `${access} 確認中`);
-    ok((await home(access, store({ isInitialized: true, isLoading: false }))).includes(available), `${access} 確かめられない`);
-  }
-  ok((await home('full', null)).includes(available));
 });

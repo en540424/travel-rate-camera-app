@@ -254,3 +254,47 @@ test('入口の表：検索・AI 翻訳・旅行タブの行の行き先が、�
   ];
   deepEqual(WANTED.filter((path) => !opens.has(path)), [], [...opens].join(' '));
 });
+
+// ─── UX-02 U9b：Pro+ のホームと設定の Pro+ の節を消した後の入口 ───
+
+const { makeSettingsEnv, loadSettingsTab } = await import('../../tools/test-helpers/settings-tab-env-w10c.mjs');
+const { flatten } = await import('../../tools/test-helpers/screen-harness-w10b.mjs');
+
+/** 本物の設定の画面を描く。`visible`＝Pro+ のデータの削除の行が出る条件（`useProPlusDataDelete`。中身は変えていない） */
+async function settingsView(proPlusAccess, visible) {
+  const { env, extra } = await makeSettingsEnv({ proPlusAccess });
+  const run = () => {};
+  extra['@/hooks/use-proplus'] = { ...extra['@/hooks/use-proplus'], useProPlusDataDelete: () => ({ visible, run }) };
+  const screen = await loadSettingsTab(source('app/settings.tsx').replaceAll('\r\n', '\n'), env, extra);
+  try {
+    screen.render();
+    await screen.settle();
+    return flatten(screen.tree);
+  } finally {
+    screen.unmount();
+  }
+}
+
+test('設定：Pro+ の節は無い。「Pro+のデータを削除」は「データ」の最後で、門が開で出る条件の時だけ', async () => {
+  for (const access of ['hidden', 'shown']) for (const visible of [true, false]) {
+    const view = await settingsView(access, visible);
+    const label = `${access}/${visible}`;
+    const sections = view.filter((x) => x.t === 'SettingSection').map((x) => x.title);
+    ok(!sections.includes('Pro+'), label);
+    const rows = view.filter((x) => x.t === 'SettingRow').map((x) => x.label);
+    ok(rows.length >= 4, label);
+    const data = rows.indexOf(t('settings.row.dataManagement'));
+    const shown = access === 'shown' && visible;
+    equal(rows.includes(t('proplus.dataDelete.row')), shown, label);
+    if (shown) deepEqual(rows.slice(data, data + 3), [t('settings.row.dataManagement'), t('proplus.dataDelete.row'), t('settings.row.help')], label);
+    deepEqual(rows.filter((r) => [t('proplus.feature.map.title'), t('proplus.feature.schedule.title'), t('proplus.compare.aiTranslate')].includes(r)), [], label);
+  }
+  const text = source('app/settings.tsx');
+  ok(!/'\/proplus/.test(text), '設定から Pro+ の画面へ行く行は無い');
+  ok(text.includes("{proPlusAccess !== 'hidden' && proPlusDelete.visible && <SettingRow label={t('proplus.dataDelete.row')} onPress={proPlusDelete.run} />}"));
+});
+
+test('記録の地図のカードと予定のカードは残る（無料の人の地図・予定の案内への道）', () => {
+  ok(/\{proPlusEntryVisible && \([\s\S]*?router\.push\('\/proplus\/map'\)/.test(source('app/(tabs)/(records)/history/index.tsx')));
+  ok(/\{proPlusEntryVisible && \([\s\S]*?router\.push\('\/proplus\/schedule'\)/.test(source('app/(tabs)/(records)/calendar/index.tsx')));
+});

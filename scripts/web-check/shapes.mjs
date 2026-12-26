@@ -17,7 +17,7 @@ export const SHAPES = {
 /** 開発用・検証用の表示（どの形でも出てはいけない） */
 export const DEV_FORBID = [
   k('proplus.home.devNotice'), k('proplus.home.qaNotice'), k('proplusPlans.qa.build'), k('proplusPlans.qa.dev'), k('proplusCallout.devNote'),
-  k('proplusPlans.badge.devMock'), k('proplusPlans.badge.preparing'), k('settings.row.proPlusQa'), k('aiTranslate.dev.mock'),
+  k('proplusPlans.badge.devMock'), k('proplusPlans.badge.preparing'), k('aiTranslate.dev.mock'),
   '開発用', '翻訳PoC', 'DEV版',
 ];
 
@@ -48,8 +48,10 @@ const readOnly = k('proplus.ui.access.readOnly');
 const upsell = k('proplus.ui.access.upsell');
 /** 下タブの Pro+ のカードの、権利もデータも無い人の文 */
 const shortcutUpsell = k('itemDetail.place.upsell');
-/** 中継が無い公開の形では AI翻訳の行が出ないので、直の道で開いても Pro+ のホームへ戻る */
-const aiTranslateAway = { titleKey: null, expect: [k('proplusHome.section.features')], expectPath: '/proplus' };
+/** `/proplus` は旅行タブへの転送（UX-02 U9b）。使えない Pro+ の画面から戻された時も、旅行タブで終わる */
+const tripAway = { titleKey: null, expect: [k('settings.section.tripRate')], expectPath: '/trip' };
+/** 中継が無い公開の形では AI翻訳の行が出ないので、直の道で開いても旅行タブへ移る */
+const aiTranslateAway = tripAway;
 const without = (expect, names) => expect.filter((e) => !names.includes(e));
 
 /** P0：Pro+ の画面は最初の画面へ戻るのが正しい。どの画面にも Pro+ と表示言語の節が出ない */
@@ -62,9 +64,9 @@ function p0(s) {
 
 /** P1：契約中。閉じている相談は入口へ戻る */
 function p1(s) {
-  if (s.file === 'assist' && isProPlusScreen(s)) return { titleKey: null, expect: [k('proplusHome.section.features')], expectPath: '/proplus' };
+  if (s.file === 'assist' && isProPlusScreen(s)) return tripAway;
   const add = {
-    settings: [k('settings.row.proPlus'), k('proplusHome.compare'), k('proplus.feature.map.title'), k('proplus.feature.schedule.title')],
+    settings: [k('proplus.dataDelete.row')],
     history: [k('history.proPlusMap.title')],
     calendar: [k('calendar.proPlus.body'), k('calendar.proPlus.add')],
     trip: [k('proplus.feature.schedule.title')],
@@ -86,7 +88,7 @@ function p2(s) {
   }
   if (!isProPlusScreen(s)) {
     const add = {
-      settings: [k('settings.row.proPlus'), k('proplus.dataDelete.row')],
+      settings: [k('proplus.dataDelete.row')],
       history: [k('history.proPlusMap.title'), readOnly],
       calendar: [k('calendar.proPlus.readOnly'), k('calendar.proPlus.view')],
       trip: [k('proplus.feature.schedule.title'), readOnly],
@@ -96,11 +98,12 @@ function p2(s) {
   }
   const base = { forbidControls: [...WRITE_CONTROLS, ...EDIT_CHIPS], forbid: READ_ONLY_FORBID };
   switch (s.file) {
-    case 'assist': return { ...base, titleKey: null, expect: [k('proplusHome.section.features')], expectPath: '/proplus' };
+    case 'index': return { ...base, forbidControls: TRIP_HUB_CONTROLS, expect: [...s.expect, readOnly] };
+    case 'assist': return { ...base, ...tripAway, forbidControls: TRIP_HUB_CONTROLS };
     case 'attachments-add': case 'import': case 'lists-copy': return { ...base, expect: [readOnly] };
     case 'trip-hub': return { expect: [...s.expect, readOnly], forbidControls: TRIP_HUB_CONTROLS };
     case 'plans': return { ...base };
-    case 'ai-translate': return { ...base, ...aiTranslateAway };
+    case 'ai-translate': return { ...base, ...aiTranslateAway, forbidControls: TRIP_HUB_CONTROLS };
     default: return { ...base, expect: [...s.expect, readOnly] };
   }
 }
@@ -111,7 +114,6 @@ function upsellOnly(s) {
   if (!isProPlusScreen(s)) {
     if (s.name === 'history' || s.name === 'analytics') return { skip: 'データなしの同じ画面は states の -empty で見る' };
     const add = {
-      settings: [k('settings.row.proPlus'), k('proplusHome.compare')],
       'history-empty': [k('history.proPlusMap.title'), shortcutUpsell],
       calendar: [k('calendar.proPlus.upsell'), k('calendar.proPlus.view')],
       trip: [k('proplus.hub.upsell')],
@@ -129,11 +131,12 @@ function upsellOnly(s) {
   const noTrip = base.seed === 'noTrip';
   if (s.file === 'schedule') base.forbid = [...base.forbid, k('proplus.ui.noTrip.create')];
   switch (s.file) {
-    case 'index': return { ...base, expect: [k('proplusHome.section.features'), upsell, ...(noTrip ? [k('proplus.ui.noTrip.create')] : [NAMES.liveTrip.long])] };
+    // 旅行タブには紹介の 1 行（旅行が無い時は、カードの「旅行なし」の形だけ）
+    case 'index': return { ...base, forbidControls: TRIP_HUB_CONTROLS, expect: noTrip ? [k('settings.hero.empty.title')] : [k('proplus.hub.upsell'), NAMES.liveTrip.long] };
     case 'trip-hub': return { ...base, forbidControls: TRIP_HUB_CONTROLS, expect: [noTrip ? k('proplus.ui.noTrip.create') : k('proplus.hub.upsell')] };
-    case 'assist': return { ...base, titleKey: null, expect: [k('proplusHome.section.features')], expectPath: '/proplus' };
+    case 'assist': return { ...base, ...tripAway, forbidControls: TRIP_HUB_CONTROLS };
     case 'plans': return { ...base, expect: s.expect };
-    case 'ai-translate': return { ...base, ...aiTranslateAway };
+    case 'ai-translate': return { ...base, ...aiTranslateAway, forbidControls: TRIP_HUB_CONTROLS };
     default: return { ...base, expect: [upsell] };
   }
 }

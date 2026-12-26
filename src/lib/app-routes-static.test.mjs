@@ -103,6 +103,8 @@ function scan(file, text) {
     }
     if (ts.isJsxAttribute(node) && node.name.getText() === 'href' && node.initializer) {
       targets = literalTargets(ts.isJsxExpression(node.initializer) ? node.initializer.expression : node.initializer);
+      // `<ForwardToTab href>` は `openTab` へそのまま渡すので、下タブの中の画面だけ
+      if (node.parent.parent.tagName?.getText() === 'ForwardToTab') out.tabTargets.push(...(targets ?? [node.getText()]));
     }
     // 相対の道（`'..'`・`'settings'`）は、書き間違いを見分けられないので使わない
     for (const target of targets ?? []) if (!target.startsWith('/')) out.broken.push(target);
@@ -149,6 +151,8 @@ test('`openTab` に直に書く行き先は、下タブの中の画面だけ（r
   deepEqual(tabs.filter((x) => !TAB_SCREENS.has(x.split(' ')[1].split(/[?#]/)[0])), []);
   ok(tabs.length >= 2, '呼び出しが集まっていない');
   deepEqual(scan('x.tsx', "openTab('/settings'); openTab({ pathname: '/trip' });").tabTargets.filter((t) => !TAB_SCREENS.has(t)), ['/settings']);
+  ok(tabs.includes('app/proplus/index.tsx /trip') && tabs.includes('app/proplus/_layout.tsx /'), '転送の行き先が集まっていない');
+  deepEqual(scan('x.tsx', 'const a = <ForwardToTab href="/pro" />;').tabTargets.filter((t) => !TAB_SCREENS.has(t)), ['/pro']);
 });
 
 test('検査そのもの：書き間違い・括弧のフォルダー・条件の両側・`pathname`・`Redirect`・相対の道を見つける', () => {

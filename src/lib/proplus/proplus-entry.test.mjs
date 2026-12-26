@@ -54,15 +54,12 @@ test('新しい入口はすべて Pro+ の入口の判定を通る（ソース�
   // カレンダーの導線
   const cal = read('src/app/(tabs)/(records)/calendar/index.tsx');
   ok(/\{proPlusEntryVisible && \([\s\S]*?\/proplus\/schedule/.test(cal));
-  // 設定の Pro+ の節（行はすべて同じ判定の中）
+  // 設定の Pro+ の節は無い（UX-02 U9b）。残る「Pro+のデータを削除」は入口の判定の中
   const settings = read('src/app/settings.tsx');
-  const i = settings.indexOf("{proPlusAccess !== 'hidden' && (");
-  const j = settings.indexOf('</SettingSection>', i);
-  ok(i > 0 && j > i);
-  const section = settings.slice(i, j);
-  for (const route of ['/proplus/map', '/proplus/schedule', '/proplus/ai-translate', '/proplus/plans', "'/proplus'"]) ok(section.includes(route), route);
+  ok(settings.includes("{proPlusAccess !== 'hidden' && proPlusDelete.visible && <SettingRow label={t('proplus.dataDelete.row')} onPress={proPlusDelete.run} />}"));
+  ok(!/'\/proplus|title="Pro\+"/.test(settings));
   // Pro+ の画面群は入口の判定が 'hidden' なら最初の画面へ戻す（ディープリンクでも本番で開けない）
-  ok(/if \(access === 'hidden'\) return <Redirect href="\/" \/>;/.test(read('src/app/proplus/_layout.tsx')));
+  ok(/if \(access === 'hidden'\) return <ForwardToTab href="\/" \/>;/.test(read('src/app/proplus/_layout.tsx')));
 });
 
 const TOOL_KEYS = ['notes', 'packing', 'shopping', 'reminders', 'attachments', 'search'];
@@ -80,7 +77,7 @@ test('機能一覧から開く画面は実在する（機能の鍵で引く：�
 });
 
 test('新しい文言に料金・枠の数値を書かない（4言語）', () => {
-  const keys = ['proplusCallout.title', 'proplusCallout.body', 'proplusCallout.devNote', 'proplusCallout.button', 'proplusHome.section.features', 'proplusHome.compare', 'proplusHome.intro', 'proplusHome.introAllAvailable', 'proplusCallout.bodyAllAvailable', 'proplusPlans.hero.bodyNoAi', 'proplusPlans.hero.bodyTextOnly', 'calendar.proPlusSchedule', 'proplusPlans.badge.devMock', 'settings.row.proPlus'];
+  const keys = ['proplusCallout.title', 'proplusCallout.body', 'proplusCallout.devNote', 'proplusCallout.button', 'proplusCallout.bodyAllAvailable', 'proplusPlans.hero.bodyNoAi', 'proplusPlans.hero.bodyTextOnly', 'calendar.proPlusSchedule', 'proplusPlans.badge.devMock'];
   for (const [lang, dict] of Object.entries(DICTIONARIES)) {
     for (const k of keys) {
       const v = dict[k];

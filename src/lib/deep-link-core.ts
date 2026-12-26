@@ -56,7 +56,7 @@ type ExternalRoute = {
   query: readonly QueryKey[];
 };
 
-/** 外の道の固定の一覧（pp12-16 §4-5）。行き先は今のルート（当面 `/proplus/...`。UX-02 の後は旅行タブの下へ付け替える） */
+/** 外の道の固定の一覧（pp12-16 §4-5）。行き先は今のルート。Pro+ の画面（`/proplus/...`）は UX-02 の後も最上位のまま（下タブの下へ付け替えない。UX-02 計画 §6） */
 export const EXTERNAL_ROUTES: readonly ExternalRoute[] = [
   { path: 'camera', to: '/', fixedQuery: '', proPlus: false, query: [] },
   { path: 'translate', to: '/translation', fixedQuery: '', proPlus: false, query: [] },

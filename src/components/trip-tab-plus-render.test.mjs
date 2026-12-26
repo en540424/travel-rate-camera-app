@@ -145,6 +145,9 @@ async function mount(o = {}) {
   const plus = load('components/proplus/trip-tab-plus.tsx', {
     ...common, ...parts,
     react: React,
+    // 翻訳タブが出ない端末（iOS 以外）だけ、区画の最後に AI 翻訳の行を置く。行の中身は proplus-new-entries-render.test.mjs
+    'react-native': { ...rn, Platform: { OS: o.os ?? 'ios' } },
+    '@/components/domain/AiTranslateEntry': { AiTranslateEntry: () => h('view', null, '(AI翻訳)\n') },
     '@/components/domain/DevPlanSection': { useDevPlanNoticeText: () => planNotice },
     '@/components/proplus/share-inbox-notice': { ShareInboxNotice: () => h('view', null, '(受け箱)\n') },
     '@/components/proplus/trip-hub-sections': sections,
@@ -387,7 +390,60 @@ test('無料の人に、Pro+ の保存の「読み込み中」を見せない', 
   await app.close();
 });
 
-test('旅行が無い：日常の買い物の行だけ（紹介・案内は出さない）', async () => {
+const place = (id, tripId, over = {}) => ({ id, tripId, name: id, ...stamp, ...over });
+const MAP = t('proplus.feature.map.title');
+const SHOPPING = t('proplus.lists.shopping.title');
+
+test('旅行が無い：Pro+ のホームで開けた地図（全部の場所）と日常の買い物に、ここから行ける（UX-02 U9b）', async () => {
+  const places = [place('a', 7), place('b', null), place('c', 8, { deletedAt: 'x' })];
+  const withPlaces = { ...EMPTY_PROPLUS_STATE_V2, places };
+  // Pro+：消した物を除く全部の場所の数と、まだ 1 件も無い日常の買い物
+  const full = await mount({ plan: 'pro_plus', data: withPlaces, activeTripId: null });
+  assert.ok(full.text().includes(`${MAP}=${t('proplus.home.placeCount', { count: 2 })}`), full.text());
+  assert.ok(full.text().includes(`${SHOPPING}=${t('proplus.hub.shoppingDaily', { count: 0 })}`), full.text());
+  await full.tap(MAP);
+  await full.tap(SHOPPING);
+  assert.deepEqual(full.log.pushes, ['/proplus/map', { pathname: '/proplus/lists', params: { kind: 'shopping', scope: 'daily' } }]);
+  await full.close();
+  // 見るだけ：地図は見られる。日常の買い物が 0 件なら、見る物が無いので行は無い（足せない）
+  const lapsed = await mount({ plan: 'free', data: withPlaces, activeTripId: null });
+  assert.ok(lapsed.text().includes(`${MAP}=`) && !lapsed.text().includes(`${SHOPPING}=`), lapsed.text());
+  await lapsed.close();
+  // 無料・Pro（データなし）と、読めない保存には出さない
+  for (const o of [{ plan: 'free' }, { plan: 'pro' }, { plan: 'pro_plus', data: withPlaces, loadStatus: { status: 'blocked', reason: 'read_error' } }]) {
+    const app = await mount({ ...o, activeTripId: null });
+    assert.ok(!app.text().includes(`${MAP}=`) && !app.text().includes(`${SHOPPING}=`), app.text());
+    await app.close();
+  }
+});
+
+test('翻訳タブが出ない端末（iOS 以外）だけ、区画の最後に AI 翻訳の行。iPhone の画面には足さない（UX-02 U9b）', async () => {
+  for (const o of [{ plan: 'pro_plus', data: DATA }, { plan: 'free' }, { plan: 'pro_plus', activeTripId: null }, { plan: 'free', failRead: true }, { plan: 'pro_plus', loadStatus: { status: 'loading' } }, { plan: 'free', data: DATA }]) {
+    const ios = await mount(o);
+    assert.ok(!ios.text().includes('(AI翻訳)'), JSON.stringify(o));
+    await ios.close();
+    for (const os of ['android', 'web']) {
+      const other = await mount({ ...o, os });
+      const text = other.text();
+      assert.equal(text.split('(AI翻訳)').length, 2, `${os} ${JSON.stringify(o)}\n${text}`);
+      assert.ok(text.indexOf('(AI翻訳)') > text.indexOf('(受け箱)'), text);
+      await other.close();
+    }
+  }
+  const shut = await mount({ os: 'android', gate: false });
+  assert.ok(!shut.text().includes('(AI翻訳)'));
+  await shut.close();
+});
+
+test('旅行が無い・無料の人には、日常の買い物の行も地図の行も出さず、Pro+ の人の日常の買い物の行は 1 つ', async () => {
+  const listItems = [{ ...item('d', null), listKind: 'shopping', phase: null }];
+  const app = await mount({ plan: 'pro_plus', data: { ...EMPTY_PROPLUS_STATE_V2, listItems }, activeTripId: null });
+  assert.equal(app.text().split(`${SHOPPING}=`).length, 2, app.text());
+  assert.ok(app.text().includes(`${SHOPPING}=${t('proplus.hub.shoppingDaily', { count: 1 })}`), app.text());
+  await app.close();
+});
+
+test('旅行が無い：日常の買い物の行（紹介・案内は出さない）', async () => {
   const daily = { ...EMPTY_PROPLUS_STATE_V2, listItems: [{ ...item('d', null), listKind: 'shopping', phase: null }] };
   const app = await mount({ plan: 'pro_plus', data: daily, activeTripId: null });
   assert.ok(app.text().includes(t('proplus.lists.shopping.title')) && app.intros() === 0, app.text());

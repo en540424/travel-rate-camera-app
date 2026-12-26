@@ -5,8 +5,9 @@
  * 何も出さない形では、空の入れ物も置かない（旅行タブの節の間が広がらない）。
  */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 
+import { AiTranslateEntry } from '@/components/domain/AiTranslateEntry';
 import { useDevPlanNoticeText } from '@/components/domain/DevPlanSection';
 import { AccessNotice, Notice, pp } from '@/components/proplus/proplus-ui';
 import { ShareInboxNotice } from '@/components/proplus/share-inbox-notice';
@@ -24,7 +25,7 @@ import { REGION_FORMAT } from '@/i18n/region-format';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
 import { parseRouteTripId } from '@/lib/proplus/opened-trip-core';
 import { tripIntroClosedStore } from '@/lib/proplus/trip-intro-closed';
-import { buildTripHubScreen } from '@/lib/proplus/trip-hub-screen-core';
+import { buildTripHubScreen, type HubNavRow } from '@/lib/proplus/trip-hub-screen-core';
 import { buildTripTabHub, needsRightsNotice } from '@/lib/proplus/trip-tab-hub-core';
 import { useTripStore } from '@/stores/trip-store';
 import { spacing } from '@/theme/tokens';
@@ -68,6 +69,18 @@ function TripTabPlusBody({ onRetry }: { onRetry: () => void }) {
     [hub.base, hub.plus, hub.access, activeTripId, data, introHidden, consult, t, language, rateLabels],
   );
   const screen = buildTripTabHub(source, hub.access);
+  // 使用中の旅行が無い時の地図（全部の場所）と日常の買い物（UX-02 U9b：無くなった Pro+ のホームで開けた物）。
+  // 保存が読めた Pro+・見るだけの人だけ（`no_trip`）。日常の買い物が 0 件の行は、足せる人にだけ出す
+  const noTripRows: HubNavRow[] = screen.kind !== 'noTrip' ? [] : [
+    ...(screen.daily !== null ? [screen.daily] : hub.plus.kind === 'no_trip' && hub.access === 'full' ? [{
+      key: 'daily', label: t('proplus.lists.shopping.title'), value: t('proplus.hub.shoppingDaily', { count: 0 }), sub: null,
+      href: { pathname: '/proplus/lists' as const, params: { kind: 'shopping' as const, scope: 'daily' as const } },
+    }] : []),
+    ...(hub.plus.kind === 'no_trip' ? [{
+      key: 'map', label: t('proplus.feature.map.title'), value: t('proplus.home.placeCount', { count: data.places.filter((p) => p.deletedAt === null).length }), sub: null,
+      href: '/proplus/map' as const,
+    }] : []),
+  ];
   const rightsNotice = needsRightsNotice(source, hub.access, settled, hub.plus.kind === 'loading');
   const { navRow, hero, section } = tripHubRenderers({
     t, hub, settled,
@@ -96,13 +109,15 @@ function TripTabPlusBody({ onRetry }: { onRetry: () => void }) {
           <SecondaryButton title={screen.retry} onPress={onRetry} />
         </>
       )}
-      {screen.kind === 'noTrip' && screen.daily !== null && <SectionCard padding={0}>{navRow(screen.daily)}</SectionCard>}
+      {noTripRows.length > 0 && <SectionCard padding={0}>{noTripRows.map(navRow)}</SectionCard>}
       {screen.kind === 'trip' && (
         <>
           {screen.hero !== null && <SectionCard style={styles.hero}>{hero(screen.hero)}</SectionCard>}
           {screen.sections.map(section)}
         </>
       )}
+      {/* 翻訳タブが出ない端末（`(tabs)/_layout.tsx` と同じ条件）は、ここが AI 翻訳の入口 */}
+      {Platform.OS !== 'ios' && <AiTranslateEntry />}
     </>
   );
 }

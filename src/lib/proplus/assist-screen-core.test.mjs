@@ -301,8 +301,8 @@ test('画面・部品・決め：保存の直呼び・リンク・写し取り�
   for (const file of FILES.slice(1)) assert.doesNotMatch(code(file), /useApplyFlow|use-apply-flow|askSave|confirmSave|\.toggle\(/, file);
 });
 
-test('入口：ホームと旅のしおりは、同じ門で出し分ける', () => {
-  assert.match(code('src/app/proplus/index.tsx'), /\{canConsult\(access, loadStatus, deleteIncomplete\) && <SettingRow label=\{t\('proplus\.assist\.title'\)\}/);
+test('入口：旅行タブと旅のしおりは、同じ門で出し分ける', () => {
+  assert.match(code('src/components/proplus/trip-tab-plus.tsx'), /const consult = canConsult\(hub\.access, loadStatus, deleteIncomplete\);/);
   assert.match(code('src/app/proplus/trip-hub.tsx'), /const consult = canConsult\(hub\.access, loadStatus, deleteIncomplete\);/);
 });
 

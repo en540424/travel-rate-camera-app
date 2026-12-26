@@ -9,9 +9,10 @@
  * 「旅行がありません」になっていた。**公開フラグの確かめの後**に、`ProPlusTripGate`（`hooks/use-trip-boot.ts`）で使用中の旅行を**読むだけで** store へ入れる
  * （旅行を選び直さない・DB へ書かない。旅行を入れる時だけ、その旅行の通貨も組で入れる＝単位 G。入れない時は通貨に触れない）。読み込みの間は「読み込み中」、読めなかった時はやり直しを出す。フラグが偽の間は、ここへ来る前に戻すので何も読まない
  */
-import { Redirect, Stack } from 'expo-router';
+import { Stack } from 'expo-router';
 import type { ColorValue } from 'react-native';
 
+import { ForwardToTab } from '@/components/navigation/forward-to-tab';
 import { ProPlusBackButton } from '@/components/proplus/proplus-back-button';
 import { ProPlusTripGate } from '@/components/proplus/proplus-trip-gate';
 import { useProPlusAccess, useProPlusFeatures } from '@/hooks/use-proplus';
@@ -23,7 +24,7 @@ export default function ProPlusLayout() {
   // 音声翻訳を出さない版では、AI翻訳の画面の題を設定の行と同じ名前（AIテキスト翻訳）にする
   const { hasVoice } = useProPlusFeatures();
   const t = useT();
-  if (access === 'hidden') return <Redirect href="/" />;
+  if (access === 'hidden') return <ForwardToTab href="/" />;
   return (
     <ProPlusTripGate>
       <Stack

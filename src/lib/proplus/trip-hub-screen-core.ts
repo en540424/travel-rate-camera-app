@@ -30,7 +30,9 @@ export type HubHref =
   | { pathname: '/proplus/reminders'; params: { tripId: string } }
   | { pathname: '/proplus/assist'; params: { tripId: string } }
   | { pathname: '/proplus/lists'; params: { kind: 'shopping'; scope: 'daily' } }
-  | '/proplus/plans';
+  | '/proplus/plans'
+  /** 使用中の旅行が無い時の旅行タブの地図の行（全部の場所・UX-02 U9b） */
+  | '/proplus/map';
 
 export type HubLine = { text: string; href: HubHref | null };
 

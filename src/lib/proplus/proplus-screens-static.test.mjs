@@ -290,7 +290,7 @@ test('使用中の旅行の読み込み：Pro+ の layout の門（公開フラ�
   assert.deepEqual(importers({ self: 'src/components/proplus/proplus-trip-gate.tsx', re: /@\/components\/proplus\/proplus-trip-gate/ }), ['src/app/proplus/_layout.tsx'], '門を使うのは Pro+ の layout だけ');
   assert.deepEqual(importers({ self: '', re: /@\/hooks\/use-active-trip-reader/ }), ['src/hooks/use-trip-boot.ts'], '読み取りを使うのは boot の hook だけ');
   const layout = hookSource('src/app/proplus/_layout.tsx');
-  const hiddenAt = layout.indexOf("if (access === 'hidden') return <Redirect href=\"/\" />;");
+  const hiddenAt = layout.indexOf("if (access === 'hidden') return <ForwardToTab href=\"/\" />;");
   const gateAt = layout.indexOf('<ProPlusTripGate>');
   assert.ok(hiddenAt > 0 && gateAt > hiddenAt, '門は、公開フラグが偽の時に戻す確かめの後（偽の間は何も読まない）');
   assert.match(layout, /<\/ProPlusTripGate>/);
@@ -806,14 +806,12 @@ test('hook：記録のメモの読み取りは最新の券だけを使う（古�
   assert.ok(deb.includes('return () => clearTimeout(id);'));
 });
 
-test('入口：Pro+ の layout に search の画面・Pro+ のホームに入口の行（既存の入口の行と同じ作り）', () => {
+test('入口：Pro+ の layout に search の画面・記録と旅行タブに虫眼鏡', () => {
   const layout = codeOf('src/app/proplus/_layout.tsx');
   assert.ok(layout.includes(`<Stack.Screen name="search" options={{ title: t('proplus.search.title') }} />`));
-  const home = codeOf('src/app/proplus/index.tsx');
-  assert.ok(home.includes(`<SettingRow label={t('proplus.search.title')} value={t('proplus.search.home.value')} onPress={() => router.push('/proplus/search')} />`));
-  // 同じ SectionCard の中（メモ・リスト・リマインダーの行と並ぶ）
-  const card = /<SectionCard padding=\{0\}>([\s\S]*?)<\/SectionCard>/.exec(home.slice(home.indexOf("t('proplus.feature.map.title')") - 200));
-  assert.ok(card && card[1].includes("'/proplus/search'") && card[1].includes("'/proplus/reminders'"));
+  // 入口は記録と旅行タブの右上の虫眼鏡
+  assert.ok(codeOf('src/components/domain/ProPlusSearchButton.tsx').includes("onPress={() => router.navigate('/proplus/search')}"));
+  for (const f of ['src/components/domain/RecordsHeader.tsx', 'src/app/(tabs)/trip.tsx']) assert.ok(codeOf(f).includes('<ProPlusSearchButton />'), f);
 });
 
 /** [名前, 入れ替え元, 入れ替え先, 止まる規則] */
