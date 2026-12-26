@@ -23,11 +23,11 @@ const X = await import('./extract-prices.ts');
 const C = await import('../constants/currencies.ts');
 
 const SEVEN = ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY'];
-/** 読み取りを有効にしている通貨（7通貨＋GX-19 の 17 通貨。HKD は閉じている：設計 §9。8 通貨は H-X74＝A で開いた） */
+/** 読み取りを有効にしている通貨（7通貨＋GX-19 の 15 通貨。HKD は閉じている：設計 §9。6 通貨は H-X74＝A で開いた。CHF・ZAR は監査の直しの後まで閉じる） */
 const ENABLED = [...SEVEN, 'AUD', 'CAD', 'NZD', 'SGD', 'MXN', 'IDR', 'VND', 'MYR', 'PHP',
-  'TRY', 'BRL', 'SEK', 'NOK', 'DKK', 'PLN', 'CHF', 'ZAR'];
+  'TRY', 'BRL', 'SEK', 'NOK', 'DKK', 'PLN'];
 /** 表に読み方は在るが、門は閉じたままの通貨（H-X74） */
-const CLOSED = ['HKD', 'HUF', 'CZK', 'AED', 'SAR', 'EGP', 'CNY', 'INR', 'ILS'];
+const CLOSED = ['HKD', 'CHF', 'ZAR', 'HUF', 'CZK', 'AED', 'SAR', 'EGP', 'CNY', 'INR', 'ILS'];
 const srcRoot = path.resolve(import.meta.dirname, '..');
 const readSrc = (rel) => fs.readFileSync(path.join(srcRoot, rel), 'utf8');
 
@@ -45,7 +45,7 @@ function walk(dir, out = []) {
 const rel = (p) => path.relative(srcRoot, p).split(path.sep).join('/');
 
 // ── 1. 門の判定 ─────────────────────────────────────────────────────────
-test('ocrPriceReadingEnabled：有効な24通貨だけ true', () => {
+test('ocrPriceReadingEnabled：有効な22通貨だけ true', () => {
   deepEqual([...X.OCR_PRICE_READING_CURRENCIES], ENABLED);
   for (const c of ENABLED) equal(X.ocrPriceReadingEnabled(c), true, c);
 });

@@ -401,12 +401,15 @@ function linePatterns(spec: PriceReadingSpec, currency: string) {
   const misread = ['[.,]?\\d', ...words.map((w) => `${HS}*${w}(?![${LAT}])`)].join('|');
   // 照合が終わらなくならないように、他の印に分けて読める印（`$ CAD`・`CDN $`）は選択肢に入れない。
   // 空白は外側の繰り返しでだけ読み、数は途中で切らない
-  const markers = allMarks(spec).filter((t) => !t.includes(' '))
+  // 横線の印（`,-` `.-` `:-` `;-`）は印の選択肢に入れず、1 つの選択肢で読む（2 つで読めると、合わない行で時間が倍々になる）
+  const dashed = spec.suffix.some((t) => DASH_MARKS.includes(t));
+  const markers = allMarks(spec).filter((t) => !t.includes(' ') && !DASH_MARKS.includes(t))
     .sort((a, b) => b.length - a.length).map(escapeForRegExp).join('|');
   const escapedWords = [...words].sort((a, b) => b.length - a.length).map(escapeForRegExp).join('|');
   const number = String.raw`\d+(?:[.,'’]\d+)*(?![.,'’]?\d)` + (escapedWords ? `(?:${HS}?(?:${escapedWords})(?!(?!vnd|vnđ|đ|idr|rupiah|d(?![a-z]))[a-zÀ-ỹ0-9]))?` : '') + (currency === 'VND' ? '(?:d(?![A-Za-z]))?' : '');
   // `25,00 $ CA`：`CA` だけは印ではないので、`$` と一緒の 1 つの選択肢にする
-  const dollarCa = currency === 'CAD' ? String.raw`\$${HS}*CA(?![A-Za-z])|` : '';
+  // 後ろが `$` の `$CA` は、`$` と `CA$` で読める（2 通りにしない）
+  const dollarCa = currency === 'CAD' ? String.raw`\$${HS}*CA(?![A-Za-z$])|` : '';
   const longFirst = (list: readonly string[]) => [...list].sort((a, b) => b.length - a.length).map(markPattern).join('|');
   const letters = currency === 'ILS' ? `${LAT}\\u05d0-\\u05ea` : LAT;
   const behind = longFirst(spec.suffix.filter((t) => !DASH_MARKS.includes(t)));
@@ -415,7 +418,7 @@ function linePatterns(spec: PriceReadingSpec, currency: string) {
     nextMarkedAmount: new RegExp(`^[\\s,;/|\\u00b7\\u2013\\u2014-]{1,3}\\d[\\d.,]*${HS}?(?:${behind})(?![${LAT}])`, 'i'),
     wordThenEnd: words.length > 0 ? new RegExp(`^${HS}*(?:${words.join('|')})[kmbt]?(?![${LAT}])`, 'i') : null,
     misreadNext: new RegExp(`^${HS}+[IlOoSB|]+(?:${misread})`),
-    priceOnly: new RegExp(`^(?:${HS}|[.,][-–]|${dollarCa}(?:${markers})|${number})+$`, 'i'),
+    priceOnly: new RegExp(`^(?:${HS}|${dashed ? '[.,:;][-\\u2013\\u2014]' : '[.,][-–]'}|${dollarCa}(?:${markers})|${number})+$`, 'i'),
     marksBefore: new RegExp(`(^|[^${letters}])(?:${longFirst([...spec.prefix, ...spec.codePrefix])})${HS}?(?=\\d)`, 'gi'),
     dollarCountry: spec.countrySuffix.includes('CAN')
       ? new RegExp(`(\\$${HS}*\\d[\\d.,]*|\\d${HS}?\\$)${HS}?(?:CANADA|CAN)(?![${LAT}])`, 'gi') : null,
@@ -429,11 +432,11 @@ function linePatterns(spec: PriceReadingSpec, currency: string) {
 const matcherCache = new Map<string, Matchers>();
 
 /**
- * 値札の読み取りを開いた通貨（門はここ 1 か所）。表にあっても無い通貨は、読み取りの対象外の動き（HKD：設計 §9。CZK・HUF・AED・SAR・EGP・CNY・INR・ILS も閉じたまま＝H-X74）。
+ * 値札の読み取りを開いた通貨（門はここ 1 か所）。表にあっても無い通貨は、読み取りの対象外の動き（HKD：設計 §9。CZK・HUF・AED・SAR・EGP・CNY・INR・ILS も閉じたまま＝H-X74。CHF は監査の合格まで、ZAR は道路の番号の残りを Human が承知するまで閉じる）。
  * 下の読み取りの関数は門を通さない（試験が表の規則を直接確かめる）。アプリの呼び手が門を通る
  */
 export const OPEN_SPEC_CURRENCIES: readonly string[] = ['AUD', 'CAD', 'NZD', 'SGD', 'MXN', 'IDR', 'VND', 'MYR', 'PHP',
-  'TRY', 'BRL', 'SEK', 'NOK', 'DKK', 'PLN', 'CHF', 'ZAR'];
+  'TRY', 'BRL', 'SEK', 'NOK', 'DKK', 'PLN'];
 export const isSpecCurrency = (currency: string): boolean => OPEN_SPEC_CURRENCIES.includes(currency);
 
 /** `Rp` が小さい単位（ラッペン）の通貨。ルピアの印には数えない */
@@ -1372,6 +1375,31 @@ function readLine(m: Matchers, line: string, nextLine: string, unmarkedIntegerAl
   return out;
 }
 
+/**
+ * 候補だけに足す形（確かにはしない）。
+ * SEK：時刻としてあり得ないコロンの額（時が 24 以上か分が 60 以上。`29:90`・`129:50/kg`。`kl` の後ろは除く）と、`kr 49`。
+ * ZAR：後ろに量の単位が在る `R5 500 g` の、前の数
+ */
+type CandidateOnly = {
+  /** 1 つ目の括弧は、すぐ前の 1 字（後読みの代わり） */
+  re: RegExp;
+  /** `before`＝その 1 字までの文 */
+  value: (found: RegExpMatchArray, before: string) => number | null;
+};
+const CANDIDATE_ONLY: Readonly<Record<string, readonly CandidateOnly[]>> = {
+  SEK: [
+    {
+      re: /(^|[^\d:.,])(\d{1,3}):(\d{2})(?![\d:])/g,
+      value: (found, before) => ((Number(found[2]) >= 24 || Number(found[3]) >= 60) && !/(?:^|[^A-Za-z])kl\.?\s{0,2}$|\d[^\S\r\n]$/i.test(before) ? Number(`${found[2]}.${found[3]}`) : null),
+    },
+    {
+      re: /(^|[^A-Za-z\u00c0-\u024f\d])kr\.?[^\S\r\n]?(\d{2,4})(?![\d.,:]|[^\S\r\n]\d{3}|\s?%|\s?(?:g|kg|ml|cl|l|st)(?![A-Za-z]))/gi,
+      value: (found, before) => (/\d\s?$/.test(before) ? null : Number(found[2])),
+    },
+  ],
+  ZAR: [{ re: /(^|[^A-Za-z])R[^\S\r\n]?([1-9]\d{0,2})[^\S\r\n]+\d{2,4}[^\S\r\n]?(?:g|kg|ml|cl|l)(?![A-Za-z])/g, value: (found) => Number(found[2]) }],
+};
+
 /** 仕様の表にある通貨の値札を読む（出現順・重複なし。どこかで確かに読めた金額は確か）。表に無い通貨は空 */
 export function readSpecPrices(text: string, currency: string, options: SpecReadOptions = {}): SpecReading[] {
   const m = matchersFor(currency);
@@ -1401,6 +1429,14 @@ export function readSpecPrices(text: string, currency: string, options: SpecRead
       const prev = byValue.get(item.text);
       if (prev == null) byValue.set(item.text, { value: item.text, uncertain: item.uncertain });
       else if (!item.uncertain) prev.uncertain = false;
+    }
+    for (const { re, value } of CANDIDATE_ONLY[currency] ?? []) {
+      for (const found of raw.matchAll(re)) {
+        const made = value(found, raw.slice(0, found.index! + found[1].length));
+        if (made === null || made < m.spec.min || made > m.spec.max) continue;
+        const key = made.toFixed(2);
+        if (!byValue.has(key)) byValue.set(key, { value: key, uncertain: true });
+      }
     }
   }
   return [...byValue.values()];

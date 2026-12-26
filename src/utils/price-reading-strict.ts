@@ -5,6 +5,11 @@
  * import するのは `price-reading-spec.ts`（額の判定）と `price-unit-note.ts`（画面の証拠）だけ
  */
 
+/** 国の札と見る物の組。`others`＝在れば確かにしない。`away`＝横線の額が 2 つ以上の画面で、どこに在っても確かにしないほかの国の札 */
+type CountrySet = { others: readonly RegExp[]; away: RegExp };
+/** 通貨名の無い横線の札を確かにする時の条件。`counted`＝普通の語と同じ字の札も国の札と数える組（`tagged` が画面に在る時）、`loose`＝数えない組 */
+type BareDash = { next: NextLine; forms: readonly RegExp[]; amount: RegExp; tagged: RegExp; counted: CountrySet; loose: CountrySet };
+
 export type Strict = {
   /** その通貨だけを指す印（小文字で照合する） */
   explicit: RegExp;
@@ -99,6 +104,8 @@ export type Strict = {
   quoteGroup?: RegExp;
   /** 小数 2 桁の額は、画面と行の証拠の代わりに、すぐ前の文だけをこれで見る */
   rivalDecimal?: RegExp;
+  /** 道路の番号の形（1〜3 桁の整数を確かにしない）：額の左の文と右の文 */
+  road?: { before: RegExp; after: RegExp };
   /** 数の後ろの量・個数の語。コードが頼りの整数の「前のほかの数」に数えず、空白の桁の後ろに在れば確かにしない */
   quantity?: RegExp;
   /** 品名から消す、数の後ろの横線（`28.–`） */
@@ -107,7 +114,7 @@ export type Strict = {
    * 通貨名の無い横線の札（`699:-`・`12.–`）を確かにしてよい通貨（H-X73）。
    * `others`＝画面のどこかに在れば確かにしない、ほかの通貨の印と他国の札。`next`＝横線の札が行で分かれた形
    */
-  bareDash?: { others: readonly RegExp[]; next: NextLine };
+  bareDash?: BareDash;
 };
 
 type Rewrite = readonly [RegExp, string | ((found: string, ...groups: string[]) => string)];
@@ -294,25 +301,115 @@ const OTHER_WORDS = ['euros?', 'euroa', 'eurot', 'dollars?', 'd[o\\u00f3]lar(?:e
   'koruna', 'koruny', 'korun', 'z\\u0142oty', 'z\\u0142ote', 'z\\u0142otych', 'zloty', 'zlotych', 'forint', 'liras?', 'lire', 'pesos?', 'rupees?', 'yen', 'yuan', 'baht', 'dirhams?', 'riyals?', 'ringgit', 'rupiah', 'reais', 'lei',
   'kr', 'k\\u010d', 'kc', 'z\\u0142', 'zl', 'ft', 'tl', 'rm', 'rs', 'rp', 'nt'];
 /** 短くてまぎらわしい印は、数に接する時だけ（大文字小文字も書いたとおり） */
-const TOUCHING_MARKS = 'R|TRY|LE|L\\.E\\.|SR|S\\.R\\.|Dhs\\.?|Dh\\.?|Fr\\.?';
-/** 国の札。額のすぐ前か、札だけの行（`NO 229:-`。`FI`・`DE`・`AT` の同じ形はユーロ） */
-const COUNTRY_TAGS = 'CZ SK PL HU DE AT CH SE NO DK IS LI FR IT SI HR RO BG FI NL BE LU ES PT IE EE LV LT GB UK US EU'.split(' ');
+const TOUCHING_MARKS = 'R|TRY|LE|L\\.E\\.|SR|S\\.R\\.|Dhs\\.?|Dh\\.?|DH|Fr\\.?|kn|Kn|KN|KM|[Dd]in\\.?';
+/** 普通の語でもある小文字のコード（`try our coffee`・`a cup`）。数に接する時だけ印と見る */
+const PLAIN_WORD_CODES = ['TRY', 'CUP', 'COP', 'MOP', 'BAM', 'MUR', 'ALL'];
+
+/**
+ * 国ごとの 1〜3 文字の札（大文字だけ）と国名（大文字小文字を問わない。その国の言葉・英語・周りで並ぶ言葉）。
+ * 自分の国の行のほかは、画面のどこに在っても「ほかの国の札」（横線の札は全部候補）
+ */
+const COUNTRIES: Readonly<Record<string, { short: string; names: string }>> = {
+  SE: { short: 'SE S SWE', names: 'sverige|sweden|schweden|su[e\u00e8]de|svezia|ruotsi|szwecja|[\u0161s]v[e\u00e9]dsko' },
+  NO: { short: 'NO N NOR', names: 'norge|noreg|norway|norwegen|norv[e\u00e8]ge|norvegia|norja|norwegia|norsko' },
+  DK: { short: 'DK DNK DEN', names: 'danmark|denmark|d[a\u00e4]nemark|danemark|danimarca|tanska|dania|d[a\u00e1]nsko' },
+  FI: { short: 'FI FIN', names: 'suomi|finland|finnland|finlande|finlandia|finsko' },
+  IS: { short: 'IS ISL', names: '\u00edsland|island|iceland|islande|islanda|islanti' },
+  DE: { short: 'DE D DEU GER', names: 'deutschland|germany|allemagne|germania|saksa|tyskland|niemcy|n[e\u011b]mecko' },
+  AT: { short: 'AT A AUT', names: '\u00f6sterreich|oesterreich|austria|autriche|it\u00e4valta|[\u00f6\u00f8]sterrike|\u00f8strig|rakousko' },
+  CH: { short: 'CH CHE SUI', names: 'schweiz|suisse|svizzera|switzerland|sveitsi|svizra|szwajcaria|[\u0161s]v[\u00fdy]carsko' },
+  LI: { short: 'LI FL LIE', names: 'liechtenstein' },
+  PL: { short: 'PL POL', names: 'polska|poland|polen|pologne|polonia|puola|polsko' },
+  CZ: { short: 'CZ CZE', names: '[c\u010d]esko|[c\u010d]esk[a\u00e1] republika|[c\u010d]echy|czechia|czech republic|czechy|tschechien|tjeckien|tjekkiet|tsjekkia|tch[e\u00e9]quie|cechia|t[s\u0161]ekki' },
+  SK: { short: 'SK SVK', names: 'slovensko|slovakia|slowakei|slovaquie|slovacchia|s\u0142owacja' },
+  HU: { short: 'HU H HUN', names: 'magyarorsz\u00e1g|hungary|ungarn|hongrie|ungheria|unkari|ungern|ma[\u010fd]arsko|w\u0119gry' },
+  FR: { short: 'FR F FRA', names: 'france|frankreich|francia|ranska|frankrike|frankrig|francja' },
+  IT: { short: 'IT I ITA', names: 'italia|italy|italien|italie|w\u0142ochy|it\u00e1lie' },
+  NL: { short: 'NL NLD', names: 'nederland|netherlands|niederlande|pays-bas|alankomaat|holland|holandia' },
+  BE: { short: 'BE B BEL', names: 'belgi[e\u00eb]|belgique|belgien|belgium|belgio|belgia' },
+  LU: { short: 'LU L LUX', names: 'lux[e]?mbourg|luxemburg' },
+  ES: { short: 'ES E ESP', names: 'espa[n\u00f1]a|spain|spanien|espagne|spagna' },
+  SI: { short: 'SI SLO SVN', names: 'slovenija|slovenia|slowenien' },
+  HR: { short: 'HR HRV', names: 'hrvatska|croatia|kroatien|croazia' },
+  EE: { short: 'EE EST', names: 'eesti|estonia|estland|viro' },
+  LV: { short: 'LV LVA', names: 'latvija|latvia|lettland' },
+  LT: { short: 'LT LTU', names: 'lietuva|lithuania|litauen' },
+  UA: { short: 'UA UKR', names: 'ukraine|ukraina' },
+  GB: { short: 'GB UK GBR', names: 'united kingdom|great britain' },
+  RO: { short: 'RO ROU', names: 'rom[a\u00e2]nia|rum\u00e4nien' },
+  BG: { short: 'BG BGR', names: 'bulgaria|bulgarien' },
+  PT: { short: 'PT PRT', names: 'portugal' },
+  IE: { short: 'IE IRL', names: 'ireland|irland' },
+  US: { short: 'US USA', names: 'united states' },
+  EU: { short: 'EU', names: 'european union' },
+};
+
+/** 国の札の間の区切り */
+const R_BETWEEN = String.raw`[\s/|\u00b7\u2022,.:;+&()\[\]\-\u2013\u2014]`;
+
+/**
+ * 自分の国の行を除いた、ほかの国の札と国名の式。
+ * `plain`＝その通貨の言葉で普通の語になる札（`FRA 199,-` は「199 から」）。額のすぐ前・札だけの行・行の頭では国の札と見ない
+ */
+function otherCountries(own: string, plain: readonly string[]): RegExp[] {
+  const rest = Object.entries(COUNTRIES).filter(([key]) => key !== own).map(([, country]) => country);
+  const short = rest.flatMap((country) => country.short.split(' ')).join('|');
+  const tags = short.split('|').filter((tag) => !plain.includes(tag));
+  const lead = tags.join('|');
+  const every = Object.values(COUNTRIES).flatMap((country) => country.short.split(' ')).join('|');
+  const between = R_BETWEEN;
+  // 普通の語と同じ札が 1 つだけの行は、見出しと見ない
+  const alone = plain.length === 0 ? '' : `(?!${between}*(?:${plain.join('|')})${between}*$)`;
+  return [
+    // 国の札が並ぶ見出しの行（`SE NO DK`・`D | A | CH`）と札だけの行：行の全部が札と区切りで、ほかの国の札が 1 つは在る
+    new RegExp(`^${alone}(?=(?:.*[^${LETTER}])?(?:${short})(?![${LETTER}]))(?:${between}*(?:${every})(?![${LETTER}]))+${between}*$`),
+    new RegExp(`(?:^|[^${LETTER}])(?:${rest.map((country) => country.names).join('|')})(?![${LETTER}])`, 'i'),
+    // 額のすぐ前（`S 199:-`・`(D) 6,–`）・括弧の札（`18.– [CH]`）・横線のすぐ後ろ
+    new RegExp(`(?:^|[^${LETTER}])(?:${lead})(?![${LETTER}])[)\\]]?${HS}*(?:[:=|/.\\-\\u2013\\u2014]${HS}*)?(?:(?:[Kk][Rr]|CHF|Fr)\\.?${HS}*)?\\d`),
+    new RegExp(`[(\\[]${HS}*(?:${short})${HS}*[)\\]]|\\d[.,:;]?[-\\u2013\\u2014]${HS}*(?:${short})(?![${LETTER}])`),
+    // 行の頭の、ほかの国の 2〜3 字の札と品名（`DE Kaffee 229,-`）。1 字の札は普通の語とぶつかるので入れない
+    new RegExp(`^\\s*(?:${tags.filter((tag) => tag.length > 1).join('|')})(?![${LETTER}])(?=.*[${LETTER}])`),
+    // スイスの札は横線の形が同じ物が多い：`CH`・`CHE`・`SUI` は画面のどこに在っても（CHF では自分の国なので除く）
+    ...(own === 'CH' ? [] : [new RegExp(`(?:^|[^${LETTER}])(?:${COUNTRIES.CH.short.replace(/ /g, '|')})(?![${LETTER}])`)]),
+  ];
+}
 
 /** `mine`＝自分の通貨の語と印（`OTHER_WORDS`・`TOUCHING_MARKS` の中の書き方）、`codes`＝自分のコード、`country`＝自分の国の札 */
-function bareDash(before: string, mine: readonly string[], code: string, country: string): NonNullable<Strict['bareDash']> {
+function bareDash(before: string, mine: readonly string[], code: string, country: string, dash: ':' | ',' | '.' | ',.', plain: readonly string[] = []): BareDash {
   const words = OTHER_WORDS.filter((word) => !mine.includes(word)).join('|');
   const touching = TOUCHING_MARKS.split('|').filter((mark) => !mine.includes(mark)).join('|');
   const codes = OTHER_CODES.filter((other) => other !== code && !mine.includes(other)).join('|');
-  const tags = COUNTRY_TAGS.filter((tag) => tag !== country).join('|');
-  return {
-    others: [
+  // 横線の札の形：数に接した（空白 1 つまで）`chars` の 1 字と横線
+  const form = (chars: string) => new RegExp(`\\d[^\\S\\r\\n]?[${chars}][-\\u2013\\u2014](?![\\d\\-\\u2013\\u2014=])`);
+  // 独立した大文字の語：字にも、ハイフンでつながる語（`IT-TILLBEHÖR`）にも接しない
+  const alone = (tags: string[]) => new RegExp(`(?:^|[^${LETTER}\\-]|(?:^|[^${LETTER}])-)(?:${tags.join('|')})(?![${LETTER}]|-[${LETTER}])`);
+  const shorts = Object.entries(COUNTRIES).flatMap(([key, other]) => other.short.split(' ').map((tag) => ({ tag, own: key === country })));
+  const shared = [
       OTHER_SIGN,
       new RegExp(`(?:^|[^A-Za-z])(?:${codes})(?![A-Za-z])`),
-      /(?:^|[^A-Za-z])(?:usd|eur|gbp)(?![A-Za-z])/i,
+      // 小文字のコードも。普通の語でもある物は、数に接する時だけ
+      new RegExp(`(?:^|[^A-Za-z])(?:${codes.split('|').filter((c) => !PLAIN_WORD_CODES.includes(c)).join('|')})(?![A-Za-z])`, 'i'),
+      new RegExp(`(?:^|[^A-Za-z])(?:${PLAIN_WORD_CODES.join('|')})${HS}?\\d|\\d${HS}?(?:${PLAIN_WORD_CODES.join('|')})(?![A-Za-z])`, 'i'),
+      // `Europreis`・フィンランドの `9,50 e`・免税の札
+      /(?:^|[^A-Za-z])euro|\d[.,]\d{2}[^\S\r\n]?e(?![A-Za-z])|tax[^\S\r\n]?-?[^\S\r\n]?free/i,
+      // 違う形の横線の札が混ざる画面（この通貨の形でない `,-`・`.-`・`:-`・`;-`）
+      form([...',.:;'].filter((c) => !dash.includes(c)).join('')),
       new RegExp(`(?:^|[^${LETTER}])(?:${words})(?![${LETTER}])`, 'i'),
       new RegExp(`(?:^|[^${LETTER}])(?:${touching})${HS}?\\d|\\d(?:[.,:]?[-\\u2013\\u2014])?${HS}?(?:${touching})(?![${LETTER}])`),
-      new RegExp(`(?:^|[^${LETTER}])(?:${tags})(?![${LETTER}])${HS}*(?::${HS}*)?(?:[Kk][Rr]\\.?${HS}*)?\\d|^\\s*(?:${tags})\\s*:?\\s*$`),
-    ],
+  ];
+  const set = (skip: readonly string[]): CountrySet => ({
+    others: [...shared, ...otherCountries(country, skip)],
+    away: alone(shorts.filter(({ tag, own }) => !own && tag.length > 1 && !skip.includes(tag)).map(({ tag }) => tag)),
+  });
+  return {
+    // この通貨の形（DKK だけ 2 つ）。1 つの画面に 2 つが混ざれば確かにしない
+    forms: [...dash].map(form),
+    // 横線の額を数える（形は問わない）
+    amount: new RegExp(form(',.:;').source, 'g'),
+    // 自分の国の札か、普通の語と同じ字でないほかの国の札
+    tagged: alone(shorts.filter(({ tag }) => !plain.includes(tag)).map(({ tag }) => tag)),
+    counted: set([]),
+    loose: set(plain),
     next: nextLine(before, String.raw`[.,:][-\u2013\u2014](?!\d)`, '[.,]', String.raw`[.,]`, `${UNDER_WORDS}|${COUNT_WORDS}`),
   };
 }
@@ -320,10 +417,22 @@ function bareDash(before: string, mine: readonly string[], code: string, country
 /** 横線の札の数の後ろが、行をまたいで日付の始まりに見える（`24,-`⏎`28. Dezember`） */
 const DASH_AT_END = /(?:^|[^\d])(\d{1,2})[.,:][-\u2013\u2014]{1,2}\s*$/;
 const DAY_AHEAD = /^\s*(?:[^\s\d]{1,4}\s+|[-\u2013\u2014~]\s*)?(?:0?[1-9]|[12]\d|3[01])(?:\.(?!\d)|\.\s?(?:0?[1-9]|1[0-2])\.|\/(?:0?[1-9]|1[0-2])(?!\d))/;
+/** 値段でない番号の語（部屋・番号・路線・乗り場・席・卓。この国々の言葉） */
+const NUMBER_WORDS = 'zimmer|zi|rum|room|v\u00e6relse|varelse|rom|pok\u00f3j|pokoj|pok|izba|[c\u010d][i\u00ed]slo|nr|no(?=[.:#])|nummer|numer|number|linie|linje|line|linka|linia|ligne|linea|bus|buss|autobus|tram|trikk|sp\u00e5rvagn|metro|gleis|spor|sp\u00e5r|track|platform|peron|n\u00e1stupi\u0161t[\u011be]|sitz|sits|sete|s\u00e6de|si\u00e8ge|posto|miejsce|sedadlo|seat|tisch|bord|table|tavolo|stolik|st[u\u016f]l|reihe|row|rad|r\u00e6kke|rz\u0105d|[r\u0159]ada|haus|hus|dom|gate|hall|halle|sal|saal|salle|sala';
+const BARE_DASH_NUMBERED = new RegExp(`(?:^|[^${LETTER}])(?:${NUMBER_WORDS})(?![${LETTER}])[.:#]?${HS}*(?:(?:nr|no)(?![${LETTER}])[.:]?${HS}*)?[.:#]?${HS}*$`, 'i');
+/** 番号の語だけの行（次の行の横線の数は番号） */
+const NUMBER_HEAD_LINE = new RegExp(`^\\s*(?:${NUMBER_WORDS})[.:#]?\\s*(?:nr[.:]?)?\\s*$`, 'i');
+/** 日付の形（`26.12,-`） */
+const DATE_DIGITS = /^(?:0?[1-9]|[12]\d|3[01])\.(?:0?[1-9]|1[0-2])\.?$/;
+
 function bareDashBroken(s: NonNullable<Strict['bareDash']>, lines: readonly string[]): Set<string> {
   const broken = brokenDigits(s.next, lines);
   const filled = lines.filter((line) => line.trim() !== '');
   for (let i = 0; i + 1 < filled.length; i++) {
+    if (NUMBER_HEAD_LINE.test(filled[i])) {
+      const numbered = /^\s*(\d{1,5})[.,:]/.exec(filled[i + 1]);
+      if (numbered) broken.add(numbered[1]);
+    }
     const day = DASH_AT_END.exec(filled[i]);
     if (day && Number(day[1]) <= 31 && DAY_AHEAD.test(filled[i + 1])) broken.add(day[1]);
   }
@@ -352,7 +461,7 @@ type Comma = {
   /** コロンも小数の区切り（`29:`⏎`90 kr`） */
   colonSplit?: boolean;
   /** 通貨名の無い横線の札を確かにしてよい：自分の通貨の語・コード・国の札 */
-  plainTag?: { mine: readonly string[]; code: string; country: string };
+  plainTag?: { mine: readonly string[]; code: string; country: string; dash: ':' | ',' | ',.'; plain?: readonly string[] };
 };
 
 function comma({ explicit, shared, symbol, before, behind, scale, minor, heads, codeNeedsTwoDecimals = false, rival = [], huf = false, colonSplit = false, plainTag }: Comma): Strict {
@@ -382,7 +491,7 @@ function comma({ explicit, shared, symbol, before, behind, scale, minor, heads, 
     nextLine: nextLine(before, behind, '[.,]', String.raw`\.`, `${UNDER_WORDS}|${COUNT_WORDS}`),
     ...patterns,
     nextAmount: patterns.follows[2],
-    bareDash: plainTag && bareDash(before, plainTag.mine, plainTag.code, plainTag.country),
+    bareDash: plainTag && bareDash(before, plainTag.mine, plainTag.code, plainTag.country, plainTag.dash, plainTag.plain),
   };
 }
 
@@ -433,7 +542,7 @@ const QUANTITY_4 = new RegExp(`^${HS}*(?:(?:ml|cl|dl|l|g|gr|kg|oz|pcs?|pieces?|s
 
 type Dot = {
   explicit: RegExp; shared: RegExp; weak: RegExp; symbol: RegExp; before: string; behind: string; words: string; under?: string; scale: string; minor: string; note?: string;
-  rival: readonly RegExp[]; rivalLine?: RegExp; rivalBefore?: RegExp; rivalAfter?: RegExp; rivalDecimal?: RegExp; numbered?: Strict['numbered'];
+  rival: readonly RegExp[]; rivalLine?: RegExp; rivalBefore?: RegExp; rivalAfter?: RegExp; rivalDecimal?: RegExp; numbered?: Strict['numbered']; road?: Strict['road'];
   rewrite?: readonly Rewrite[]; quoteGroup?: RegExp; spaced?: boolean; pairCents?: boolean; proof?: Strict['proof']; dashTouching?: RegExp;
 };
 /** 品名から消す横線（`28.–`・`28.-`・`28.—`）。`24.–28.` のように数が続く形は残す */
@@ -453,7 +562,7 @@ const dot = (d: Dot): Strict => ({
     `^\\s*(?:millions?|millionen|milliards?|milliarden|milion[ei]|miliard[oi]|miljoen|miljard|billions?)(?![${LETTER}])`,
     ...(d.note ? [d.note] : []),
   ].join('|'), 'i'),
-  rival: d.rival, rivalLine: d.rivalLine, rivalBefore: d.rivalBefore, rivalAfter: d.rivalAfter, rivalDecimal: d.rivalDecimal, numbered: d.numbered,
+  rival: d.rival, rivalLine: d.rivalLine, rivalBefore: d.rivalBefore, rivalAfter: d.rivalAfter, rivalDecimal: d.rivalDecimal, numbered: d.numbered, road: d.road,
   codeNeedsTwoDecimals: false,
   ...own({ before: d.before, behind: d.behind, words: d.words }),
   cents: cents4(d.minor), colonSplit: true,
@@ -581,8 +690,10 @@ const UNIT4: Readonly<Record<string, Strict>> = {
     // 横線と `/` は、曜日のすぐ後ろだけ（`Mo–Fr.`）。`Rösti – Fr. 19.50` は値段
     rivalBefore: new RegExp(`(?:(?:^|[^A-Za-z])(?:jeden|am)|(?:^|[^${LETTER}])(?:geschlossen|betriebsferien|ferien|ferm\\u00e9|chiuso)(?![${LETTER}])[^\\d\\r\\n]{0,16}|bis|(?:^|[^${LETTER}])${DAY}\\.?\\s*[-\\u2013\\u2014\\/])\\s*$`, 'i'),
     rivalAfter: /^(?:\.(?:\s|$)|[^\S\r\n]*(?:uhr|h)(?![A-Za-z])|[^\S\r\n]*[-\u2013\u2014][^\S\r\n]*\d{1,2}(?:[.:]\d{2})?(?!\d))/i,
-  }), bareDash: bareDash(R_BEFORE_CHF, ['franc', 'francs', 'franken', 'franchi', 'Fr\\.?', 'rp', 'CHF'], 'CHF', 'CH') },
+  }), bareDash: bareDash(R_BEFORE_CHF, ['franc', 'francs', 'franken', 'franchi', 'Fr\\.?', 'rp', 'CHF'], 'CHF', 'CH', '.') },
   ZAR: dot({
+    // `Just off the R27`・`Corner R44 & R304`。`R62` だけの行は本物の値札と見分けられない
+    road: { before: /(?:^|[^A-Za-z])(?:the|corner|off)(?:\s+(?:the|of))?\s*$|R\d{1,3}\s*(?:&|and)\s*$/i, after: /^\s*(?:&|and)\s*R\d{1,3}(?![\d.])/i },
     explicit: /^(?:zar|rand)$/, shared: /^r$/, weak: /^r$/, symbol: /^(?:r|rand)$/,
     before: 'R|ZAR', behind: 'ZAR|rand', words: 'was|now|save|incl|excl|vat|pp|p\\.p\\.?|pps|sharing|p\\/p', under: 'pm|p\\/m|pp|p\\/p',
     scale: 'million|mil|mill|mn|bn|billion|thousand|miljoen|miljard|duisend', minor: 'c|cents?', spaced: true, pairCents: true, proof: ZAR_PROOF,
@@ -805,7 +916,7 @@ export const STRICT: Readonly<Record<string, Strict>> = {
     ...comma({
       explicit: /^sek$/, shared: /^(?:kr\.?|kronor)$/, symbol: /^(?:kr\.?|kronor)$/, before: 'SEK', behind: String.raw`kr\.?|SEK|kronor`,
       scale: 'tusen|miljon|miljoner|miljard|miljarder|tkr|mnkr|mdkr|mkr|kkr|gkr', minor: 'öre', heads: false,
-      plainTag: { mine: ['kr', 'krona', 'kronor'], code: 'SEK', country: 'SE' },
+      plainTag: { mine: ['kr', 'krona', 'kronor'], code: 'SEK', country: 'SE', dash: ':', plain: ['IS', 'DEN'] },
       rival: krRival('NOK|DKK|ISK', '[ndi]', `${NORWEGIAN}|${DANISH}|${ICELANDIC}`, 'NO|DK|IS'),
     }),
     colonDecimal: true,
@@ -814,24 +925,24 @@ export const STRICT: Readonly<Record<string, Strict>> = {
   NOK: comma({
     explicit: /^nok$/, shared: /^(?:kr\.?|kroner)$/, symbol: /^(?:kr\.?|kroner)$/, before: String.raw`kr\.?|NOK`, behind: String.raw`kr\.?|NOK|kroner`,
     scale: 'tusen|mill|million|millioner|milliard|milliarder|mrd', minor: 'øre', heads: true, colonSplit: true,
-    plainTag: { mine: ['kr', 'krone', 'kroner'], code: 'NOK', country: 'NO' },
+    plainTag: { mine: ['kr', 'krone', 'kroner'], code: 'NOK', country: 'NO', dash: ',', plain: ['FRA', 'IS', 'DEN'] },
     rival: [...krRival('SEK|DKK|ISK', '[sdi]', `${SWEDISH}|${DANISH}|${ICELANDIC}`, 'SE|DK|IS'), COLON_KR],
   }),
   DKK: comma({
     explicit: /^dkk$/, shared: /^(?:kr\.?|kroner)$/, symbol: /^(?:kr\.?|kroner)$/, before: String.raw`kr\.?|DKK`, behind: String.raw`kr\.?|DKK|kroner`,
     scale: String.raw`tusind|mio|mia|million|millioner|milliard|milliarder|t\.? ?kr`, minor: 'øre', heads: true, colonSplit: true,
-    plainTag: { mine: ['kr', 'krone', 'kroner'], code: 'DKK', country: 'DK' },
+    plainTag: { mine: ['kr', 'krone', 'kroner'], code: 'DKK', country: 'DK', dash: ',.', plain: ['FRA', 'IS'] },
     rival: [...krRival('SEK|NOK|ISK', '[sni]', `${SWEDISH}|${NORWEGIAN}|${ICELANDIC}`, 'SE|NO|IS'), COLON_KR],
   }),
   CZK: comma({
     explicit: /^(?:kč|kc|czk|korun)$/, symbol: /^(?:kč|kc|korun)$/, before: 'Kč|CZK', behind: 'Kč|Kc|CZK|korun',
     scale: 'tis|tisíc|tisíce|mil|milion|miliony|milionů|mld|miliarda|miliardy|miliard', minor: 'haléř|haléře|haléřů|hal', heads: true, colonSplit: true,
-    plainTag: { mine: ['k\\u010d', 'kc', 'koruna', 'koruny', 'korun'], code: 'CZK', country: 'CZ' },
+    plainTag: { mine: ['k\\u010d', 'kc', 'koruna', 'koruny', 'korun'], code: 'CZK', country: 'CZ', dash: ',' },
   }),
   PLN: comma({
     explicit: /^(?:zł|zl|pln|złoty|złote|złotych)$/, symbol: /^(?:zł|zl|złoty|złote|złotych)$/, before: 'PLN', behind: 'zł|zl|PLN|złoty|złote|złotych',
     scale: 'tys|tysiąc|tysiące|tysięcy|mln|milion|miliony|milionów|mld|miliard|miliardy|miliardów', minor: 'gr|grosz|grosze|groszy', heads: false,
-    plainTag: { mine: ['z\\u0142', 'zl', 'z\\u0142oty', 'z\\u0142ote', 'z\\u0142otych', 'zloty', 'zlotych'], code: 'PLN', country: 'PL' },
+    plainTag: { mine: ['z\\u0142', 'zl', 'z\\u0142oty', 'z\\u0142ote', 'z\\u0142otych', 'zloty', 'zlotych'], code: 'PLN', country: 'PL', dash: ',' },
   }),
   HUF: comma({
     explicit: /^(?:ft|huf|forint)$/, symbol: /^(?:ft|forint)$/, before: 'HUF', behind: 'Ft|HUF|forint', scale: 'ezer|millió|milliárd', heads: false, huf: true,
@@ -906,13 +1017,24 @@ function hasProof(s: Strict, lines: readonly string[]): boolean {
   return new Set(rows.map((line) => line.trim())).size >= 2;
 }
 
+/** 横線の札を確かにしない画面：ほかの通貨・国の印が在る */
+function foreignOnScreen(s: BareDash, lines: readonly string[]): boolean {
+  const on = (re: RegExp) => lines.some((line) => re.test(line));
+  const { others, away } = on(s.tagged) ? s.counted : s.loose;
+  return others.some(on)
+    // 横線の額が 2 つ以上ある画面は、ほかの国の札が行のどこに在っても
+    || (lines.reduce((n, line) => n + (line.match(s.amount)?.length ?? 0), 0) > 1 && on(away))
+    // 自分の形が 2 つ混ざる画面（別の行でも）
+    || s.forms.filter(on).length > 1;
+}
+
 export function strictScreen(currency: string, lines: readonly string[]): StrictScreen {
   const s = STRICT[currency];
   if (s === undefined) return { rival: false, splitCents: false, splitWhole: false, splitColon: false, proof: true, cents: false, broken: new Set(), otherMark: false, brokenDash: new Set() };
   const comma = s.decimalMark !== undefined;
   const proof = hasProof(s, lines);
   // 横線の札の証拠は、書き直す前の行で見る（CHF の `12.–` が `12.00` になる前）
-  const otherMark = s.bareDash !== undefined && lines.some((line) => s.bareDash!.others.some((re) => re.test(line)));
+  const otherMark = s.bareDash !== undefined && foreignOnScreen(s.bareDash, lines);
   const brokenDash = s.bareDash === undefined ? new Set<string>() : bareDashBroken(s.bareDash, lines);
   // 書き直し（コロンの小数ほか）は、行の証拠を見る前にも掛ける（`Fotel 1`⏎`299:50 kr`）
   lines = lines.map((line) => rewriteLine(s, line));
@@ -951,7 +1073,8 @@ export type StrictAmount = {
 
 /** 通貨名の無い横線の札だけの条件。行の分かれ・国違いの `kr`・数の形など、残りの「候補だけ」の理由は `strictOk` が分け合う印と同じに掛ける */
 function bareDashOk(a: StrictAmount, screen: StrictScreen): boolean {
-  return !screen.otherMark && !screen.brokenDash.has(a.digits) && !BARE_DASH_LEFT.test(a.before) && !BARE_DASH_RIGHT.test(a.rest);
+  return !screen.otherMark && !screen.brokenDash.has(a.digits) && !BARE_DASH_LEFT.test(a.before) && !BARE_DASH_RIGHT.test(a.rest)
+    && !BARE_DASH_NUMBERED.test(a.before) && !DATE_DIGITS.test(a.digits);
 }
 
 /**
@@ -984,6 +1107,8 @@ export function strictOk(currency: string, a: StrictAmount, screen: StrictScreen
   const explicit = marks.some((mark) => s.explicit.test(mark));
   // 印が無い・弱い印だけ。通貨名の無い横線の札は、画面の証拠がそろえば分け合う印と同じに扱う（下の条件は全部掛ける）
   if (a.bare === true && !bareDashOk(a, screen)) return false;
+  // 道路の番号（`the R27`・`off R101`・`Corner R44 & R304`）。1〜3 桁の整数だけ
+  if (s.road && /^\d{1,3}$/.test(a.digits) && (s.road.before.test(a.before) || s.road.after.test(a.rest))) return false;
   if (!explicit && a.bare !== true && !marks.some((mark) => s.shared?.test(mark) === true)) return false;
   // まぎらわしい額は、値段の側の証拠が画面に在る時だけ
   if (!explicit && s.proof !== undefined && !screen.proof && s.proof.doubt.test(a.digits) && marks.every((mark) => s.proof!.mark.test(mark))) return false;

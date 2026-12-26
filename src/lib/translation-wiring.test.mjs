@@ -642,8 +642,8 @@ test('配線の構造：memo-translation-flow は組を順に送る（for の中
 });
 
 test('値札を読めない通貨：換算の行は出さない（形は翻訳だけ）。画面の smartCamera の換算も null。換算だけの形の文言は翻訳と換算の形のキーを使う（変異の取りこぼしの追加）', () => {
-  // 読める通貨：7 通貨と GX-19 の 17 通貨（8 通貨は H-X74＝A で開いた。香港ドルほかは閉じたまま＝換算の行は出ない。H-X68）
-  const READABLE = new Set([...SEVEN, 'AUD', 'CAD', 'NZD', 'SGD', 'MXN', 'IDR', 'VND', 'MYR', 'PHP', 'TRY', 'BRL', 'SEK', 'NOK', 'DKK', 'PLN', 'CHF', 'ZAR']);
+  // 読める通貨：7 通貨と GX-19 の 15 通貨（6 通貨は H-X74＝A で開いた。香港ドルほかは閉じたまま＝換算の行は出ない。H-X68）
+  const READABLE = new Set([...SEVEN, 'AUD', 'CAD', 'NZD', 'SGD', 'MXN', 'IDR', 'VND', 'MYR', 'PHP', 'TRY', 'BRL', 'SEK', 'NOK', 'DKK', 'PLN']);
   let checked = 0;
   for (const local of CURRENCY_CODES.filter((code) => !READABLE.has(code))) {
     const conversion = makeConversion(local, 'JPY', 150);
@@ -658,8 +658,8 @@ test('値札を読めない通貨：換算の行は出さない（形は翻訳�
     }
   }
   equal(checked, (CURRENCY_CODES.length - READABLE.size) * ENVS.length);
-  // 開いた通貨が増えて、読めない通貨は 9 つ
-  ok(checked >= 9 * ENVS.length);
+  // 開いた通貨が増えて、読めない通貨は 11
+  ok(checked >= 11 * ENVS.length);
   // 値札を読める通貨・訳先 null（換算だけ）は、換算の行を出す
   const usd = makeConversion('USD', 'JPY', 150);
   const noTarget = screenState('USD', 'id', { osSupported: true, supportedLanguages: ['ja', 'ko'] }, true);

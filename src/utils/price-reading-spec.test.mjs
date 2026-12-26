@@ -37,7 +37,7 @@ const UNIT2 = ['MYR', 'PHP', 'CNY', 'INR', 'ILS'];
 const UNIT3 = ['TRY', 'BRL', 'SEK', 'NOK', 'DKK', 'CZK', 'PLN', 'HUF'];
 // 単位 4（門は閉じたまま）
 const UNIT4 = ['CHF', 'ZAR', 'AED', 'SAR', 'EGP'];
-const OPEN = [...ADDED.filter((c) => !closed(c)), 'MYR', 'PHP', 'TRY', 'BRL', 'SEK', 'NOK', 'DKK', 'PLN', 'CHF', 'ZAR'];
+const OPEN = [...ADDED.filter((c) => !closed(c)), 'MYR', 'PHP', 'TRY', 'BRL', 'SEK', 'NOK', 'DKK', 'PLN'];
 const SEVEN = ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY'];
 const YUAN = String.fromCharCode(0x5143);
 

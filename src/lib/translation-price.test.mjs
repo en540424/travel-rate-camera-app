@@ -334,6 +334,10 @@ test('曖昧な価格は、スマートカメラ・翻訳画面で円換算を�
   });
 });
 
+test('H-X75 ①：桁の組が 2 桁の形（1,29.50/100g）には当てない（今の読みのまま）', () => {
+  assert.deepEqual(prices('$1,29.50/100g', 'USD'), [1]);
+});
+
 test('H-X75 ①：千の区切りの在る単価（1,299.00/100g）は、途中の 1 でなく全額', () => {
   for (const [currency, mark] of [['USD', '$'], ['EUR', '€'], ['GBP', '£'], ['TWD', 'NT$'], ['THB', '฿']]) {
     assert.deepEqual(prices(`${mark}1,299.00/100g`, currency), [1299], currency);

@@ -118,9 +118,8 @@ test('単位 3 の「数＋コロンだけの行」を点の小数の 5 通貨�
   ok(shown('1:\nCHF 250.50', 'CHF').includes('◎250.5'));
 });
 
-test('§10：AED・SAR・EGP の門は閉じたまま（対象外の案内が出る）。CHF・ZAR は H-X74＝A で開いた', () => {
-  for (const currency of ['CHF', 'ZAR']) deepEqual([S.isSpecCurrency(currency), E.ocrPriceReadingEnabled(currency)], [true, true], currency);
-  for (const currency of ['AED', 'SAR', 'EGP']) {
+test('§10：門は 5 通貨とも閉じたまま（対象外の案内が出る）。CHF・ZAR は監査の直しの後まで閉じる', () => {
+  for (const currency of UNIT4) {
     deepEqual(S.isSpecCurrency(currency), false, currency);
     deepEqual(E.ocrPriceReadingEnabled(currency), false, currency);
     deepEqual(E.extractPriceReadings('CHF 12.50 R129.99 AED 25 SAR 45 420 LE', currency), [], currency);
