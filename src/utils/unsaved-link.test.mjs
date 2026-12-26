@@ -33,7 +33,7 @@ const patch = (id, change) => records.setState({ rows: records.getState().rows.m
 let world;
 const reset = () => {
   records.setState({ rows: [record(1), record(2)] });
-  world = { memoHold: null, memoFails: false, discardHold: null, discarded: [], fields: new Map(), buttons: new Map(), photo: new Map() };
+  world = { memoHold: null, memoFails: false, discardHold: null, discarded: [], fields: new Map(), buttons: new Map(), photo: new Map(), gesture: new Map() };
 };
 reset();
 
@@ -54,6 +54,24 @@ const screenNative = {
     const key = useRouteKey();
     world.fields.set(`${key} ${placeholder === 'itemEdit.memo.placeholder' ? 'memo' : 'amount'}`, { value, set: onChangeText });
     return h('v', null, value);
+  },
+};
+/** 本物の navigation のまま、画面ごとのスワイプバックの可否を覚える */
+const watchedRouter = {
+  ...expoRouter,
+  useNavigation: () => {
+    const navigation = expoRouter.useNavigation();
+    const key = useRouteKey();
+    return React.useMemo(
+      () => ({
+        ...navigation,
+        setOptions: (options) => {
+          if ('gestureEnabled' in options) world.gesture.set(key, options.gestureEnabled);
+          navigation.setOptions(options);
+        },
+      }),
+      [navigation, key],
+    );
   },
 };
 const PhotoChangeSheet = ({ onPickLibrary }) => {
@@ -100,7 +118,7 @@ const itemEdit = () =>
     'app/(tabs)/(records)/history/item-edit.tsx',
     screenHook({
       ...commonStubs(),
-      'expo-router': expoRouter,
+      'expo-router': watchedRouter,
       'expo-sqlite': { useSQLiteContext: () => ({}) },
       'react-native': screenNative,
       '@/config/categories': categories,
@@ -118,7 +136,11 @@ const itemEdit = () =>
           togglePurchased: async () => {},
           updateImageUri: async (id, image_uri) => patch(id, { image_uri }),
           updateCategory: async () => {},
-          removeEntry: async (id) => records.setState({ rows: records.getState().rows.filter((r) => r.id !== id) }),
+          removeEntry: async (id) => {
+            if (world.removeHold) await world.removeHold;
+            if (world.removeFails) throw new Error('delete');
+            records.setState({ rows: records.getState().rows.filter((r) => r.id !== id) });
+          },
         }),
       },
       '@/stores/deleted-trips-store': load('stores/deleted-trips-store.ts'),
@@ -892,3 +914,123 @@ test('写しの途中に下タブで「破棄」：写し終わった写真は�
   await app.act(() => held.release());
   equal(flagged(), false);
 });
+
+/* ── 保存の描き直しが飲まれた後（戻るの確認と、下書きの作り直し） ── */
+
+/** 保存の途中に画面から離れ、保存が終わって編集画面が前に戻った所。`[開いた手順の名前, 離れ方]` */
+const AWAY = [
+  ['通知の画面が載る', () => app.router('push', '/proplus/reminders')],
+  ['下タブで「破棄」', async () => {
+    await app.press('tabs.converter');
+    await answer('destructive');
+  }],
+];
+async function savedAway(leaveScreen) {
+  await editing();
+  await type('書きかけ');
+  const editor = frontKey();
+  const held = gate();
+  world.memoHold = held.promise;
+  await tap('itemEdit.save.action');
+  await leaveScreen();
+  await app.act(() => held.release());
+  // 下タブで離れた道は、記録のタブへ戻ると編集画面が前に来る
+  if (frontKey() !== editor) await app.press('tabs.records');
+  return editor;
+}
+for (const [name, leaveScreen] of AWAY) {
+  test(`保存の途中に${name}：保存の後、編集画面の戻るは聞かない`, async () => {
+    const editor = await savedAway(leaveScreen);
+    equal(frontKey(), editor, '編集画面が残る道');
+    equal(world.gesture.get(editor), true, 'スワイプバックも戻る');
+    const count = alerts();
+    await app.router('back');
+    equal(alerts(), count);
+    ok(frontKey() !== editor);
+  });
+
+  test(`保存の途中に${name}：保存の後、よそで直した値が欄に出て、保存しても DB は戻らない`, async () => {
+    const editor = await savedAway(leaveScreen);
+    equal(frontKey(), editor, '編集画面が残る道');
+    await app.router('push', '/proplus/schedule');
+    await app.act(() => patch(1, { memo: 'よそで直した' }));
+    await app.router('back');
+    equal(frontKey(), editor);
+    equal(field().value, 'よそで直した');
+    await tap('itemEdit.save.action');
+    equal(records.getState().rows[0].memo, 'よそで直した');
+  });
+}
+
+test('保存の途中に打ち足した分は、よそを回って戻っても残る', async () => {
+  const editor = await typedWhileSaving();
+  equal(frontKey(), editor);
+  await app.router('push', '/proplus/schedule');
+  await app.router('back');
+  equal(field().value, '打ち足し');
+});
+
+test('写しの途中に削除（戻る先が無い）：リンクは聞かず、写しの file も片付く', async () => {
+  await launch('proplus/item-edit?id=1');
+  const held = gate();
+  world.copyHold = held.promise;
+  await app.act(() => void world.photo.get(frontKey())());
+  await tap('itemEdit.deleteLink');
+  await answer('destructive');
+  await app.act(() => held.release());
+  equal(world.discarded.length, 1);
+  equal(flagged(), false);
+  await linkPasses();
+});
+
+test('削除の途中のリンクは捨てる。削除が終われば通る', async () => {
+  await editing();
+  const held = gate();
+  world.removeHold = held.promise;
+  await tap('itemEdit.deleteLink');
+  // 削除は止めたままなので、押した結果は待たない
+  await app.act(() => void device.alerts.at(-1).buttons.find((b) => b.style === 'destructive').onPress());
+  const before = shape();
+  await open('history/item-edit?id=2');
+  deepEqual(shape(), before);
+  await app.act(() => held.release());
+  equal(records.getState().rows.length, 1);
+  await open('x/translate');
+  equal(app.focused(), '(tabs)/translation');
+});
+
+test('削除が失敗した後のリンクは、捨てない', async () => {
+  await editing();
+  world.removeFails = true;
+  await tap('itemEdit.deleteLink');
+  await answer('destructive');
+  await open('x/translate');
+  equal(app.focused(), '(tabs)/translation');
+});
+
+for (const [name, returned] of [['離れたまま', false], ['失敗の前に編集画面へ戻る', true]]) {
+  test(`保存の途中に下タブで「破棄」し、保存が失敗（${name}）：下書きは残り、次の下タブも聞く`, async () => {
+    await editing();
+    await type('書きかけ');
+    const editor = frontKey();
+    const held = gate();
+    world.memoHold = held.promise;
+    world.memoFails = true;
+    await tap('itemEdit.save.action');
+    await app.press('tabs.converter');
+    await answer('destructive');
+    if (returned) await app.press('tabs.records');
+    await app.act(() => held.release());
+    equal(field('memo', editor).value, '書きかけ');
+    let count = alerts();
+    await app.press('tabs.camera');
+    equal(alerts(), count + 1);
+    equal(device.alerts.at(-1).title, 'itemEdit.alert.discard.title');
+    await answer('cancel');
+    if (!returned) return;
+    count = alerts();
+    await app.router('back');
+    equal(alerts(), count + 1, '戻るも聞く');
+    await answer('cancel');
+  });
+}

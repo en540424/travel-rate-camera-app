@@ -925,6 +925,17 @@ test('画面：保存に失敗した後に「破棄」すると、失敗の文�
   assert.equal(s.texts().includes('保存できませんでした'), false);
 });
 
+test('画面：「破棄」で作り直したフォームは「変えていない」に戻る（別の画面がその 1 件を保存すると、次の 1 件へ作り直す）', async (tc) => {
+  const w = filled(tc, [[name(1), G], [name(2), G2]]);
+  const s = await screen(w);
+  await s.type('打ちかけ');
+  await s.act(() => s.ctl.discard());
+  await s.act(() => w.store.consumeSharedItem(name(1)));
+  await s.type('二軒目');
+  await s.save();
+  assert.equal(urlOf(s), G2);
+});
+
 // ─── 読み直し・削除の続き ───────────────────────────────────────────────────────────
 
 test('消せなかった物は、読み直しの時にもう一度消す', (tc) => {

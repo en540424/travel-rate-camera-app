@@ -16,7 +16,7 @@ import type { HistoryRow } from '@/db/queries/history';
 import { getHistoryById } from '@/db/queries/history';
 import { useDiscardUnsavedPhoto } from '@/hooks/use-discard-unsaved-photo';
 import { useHistory } from '@/hooks/use-history';
-import { useUnsavedScreen } from '@/hooks/use-unsaved-screen';
+import { recountUnsaved, useUnsavedScreen } from '@/hooks/use-unsaved-screen';
 import { useDeletedTripsStore } from '@/stores/deleted-trips-store';
 import { showCameraDeniedAlert } from '@/lib/camera-denied-alert';
 import { confirmDiscard } from '@/lib/discard-confirm';
@@ -130,6 +130,8 @@ export default function ItemEditScreen() {
    */
   const savingRef = useRef(false);
   const [isSaving, setIsSaving] = useState(false);
+  /** 記録の削除の途中（外からのリンクを通さない。通すと、削除が終わった後の「戻る」が、移った先の書きかけを閉じる） */
+  const deletingRef = useRef(false);
   /** 下書きを戻した回数（写真を選ぶ・写す間に「破棄」された時は、その写真を採らない） */
   const discardCountRef = useRef(0);
   /** 最新の「未保存の変更あり」。フォーカス時の下書きの作り直しを、編集中には行わないための判定 */
@@ -254,11 +256,12 @@ export default function ItemEditScreen() {
       category !== originalCategory ||
       draftPhotoUri !== originalPhotoUri);
 
+  // 依存の配列を使わない：保存の後は、React が 1 回描いて捨てる事があり、その時に依存だけが進むと、効果が走らないまま古い値が残る
   useEffect(() => {
-    hasUnsavedChangesRef.current = hasUnsavedChanges;
     // 新しい書きかけが出たら、前の「破棄」の素通しは終わり（同じ画面を使い回すリンク等では、フォーカスが動かない）
-    if (hasUnsavedChanges) allowLeaveRef.current = false;
-  }, [hasUnsavedChanges]);
+    if (hasUnsavedChanges && !hasUnsavedChangesRef.current) allowLeaveRef.current = false;
+    hasUnsavedChangesRef.current = hasUnsavedChanges;
+  });
 
   // 片付けの関数は ref に持つ：DB の接続の物が替わると関数も替わるので、閉じる時の効果の依存に入れると、画面に出している下書きが消える（H-X67）
   const discardRef = useRef(discardUnsavedPhoto);
@@ -297,7 +300,7 @@ export default function ItemEditScreen() {
   // この画面は履歴タブ・カレンダータブ・旅行の記録（`trip-record-edit`）の各Stackに同時に載り得るため、画面ごとに、閉じるまで登録する
   const settleUnsaved = useUnsavedScreen(hasUnsavedChanges, {
     tab: true,
-    holding: () => savingRef.current,
+    holding: () => savingRef.current || deletingRef.current,
     discard: () => {
       allowLeaveRef.current = true;
       discardDraft();
@@ -313,7 +316,7 @@ export default function ItemEditScreen() {
    */
   useEffect(() => {
     const unsubscribe = navigation.addListener('beforeRemove', (e) => {
-      if (allowLeaveRef.current || !hasUnsavedChanges) return;
+      if (allowLeaveRef.current || !hasUnsavedChangesRef.current) return;
       e.preventDefault();
       // 下タブ・リンクと同じ 1 つの確認（出ている間にリンクが来ても 2 枚にしない）。戻る時に捨てるのは、この画面の下書きだけ
       confirmDiscard(t, () => navigation.dispatch(e.data.action), {
@@ -324,13 +327,17 @@ export default function ItemEditScreen() {
       });
     });
     return unsubscribe;
-  }, [navigation, hasUnsavedChanges, discardDraft, t]);
+  }, [navigation, discardDraft, t]);
 
   // native-stackのスワイプバックは、ジェスチャが始まってしまうとJS側からの中断が効かない場合がある。
   // 未保存の間はジェスチャ自体を無効化し、ヘッダー戻る（＝上のAlertが確実に出る経路）へ寄せる。
+  // ここも依存の配列を使わず、前に渡した値と比べる（上と同じ理由）
+  const gestureEnabledRef = useRef<boolean | null>(null);
   useEffect(() => {
+    if (gestureEnabledRef.current === !hasUnsavedChanges) return;
+    gestureEnabledRef.current = !hasUnsavedChanges;
     navigation.setOptions({ gestureEnabled: !hasUnsavedChanges });
-  }, [navigation, hasUnsavedChanges]);
+  });
 
   // 画面が消える時、保存されなかった下書きfileを残さない（案A: 離脱時cleanup）。
   // 保存成功時は台帳を空にしてから離れるので、保存した写真がここで消えることはない。
@@ -525,6 +532,8 @@ export default function ItemEditScreen() {
       // ここへ来るのはDB書き込み自体の失敗だけ（reload失敗はhook側で投げない）。
       // 確定済みの項目は基準を進めてあるので、画面は「残りの項目だけ未保存」の正しい状態になる。
       console.warn('[item-edit save error]', err);
+      // 保存の途中に下タブで「破棄」していても、下書きは残っている（保存の途中は戻さない）ので、下タブがまた聞くようにする
+      recountUnsaved();
       Alert.alert(
         t('itemEdit.alert.saveFailed.title'),
         t('itemEdit.alert.saveFailed.body'),
@@ -551,23 +560,30 @@ export default function ItemEditScreen() {
         style: 'destructive',
         onPress: async () => {
           if (savingRef.current) return;
-          // DB削除が成功してから、未保存の下書きfileと保存済みfileの両方を片付ける
-          // （逆順だとDB削除失敗時に記録だけ残り写真が消える）
+          deletingRef.current = true;
           try {
-            await removeEntry(item.id);
-          } catch (err) {
-            console.warn('[item-edit delete error]', err);
-            Alert.alert(t('itemEdit.alert.deleteFailed.title'), t('itemEdit.alert.deleteFailed.body'), [{ text: t('common.ok') }]);
-            return;
+            // DB削除が成功してから、未保存の下書きfileと保存済みfileの両方を片付ける
+            // （逆順だとDB削除失敗時に記録だけ残り写真が消える）
+            try {
+              await removeEntry(item.id);
+            } catch (err) {
+              console.warn('[item-edit delete error]', err);
+              Alert.alert(t('itemEdit.alert.deleteFailed.title'), t('itemEdit.alert.deleteFailed.body'), [{ text: t('common.ok') }]);
+              return;
+            }
+            allowLeaveRef.current = true;
+            // 消した記録の画面に、写し終わった写真を入れない（入ると、戻れない画面でリンクが 1 回聞く）
+            discardCountRef.current += 1;
+            settleUnsaved();
+            if (Platform.OS !== 'web') {
+              await cleanupCreatedFiles();
+              // ほかの記録が同じ写真を指していれば残す（H-X67）
+              if (item.image_uri) await discardUnsavedPhoto(item.image_uri);
+            }
+            router.back();
+          } finally {
+            deletingRef.current = false;
           }
-          allowLeaveRef.current = true;
-          settleUnsaved();
-          if (Platform.OS !== 'web') {
-            await cleanupCreatedFiles();
-            // ほかの記録が同じ写真を指していれば残す（H-X67）
-            if (item.image_uri) await discardUnsavedPhoto(item.image_uri);
-          }
-          router.back();
         },
       },
     ]);

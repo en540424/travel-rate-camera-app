@@ -28,6 +28,8 @@ interface UnsavedChangesStore {
   hasDirtyScreen: () => boolean;
   /** 未保存の画面を全部戻す（外からのリンクの「破棄」） */
   discardScreens: () => void;
+  /** 下タブの印を、登録している値から数え直す */
+  recount: () => void;
   /** 保存の途中の画面が在る */
   isHolding: () => boolean;
 }
@@ -50,6 +52,7 @@ export const useUnsavedChangesStore = create<UnsavedChangesStore>((set) => {
   const discardTabScreens = () => {
     for (const s of [...screens.values()]) if (s.dirty && s.tab) s.discard?.();
   };
+  const tabDirty = () => [...screens.values()].some((s) => s.dirty && s.tab);
   return {
     hasUnsavedChanges: false,
     setHasUnsavedChanges: (v) => set({ hasUnsavedChanges: v }),
@@ -58,9 +61,10 @@ export const useUnsavedChangesStore = create<UnsavedChangesStore>((set) => {
     setScreen: (key, screen) => {
       if (screen) screens.set(key, screen);
       else screens.delete(key);
-      set({ hasUnsavedChanges: [...screens.values()].some((s) => s.dirty && s.tab), discardHandler: screens.size > 0 ? discardTabScreens : null });
+      set({ hasUnsavedChanges: tabDirty(), discardHandler: screens.size > 0 ? discardTabScreens : null });
     },
     discardScreens,
+    recount: () => set({ hasUnsavedChanges: tabDirty() }),
     hasDirtyScreen: () => [...screens.values()].some((s) => s.dirty),
     isHolding: () => [...screens.values()].some((s) => s.holding?.() ?? false),
   };
