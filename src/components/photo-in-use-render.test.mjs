@@ -193,6 +193,7 @@ function screenStubs(w, ui) {
       nav.listener = fn;
       return () => {};
     },
+    isFocused: () => true,
     setOptions() {},
     dispatch() {},
   };

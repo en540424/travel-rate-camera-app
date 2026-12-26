@@ -166,6 +166,8 @@ export default function ItemEditScreen() {
       // この画面は履歴・カレンダー・旅行の記録の各Stackに同時に載り得るため、別のStackで同じ記録を
       // 保存してから戻ると古い値の下書きのまま残り、そこで保存すると金額・メモが古い値へ戻っていた
       refreshDraftOnNextItemRef.current = true;
+      // 離れている間に保存が失敗して残った下書きを、下タブがまた聞くようにする（保存の途中は、結果が出るまで数えない）
+      if (!savingRef.current) recountUnsaved();
       reload();
     }, [reload]),
   );
@@ -533,7 +535,8 @@ export default function ItemEditScreen() {
       // 確定済みの項目は基準を進めてあるので、画面は「残りの項目だけ未保存」の正しい状態になる。
       console.warn('[item-edit save error]', err);
       // 保存の途中に下タブで「破棄」していても、下書きは残っている（保存の途中は戻さない）ので、下タブがまた聞くようにする
-      recountUnsaved();
+      // 前面の時だけ。離れている間に数え直すと、記録のタブを押しても聞かれ、「続ける」では編集画面へ戻れない（戻った時に、上のフォーカスの効果が数え直す）
+      if (navigation.isFocused()) recountUnsaved();
       Alert.alert(
         t('itemEdit.alert.saveFailed.title'),
         t('itemEdit.alert.saveFailed.body'),
