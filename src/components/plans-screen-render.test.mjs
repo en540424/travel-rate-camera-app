@@ -292,3 +292,190 @@ test('設定の「現在のプラン」から /pro へ：確認中・確かめ�
     } else deepEqual([cardPress.disabled, cardPress.to], [false, ['/pro']], name);
   }
 });
+
+// ─── 契約が未確定の間は購入を始めない（本物の store・`use-purchases`・`use-proplus`・`plans.tsx`・`PrimaryButton`）───
+
+const revenuecat = load('config/revenuecat.ts');
+const packageCore = load('lib/revenuecat-package-core.ts');
+const plusOffering = {
+  availablePackages: [
+    { identifier: 'a', packageType: 'ANNUAL', product: { identifier: revenuecat.REVENUECAT_PRO_PLUS_ANNUAL_PRODUCT_ID, priceString: '¥1', introPrice: null } },
+    { identifier: 'm', packageType: 'MONTHLY', product: { identifier: revenuecat.REVENUECAT_PRO_PLUS_MONTHLY_PRODUCT_ID, priceString: '¥2', introPrice: null } },
+  ],
+};
+const entitled = (...names) => ({
+  entitlements: { active: Object.fromEntries(names.map((n) => [n, { productIdentifier: n === 'pro_plus' ? revenuecat.REVENUECAT_PRO_PLUS_ANNUAL_PRODUCT_ID : revenuecat.REVENUECAT_MONTHLY_PRODUCT_ID, willRenew: true, expirationDate: '2027-01-15T00:00:00Z' }])) },
+  managementURL: null,
+});
+const deferred = () => {
+  let resolve;
+  let reject;
+  const promise = new Promise((a, b) => ((resolve = a), (reject = b)));
+  return { promise, resolve, reject };
+};
+
+/**
+ * プランの画面を本物の権利の道で描く。偽物は SDK の口（`lib/revenuecat`）と見た目の部品だけ。
+ * 起動の形は「初期化は済み・契約の情報の取得に失敗・Pro+ の商品は画面が取る」
+ */
+async function liveWorld({ info = null } = {}) {
+  const t = createTranslator(DICTIONARIES, 'ja');
+  const calls = { purchase: 0, restore: 0 };
+  const sdk = { purchase: deferred(), customerInfo: deferred() };
+  const pressables = new Map();
+  const alerts = [];
+  const rn = {
+    AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
+    Alert: { alert: (title, body) => alerts.push({ title, body }) },
+    Linking: {},
+    ActivityIndicator: host('spinner'),
+    Text: host('text'),
+    View: host('view'),
+    ScrollView: host('scroll'),
+    StyleSheet: { create: (s) => s, hairlineWidth: 1 },
+    Pressable: ({ onPress, disabled, accessibilityLabel, accessibilityState, children }) => {
+      const label = accessibilityLabel ?? [children?.props?.children].flat().join('');
+      pressables.set(label, { onPress, disabled: !!disabled, busy: !!accessibilityState?.busy });
+      return h('pressable', null, typeof children === 'function' ? children({ pressed: false }) : children);
+    },
+  };
+  const storeModule = load('stores/purchases-store.ts', {
+    '@/config/revenuecat': revenuecat, '@/lib/plan-tier': planTierModule, '@/lib/plan-tier-core': tierCore, '@/lib/revenuecat-package-core': packageCore,
+  });
+  const store = storeModule.usePurchasesStore;
+  store.getState().setConfigured(true);
+  store.getState().setCustomerInfo(info);
+  if (!info) store.getState().setError('revenuecat_init_failed');
+  store.getState().setInitialized(true);
+  const purchases = load('hooks/use-purchases.ts', {
+    'react-native': rn,
+    '@/config/revenuecat': revenuecat,
+    '@/lib/plan-change-core': changeCore,
+    '@/lib/plan-tier-core': tierCore,
+    '@/lib/revenuecat-package-core': packageCore,
+    '@/stores/purchases-store': storeModule,
+    '@/lib/revenuecat': {
+      fetchCustomerInfo: () => sdk.customerInfo.promise,
+      fetchProPlusOffering: async () => plusOffering,
+      purchasePackage: () => ((calls.purchase += 1), sdk.purchase.promise),
+      restorePurchases: async () => ((calls.restore += 1), { status: 'error' }),
+    },
+    '@/lib/dev-plan-override': { DEV_PLAN_SWITCH_ALLOWED: false, useDevPlanOverride: () => null },
+    '@/lib/dev-plan-override-core': load('lib/dev-plan-override-core.ts'),
+  });
+  const flags = { SHOW_PRO: true, SHOW_PRO_PLUS: false, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: true };
+  const i18n = { useT: () => t };
+  const theme = { color: new Proxy({}, { get: (_, key) => key }), radius: {}, shadow: {}, button: new Proxy({}, { get: () => ({}) }), spacing: {}, typography: {} };
+  const proPlus = load('hooks/use-proplus.ts', {
+    'expo-router': {},
+    'react-native': rn,
+    '@/config/ai-gateway': { AI_CONVERSATION_READY: false },
+    '@/config/ai-gateway-resolved': { RESOLVED_AI_GATEWAY_URL: null },
+    '@/config/feature-flags': flags,
+    '@/config/limits': { FREE_LIMITS: { saves: 10, trips: 1 } },
+    '@/i18n': i18n,
+    '@/hooks/use-purchases': purchases,
+    '@/lib/dev-plan-override': { useDevPlanOverride: () => null },
+    '@/lib/proplus/proplus-access-core': accessCore,
+    '@/lib/proplus/proplus-boot-core': { shouldLoadOnScreenOpen: () => false },
+    '@/lib/proplus/proplus-permissions-core': permissionsCore,
+    '@/lib/proplus/proplus-purchase-core': purchaseCore,
+    '@/lib/proplus/proplus-store-core': { hasAnyProPlusData: () => false },
+    '@/lib/rights-settled-core': rightsCore,
+    '@/stores/proplus-store': { useProPlusStore: (pick) => pick({ data: {}, loadStatus: { status: 'ok' } }) },
+    '@/stores/purchases-store': storeModule,
+  });
+  const { PrimaryButton } = load('components/ui/PrimaryButton.tsx', { 'react-native': rn, '@/theme/tokens': theme });
+  const plain = ({ title, onPress, disabled }) => h(rn.Pressable, { onPress, disabled, accessibilityLabel: title }, title);
+  const Screen = load('app/proplus/plans.tsx', {
+    'expo-router': { router: { push() {} } },
+    'react-native': rn,
+    '@/components/themed-text': { ThemedText: host('text') },
+    '@/components/ui': { PrimaryButton, GhostButton: plain, SecondaryButton: plain, ErrorMessage: ({ message }) => h('error', null, message) },
+    '@/components/domain/DevPlanSection': { DevPlanNotice: () => null },
+    '@/components/navigation/open-tab': { openTab() {} },
+    '@/components/proplus/plan-compare': { PlanComparisonTable: () => null, ProPlusFeatureList: () => null },
+    '@/config/external-links': { EXTERNAL_LINKS: {} },
+    '@/config/feature-flags': flags,
+    '@/hooks/use-proplus': proPlus,
+    '@/hooks/use-purchases': purchases,
+    '@/i18n': i18n,
+    '@/lib/plan-change-core': changeCore,
+    '@/lib/plan-tier': planTierModule,
+    '@/lib/proplus/proplus-purchase-core': purchaseCore,
+    '@/theme/tokens': theme,
+    '@/utils/history-date-core': historyDate,
+  }).default;
+  const r = await render(h(Screen));
+  await r.act(async () => {});
+  const buy = t('purchaseConfirm.buy.annual', { price: '¥1' });
+  const button = (label) => pressables.get(label);
+  /** 押す。`force`＝部品の `disabled` を通り抜けた時も始まらないかは見ない（本物の部品は `disabled` で止める） */
+  const press = async (label) => {
+    const b = button(label);
+    ok(b, `ボタンが無い：${label}`);
+    if (!b.disabled) await r.act(() => void b.onPress());
+  };
+  return { t, r, store, sdk, calls, alerts, button, press, buy };
+}
+
+test('契約の情報の取得に失敗・商品は取れた：購入は始まらない。復元は押せる', async () => {
+  const w = await liveWorld();
+  ok(w.r.text().includes(w.t('currentPlan.failed.title')));
+  await w.press(w.buy);
+  equal(w.calls.purchase, 0);
+  equal(w.button(w.buy).disabled, true);
+  await w.press(w.t('plan.restore'));
+  equal(w.calls.restore, 1);
+  await w.r.unmount();
+});
+
+test('初期化の後の取り直し中（再試行・確認中の形）：購入は始まらない。取れたら、その契約に合ったボタンになる', async () => {
+  for (const [active, label, kind] of [[[], (w) => w.buy, 'new'], [['pro'], (w) => w.t('proplus.action.label.upgrade.annual', { price: '¥1' }), 'upgrade'], [['pro', 'pro_plus'], (w) => w.t('proplus.action.same'), 'same']]) {
+    const w = await liveWorld();
+    await w.press(w.t('currentPlan.retry'));
+    ok(w.r.text().includes(w.t('currentPlan.checking')), kind);
+    await w.press(w.buy);
+    // store が取り直し中（`isLoading`）の形でも同じ
+    await w.r.act(() => w.store.getState().setLoading(true));
+    await w.press(w.buy);
+    equal(w.calls.purchase, 0, kind);
+    await w.r.act(async () => {
+      w.store.getState().setLoading(false);
+      w.sdk.customerInfo.resolve(entitled(...active));
+    });
+    equal(w.button(label(w)).disabled, kind === 'same', kind);
+    await w.press(label(w));
+    equal(w.calls.purchase, kind === 'same' ? 0 : 1, kind);
+    await w.r.unmount();
+  }
+});
+
+test('購入の途中に契約が未確定へ変わっても、進み具合・結果の札・失敗の知らせは消えない', async () => {
+  for (const status of ['success', 'error']) {
+    const w = await liveWorld({ info: entitled() });
+    await w.press(w.buy);
+    equal(w.calls.purchase, 1);
+    await w.r.act(() => (w.store.getState().setCustomerInfo(null), w.store.getState().setLoading(true)));
+    equal(w.button(w.buy).busy, true, '進み具合の表示');
+    await w.press(w.buy);
+    equal(w.calls.purchase, 1);
+    await w.r.act(async () => w.sdk.purchase.resolve(status === 'success' ? { status, customerInfo: entitled('pro_plus') } : { status }));
+    const shown = purchaseCore.describePurchaseResult(status, { kind: 'new' }, w.t);
+    ok(w.r.text().includes(shown.title) || w.alerts.some((a) => a.title === shown.title), `${status}: ${shown.title}`);
+    if (status === 'success') ok(w.r.text().includes(w.t('proplusPlans.result.useFeatures')));
+    await w.r.unmount();
+  }
+});
+
+test('購入が済んだ直後の取り直し中も、もう一度は押せない', async () => {
+  const w = await liveWorld({ info: entitled() });
+  await w.press(w.buy);
+  await w.r.act(async () => w.sdk.purchase.resolve({ status: 'success', customerInfo: entitled('pro_plus') }));
+  await w.r.act(() => w.store.getState().setLoading(true));
+  const same = w.t('proplus.action.same');
+  equal(w.button(same).disabled, true);
+  await w.press(same);
+  equal(w.calls.purchase, 1);
+  await w.r.unmount();
+});

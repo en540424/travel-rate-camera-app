@@ -231,7 +231,8 @@ export default function ProPlusPlansScreen() {
         {action.note && <ThemedText style={styles.changeNote}>{action.note}</ThemedText>}
 
         <View style={styles.actions}>
-          <PrimaryButton title={action.label} onPress={handleAction} loading={isPurchasing} disabled={action.disabled} />
+          {/* 権利の確認が済むまでは契約中の人も free に見えるので、購入は始めない（二重に買わせない）。契約の管理を開くのは押せる。理由は上の現在の契約の札が言う */}
+          <PrimaryButton title={action.label} onPress={handleAction} loading={isPurchasing} disabled={action.disabled || (action.kind === 'purchase' && rights !== 'settled')} />
           {/* 権利の確認が済むまでは契約中の人も free に見えるので、`settled` の時だけ */}
           {rights === 'settled' && planTier === 'free' && (
             <SecondaryButton title={t('plans.proCta')} onPress={() => router.push('/purchase-confirm')} disabled={isPurchasing || isRestoring} />
