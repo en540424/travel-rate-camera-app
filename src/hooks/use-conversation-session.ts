@@ -148,6 +148,7 @@ export function useConversationSession({ gateway, onQuota, self, partner }: {
     stopSpeech: runner.stopSpeech,
     end: runner.end,
     revoke: runner.revoke,
+    consented: runner.consented,
     reset: runner.reset,
   };
 }

@@ -393,7 +393,7 @@ test('H-X87：403 の後の交換し直しの前にも同意を読む（本文�
 
 test('文章の翻訳：200 でない答えの本文が JSON でない時は「届いたか分からない」（相談・旅程と同じ。同じ鍵で送り直せる）', async (ctx) => {
   const [, , translate] = CONSENTED[0];
-  for (const status of [500, 502, 504, 524]) {
+  for (const status of [502, 503, 504, 524]) {
     world(ctx, 'ok');
     const relay = globalThis.fetch;
     globalThis.fetch = (url, init) => (String(url).endsWith('/v1/auth/session')
@@ -401,5 +401,78 @@ test('文章の翻訳：200 でない答えの本文が JSON でない時は「�
       : Promise.resolve({ status, json: async () => { throw new Error('html'); } }));
     const r = await translate(getAiGateway());
     assert.deepEqual([r.ok, r.code, r.sent], [false, 'offline', undefined], String(status));
+  }
+});
+
+/** 飛んだ本文と交換の数を控える。`reply(path, n)` が値を返したら、それを答えにする（`body: null` は JSON でない本文） */
+function watch(ctx, reply) {
+  world(ctx, 'ok');
+  const relay = globalThis.fetch;
+  const seen = [];
+  const keys = [];
+  globalThis.fetch = (url, init) => {
+    const path = new URL(String(url)).pathname;
+    seen.push(path);
+    if (init.headers?.['idempotency-key']) keys.push(init.headers['idempotency-key']);
+    const made = reply(path, seen.filter((p) => p === path).length);
+    if (made === undefined) return relay(url, init);
+    return Promise.resolve({ status: made.status, json: async () => { if (made.body === null) throw new Error('html'); return made.body; } });
+  };
+  const count = (path) => seen.filter((p) => p === path).length;
+  return { sends: () => count('/v1/text/translate'), sessions: () => count('/v1/auth/session'), keys };
+}
+
+test('翻訳：JSON でない 401・403・429 は送り直さない（本文 1 回・交換 1 回）。前に届いたか分からない送信が在れば、鍵は捨てない', async (ctx) => {
+  for (const status of [401, 403, 429]) {
+    const w = watch(ctx, (p) => (p === '/v1/text/translate' ? { status, body: null } : undefined));
+    assert.equal(await pressTranslate(), t('aiTranslation.error.unknown'), String(status));
+    assert.deepEqual([w.sends(), w.sessions()], [1, 1], String(status));
+    const after = watch(ctx, (p, n) => (p === '/v1/text/translate' ? { status: n === 1 ? 502 : status, body: null } : undefined));
+    const keyRef = { current: null };
+    let made = 0;
+    await pressTranslate({ keyRef, newLocalId: () => `key-${++made}` });
+    assert.deepEqual([after.sends(), keyRef.current.key], [2, 'key-1'], String(status));
+  }
+});
+
+test('翻訳：JSON だが error の無い 200 以外の答えは、圏外と同じ扱い（同じ鍵）。旅程・相談とそろう', async (ctx) => {
+  const w = watch(ctx, (p) => (p === '/v1/text/translate' ? { status: 502, body: { message: 'Bad Gateway' } } : undefined));
+  assert.equal(await pressTranslate(), t('aiTranslation.error.offline'));
+  assert.deepEqual([w.sends(), new Set(w.keys).size], [3, 1]);
+});
+
+test('同意の取り消し：交換し直しの答えを待つ間に取り消したら、本文を送り直さない', async (ctx) => {
+  ctx.after(() => { globalThis.__revoked = undefined; });
+  for (const [kind, path, send] of SENDS) {
+    globalThis.__revoked = undefined;
+    let sent = 0;
+    watch(ctx, (p, n) => {
+      if (p === '/v1/auth/session' && n === 2) globalThis.__revoked = kind;
+      if (p.startsWith(path)) sent += 1;
+      return undefined;
+    });
+    const r = await send(getAiGateway());
+    assert.deepEqual([r.code, r.sent, sent], ['consent_required', false, 1], kind);
+  }
+});
+
+test('JSON でも error の文字列が無い 401・403・429 は手前の層の断り：本文 1 回・交換 1 回（翻訳・読み取り・相談）。翻訳は鍵の扱いも JSON でない時と同じ', async (ctx) => {
+  for (const status of [401, 403, 429]) {
+    for (const body of [{}, { message: 'Forbidden' }, null]) {
+      for (const [kind, path, send] of SENDS) {
+        let sends = 0;
+        const w = watch(ctx, (p) => {
+          if (!p.startsWith(path)) return undefined;
+          sends += 1;
+          return { status, body: body ?? [] };
+        });
+        const r = await send(getAiGateway());
+        assert.deepEqual([r.ok, sends, w.sessions()], [false, 1, 1], `${kind} ${status} ${JSON.stringify(body)}`);
+        if (kind === 'translate') assert.deepEqual([r.code, r.sent], ['unknown', false]);
+      }
+    }
+    const w = watch(ctx, (p) => (p === '/v1/text/translate' ? { status, body: { message: 'x' } } : undefined));
+    assert.equal(await pressTranslate(), t('aiTranslation.error.unknown'));
+    assert.deepEqual([w.sends(), w.sessions()], [1, 1]);
   }
 });

@@ -121,3 +121,20 @@ test('畳んで当たるだけの予定しか無い時は「種類だけの一�
   assert.equal(found.total, 2);
   assert.equal(found.kindOnly, undefined);
 });
+
+test('ơ・ư を畳む（tho→Cần Thơ・thu→Thư viện・uong→ƯƠNG）', () => {
+  for (const [q, text] of [['tho', 'Cần Thơ'], ['thu', 'Thư viện'], ['uong', 'ƯƠNG'], ['can tho', 'CẦN THƠ']]) assert.equal(hit(q, text, 'vi'), true, `${q} ${text}`);
+});
+
+test('分解した文の抜粋は、端の字と記号を離さない（合成した文と同じ所で同じ字になる）', () => {
+  for (const [head, tail] of [['ệ'.repeat(30), 'ồ'.repeat(40)], ['ở'.repeat(17), `x${'ấ'.repeat(33)}`], ['x' + 'ệ'.repeat(30), `xx${'ồ'.repeat(40)}`]]) {
+    const whole = `${head} target ${tail}`;
+    const apart = whole.normalize('NFD');
+    const got = S.buildExcerpt(apart, Q.searchNeedle('target'));
+    const inner = got.replace(/^…|…$/g, '');
+    const at = apart.indexOf(inner);
+    assert.ok(at >= 0);
+    assert.ok(!/^\p{M}/u.test(inner), JSON.stringify(inner.slice(0, 3)));
+    assert.ok(!/^\p{M}/u.test(apart.slice(at + inner.length)), 'ends inside a character');
+  }
+});

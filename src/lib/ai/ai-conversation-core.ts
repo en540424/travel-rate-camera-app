@@ -236,7 +236,8 @@ type EventBody =
   | { type: 'stop_speech' }
   | { type: 'end' }
   /** 会話の途中で権利が無くなった（アプリの側の判定） */
-  | { type: 'revoke' }
+  | { type: 'revoke'; code?: 'consent_required' }
+  | { type: 'consented' }
   | { type: 'leave' }
   | { type: 'app'; app: 'active' | 'inactive' | 'background' }
   | { type: 'tick' }
@@ -813,7 +814,11 @@ function apply(d: Draft, e: ConversationEvent): void {
       d.fx.push({ type: 'send_stop', conn: s.conn });
       return;
     case 'revoke':
-      if (live && s.link !== 'draining') finish(d, 'error', { code: 'not_entitled', sendStop: true });
+      if (live && s.link !== 'draining') finish(d, 'error', { code: e.code ?? 'not_entitled', sendStop: true });
+      return;
+    case 'consented':
+      // 同意が要るという終わりの知らせだけを消す（中継の版の断り＝`issue` 付きは残す）
+      if (s.link === 'ended' && s.end?.code === 'consent_required' && !s.end.issue) s.end = null;
       return;
     case 'leave':
       if (live) finish(d, 'left', { sendStop: true });

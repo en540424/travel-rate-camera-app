@@ -172,8 +172,11 @@ function excerptAt(text: string, at: number, length: number, normalize: (s: stri
   };
   const startCp = Math.max(0, smallest((len) => len > at) - 1);
   const endCp = Math.max(startCp + 1, smallest((len) => len >= at + length));
-  const from = Math.max(0, startCp - EXCERPT_BEFORE);
-  const to = Math.min(cps.length, endCp + EXCERPT_AFTER);
+  let from = Math.max(0, startCp - EXCERPT_BEFORE);
+  let to = Math.min(cps.length, endCp + EXCERPT_AFTER);
+  // 分解した文は、端で字と結合文字を離さない
+  while (from > 0 && /\p{M}/u.test(cps[from])) from -= 1;
+  while (to < cps.length && /\p{M}/u.test(cps[to])) to += 1;
   const body = cps.slice(from, to).join('').replace(/\s+/g, ' ').trim();
   return `${from > 0 ? '…' : ''}${body}${to < cps.length ? '…' : ''}`;
 }
