@@ -408,6 +408,8 @@ function loadGuard(alerts) {
     'expo-router/react-navigation': { usePreventRemove: (active, callback) => calls.push({ active, callback }) },
     'react-native': { Alert: { alert: (...a) => alerts.push(a) } },
     '@/i18n': { useT: () => t },
+    // 外からのリンク向けの登録（描かずに呼ぶので、ここでは何もしない。動きは `src/utils/unsaved-link.test.mjs`）
+    '@/hooks/use-unsaved-screen': { useUnsavedScreen: () => {} },
   });
   return { module, calls, dispatched, screenState };
 }

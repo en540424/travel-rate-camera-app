@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, test } from 'node:test';
 
 import { device, expoRouter, h, Host, load, mounted, require, startApp } from '../../tools/test-helpers/expo-router-app.mjs';
-import { currentRoutes, fiveTabRoutes, navigations, page, reactNavigation, received, scrollReset } from '../../tools/test-helpers/expo-router-routes.mjs';
+import { currentRoutes, fiveTabRoutes, navigations, page, reactNavigation, received, scrollReset, shared } from '../../tools/test-helpers/expo-router-routes.mjs';
 
 const { TabActions } = reactNavigation;
 const source = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -358,8 +358,8 @@ test('U5（本物の下タブ）：分析の面でもう一度押しても、ほ
 });
 
 test('U5（本物の下タブ）：未保存の確認。「続ける」は動かず、「破棄」は記録へ戻って編集の画面のまま（詳細も一覧も閉じない）', async () => {
-  const { useUnsavedChangesStore } = load('stores/unsaved-changes-store.ts');
   const routes = currentRoutes();
+  const { useUnsavedChangesStore } = shared.unsaved;
   routes['(tabs)/_layout'] = load('app/(tabs)/_layout.tsx', {
     'expo-router': expoRouter,
     'expo-router/react-navigation': reactNavigation,
@@ -368,7 +368,8 @@ test('U5（本物の下タブ）：未保存の確認。「続ける」は動か
     '@/i18n': { useT: () => (key) => key },
     '@/constants/designTokens': load('constants/designTokens.ts', { 'react-native': require('react-native') }),
     '@/theme/tokens': load('theme/tokens.ts'),
-    '@/stores/unsaved-changes-store': { useUnsavedChangesStore },
+    '@/stores/unsaved-changes-store': shared.unsaved,
+    '@/lib/discard-confirm': shared.confirm,
     '@/utils/records-tab-core': load('utils/records-tab-core.ts'),
     '@/utils/tab-scroll-reset': scrollReset,
   });

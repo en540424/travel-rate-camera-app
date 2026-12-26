@@ -7,7 +7,7 @@ import { router, type Href } from 'expo-router';
 import { createElement, useCallback, useEffect, useRef, type ReactElement } from 'react';
 import { AppState } from 'react-native';
 
-import { redirectSystemPath } from '@/app/+native-intent';
+import { externalPath } from '@/app/+native-intent';
 import { useProPlusAccess } from '@/hooks/use-proplus';
 import { useTripReader } from '@/hooks/use-trip-reader';
 import { notificationBridge } from '@/lib/proplus/notification-bridge';
@@ -170,7 +170,7 @@ function Running({ bridge }: { bridge: NotificationScheduler }): null {
     });
     // 行き先は外の道と同じ守り（公開の設定。権利は画面が見る）を通す
     const stopTap = bridge.onTap(() => {
-      const to = redirectSystemPath({ path: '/x/trip/reminders', initial: false });
+      const to = externalPath('/x/trip/reminders');
       if (to) router.push(to as Href);
     });
     return () => {
