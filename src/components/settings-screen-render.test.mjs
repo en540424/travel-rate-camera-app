@@ -29,9 +29,10 @@ function find(node, name, out = []) {
   return find(node.children, name, out);
 }
 
-async function open(scn = {}, { text = readSrc('app/settings.tsx'), flags = null, useHistory = null } = {}) {
+async function open(scn = {}, { text = readSrc('app/settings.tsx'), flags = null, useHistory = null, aiConsents = null } = {}) {
   const { env, extra, counts } = await makeSettingsEnv(scn);
   extra['expo-router'] = { ...env.modules['expo-router'], Stack: { Screen: component('Stack.Screen') } };
+  if (aiConsents !== null) extra['@/components/domain/AiConsentsRow'] = { AiConsentsRow: component('AiConsentsRow'), useAiConsentsRowVisible: () => aiConsents };
   if (flags) extra['@/config/feature-flags'] = { ...env.modules['@/config/feature-flags'], ...flags };
   const loaded = [];
   extra['@/lib/home-currency-default-load'] = {
@@ -60,7 +61,7 @@ test('U7a：設定は下タブの外の 1 枚だけ（`(tabs)/settings.tsx` は�
   ok(!existsSync(new URL('../app/(tabs)/settings.tsx', import.meta.url)));
 });
 
-test('U7a：旅行のカード・旅行管理・レート設定・為替の行・切り替えのシートは無い。残る行と節の順は今までどおり', async () => {
+test('U7a：旅行のカード・旅行管理・レート設定・為替の行・切り替えのシートは無い。残る行が在る', async () => {
   for (const plan of ['free', 'pro', 'pro_plus']) for (const trip of [tripRow(), null]) for (const sourceReady of [false, true]) for (const consent of ['absent', 'present']) {
     for (const proPlusAccess of ['hidden', 'shown']) {
       const label = `${plan}/trip=${trip !== null}/src=${sourceReady}/${consent}/${proPlusAccess}`;
@@ -73,7 +74,7 @@ test('U7a：旅行のカード・旅行管理・レート設定・為替の行�
       ok(!texts.includes(ja('settings.title')), `${label}: 題は上の帯が出す`);
       ok(texts.includes(ja('settings.currency.caption')), label);
       deepEqual(find(app.s.tree, 'SettingSection').map((n) => n.props.title), [
-        ja('settings.section.tripRate'), ja('settings.section.data'), ...(proPlusAccess === 'shown' ? ['Pro+'] : []), ja('settings.section.support'), ja('settings.section.appInfo'),
+        ja('trip.form.currency.label'), ja('settings.section.data'), ...(proPlusAccess === 'shown' ? ['Pro+'] : []), ja('settings.section.support'), ja('settings.section.appInfo'),
       ], label);
       equal(find(app.s.tree, 'ActiveTripSwitchSheet').length + find(app.s.tree, 'TripLimitSheet').length, 0, label);
       equal(find(app.s.tree, 'SafeAreaView').length, 0, `${label}: 上の帯の下にもう一度余白を足さない`);
@@ -109,13 +110,13 @@ test('U7a：上の帯は root の `_layout` が決める（画面は触らない
   app.s.unmount();
 });
 
-test('U7a：現在のプランのカードは、`SHOW_PRO` の時だけ、一覧の一番下に 1 つ', async () => {
+test('U7b：現在のプランのカードは、`SHOW_PRO` の時だけ、一覧の一番上に 1 つ', async () => {
   for (const SHOW_PRO of [true, false]) for (const plan of ['free', 'pro', 'pro_plus']) {
     const app = await open({ plan }, { flags: { SHOW_PRO } });
     const [scroll] = find(app.s.tree, 'ScrollView');
     const cards = find(app.s.tree, 'CurrentPlanCard');
     equal(cards.length, SHOW_PRO ? 1 : 0, `${plan}/${SHOW_PRO}`);
-    if (SHOW_PRO) equal(scroll.children.flat(Infinity).filter(Boolean).at(-1), cards[0], '一番下');
+    if (SHOW_PRO) equal(scroll.children.flat(Infinity).filter(Boolean)[0], cards[0], '一番上');
     app.s.unmount();
   }
 });
@@ -183,6 +184,45 @@ test('U7a：歯車は履歴・カレンダー・分析（`RecordsHeader`）と�
   for (const file of ['components/domain/RecordsHeader.tsx', 'app/(tabs)/trip.tsx']) ok(readSrc(file).includes('<SettingsGearButton />'), file);
   for (const file of ['app/(tabs)/index.tsx', 'app/(tabs)/index.web.tsx', 'app/(tabs)/translation.tsx', 'app/(tabs)/converter.tsx']) ok(!readSrc(file).includes('SettingsGearButton'), file);
   for (const face of ['history/index', 'calendar/index', 'analytics']) ok(readSrc(`app/(tabs)/(records)/${face}.tsx`).includes('<RecordsHeader '), face);
+});
+
+const nameOf = (n) => (typeof n.type === 'string' ? n.type : n.type?.displayName);
+const kids = (n) => n.children.flat(Infinity).filter(Boolean);
+/** 一覧（`ScrollView`）の直接の子を上から。節は見出し、通貨のまとまりは見出し・行・注記、ほかは部品の名前 */
+const blocks = (tree) => kids(find(tree, 'ScrollView')[0]).map((n) => {
+  if (nameOf(n) === 'SettingSection') return n.props.title;
+  if (nameOf(n) !== 'View') return nameOf(n);
+  return kids(n).map((c) => (nameOf(c) === 'SettingSection' ? [c.props.title, ...kids(c).map((r) => r.props.label)] : textOf(c)));
+});
+
+test('U7b：節の順はプラン → 通貨 → データ → Pro+ → サポート → 表示言語 → アプリ情報 → 開発用。空の節は無い', async () => {
+  const currency = [[ja('trip.form.currency.label'), ja('homeCurrency.label'), ja('settings.row.currencySelect')], ja('settings.currency.caption')];
+  for (const dev of [false, true]) for (const plan of ['free', 'pro', 'pro_plus']) for (const trip of [tripRow(), null]) for (const proPlusAccess of ['hidden', 'shown']) for (const aiConsents of [false, true]) {
+    const label = `dev=${dev}/${plan}/trip=${trip !== null}/${proPlusAccess}/ai=${aiConsents}`;
+    globalThis.__DEV__ = dev;
+    try {
+      const app = await open({ plan, trip, proPlusAccess }, { flags: { SHOW_PRO: true }, aiConsents });
+      deepEqual(blocks(app.s.tree), [
+        'CurrentPlanCard',
+        currency,
+        ja('settings.section.data'),
+        ...(proPlusAccess === 'shown' ? ['Pro+'] : []),
+        ja('settings.section.support'),
+        'LanguagePreviewSection',
+        ja('settings.section.appInfo'),
+        ...(dev ? ['開発用'] : []),
+        'DevPlanSection',
+      ], label);
+      const sections = find(app.s.tree, 'SettingSection');
+      for (const section of sections) ok(kids(section).length > 0, `${label}: 空の節 ${section.props.title}`);
+      // 条件つきの行は、出さない時は子にしない（区切り線が余らない）
+      const data = sections.find((n) => n.props.title === ja('settings.section.data'));
+      deepEqual(kids(data).map(nameOf), ['SettingRow', ...(aiConsents ? ['AiConsentsRow'] : [])], label);
+      app.s.unmount();
+    } finally {
+      globalThis.__DEV__ = false;
+    }
+  }
 });
 
 /** 旅行の行がまだ設定に在った版（U7a の直前）。移した 3 行のほかは、行の並び・値・押した先が同じ */
