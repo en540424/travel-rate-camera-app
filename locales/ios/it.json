@@ -1,5 +1,6 @@
 {
   "ios": {
+    "CFBundleDisplayName": "Travel Rate Camera",
     "NSCameraUsageDescription": "Usa la fotocamera per leggere cartellini dei prezzi e menu, convertire i prezzi nella tua valuta, tradurre testi e fotografare prodotti.",
     "NSPhotoLibraryUsageDescription": "Usa le immagini scelte dalla libreria foto per aggiungerle come foto di una registrazione di prezzo o come allegati di un viaggio e per tradurre il testo nelle foto.",
     "NSMicrophoneUsageDescription": "Usa il microfono per l’input vocale, così da tradurre ciò che dici.",
