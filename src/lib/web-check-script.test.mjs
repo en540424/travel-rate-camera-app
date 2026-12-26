@@ -1,5 +1,5 @@
 // `scripts/web-check/`（PP-19）の純粋な部分の試験。ブラウザは使わない
-import { deepEqual, equal, ok, throws } from 'node:assert/strict';
+import { deepEqual, equal, match, ok, throws } from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
@@ -54,9 +54,12 @@ test('題のキーは _layout の題と同じ・辞書のキーは全部ある',
     .matchAll(/name="([^"]+)"\s*options=\{(?:\(\{ navigation \}\) => \()?\{[^}]*?title: t\((?:hasVoice \? )?'([^']+)'/g)].map((m) => [m[1], m[2]]));
   const proplusTitles = titlesOf('../app/proplus/_layout.tsx');
   const rootTitles = titlesOf('../app/_layout.tsx');
+  // `/pro` は、Pro+ の公開の門が開ならプランの画面の題へ画面の中で替える（門が閉の題は `_layout` の物。`P0` の行で見る）
+  match(readFileSync(new URL('../app/pro.tsx', import.meta.url), 'utf8'), /title: t\('nav\.plans'\)/);
+  equal(shapeRows('P0', SCREENS).rows.find((r) => r.name === 'pro').titleKey, rootTitles.get('pro'));
   for (const s of SCREENS) {
     const titles = s.root ? rootTitles : proplusTitles;
-    equal(s.titleKey, titles.get(s.file) ?? null, s.name);
+    equal(s.titleKey, s.name === 'pro' ? 'nav.plans' : titles.get(s.file) ?? null, s.name);
     // 題は `_layout` が出すので、題だけでは本体が描けたか分からない
     ok(s.expect.length > 0, `${s.name}: expect が空`);
     // 足した組は、題と違う辞書の文を本体で待つ

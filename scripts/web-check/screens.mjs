@@ -57,10 +57,11 @@ const CORE = [
   top('data-management', 'settings.row.dataManagement', [k('dataManagement.note.local.title')]),
   top('help', 'settings.row.help', [k('help.lead')]),
   top('app-info', 'settings.row.about', [k('appInfo.tagline')]),
-  top('pro', 'nav.pro', [k('plan.restore')]),
+  // `/pro` と購入の復元は、Pro+ の公開の門が開（`--dev` も）の文。閉（`P0`）の文は `shapes.mjs`
+  top('pro', 'nav.plans', [k('plan.restore'), k('proplusPlans.section.compare')]),
   top('pro-features', 'proFeatures.lead', [k('proFeatures.head.feature')]),
   top('purchase-confirm', 'nav.purchaseConfirm', [k('purchaseConfirm.recommended')]),
-  top('purchase-restore', 'plan.restore', [k('purchaseRestore.button'), k('purchaseRestore.body')]),
+  top('purchase-restore', 'plan.restore', [k('purchaseRestore.button'), k('purchaseRestore.bodyProPlus')]),
   top('purchase-complete', null, [k('purchaseComplete.toMain')]),
   top('trip-create', 'nav.tripCreate', [k('trip.form.name.label')]),
   top('trip-created', null, [NAMES.liveTrip.long, k('tripCreated.summary.budget')]),

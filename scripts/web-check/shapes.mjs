@@ -143,6 +143,12 @@ function upsellOnly(s) {
 
 const RULES = { P0: p0, P1: p1, P2: p2, P3: upsellOnly, PR: upsellOnly };
 
+/** Pro+ の公開の門が閉の形（`P0`）だけの文：`/pro` は Pro だけの画面（`app/pro.tsx`）・購入の復元の案内は Pro だけを言う（`app/purchase-restore.tsx`） */
+const CLOSED_GATE = {
+  pro: { titleKey: 'nav.pro', expect: [k('plan.restore')] },
+  'purchase-restore': { expect: [k('purchaseRestore.button'), k('purchaseRestore.body')] },
+};
+
 /**
  * その形で見る行と、見ない行（理由つき）。`screens` は `screens.mjs` の `SCREENS`。
  * どの行にも、開発用と AI の「出てはいけない」が付く
@@ -159,11 +165,8 @@ export function shapeRows(shape, screens) {
       skipped.push({ name: s.name, reason: o.skip });
       continue;
     }
-    // Pro+ を開けた形の機種変更の案内は Pro+ も言う（`app/purchase-restore.tsx`）
-    const restore = shape !== 'P0' && s.name === 'purchase-restore' ? { expect: [k('purchaseRestore.button'), k('purchaseRestore.bodyProPlus')] } : {};
-    // Pro+ の公開の門が開の `/pro` はプランの画面（UX-02 U10）
-    const plans = shape !== 'P0' && s.name === 'pro' ? { titleKey: 'nav.plans', expect: [k('plan.restore'), k('proplusPlans.section.compare')] } : {};
-    rows.push({ ...s, ...o, ...restore, ...plans, shape, forbid: [...DEV_FORBID, ...AI_FORBID, ...(o.forbid ?? [])], forbidControls: o.forbidControls ?? [] });
+    const closed = shape === 'P0' ? CLOSED_GATE[s.name] : undefined;
+    rows.push({ ...s, ...o, ...closed, shape, forbid: [...DEV_FORBID, ...AI_FORBID, ...(o.forbid ?? [])], forbidControls: o.forbidControls ?? [] });
   }
   return { rows, skipped };
 }
