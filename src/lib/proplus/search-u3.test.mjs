@@ -396,6 +396,12 @@ test('分けた語で当たった行の抜粋は、当たった語の位置か�
   assert.ok(rowsOf(view(fr, 'heure du vol', 'fr'), 'notes')[0].excerpt.includes('avion'));
   const acc = stateOf({ notes: [note('n', 'x', { body: `${'z '.repeat(30)}Grand Hôtel Adler` })] });
   assert.ok(rowsOf(view(acc, 'where is the hotel', 'en'), 'notes')[0].excerpt.includes('Hôtel'));
+  // 2 語のうち、アクセントの有無が打ち方と違う語が先に在れば、抜粋はそちらから（後ろの語の所にしない）
+  for (const [q, body] of [['cafe hotel', `Grand Café ${'z '.repeat(60)}hotel`], ['café hotel', `Grand Cafe ${'z '.repeat(60)}hotel`]]) {
+    const two = stateOf({ notes: [note('n', 'x', { body })] });
+    const { excerpt } = rowsOf(view(two, q, 'en'), 'notes')[0];
+    assert.ok(excerpt.startsWith('Grand Caf') && !excerpt.includes('hotel'), `${q}: ${excerpt}`);
+  }
   // 記録のメモの行も同じ
   const history = { status: 'ready', rows: [{ id: 1, memo: long, trip_id: 1, created_at: '', entry_date: null }], hasMore: false, scanCapped: false };
   const { title } = rowsOf(view(stateOf(), 'ホテル予約', 'ja', { history }), 'history')[0];
@@ -582,6 +588,8 @@ test('記録のメモ：語の境目で落ちる LIKE の当たりが多くて�
   const db = newDb(['vol AF276', 'avion 12', 'Hotel Adler', ...Array.from({ length: 60 }, (_, i) => `volcan ${i}`)]);
   assert.deepEqual((await H.searchHistoryMemo(db, 'heure du vol demain', 50, 'fr')).rows.map((r) => r.memo), ['avion 12', 'vol AF276']);
   assert.deepEqual((await H.searchHistoryMemo(db, 'where is the hôtel please now', 50, 'en')).rows.map((r) => r.memo), ['Hotel Adler']);
+  // 畳めない記号（拼音の ǒ）で打っても、SQL の絞りは記号を外して読む（boarding は同じ物の語に入らないので、打った語からしか絞れない）
+  assert.deepEqual((await H.searchHistoryMemo(newDb(['Boarding 10:00', 'Hotel Adler']), 'bǒarding', 50, 'en')).rows.map((r) => r.memo), ['Boarding 10:00']);
 });
 
 test('記録のメモ：分けた語の ① が上限を超えたら scanCapped。読んだ範囲より古い ② の行を混ぜない', async () => {

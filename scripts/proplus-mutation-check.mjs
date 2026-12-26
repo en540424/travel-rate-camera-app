@@ -225,7 +225,7 @@ const MUTANTS = [
   { id: 'W18-07 LIKE の逃がしを外す（escapeLike が何もしない）', file: HISTC, find: 'return s.replace(/[\\\\%_]/g, (c) => `\\\\${c}`);', replace: 'return s;', tests: [HISTT] },
   { id: 'W18-08 ESCAPE 句を外す', file: HISTC, find: "memo LIKE ? ESCAPE '\\\\' AND", replace: 'memo LIKE ? AND', tests: [HISTT] },
   { id: 'W18-09 ASCII の外のメモを読まない（日本語のメモが探せない）', file: HISTC, find: 'const otherRows = await db.getAllAsync<HistoryMemoHit>(HISTORY_MEMO_SCAN_SQL, HISTORY_MEMO_SCAN_MAX + 1);', replace: 'const otherRows: HistoryMemoHit[] = [];', tests: [HISTT] },
-  { id: 'W18-10 JS の側の絞りを外す（読んだ行を全部返す）', file: HISTC, find: 'if (!match(r.memo)) continue;', replace: '', tests: [HISTT] },
+  { id: 'W18-10 JS の側の絞りを外す（読んだ行を全部返す）', file: HISTC, find: 'if (!match(r.memo)) continue;', replace: '', tests: [HISTT, 'src/lib/proplus/search-fold.test.mjs'] },
   { id: 'W18-11 記録のメモを正規化せずに比べる', file: HISTC, find: 'normalizeForSearch(memo).includes(needle)', replace: 'memo.toLowerCase().includes(needle)', tests: [HISTT] },
   { id: 'W18-12 「ほか」の有無を ちょうど上限でも真にする', file: HISTC, find: 'hasMore: hits.length > limit', replace: 'hasMore: hits.length >= limit', tests: [HISTT] },
   { id: 'W18-13 記録のメモの上限（limit 件）を外す', file: HISTC, find: 'rows: hits.slice(0, limit)', replace: 'rows: hits', tests: [HISTT] },
@@ -1239,7 +1239,9 @@ const MUTANTS = [
   { id: "DAYF-14 リマインダーの時刻を UTC で出す", file: "src/lib/proplus/schedule-day-flow-core.ts", find: "local: wallTextAt(ms, tz), tz", replace: "local: wallTextAt(ms, 'UTC'), tz", tests: ["src/lib/proplus/schedule-day-flow-core.test.mjs"] },
   { id: "DAYF-15 画面：「すべて」でも流れを作る", file: "src/app/proplus/schedule.tsx", find: "view.selection.kind === 'day' ? view.selection.date : null", replace: "view.selection.kind === 'day' ? view.selection.date : view.dayList[0] ?? null", tests: ["src/lib/proplus/schedule-day-flow-screen.test.mjs"] },
   { id: "DAYF-16 画面：終了の印を渡さない", file: "src/app/proplus/schedule.tsx", find: "dayFlowTrip(shownTripId, span.ended)", replace: "dayFlowTrip(shownTripId, false)", tests: ["src/lib/proplus/schedule-day-flow-screen.test.mjs"] },
-  { id: "DAYF-17 画面：要約の時刻帯を端末にする", file: "src/app/proplus/schedule.tsx", find: "tz: zone ?? tz } };", replace: "tz } };", tests: ["src/lib/proplus/schedule-day-flow-screen.test.mjs"] },
+  // DAYF-17 は「要約の時刻帯を端末にする」だった。画面の動きが変わらないので替えた：要約の時刻帯を使うのは、自分の時刻帯を持たないリマインダーの日と表示だけで、
+  // 鳴る時刻が決まるリマインダーは必ず時刻帯を持つ（`reminderFireAt` は時刻帯が読めなければ null）。空きの時刻の文は時刻帯を読まない
+  { id: "DAYF-17 画面：日を替えても流れを作り直さない", file: "src/app/proplus/schedule.tsx", find: "[input, date]);", replace: "[input]);", tests: ["src/lib/proplus/schedule-day-flow-screen.test.mjs"] },
   { id: "DAYF-18 画面：予定の無い日にリマインダーを出さない", file: "src/app/proplus/schedule.tsx", find: "          {flowBody}\n        </SectionCard>", replace: "        </SectionCard>", tests: ["src/lib/proplus/schedule-day-flow-screen.test.mjs"] },
   { id: "DAYF-19 画面：読めない時の 1 行を出さない", file: "src/app/proplus/schedule.tsx", find: "{flow.remindersFailed && <ThemedText", replace: "{false && <ThemedText", tests: ["src/lib/proplus/schedule-day-flow-screen.test.mjs"] },
   { id: "DAYF-20 画面：仮の長さの注記を出さない", file: "src/app/proplus/schedule.tsx", find: "{item.endAssumed && <ThemedText", replace: "{false && <ThemedText", tests: ["src/lib/proplus/schedule-day-flow-screen.test.mjs"] },

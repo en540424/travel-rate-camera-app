@@ -178,6 +178,13 @@ test('画面の「今日」と要約の時刻帯は同じ：端末は東京・�
   assert.deepEqual(summarize(m.focus()).chips.filter((c) => c.selected).map((c) => c.label), ['すべて']);
 });
 
+test('日のチップで別の日を選ぶと、流れもその日の物になる', async () => {
+  const { m, tree } = await mounted(scene({ events: [ev('a', '09:00'), ev('b', '12:00', { date: '2026-12-09' })] }));
+  assert.deepEqual(cardLines(tree), [HEADING, '行：09:00　予定a｜観光']);
+  findAll(tree, 'Chip').find((c) => c.props.label === '12月9日（水）').props.onPress();
+  assert.deepEqual(cardLines(m.render()), ['12月9日（水）', '行：12:00　予定b｜観光']);
+});
+
 test('要約が開けない日（2101 年の予定）は、今までの行をそのまま出す', async () => {
   const events = [ev('a', '09:00', { date: '2101-01-02', end: '10:00' }), ev('b', '12:00', { date: '2101-01-02' })];
   const { tree } = await mounted(scene({ events, params: { date: '2101-01-02' } }));
