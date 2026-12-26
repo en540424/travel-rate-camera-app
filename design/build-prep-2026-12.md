@@ -7,19 +7,34 @@
 - 公開用・いつものアプリ・ほかの profile は変わらない（印 `TABIRATE_APPLE_COMPANION` の無い組み立てには、部品も設定も入らない）
 - 見た目は仮（質問票 22 が未決）。値は `apple-shared/Look/TabirateLook.swift` の 1 つのファイルに集めてあり、決まったらそこだけを直す
 
+## 0. 先に Human に聞く事：使える Mac が在るか
+
+Apple Watch に入れるには、**組み立ての前に** Watch の UDID（端末の番号）が要る見込みで、それを調べるのに Mac が要る見込み（根拠は §3 の 3）。
+
+- **① Mac が在る**（借りた物でもよい。ただし iPhone と Watch をその場でつなげる物。画面だけ借りる遠くの Mac では調べられない）：Watch の watchOS に合う版の Xcode を入れる → Watch の UDID とデベロッパモードの準備ができる。
+  **Swift のコンパイルの検査もその Mac でできるので、§2 の GitHub の Mac は使わなくてよい**。検査までするなら Xcode 26.4 以上（Expo SDK 56 の下限）＝ macOS Tahoe 26.2 以上が入る Mac。UDID を調べるだけなら、もっと古くてもよい見込み
+- **② Mac が無い**：iPhone の側（ウィジェット 3 種類・ロック画面）だけの確かめになる。Watch アプリ・文字盤・Watch との受け渡しは確かめられないまま残る
+
 ## 1. 始める前に決める事・書く事（未記入が残っていると道具が止まる）
 
 | # | だれが | 事 | 今 |
 |---|---|---|---|
 | 1 | Human | 組み立ててよいか・Apple への登録をしてよいか（質問票 70） | **未決** |
 | 2 | Human | EAS の今月の残りの回数（expo.dev の Usage の画面） | **未記入** |
-| 3 | Human | expo.dev の `development` に置いてよい変数の**名前**の一覧 → `scripts/build-prep/build-scope.json` の `expoDevNames.development`（無ければ `[]`）。値は書かない | **未記入** |
+| 3 | Human | expo.dev の `development` に置いてよい変数の**名前**の一覧 → `scripts/build-prep/build-scope.json` の `expoDevNames.development`（無ければ `[]`）。値は書かない。**書いた後に commit・push する**（保存していない変更が在ると、道具が止める） | **未記入** |
 | 4 | Human | 組み立ての記録を残す所（番号・profile・commit） | EAS の一覧で足りる見込み |
-| 5 | Human | 入れる iPhone と Apple Watch（初代 Ultra 49mm・watchOS 10 以上） | Watch の端末の登録が要るかは**未確認**（§3 の 3） |
+| 5 | Human | 入れる iPhone と Apple Watch（初代 Ultra 49mm・watchOS 10 以上）。**Watch の登録は、組み立ての前に必ず済ませる**（§3 の 3。後から足すと作り直しになり、回数がもう 1 回減る） | **未登録**（Mac が在るか：§0） |
+| 6 | Human | `eas-cli` の版を 1 つに決め、登録から組み立てまで同じ版を使う。下の命令は `28.5.0`（2026-12-26 の最新。ここに書いた画面の動きも、この版の公開のソースで確かめた） | 流す日に確かめる |
+
+気をつける事：
+- **組み立ては失敗しても回数が減ると見ておく**。Expo の文書が「数えない」と書いているのは、作業が始まる前に取り消した物だけ
+- **登録した端末は、年 100 台の枠を 1 台分使う。消しても・無効にしても、その年は戻らない**（Apple の文書。枠は iPhone・Apple Watch などの種類ごと。EAS の一覧から消しても同じ）
 
 Apple のチーム ID は書かなくてよい見込み：plugin は「無い」と注意を出すが、EAS は組み立ての時に target ごとに署名とチームを割り当てる（EAS の公開のソースで確かめた。実際の組み立ては未確認）。
 
 ## 2. 先に無料の Mac の検査で、Swift の誤りを探す
+
+使える Mac が在れば（§0 の ①）、GitHub の代わりにその Mac で、下のファイルの `run:` の命令を上から同じ順で流す（組み立て用の作業フォルダーで。`$RUNNER_TEMP` は空のフォルダー、`>> "$GITHUB_ENV"` の所は自分の画面の `export` に読み替える）。
 
 `.github/workflows/apple-companion-compile.yml`（手で押した時だけ動く・秘密を使わない・上限 40 分）。
 
@@ -36,19 +51,33 @@ Apple のチーム ID は書かなくてよい見込み：plugin は「無い」
 組み立て用の作業フォルダーを 1 つ作る。**ほかと共有の `node_modules` では作れない**（eas は手元で設定を読み、そこに plugin が無いと `Failed to resolve plugin` で止まる）。
 
 1. 用意（Claude Code が用意してよい。`npm ci` はこのフォルダーの中だけ）
-   - 作る commit を決め、push しておく → その commit の作業フォルダーで `npm ci`
+   - `build-scope.json` を埋めた commit を push しておく（§1 の 3） → その commit の作業フォルダーで `npm ci`
 2. 検査（Claude Code が流してよい）
-   - Human：`npx eas-cli env:list --environment development` を自分の画面で見て、**名前だけ**を 1 行に 1 つ `names.txt`（repo の外）へ書く。値は貼らない・送らない
+   - Human：`npx eas-cli@28.5.0 env:list --environment development` を自分の画面で見て、**名前だけ**を 1 行に 1 つ `names.txt`（repo の外）へ書く。値は貼らない・送らない（間違えて貼っても、道具は行の番号だけを出す）
    - `node scripts/build-prep/check-build.mjs --profile development-isolated --env-names <names.txt>` → 「合格」。不合格なら進まない
    - `npm test`・`npm run lint`・`npx tsc --noEmit`
-3. ⚠ Human：端末の登録を確かめる `npx eas-cli device:list`。無ければ `npx eas-cli device:create`。
-   登録した端末だけが、その後に作った物を入れられる。Apple Watch の登録が別に要るかは未確認。1 回目に「Watch に入らない」時は、ここを疑う
-4. ⚠ Human：`npx eas-cli build --platform ios --profile development-isolated`（**対話で**。`--non-interactive` を付けない）
+3. ⚠ Human：**端末の登録（組み立ての前に必ず済ませる）**
+   1. `npx eas-cli@28.5.0 device:list` で、iPhone が在るかを見る
+   2. Mac で Watch の UDID を調べる：Watch とペアリングした iPhone を Mac につなぐ → Xcode の Window →「Devices and Simulators」（新しい版は「Device Hub」）→ Watch を選び「Identifier」を写す
+   3. `npx eas-cli@28.5.0 device:create` → 手で入れる方法（Input）→ UDID・名前（例「Watch Ultra」）→ 種類は **「Not sure (leave empty)」**（Watch の選択肢は無い）
+   4. Watch の「設定」→「プライバシーとセキュリティ」→「デベロッパモード」を入れる（Mac とのペアリングを始めた後に出る）
+
+   | 確かな事（公式の文書か、`eas-cli` 28.5.0 の公開のソース） | 推測（組み立てるまで分からない） |
+   |---|---|
+   | 内部配布で入れられるのは、組み立ての時に profile に入っていた端末だけ（Expo） | Watch アプリと文字盤の profile には、**Watch の UDID** も要る。iPhone の登録だけでは Watch に入らない |
+   | Apple Watch も、登録して内部配布に使える端末の種類の 1 つ（Apple） | 「Not sure」で登録した Watch を、Apple が Watch として受け付ける |
+   | EAS の端末の種類は iPhone・iPad・Mac・Not sure だけ。UDID は 25 文字か 40 文字で、端末の種類とは照らさない | — |
+   | Watch の UDID の調べ方として Apple が書いているのは、Mac の Xcode を使う方法だけ | Mac 無しで調べる方法は無い |
+   | デベロッパモードは、Mac とのペアリングを始めた時か、前にした事が在る時だけ設定に出る（Apple） | 内部配布の Watch アプリを開くのに、Watch の側でもデベロッパモードが要る（iPhone は要る：Expo） |
+4. ⚠ Human：`npx eas-cli@28.5.0 build --platform ios --profile development-isolated`（**対話で**。`--non-interactive` を付けない）
    - Apple へのサインインを聞かれる。App Group の登録と割り当ては、手元で対話で流した時だけ自動でできる（Expo の文書）
+   - **端末を選ぶ画面では、4 つの名前の全部で、iPhone と Watch の両方に印を付ける**。本体（`….dev`）は前の profile が残っているので「The provisioning profile is missing the following devices」と出る → 「choose the devices to provision again?」に Yes → **Watch には印が付いていない**ので付ける
+   - 対話でない流し方では、Watch は選ばれない（profile を直さないか、直しても選ぶのは iPhone と iPad だけ）
+   - Apple の会員になったばかり・更新したばかりの時は、新しい端末の処理に 24〜72 時間かかる事が在る（Expo の文書）
    - 出てくる名前がこの 4 つだけである事を見る：`com.estep.travelratecamera.dev`・`….dev.widgets`・`….dev.watchkitapp`・`….dev.watchkitapp.widgets`。**`.dev` の付かない名前が出たら、作らずに止める**
 5. 記録：EAS の番号・commit・「検証用・審査に出さない」
 
-見込みの回数：**2〜4 回**（1 回目は署名・登録で落ち得る）。2 回続けて同じ所で落ちたら止めて調べる。
+見込みの回数：**2〜4 回**（1 回目は署名・登録で落ち得る。落ちた回も数に入れて、§1 の 2 の残りと比べる）。2 回続けて同じ所で落ちたら止めて調べる。
 
 ## 4. 確かめ方
 
@@ -58,9 +87,10 @@ Apple のチーム ID は書かなくてよい見込み：plugin は「無い」
 - 確かめる項目は設計 `pp12-16-widgets-watch-design-2026-12.md` §6-4（W-1〜W-8・A-1〜A-6）。足す物：
   - 先の日の「次の予定」は**日付だけ**（時刻も残り時間も出ない）。その日になれば時刻が出る
   - 小さいウィジェットの印は押せない（押すとアプリが開く）。中と大は、iOS 17 以上で押せる
-  - iOS 16 の端末：設定で選べない（リストは「両方」・クイック起動はカメラ）
+  - iOS 16 の端末（無ければ、Mac の Simulator。Xcode 26 は iOS 15 以上の Simulator を動かせる）：**3 種類を置いて、落ちずに中身が出る**。印を押せる部品（`Button(intent:)`）は iOS 17 からの物で、版の分け方は Apple の例と同じ形（`if #available(iOS 17.0, *)` の中だけ）にしてあるが、iOS 16 で動く事は確かめていない。設定では選べない（リストは「両方」・クイック起動はカメラ）
   - Watch：iPhone の機内モードで印を付ける → 戻すと iPhone に入る。Watch のアプリを閉じていても文字盤が変わる
-  - 腕を下ろした時・ロック中に、題名が伏せられる
+  - Watch：Watch アプリを消して入れ直し、iPhone のアプリを開くと、また中身が届く（同じ中身でも省かれないように、送るたびに変わる印を付けてある。届く事は未確認）
+  - 腕を下ろした時・ロック中に、題名が伏せられる。ロック中のウィジェットで、VoiceOver が持ち物・買い物の題名を読み上げない
 
 ## 5. うまくいかない時の戻し方
 
@@ -70,6 +100,7 @@ Apple のチーム ID は書かなくてよい見込み：plugin は「無い」
 | 署名・provisioning で落ちた | 同じ命令をもう一度、対話で。続くなら EAS の credentials の画面で 4 つ並ぶかを見る |
 | App Group の登録で落ちた | Apple Developer の画面で `group.com.estep.travelratecamera.dev` を作り、4 つの ID に付ける（Human） |
 | Swift のコンパイルで落ちた | §2 が抜けている。EAS で直しながら試さない |
+| iPhone には入るが Watch に入らない | expo.dev の Build の画面で、Watch の UDID が入っているかを見る。無ければ §3 の 3 → 4 の端末を選ぶ画面からやり直す（作り直しになる） |
 | 入れたら DEV旅レートが起動しない | 前の DEV の Build（EAS `35223105…`）を入れ直す。いつものアプリには影響が無い |
 | ウィジェット・Watch だけがおかしい | `eas.json` の `development-isolated` から `TABIRATE_APPLE_COMPANION` を外せば、前と同じ中身で作れる。その時は `build-scope.json` の印の一覧も一緒に直す |
 

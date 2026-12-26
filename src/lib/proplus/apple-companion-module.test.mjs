@@ -61,6 +61,33 @@ test('Watch からの操作：書けた時だけ JS へ知らせる・5 つの�
   for (const bad of ['../x', '2026/12/20', '', 'a'.repeat(60)]) assert.ok(!pattern.test(bad), bad);
 });
 
+test('接続の開始：アプリの起動の時に始める（JS が動く前に届いた操作も受ける）。受け手を入れてから activate', () => {
+  const app = codeOf(own['AppleCompanionAppDelegate.swift']);
+  assert.match(app, /didFinishLaunchingWithOptions[^{]*\{\s*AppleCompanionSession\.shared\.start\(\)\s*return true/);
+  const start = codeOf(session).match(/func start\(\) \{[\s\S]*?\n {2}\}/)[0];
+  const order = ['TabirateStore(suffix:', 'store = found', 'session = current', 'current.delegate = self', 'current.activate()'].map((s) => start.indexOf(s));
+  assert.ok(order.every((n, i) => n > (order[i - 1] ?? -1)), String(order));
+});
+
+test('送り直し：別の Watch に替えた時・Watch アプリを出し入れした時は「届けた」を取り消し、使える時に送り直す', () => {
+  const code = codeOf(session);
+  const body = (name) => code.match(new RegExp(`func ${name}\\([^\\n]*\\{\\n[\\s\\S]*?\\n {2}\\}`))[0];
+  assert.match(body('sessionDidDeactivate'), /Self\.queue\.async \{ \[self\] in delivered = false \}\s*session\.activate\(\)/);
+  assert.match(body('sessionWatchStateDidChange'), /Self\.queue\.async \{ \[self\] in delivered = false \}\s*deliverIfNeeded\(\)\s*\}$/);
+  assert.match(code, /activationDidCompleteWith[^{]*\{\s*deliverIfNeeded\(\)/);
+  assert.match(code, /if latest != nil, !delivered \{ _ = deliver\(\) \}/);
+  // 送り直しが、前と全く同じ辞書にならない。印は Watch が読まない鍵
+  assert.match(code, /updateApplicationContext\(\[Self\.contextKey: latest, Self\.sendIdKey: UUID\(\)\.uuidString\]\)/);
+  assert.match(session, /sendIdKey = "sendId"/);
+  assert.doesNotMatch(readRepo('targets/watch/WatchLink.swift'), /sendId/);
+});
+
+test('ファイルの保護：App Group に書く物は全部、最初のロック解除まで読めない指定を付ける', () => {
+  const writes = [...codeOf(store).matchAll(/\.write\(to: [^\n]*/g)].map((m) => m[0]);
+  assert.equal(writes.length, 2);
+  for (const line of writes) assert.match(line, /options: \[(?:\.atomic, )?\.completeFileProtectionUntilFirstUserAuthentication\]\)$/, line);
+});
+
 test('Watch の側と同じ鍵：控えは context・操作は op', () => {
   assert.match(session, /contextKey = "context"/);
   assert.match(session, /opKey = "op"/);

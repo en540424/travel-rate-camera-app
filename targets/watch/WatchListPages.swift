@@ -62,10 +62,18 @@ struct WatchPackingPage: View {
     var body: some View {
         WatchListPage(
             title: content.value.labels["watch.packing"] ?? "", unchecked: content.value.totals?.packing.unchecked, trimmed: content.value.trimmed.packing,
-            emptyText: content.value.labels["empty.packing"] ?? "", items: content.value.packing.filter { phase == .all || $0.phase == phase.rawValue },
+            emptyText: content.value.labels["empty.packing"] ?? "", items: items,
             status: status, strings: strings, toggle: toggle) {
-            WatchSegments(options: WatchPhase.allCases.map { (value: $0, name: strings.text($0.name)) }, selection: $phase)
+            WatchSegments(options: options, selection: $phase)
         }
+    }
+
+    private var items: [TabirateListItem] {
+        phase == .all ? content.value.packing : content.value.packing.filter { $0.phase == phase.rawValue }
+    }
+
+    private var options: [(value: WatchPhase, name: String)] {
+        WatchPhase.allCases.map { (value: $0, name: strings.text($0.name)) }
     }
 }
 
@@ -86,10 +94,19 @@ struct WatchShoppingPage: View {
     var body: some View {
         WatchListPage(
             title: content.value.labels["watch.shopping"] ?? "", unchecked: content.value.totals?.shopping.unchecked, trimmed: content.value.trimmed.shopping,
-            emptyText: content.value.labels["empty.shopping"] ?? "", items: content.value.shopping.filter { (scope == .daily) == ($0.tripId == nil) },
+            emptyText: content.value.labels["empty.shopping"] ?? "", items: items,
             status: status, strings: strings, toggle: toggle) {
-            WatchSegments(options: [(value: TabirateShoppingScope.trip, name: strings.text(.scopeTrip)), (value: .daily, name: strings.text(.scopeDaily))], selection: $scope)
+            WatchSegments(options: options, selection: $scope)
         }
+    }
+
+    private var items: [TabirateListItem] {
+        let daily = scope == .daily
+        return content.value.shopping.filter { ($0.tripId == nil) == daily }
+    }
+
+    private var options: [(value: TabirateShoppingScope, name: String)] {
+        [(value: .trip, name: strings.text(.scopeTrip)), (value: .daily, name: strings.text(.scopeDaily))]
     }
 }
 
@@ -113,9 +130,15 @@ private struct WatchListPage<Segments: View>: View {
         } content: {
             segments()
             if items.isEmpty { WatchMessage(text: trimmed ? strings.text(.expired) : emptyText) }
-            ForEach(items.filter { !$0.checked } + items.filter { $0.checked }, id: \.id) { item in
+            ForEach(ordered, id: \.id) { item in
                 WatchCheckRow(title: item.title, on: item.checked) { toggle(item) }
             }
         }
+    }
+
+    private var ordered: [TabirateListItem] {
+        let open: [TabirateListItem] = items.filter { !$0.checked }
+        let done: [TabirateListItem] = items.filter { $0.checked }
+        return open + done
     }
 }

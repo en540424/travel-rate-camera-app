@@ -1,5 +1,6 @@
 // A クイック起動（pp12-16 §4-1）。どのプラン・どの状態でも、行き先だけを出す（中身は読まない）。未コンパイル。
 
+import AppIntents
 import SwiftUI
 import WidgetKit
 

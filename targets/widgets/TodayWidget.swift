@@ -64,7 +64,8 @@ struct TodayView: View {
     }
 
     private func inline(_ content: TabirateVisible<TabirateWidgetSnapshot>, _ next: TabirateDayList<TabirateEvent>) -> some View {
-        AccessoryFrame(entry: entry) { Label(time(next, content).map { entry.strings.clock($0) } ?? "–", systemImage: "clock") }
+        let clock: String = time(next, content).map { entry.strings.clock($0) } ?? "–"
+        return AccessoryFrame(entry: entry) { Label(clock, systemImage: "clock") }
     }
 
     private func rectangular(_ content: TabirateVisible<TabirateWidgetSnapshot>, _ next: TabirateDayList<TabirateEvent>) -> some View {
@@ -81,7 +82,8 @@ struct TodayView: View {
                     Text(emptyText(next, content)).tabirateFont(.button).lineLimit(2).minimumScaleFactor(TabirateMetrics.minimumScale)
                 }
                 if case .listed(let reminders) = TabirateDisplay.todayReminders(content) {
-                    Label(String(reminders.filter { !$0.done }.count), systemImage: "bell").tabirateFont(.time).lineLimit(1)
+                    let open: Int = reminders.filter { !$0.done }.count
+                    Label(String(open), systemImage: "bell").tabirateFont(.time).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

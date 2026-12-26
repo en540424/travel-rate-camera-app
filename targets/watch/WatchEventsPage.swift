@@ -43,7 +43,9 @@ struct WatchSchedule {
         guard content.value.trimmed.events else { return true }
         guard let made = TabirateTime().parse(content.value.generatedAt) else { return false }
         let filled = Set(keys.values)
-        return filled.contains { $0 > day } && (day > TabirateTime.localDate(made, in: .current) || filled.contains { $0 < day })
+        let later: Bool = filled.contains { $0 > day }
+        let earlier: Bool = filled.contains { $0 < day }
+        return later && (earlier || day > TabirateTime.localDate(made, in: .current))
     }
 }
 

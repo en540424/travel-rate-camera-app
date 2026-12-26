@@ -124,12 +124,22 @@ enum TabirateDisplay {
         let time = TabirateTime()
         guard let v = visible(read, now: now), let until = time.parse(v.value.validUntil) else { return ([now], nil) }
         var dates = Set(midnights(after: now, before: until, zone: zone))
-        let starts = v.value.events.compactMap { time.parse($0.startsAt) }
-        for d in starts + starts.map({ $0.addingTimeInterval(-lead) }) + v.value.reminders.compactMap({ time.parse($0.fireAt) }) where d > now && d < until {
-            dates.insert(d)
+        func add(_ date: Date) {
+            if date > now, date < until { dates.insert(date) }
         }
-        let shown = [now] + dates.sorted().prefix(max)
-        return (shown + [until], shown.count <= dates.count ? shown.last : until)
+        for event in v.value.events {
+            guard let start = time.parse(event.startsAt) else { continue }
+            add(start)
+            add(start.addingTimeInterval(-lead))
+        }
+        for reminder in v.value.reminders {
+            if let fire = time.parse(reminder.fireAt) { add(fire) }
+        }
+        let coming: [Date] = Array(dates.sorted().prefix(max))
+        let shown: [Date] = [now] + coming
+        // 件数で切った時は、切った所で作り直す
+        let reload: Date? = dates.count > max ? shown.last : until
+        return (shown + [until], reload)
     }
 
     /// 次のリマインダー（Watch・文字盤）：まだ終わっていない、これからの物の中で最も早い 1 件。1 件も無く、一覧が削られている時は `outdated`
@@ -140,7 +150,9 @@ enum TabirateDisplay {
             return (reminder: r, fire: fire)
         }
         if let first = coming.min(by: { $0.fire < $1.fire }) { return .listed([first.reminder]) }
-        return v.value.trimmed.reminders || v.value.reminders.count < (v.value.totals?.reminders ?? 0) ? .outdated : .listed([])
+        let total: Int = v.value.totals?.reminders ?? 0
+        let missing: Bool = v.value.trimmed.reminders || v.value.reminders.count < total
+        return missing ? .outdated : .listed([])
     }
 
     /// 次の予定：開始がこれからの物の中で最も早い 1 件（始まった予定は出さない：§3-6）。終日の予定は開始が 0:00 なので、その日の前は出る。
@@ -169,8 +181,9 @@ enum TabirateDisplay {
     /// 今日でない予定は、射影に時刻の文が残っていても（古い版のデータ）時刻も残り時間も渡さない（質問票 73-8 A）。時刻帯が読めない時も同じ
     static func nextTime<Event: TabirateStarting>(_ event: Event, now: Date, zone: TimeZone?) -> TabirateNextTime? {
         guard let start = TabirateTime().parse(event.startsAt) else { return nil }
-        let today = zone.map { TabirateTime.localDate(now, in: $0) }
-        let isToday = today != nil && zone.map { TabirateTime.localDate(start, in: $0) } == today
+        let today: String? = zone.map { TabirateTime.localDate(now, in: $0) }
+        let day: String? = zone.map { TabirateTime.localDate(start, in: $0) }
+        let isToday = today != nil && day == today
         return TabirateNextTime(
             start: start, tz: event.tz, showsDay: !isToday || event.dateLocal != today,
             timeText: isToday ? event.timeText : nil, showsRemaining: isToday && !event.allDay)
@@ -189,8 +202,11 @@ enum TabirateDisplay {
             guard let start = time.parse(e.startsAt) else { return nil }
             return (event: e, day: TabirateTime.localDate(start, in: zone))
         }
-        let complete = today == made.dateLocal || (today > made.dateLocal && (!v.value.trimmed.events || dated.contains { $0.day > today }))
-        return complete ? .listed(dated.filter { $0.day == today }.map { $0.event }) : .outdated
+        let later: Bool = dated.contains { $0.day > today }
+        let whole: Bool = !v.value.trimmed.events || later
+        guard today == made.dateLocal || (today > made.dateLocal && whole) else { return .outdated }
+        let shown: [TabirateEvent] = dated.filter { $0.day == today }.map { $0.event }
+        return .listed(shown)
     }
 
     /// ウィジェットの今日のリマインダー。旅行が無ければ空の一覧。射影が持つのは作った日の分だけなので、後の日は、
@@ -214,9 +230,11 @@ enum TabirateDisplay {
         guard let generated = time.parse(v.value.generatedAt) else { return .outdated }
         let madeDay = TabirateTime.localDate(generated, in: zone)
         let today = TabirateTime.localDate(v.now, in: zone)
-        let whole = !v.value.trimmed.reminders && v.value.reminders.count >= (v.value.totals?.reminders ?? 0)
-        let later = v.value.reminders.contains { r in
-            time.parse(r.fireAt).map { TabirateTime.localDate($0, in: zone) > today } ?? false
+        let total: Int = v.value.totals?.reminders ?? 0
+        let whole: Bool = !v.value.trimmed.reminders && v.value.reminders.count >= total
+        let later: Bool = v.value.reminders.contains { r in
+            guard let fire = time.parse(r.fireAt) else { return false }
+            return TabirateTime.localDate(fire, in: zone) > today
         }
         guard today == madeDay || (today > madeDay && (whole || later)) else { return .outdated }
         let shown = reminders(v.value.reminders, on: today, madeDay: madeDay, zone: zone)

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createRequire, register } from 'node:module';
 import { test } from 'node:test';
 
-import { FORBIDDEN, availabilityAt, codeOf, declaredTypes, readRepo, swiftFiles, unbalanced } from './apple-swift-lint.mjs';
+import { FORBIDDEN, availabilityAt, codeOf, declaredTypes, missingImports, readRepo, swiftFiles, textChains, unbalanced } from './apple-swift-lint.mjs';
 
 register('./ts-resolve-hook.mjs', import.meta.url);
 const { APPLE_COMPANION_NATIVE } = await import('../../config/apple-companion.ts');
@@ -30,7 +30,7 @@ const noComments = (text) => text.split('\n').map((l) => l.replace(/(^|\s)\/\/.*
 test('括弧の対・入口は 1 つ・使ってはいけない道具が無い・import は決めた物だけ', () => {
   const IMPORTS = {
     widgets: ['AppIntents', 'Foundation', 'SwiftUI', 'WidgetKit'],
-    watch: ['Foundation', 'SwiftUI', 'WatchConnectivity', 'WatchKit', 'WidgetKit'],
+    watch: ['Combine', 'Foundation', 'SwiftUI', 'WatchConnectivity', 'WatchKit', 'WidgetKit'],
     'watch-widgets': ['AppIntents', 'Foundation', 'SwiftUI', 'WidgetKit'],
   };
   each((t) => {
@@ -38,15 +38,21 @@ test('括弧の対・入口は 1 つ・使ってはいけない道具が無い�
       assert.deepEqual(unbalanced(code), [], `${t.name}/${file}`);
       assert.doesNotMatch(code, FORBIDDEN, `${t.name}/${file}`);
       for (const [, name] of code.matchAll(/^import (\w+)/gm)) assert.ok(IMPORTS[t.name].includes(name), `${file} ${name}`);
-      // 使う道具の import が、そのファイルに在る
-      if (/\b(?:some View|@Environment|Text\(|Color\b)/.test(code)) assert.match(code, /^import SwiftUI$/m, file);
-      if (/\b(?:TimelineEntry|WidgetCenter|WidgetFamily|TimelineProvider)\b/.test(code)) assert.match(code, /^import WidgetKit$/m, file);
-      if (/\bWCSession\b/.test(code)) assert.match(code, /^import WatchConnectivity$/m, file);
-      if (/\b(?:AppIntent|AppEnum|WidgetConfigurationIntent)\b/.test(code)) assert.match(code, /^import AppIntents$/m, file);
     }
     assert.equal(t.all.match(/^@main$/gm)?.length, 1, t.name);
   });
   for (const text of swiftFiles('apple-shared').map(readRepo)) assert.deepEqual(unbalanced(codeOf(text)), []);
+});
+
+test('import：使っている型・書き方に要る物が、そのファイル自身に在る（別のファイルの import に頼らない）', () => {
+  const files = ['targets', 'apple-shared', 'modules/apple-companion'].flatMap(swiftFiles);
+  assert.ok(files.length > 40, String(files.length));
+  for (const file of files) assert.deepEqual(missingImports(codeOf(readRepo(file))), [], file);
+  // 見つける事の確かめ
+  assert.deepEqual(missingImports('import SwiftUI\nButton(intent: X()) { }'), ['AppIntents']);
+  assert.deepEqual(missingImports('import Foundation\nfinal class A: ObservableObject { @Published var a = 1 }'), ['Combine']);
+  assert.deepEqual(missingImports('import ExpoModulesCore\nlet a: UIApplication'), ['UIKit']);
+  assert.deepEqual(missingImports('import AppIntents\nlet a = UUID()'), ['Foundation']);
 });
 
 test('名前：使っている自分たちの型・静的な関数・文の鍵・色・大きさが、全部宣言されている', () => {
@@ -165,13 +171,31 @@ function block(code, name) {
 
 test('ロック画面：件数と時刻だけ（題名を渡す道が無い）。ホーム画面の題名は、端末がロック中に伏せる印を付ける', () => {
   const today = widgets.code['TodayWidget.swift'];
-  for (const name of ['inline', 'rectangular', 'time']) assert.doesNotMatch(block(today, name), /\.title\b|\.memo\b|placeName|privacySensitive/, name);
+  for (const name of ['inline', 'rectangular', 'time', 'emptyText']) assert.doesNotMatch(block(today, name), /\.title\b|\.memo\b|placeName|privacySensitive|trip/i, name);
   assert.doesNotMatch(codeOf(readRepo('apple-shared/Logic/TabirateDisplay.swift')).match(/struct TabirateNextTime: Equatable \{[\s\S]*?\n\}/)[0], /title/);
-  assert.doesNotMatch(block(widgets.code['MyListWidget.swift'], 'circular'), /item|title\)|rows/);
-  for (const code of Object.values(widgets.code)) {
-    for (const line of code.split('\n')) if (/Text\((?:event|reminder)\.title\)/.test(line)) assert.ok(line.includes('.privacySensitive()'), line);
-  }
-  assert.match(widgets.code['MyListWidget.swift'], /strikethrough\(row\.item\.checked\)\.lineLimit\(1\)\.privacySensitive\(\)/);
+  assert.doesNotMatch(block(widgets.code['MyListWidget.swift'], 'circular'), /item|title\)|rows|trip/i);
+});
+
+test('題名を伏せる印：予定・リマインダー・リスト・場所・メモの文は、どの画面でも必ず `privacySensitive`（ロック中・腕を下ろした時に端末が伏せる）', () => {
+  const PERSONAL = /\b(?:event|reminder|item)\.(?:title|placeName|memo)\b|^(?:place|value)$/;
+  const seen = {};
+  each((t) => {
+    for (const [file, code] of Object.entries(t.code)) {
+      for (const text of textChains(code)) {
+        // 題名を `title` の名前で受ける部品は、行（WatchCheckRow）と文字盤の大きい枠だけ。ほかの `Text(title)` は見出し
+        const row = text.arg === 'title' && (file === 'FaceWidgets.swift' || (file === 'WatchParts.swift' && code.slice(0, code.indexOf('struct WatchCheckRow')).split('\n').length < text.line));
+        if (!row && !PERSONAL.test(text.arg)) continue;
+        // 押す所の読み上げの名前は、画面に出ない
+        if (file === 'MyListWidget.swift' && code.split('\n')[text.line - 1].includes('.accessibilityLabel(')) continue;
+        assert.ok(text.names.includes('privacySensitive'), `${t.name}/${file}:${text.line} ${text.arg}`);
+        seen[file] = (seen[file] ?? 0) + 1;
+      }
+    }
+  });
+  assert.deepEqual(seen, { 'MyListWidget.swift': 1, 'TodayWidget.swift': 3, 'WatchEventsPage.swift': 4, 'WatchParts.swift': 1, 'WatchTodayPage.swift': 2, 'FaceWidgets.swift': 1 });
+  // 行の題名は、この部品を通してだけ出す
+  assert.equal(TARGETS.watch.code['WatchListPages.swift'].match(/WatchCheckRow\(title: (?:item|reminder)\.title/g).length, 2);
+  assert.doesNotMatch(TARGETS.watch.code['WatchListPages.swift'], /Text\([^\n]*\.title/);
 });
 
 test('残り時間：端末の標準の表示・終日の予定には出さない（Human 決定 23）', () => {
@@ -264,6 +288,16 @@ test('Watch と iPhone：受け渡しの鍵が同じ（控え `context`・操作
     assert.match(link, new RegExp(`static let \\w+Key = "${key}"`), key);
     assert.match(phone, new RegExp(`"${key}"`), key);
   }
+});
+
+test('Watch：接続は、アプリが起動した時に始まる（受け手を入れてから activate）。控えのファイルは、最初のロック解除まで読めない', () => {
+  const start = block(watch.code['WatchLink.swift'], 'start');
+  const order = ['WCSession.isSupported()', 'self.handler = handler', 'WCSession.default.delegate = self', 'WCSession.default.activate()'].map((s) => start.indexOf(s));
+  assert.ok(order.every((n, i) => n > (order[i - 1] ?? -1)), String(order));
+  assert.match(watch.code['WatchModel.swift'].match(/\n {4}init\(\) \{[\s\S]*?\n {4}\}/)[0], /^ {8}link\.start \{ \[weak self\] event in self\?\.handle\(event\) \}$/m);
+  assert.match(watch.code['WatchApp.swift'], /@StateObject private var model = WatchModel\(\)/);
+  assert.match(block(watch.code['WatchFiles.swift'], 'write'), /options: \[\.atomic, \.completeFileProtectionUntilFirstUserAuthentication\]/);
+  assert.match(watch.code['WatchFiles.swift'], /isExcludedFromBackup = true/);
 });
 
 test('Watch：今日は、着けている場所（端末）の日付（Human 決定 23）', () => {

@@ -1,5 +1,6 @@
 // B マイリスト（pp12-16 §4-1）：持ち物・買い物の未チェックの物。iOS 17 以上は、印を押すとチェックを付けられる。未コンパイル。
 
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -55,19 +56,25 @@ struct MyListContent {
         func add(_ source: TabirateList, _ items: [TabirateListItem], whole: Bool, trimmed: Bool, route: TabirateRoute) {
             rows += items.filter { !$0.checked || pendingIds.contains($0.id) }.map { Row(item: $0, route: route) }
             let complete = !trimmed && source.items.count >= source.total
-            counts.append(whole ? source.unchecked : (complete ? items.filter { !$0.checked }.count : nil))
-            if !(whole ? TabirateDisplay.isEmptyList(total: source.total, trimmed: trimmed) : complete && items.isEmpty) { empty = false }
+            let shownUnchecked: Int = items.filter { !$0.checked }.count
+            let known: Int? = complete ? shownUnchecked : nil
+            counts.append(whole ? source.unchecked : known)
+            let none: Bool = whole ? TabirateDisplay.isEmptyList(total: source.total, trimmed: trimmed) : (complete && items.isEmpty)
+            if !none { empty = false }
             if trimmed { partial = true }
         }
         if list != .shopping {
             add(snapshot.packing, snapshot.packing.items, whole: true, trimmed: snapshot.trimmed.packing, route: .packing)
         }
         if list != .packing {
-            let items = snapshot.shopping.items.filter { scope == .all || (scope == .daily) == ($0.tripId == nil) }
+            let daily = scope == .daily
+            let items = scope == .all ? snapshot.shopping.items : snapshot.shopping.items.filter { ($0.tripId == nil) == daily }
             add(snapshot.shopping, items, whole: scope == .all, trimmed: snapshot.trimmed.shopping, route: .shopping)
         }
         self.rows = rows
-        unchecked = counts.contains { $0 == nil } ? nil : counts.reduce(0) { $0 + ($1 ?? 0) }
+        let all: [Int] = counts.compactMap { $0 }
+        let sum: Int = all.reduce(0, +)
+        unchecked = all.count == counts.count ? sum : nil
         isEmpty = empty
         self.partial = partial
     }
@@ -135,21 +142,23 @@ struct MyListView: View {
 
     /// ロック画面：件数だけ（題名を出さない。Human 決定 26）
     private func circular(_ unchecked: Int?) -> some View {
-        AccessoryFrame(entry: entry) {
+        let number: String = unchecked.map { String($0) } ?? "–"
+        return AccessoryFrame(entry: entry) {
             ZStack {
                 AccessoryWidgetBackground()
                 VStack(spacing: TabirateMetrics.tightGap) {
                     Image(systemName: symbol).tabirateFont(.iconSmall)
-                    Text(unchecked.map { String($0) } ?? "–").tabirateFont(.accessoryValue).lineLimit(1).minimumScaleFactor(TabirateMetrics.minimumScale)
+                    Text(number).tabirateFont(.accessoryValue).lineLimit(1).minimumScaleFactor(TabirateMetrics.minimumScale)
                 }
             }
         }
     }
 
     private func home(_ list: MyListContent, labels: [String: String]) -> some View {
-        let limit = family == .systemLarge ? Self.largeRows : (family == .systemMedium ? Self.mediumRows : Self.smallRows)
+        let limit: Int = family == .systemLarge ? Self.largeRows : (family == .systemMedium ? Self.mediumRows : Self.smallRows)
         let shown = Array(list.rows.prefix(limit))
-        let rest = (list.unchecked ?? 0) - shown.filter { !$0.item.checked }.count
+        let shownUnchecked: Int = shown.filter { !$0.item.checked }.count
+        let rest: Int = (list.unchecked ?? 0) - shownUnchecked
         return WidgetFrame(entry: entry) { palette in
             VStack(alignment: .leading, spacing: TabirateMetrics.rowGap) {
                 WidgetHeading(symbol: symbol, title: entry.strings.text(title), palette: palette)
@@ -198,12 +207,16 @@ private struct MyListRow: View {
 
     @ViewBuilder private var mark: some View {
         let check = TabirateCheckMark(on: row.item.checked, size: TabirateMetrics.check, palette: palette)
-        if #available(iOS 17.0, *), interactive {
-            Button(intent: ToggleListItemIntent(itemId: row.item.id, checked: !row.item.checked)) {
-                check.padding(TabirateMetrics.checkTouch).contentShape(Rectangle())
+        if #available(iOS 17.0, *) {
+            if interactive {
+                Button(intent: ToggleListItemIntent(itemId: row.item.id, checked: !row.item.checked)) {
+                    check.padding(TabirateMetrics.checkTouch).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(row.item.title))
+            } else {
+                check
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text(row.item.title))
         } else {
             check
         }

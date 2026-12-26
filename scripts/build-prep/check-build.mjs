@@ -5,6 +5,7 @@
  *
  * 見る物：保存していない変更・profile と印の組み合わせ・expo.dev に置いてある変数の名前（一覧は build-scope.json）・部品の版。
  * 値は出さない。expo.dev の値と、手元の環境変数の値は読まない（名前だけ）。`names.txt` は Human が名前だけを 1 行に 1 つ書いた物。
+ * 間違えて値が貼ってあっても画面に出さないように、一覧に無い行は番号だけを出す。
  * 「分からない」・「未記入」は合格にしない。公開用は、この検査のほかに `npm run check:release` も要る。作るかを決めるのは Human。
  */
 import { existsSync, readFileSync } from 'node:fs';
@@ -17,6 +18,15 @@ function option(args, name) {
   return at < 0 ? undefined : args[at + 1];
 }
 
+/** 読めない時の誤りの文には、渡された文字がそのまま入る（値を貼り間違えた時に出てしまう）ので、出さずに null にする */
+function readNames(file) {
+  try {
+    return decodeText(readFileSync(file));
+  } catch {
+    return null;
+  }
+}
+
 function main(args) {
   const file = option(args, '--env-names');
   const plugin = `node_modules/${PLUGIN}/package.json`;
@@ -26,7 +36,7 @@ function main(args) {
     scope: readJson(ROOT, 'scripts/build-prep/build-scope.json'),
     git: gitRunner(ROOT),
     shellNames: Object.keys(process.env),
-    envNames: file === undefined ? null : decodeText(readFileSync(file)),
+    envNames: file === undefined ? null : readNames(file),
     lock: readJson(ROOT, 'package-lock.json'),
     installed: existsSync(`${ROOT}${plugin}`) ? readJson(ROOT, plugin).version : null,
   });

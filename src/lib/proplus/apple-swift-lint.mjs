@@ -57,6 +57,53 @@ export function unbalanced(code) {
 /** 宣言した型（struct・class・enum・protocol・actor・typealias）の名前 */
 export const declaredTypes = (code) => new Set([...code.matchAll(/\b(?:struct|class|enum|protocol|actor|typealias)\s+([A-Z]\w*)/g)].map((m) => m[1]));
 
+/** 使っている型・書き方 → 要る import（どれか 1 つが、そのファイルに在る事）。SwiftUI・UIKit・ExpoModulesCore は Foundation も持つ */
+const NEEDS = [
+  [/\b(?:some (?:View|Scene|Widget)|App|View|Widget|WidgetBundle|WidgetConfiguration)\b(?= *[{,>])|@(?:Environment|State|StateObject|ObservedObject|Binding|ViewBuilder)\b|\b(?:Text|Image|Label|LocalizedStringKey)\(|\bColor\b/, ['SwiftUI']],
+  [/\b(?:TimelineEntry\w*|(?:AppIntent)?TimelineProvider|WidgetCenter|WidgetFamily|widgetFamily|(?:Static|AppIntent)Configuration|AppIntentRecommendation|AccessoryWidgetBackground|widgetURL|widgetLabel|widgetAccentable)\b|\bTimeline</, ['WidgetKit']],
+  [/\b(?:AppIntent|AppEnum|WidgetConfigurationIntent|AppIntentConfiguration|IntentResult|\w*DisplayRepresentation)\b|@Parameter\b|Button\(intent:/, ['AppIntents']],
+  [/\bWCSession/, ['WatchConnectivity']],
+  [/\bWKInterface/, ['WatchKit']],
+  [/\bObservableObject\b|@Published\b/, ['Combine']],
+  [/\bUI(?:Application|View|ViewController|Label|Accessibility)\b/, ['UIKit']],
+  [/\bUTType\b/, ['UniformTypeIdentifiers']],
+  [/\bExpoAppDelegateSubscriber\b|: Module\b/, ['ExpoModulesCore']],
+  [/\b(?:Date|UUID|URL|Data|TimeZone|Calendar|Locale|LocalizedStringResource|FileManager|Bundle|JSON(?:En|De)coder|TimeInterval|DispatchQueue|NSObject)\b/, ['Foundation', 'SwiftUI', 'UIKit', 'ExpoModulesCore']],
+];
+
+/** そのファイルに足りない import（ほかのファイルの import に頼っている物）。空なら足りている */
+export function missingImports(code) {
+  const has = new Set([...code.matchAll(/^import (\w+)/gm)].map((m) => m[1]));
+  const body = code.replace(/^import .*$/gm, '');
+  return NEEDS.filter(([use, modules]) => use.test(body) && !modules.some((m) => has.has(m))).map(([, modules]) => modules[0]);
+}
+
+/** `Text(…)` の中身と、その後に続く修飾（`.name(…)`）の名前 */
+export function textChains(code) {
+  const found = [];
+  const closing = (from) => {
+    let depth = 0;
+    for (let i = from; i < code.length; i += 1) {
+      if ('([{'.includes(code[i])) depth += 1;
+      if (')]}'.includes(code[i])) { depth -= 1; if (depth === 0) return i; }
+    }
+    return code.length;
+  };
+  for (const m of code.matchAll(/(?<![\w.])Text\(/g)) {
+    const end = closing(m.index + 4);
+    const names = [];
+    for (let at = end + 1; ;) {
+      const next = /^\s*\.(\w+)/.exec(code.slice(at));
+      if (!next) break;
+      names.push(next[1]);
+      at += next[0].length;
+      if (code[at] === '(') at = closing(at) + 1;
+    }
+    found.push({ arg: code.slice(m.index + 5, end), names, line: code.slice(0, m.index).split('\n').length });
+  }
+  return found;
+}
+
 /** `enum X` の case の名前 */
 export function enumCases(code, name) {
   const start = code.search(new RegExp(`\\benum ${name}\\b`));

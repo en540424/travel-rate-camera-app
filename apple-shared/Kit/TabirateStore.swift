@@ -80,10 +80,10 @@ extension TabirateStore {
 
     /// ファイル名に使う `at`・`opId` は、名前に使える字だけの時に受ける（`/` や `..` で外へ出ない）。種類は決めた 4 つだけ
     static func isWritable(_ op: TabirateWatchOp) -> Bool {
-        op.opId.range(of: TabirateLimits.ackOpIdPattern, options: .regularExpression) != nil
-            && op.at.range(of: "^[0-9TZ:.+-]{1,40}$", options: .regularExpression) != nil
-            && TabirateTime().parse(op.at) != nil
-            && TabirateOpKind(rawValue: op.kind) != nil
-            && !op.targetId.isEmpty
+        guard op.opId.range(of: TabirateLimits.ackOpIdPattern, options: .regularExpression) != nil,
+              op.at.range(of: "^[0-9TZ:.+-]{1,40}$", options: .regularExpression) != nil,
+              TabirateTime().parse(op.at) != nil,
+              TabirateOpKind(rawValue: op.kind) != nil else { return false }
+        return !op.targetId.isEmpty
     }
 }

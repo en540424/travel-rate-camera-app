@@ -24,7 +24,9 @@ struct WatchTodayPage: View {
             WatchCell {
                 Text(labels["watch.reminders"] ?? "").tabirateFont(.watchSub).foregroundColor(palette.faint)
                 switch TabirateDisplay.todayReminders(content, zone: .current) {
-                case .listed(let reminders): Text(String(reminders.filter { !$0.done }.count)).tabirateFont(.watchBody)
+                case .listed(let reminders):
+                    let open: Int = reminders.filter { !$0.done }.count
+                    Text(String(open)).tabirateFont(.watchBody)
                 case .outdated: Text(strings.text(.expired)).tabirateFont(.watchTime).foregroundColor(palette.muted)
                 }
             }

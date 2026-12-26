@@ -1,6 +1,7 @@
 // Watch の状態：iPhone から受けた控え・まだ反映されていない操作・文字盤の要約（pp12-16 §5-5・§5-6）。未コンパイル。
 // Watch は自分で購読を確かめない。控えの `access`・`locked`・`validUntil` だけで、出してよいかを決める（§5-7）。
 
+import Combine
 import Foundation
 import SwiftUI
 import WatchKit

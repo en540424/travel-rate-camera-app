@@ -90,7 +90,9 @@ jobs:
             else
               echo "失敗：$1"; FAILED=1
             fi
-            grep -E '(error|warning): ' "$LOG" | sort -u | cut -c1-400 | head -n 80 || true
+            # 誤りを先に（注意が多くても、誤りの行が切れない）
+            grep -E 'error: ' "$LOG" | sort -u | cut -c1-400 | head -n 80 || true
+            grep -E 'warning: ' "$LOG" | sort -u | cut -c1-400 | head -n 40 || true
           }
           build TabirateWidgets iphonesimulator
           build TabirateWatchWidgets watchsimulator
@@ -104,7 +106,8 @@ jobs:
           (cd ios && pod install)
           WS=$(ls -d ios/*.xcworkspace | head -1)
           LOG="$RUNNER_TEMP/app.log"
-          xcodebuild -workspace "$WS" -scheme "$(basename "$WS" .xcworkspace)" -configuration Debug -sdk iphonesimulator \
+          # -sdk は付けない（中に入る Watch アプリまで iPhone の sdk で作ろうとする）
+          xcodebuild -workspace "$WS" -scheme "$(basename "$WS" .xcworkspace)" -configuration Debug \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build > "$LOG" 2>&1 \
-            || { grep -E 'error: ' "$LOG" | sort -u | cut -c1-400 | head -n 80; tail -n 40 "$LOG"; exit 1; }
+            || { grep -E 'error: ' "$LOG" | sort -u | cut -c1-400 | head -n 80 || true; tail -n 40 "$LOG"; exit 1; }
           echo "通った：本体"

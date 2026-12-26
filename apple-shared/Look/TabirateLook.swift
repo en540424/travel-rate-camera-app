@@ -31,7 +31,10 @@ struct TabiratePalette {
         soft: rgb(0x1B2321), line: rgb(0x2A3B37), warning: rgb(0xE0A53B), fill: rgb(0x0E9488), onFill: rgb(0xFFFFFF))
 
     private static func rgb(_ hex: UInt32) -> Color {
-        Color(.sRGB, red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255, opacity: 1)
+        let red: UInt32 = (hex >> 16) & 0xFF
+        let green: UInt32 = (hex >> 8) & 0xFF
+        let blue: UInt32 = hex & 0xFF
+        return Color(.sRGB, red: Double(red) / 255, green: Double(green) / 255, blue: Double(blue) / 255, opacity: 1)
     }
 }
 

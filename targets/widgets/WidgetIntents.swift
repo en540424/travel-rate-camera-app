@@ -2,6 +2,7 @@
 // 文字の鍵は、Build の時に取り出されるので、変数にせずそのまま書く（`Localizable.xcstrings` に在る鍵だけ）。
 
 import AppIntents
+import Foundation
 import WidgetKit
 
 enum QuickDestination: String, AppEnum {

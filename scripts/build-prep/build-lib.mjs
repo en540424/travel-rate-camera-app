@@ -48,22 +48,21 @@ export function checkBuild({ profile, eas, scope, git, shellNames, envNames, loc
   }
   for (const name of rule.marks) if (!isOn(resolved.env?.[name] ?? '')) problems.push(`この profile に要る印がありません：${name}`);
   // 手元に残った印は、eas が手元で設定を読む時に混ざる
-  for (const name of shellNames) if (/^(?:TABIRATE_|EXPO_PUBLIC_)/.test(name)) problems.push(`手元の環境変数に、印が残っています：${name}（新しい画面で流し直す）`);
+  for (const name of shellNames) if (/^(?:TABIRATE_|EXPO_PUBLIC_)/i.test(name)) problems.push(`手元の環境変数に、印が残っています：${name}（新しい画面で流し直す）`);
 
   if (environmentOf(resolved) !== rule.expoDev) problems.push('expo.dev の環境（environment）が一覧と違います');
   const wanted = scope.expoDevNames[rule.expoDev];
   if (!Array.isArray(wanted)) problems.push(`未記入：expo.dev の ${rule.expoDev} に置く変数の一覧（scripts/build-prep/build-scope.json の expoDevNames）`);
-  if (typeof envNames !== 'string') problems.push(`--env-names がありません（expo.dev の ${rule.expoDev} に今在る変数の、名前だけを 1 行に 1 つ書いたファイル）`);
+  if (typeof envNames !== 'string') problems.push(`--env-names が無いか、読めません（expo.dev の ${rule.expoDev} に今在る変数の、名前だけを 1 行に 1 つ書いたファイル）`);
   else {
-    const names = envNames.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-    if (names.some((name) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name))) problems.push('--env-names のファイルが、名前だけの一覧ではありません（中身は表示しない。値を消して作り直す）');
-    else {
-      for (const name of names) {
-        if (scope.neverOnExpoDev.includes(name)) problems.push(`expo.dev に置いてはいけない変数があります：${name}`);
-        else if (Array.isArray(wanted) && !wanted.includes(name)) problems.push(`expo.dev に、一覧に無い変数があります：${name}`);
-      }
-      for (const name of wanted ?? []) if (!names.includes(name)) problems.push(`expo.dev に、要る変数がありません：${name}`);
-    }
+    // 値を間違えて貼った時のため、ファイルの文字は 1 文字も出さない（形も長さも言わない）。出してよい名前は、こちらの一覧に在る物だけ
+    const names = envNames.split(/\r\n|\r|\n/).map((line) => line.trim());
+    names.forEach((name, i) => {
+      if (name === '') return;
+      if (scope.neverOnExpoDev.includes(name)) problems.push(`expo.dev に置いてはいけない変数があります：${name}`);
+      else if (!(wanted ?? []).includes(name)) problems.push(`--env-names の ${i + 1} 行目が、一覧に在る名前ではありません（中身は表示しない。値を貼っていないかを見る）`);
+    });
+    for (const name of wanted ?? []) if (!names.includes(name)) problems.push(`expo.dev に、要る変数がありません：${name}`);
   }
 
   if (rule.marks.includes('TABIRATE_APPLE_COMPANION')) {

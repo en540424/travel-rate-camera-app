@@ -49,12 +49,12 @@ enum TabirateOps {
     /// 受け手の検査（§3-5）：中身を出せる状態（`visible` が返る）で、対象の id が射影に在る時だけ
     static func canAccept(_ kind: TabirateOpKind, targetId: String, in v: TabirateVisible<TabirateWidgetSnapshot>) -> Bool {
         if kind.targetsReminder { return v.value.reminders.contains { $0.id == targetId } }
-        return (v.value.packing.items + v.value.shopping.items).contains { $0.id == targetId }
+        return v.value.packing.items.contains { $0.id == targetId } || v.value.shopping.items.contains { $0.id == targetId }
     }
 
     static func canAccept(_ kind: TabirateOpKind, targetId: String, in v: TabirateVisible<TabirateWatchContext>) -> Bool {
         if kind.targetsReminder { return v.value.reminders.contains { $0.id == targetId } }
-        return (v.value.packing + v.value.shopping).contains { $0.id == targetId }
+        return v.value.packing.contains { $0.id == targetId } || v.value.shopping.contains { $0.id == targetId }
     }
 
     /// まだ反映されていない操作を重ねた後のチェック（後の操作が勝つ）。`pending` は古い順

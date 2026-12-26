@@ -1,5 +1,6 @@
 // 文字盤の 4 つの形と Smart Stack（pp12-16 §5-4）。件数と時刻を主にし、題名は大きい枠の次の予定 1 件だけ（Human 決定 26）。未コンパイル。
 
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -92,7 +93,8 @@ struct FaceCircularView: View {
 
     @ViewBuilder private var event: some View {
         if let next = entry.nextTime, next.showsRemaining {
-            ProgressView(timerInterval: next.start.addingTimeInterval(-Self.ring)...next.start, countsDown: true) {
+            let ring: ClosedRange<Date> = next.start.addingTimeInterval(-Self.ring)...next.start
+            ProgressView(timerInterval: ring, countsDown: true) {
                 Image(systemName: "clock")
             } currentValueLabel: {
                 Text(entry.strings.time(of: next) ?? "").tabirateFont(.faceValue).lineLimit(1).minimumScaleFactor(TabirateMetrics.minimumScale / 2)
@@ -176,10 +178,12 @@ struct FaceNextView: View {
     private var reminder: some View {
         HStack(spacing: TabirateMetrics.gap) {
             Text(entry.nextReminder ?? unknown)
-            Label(entry.openReminders.map { String($0) } ?? unknown, systemImage: "checklist")
+            Label(open, systemImage: "checklist")
         }
         .tabirateFont(.watchBody).lineLimit(1).minimumScaleFactor(TabirateMetrics.minimumScale)
     }
+
+    private var open: String { entry.openReminders.map { String($0) } ?? unknown }
 }
 
 struct FaceShoppingView: View {
@@ -188,10 +192,13 @@ struct FaceShoppingView: View {
     var body: some View {
         FaceFrame(entry: entry, page: .shopping) {
             Image(systemName: entry.content == nil ? "lock" : "cart").tabirateFont(.faceValue)
-                .widgetLabel {
-                    Text(entry.content?.value.totals.map { String($0.shopping.unchecked) } ?? unknown)
-                }
+                .widgetLabel { Text(unchecked) }
                 .accessibilityLabel(Text(entry.notice ?? entry.strings.text(.shoppingTitle)))
         }
+    }
+
+    private var unchecked: String {
+        guard let totals = entry.content?.value.totals else { return unknown }
+        return String(totals.shopping.unchecked)
     }
 }

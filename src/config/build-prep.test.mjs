@@ -3,7 +3,9 @@
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
@@ -58,17 +60,15 @@ test('expo.dev に置く名前：未記入・一覧に無い名前・置いて�
   bad(run('production', { scope: SCOPE }), /未記入/);
   bad(run('development-isolated', { scope: SCOPE }), /未記入/);
   bad(run('production', { envNames: null }), /--env-names/);
-  bad(run('production', { envNames: 'EXPO_PUBLIC_REVENUECAT_IOS_KEY\nOTHER\n' }), /OTHER/);
+  bad(run('production', { envNames: 'EXPO_PUBLIC_REVENUECAT_IOS_KEY\nOTHER\n' }), /2 行目/);
   bad(run('production', { envNames: '' }), /EXPO_PUBLIC_REVENUECAT_IOS_KEY/);
   const scope = { ...FILLED, expoDevNames: { ...FILLED.expoDevNames, production: ['TABIRATE_APP_VARIANT'] } };
   bad(run('production', { scope, envNames: 'TABIRATE_APP_VARIANT\n' }), /TABIRATE_APP_VARIANT/); // 一覧に書いてあっても止める
 });
 
 test('値を出さない：名前だけでない一覧は、中身を出さずに断る。手元に残っている印は名前だけ', () => {
-  const leaked = run('production', { envNames: 'EXPO_PUBLIC_REVENUECAT_IOS_KEY=appl_SECRET\n' });
-  bad(leaked, /名前だけ/);
-  assert.doesNotMatch(JSON.stringify(leaked), /SECRET/);
-  bad(run('production', { shellNames: ['PATH', 'TABIRATE_SHARE_EXTENSION'] }), /TABIRATE_SHARE_EXTENSION/);
+  for (const name of ['TABIRATE_SHARE_EXTENSION', 'tabirate_share_extension', 'Expo_Public_X']) bad(run('production', { shellNames: ['PATH', name] }), new RegExp(name)); // Windows は大文字小文字を区別しない
+  assert.deepEqual(run('production', { shellNames: ['PATH', 'MY_TABIRATE_X'] }).problems, []);
   const secretInEas = clone(EAS);
   secretInEas.build.preview.env.NEW_THING = 'SECRET';
   assert.doesNotMatch(JSON.stringify(run('preview', { eas: secretInEas })), /SECRET/);
@@ -76,6 +76,48 @@ test('値を出さない：名前だけでない一覧は、中身を出さず�
   assert.match(code, /Object\.keys\(process\.env\)/);
   assert.doesNotMatch(read('scripts/build-prep/build-lib.mjs'), /^import|process|console/m);
   assert.doesNotMatch(code, /process\.env(?!\))|\.env['"`]|dotenv|\bfetch\(|writeFile/);
+});
+
+/** 名前の一覧に、間違えて値を貼った形（`v` は偽の値）と、断る行 */
+const PASTED = [
+  ['名前=値', (v) => `EXPO_PUBLIC_REVENUECAT_IOS_KEY=${v}\n`, [1]],
+  ['知らない名前=値', (v) => `EXPO_PUBLIC_REVENUECAT_IOS_KEY\nOTHER=${v}\n`, [2]],
+  ['値だけ', (v) => `EXPO_PUBLIC_REVENUECAT_IOS_KEY\n${v}\n`, [2]],
+  ['前後の空白', (v) => `EXPO_PUBLIC_REVENUECAT_IOS_KEY\n\t  ${v}  \n`, [2]],
+  ['引用符', (v) => `EXPO_PUBLIC_REVENUECAT_IOS_KEY\n"${v}"\n'${v}'\n`, [2, 3]],
+  ['名前と引用符', (v) => `EXPO_PUBLIC_REVENUECAT_IOS_KEY="${v}"`, [1]],
+  ['改行の途中', (v) => `EXPO_PUBLIC_REVENUECAT_IOS_KEY=${v.slice(0, 9)}\n${v.slice(9)}\n`, [1, 2]],
+  ['古い改行と空の行', (v) => `EXPO_PUBLIC_REVENUECAT_IOS_KEY\r\r${v}\r`, [3]],
+];
+const FAKES = ['appl_ZQXJKVWZQXJKVW9073', 'sk_live_0000_WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW'];
+
+test('値を 1 文字も出さない：貼られた値が何でも、結果の文は同じ（行の番号だけ）', () => {
+  for (const [name, paste, lines] of PASTED) {
+    for (const scope of [FILLED, SCOPE]) {
+      const [a, b] = FAKES.map((v) => run('production', { scope, envNames: paste(v) }));
+      assert.deepEqual(a, b, name); // 値で変わる所が無い＝値は 1 文字も入っていない
+      if (scope === FILLED) assert.deepEqual(a.problems.join('\n').match(/\d+(?= 行目)/g).map(Number), lines, name);
+    }
+  }
+  assert.deepEqual(run('production', { envNames: ' EXPO_PUBLIC_REVENUECAT_IOS_KEY \r\n\r\n' }).problems, []);
+});
+
+test('値を 1 文字も出さない：命令の画面にも出ない。ファイルの名前の所へ値を貼った時も同じ', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'build-prep-'));
+  try {
+    const file = join(dir, 'names.txt');
+    const show = (names) => {
+      const r = spawnSync(process.execPath, ['scripts/build-prep/check-build.mjs', '--profile', 'production', '--env-names', names], { cwd: ROOT, encoding: 'utf8' });
+      assert.equal(r.status, 1);
+      return r.stdout + r.stderr;
+    };
+    const pasted = FAKES.map((v) => { writeFileSync(file, `A=${v}\n${v}\n`); return show(file); });
+    assert.equal(pasted[0], pasted[1]);
+    assert.match(pasted[0], /1 行目/);
+    const asPath = FAKES.map(show);
+    assert.equal(asPath[0], asPath[1]);
+    assert.match(asPath[0], /--env-names/);
+  } finally { rmSync(dir, { recursive: true }); }
 });
 
 test('部品：印の在る組み立ては、lock と同じ版の plugin が入った作業フォルダーでだけ作れる', () => {

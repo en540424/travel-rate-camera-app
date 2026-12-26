@@ -11,6 +11,8 @@ final class AppleCompanionSession: NSObject, WCSessionDelegate {
   /// Watch の側（`TabirateWire`）と同じ鍵
   private static let contextKey = "context"
   private static let opKey = "op"
+  /// 送るたびに変わる印（Watch は読まない）。前と全く同じ辞書だと、OS が送り直しを省く恐れが在る（公式の文書に無く、未確認）
+  private static let sendIdKey = "sendId"
 
   private var store: TabirateStore?
   private var session: WCSession?
@@ -48,7 +50,7 @@ final class AppleCompanionSession: NSObject, WCSessionDelegate {
     guard session.isPaired else { return "no_watch" }
     guard session.isWatchAppInstalled else { return "not_installed" }
     do {
-      try session.updateApplicationContext([Self.contextKey: latest])
+      try session.updateApplicationContext([Self.contextKey: latest, Self.sendIdKey: UUID().uuidString])
       delivered = true
       return "sent"
     } catch {
@@ -76,7 +78,10 @@ final class AppleCompanionSession: NSObject, WCSessionDelegate {
     session.activate()
   }
 
+  /// ペアリング・Watch アプリの出し入れなどが変わった：入れ直した Watch アプリは控えを持っていないので、送り直す。
+  /// このアプリが止まっている間に消して入れ直されると、「入っていない」を見ないまま終わり得るので、今の状態では分けない
   func sessionWatchStateDidChange(_ session: WCSession) {
+    Self.queue.async { [self] in delivered = false }
     deliverIfNeeded()
   }
 
