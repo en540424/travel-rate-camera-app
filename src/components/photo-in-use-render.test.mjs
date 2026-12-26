@@ -346,7 +346,7 @@ async function mountEdit(options) {
     '@/utils/edit-amount-core': editAmountCore,
     '@/utils/item-route-core': itemRoute,
   });
-  const s = await driver(w, ui, load('app/(tabs)/history/item-edit.tsx', stubs).default);
+  const s = await driver(w, ui, load('app/(tabs)/(records)/history/item-edit.tsx', stubs).default);
   ok(ui.press.has('itemEdit.save.action'), '記録が出ている');
   return Object.assign(s, {
     id: w.recordId,
@@ -905,7 +905,7 @@ test('追加・前の「保存」：下書きを削除した直後 → 写真な
 });
 
 test('構文：記録の編集の下書きの写真は、描画の値と同期の値（draftPhotoRef）を1つの関数で一緒に替える', () => {
-  const source = readFileSync(new URL('../app/(tabs)/history/item-edit.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const source = readFileSync(new URL('../app/(tabs)/(records)/history/item-edit.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   equal(source.split('setDraftPhotoUri(').length - 1, 1, '直に呼ぶのはまとめた関数の中の1か所だけ');
   ok(/const setDraftPhoto = useCallback\(\(uri: string \| null\) => \{\s*draftPhotoRef\.current = uri;\s*setDraftPhotoUri\(uri\);\s*\}, \[\]\);/.test(source));
   equal(source.split('setDraftPhoto(').length - 1, 4, '読み込み・破棄・採用・削除');
@@ -1037,7 +1037,7 @@ test('編集・保存の途中は「撮る」を押しても権限を聞かな�
 });
 
 test('配線：カメラの不許可の案内は、ホーム・記録の編集・記録の追加が同じ部品を通る', () => {
-  for (const path of ['../app/(tabs)/index.tsx', '../app/(tabs)/history/item-edit.tsx', '../app/trip-record-add.tsx']) {
+  for (const path of ['../app/(tabs)/index.tsx', '../app/(tabs)/(records)/history/item-edit.tsx', '../app/trip-record-add.tsx']) {
     const source = readFileSync(new URL(path, import.meta.url), 'utf8');
     equal(source.split('showCameraDeniedAlert(t, perm.canAskAgain)').length - 1, 1, path);
     ok(!source.includes("t('home.alert.cameraDenied."), path);

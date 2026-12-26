@@ -141,7 +141,7 @@ export const STORAGE_CODE_FILES = {
   /** `expo-file-system`（`documentDirectory`・キャッシュ）を読み込む */
   fileSystem: [
     'src/app/(tabs)/converter.tsx',
-    'src/app/(tabs)/history/item-edit.tsx',
+    'src/app/(tabs)/(records)/history/item-edit.tsx',
     'src/app/(tabs)/index.tsx',
     'src/app/trip-record-add.tsx',
     'src/hooks/use-discard-unsaved-photo.ts',

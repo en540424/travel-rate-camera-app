@@ -324,8 +324,8 @@ test('A-4 静的：使うレートを読む所は、確かめた印を渡す1つ
   deepEqual(callers(/\buseResolvedTripRate\(/), ['hooks/use-active-trip-rate.ts']);
   ok(/useResolvedTripRate\(trip, useStaleConfirmed\(trip\)\)/.test(code(join(SRC_ROOT, 'hooks/use-active-trip-rate.ts'))));
   deepEqual(callers(/\buseActiveTripRate\(/), [
+    'app/(tabs)/(records)/history/index.tsx',
     'app/(tabs)/converter.tsx',
-    'app/(tabs)/history/index.tsx',
     'app/(tabs)/index.tsx',
     'app/(tabs)/index.web.tsx',
     'app/(tabs)/settings.tsx',

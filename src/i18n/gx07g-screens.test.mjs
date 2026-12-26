@@ -25,9 +25,9 @@ test('下タブ：7つの name と順は従来どおりで、ラベルは tabs.*
     ['index', 'tabs.camera'],
     ['translation', 'tabs.translation'],
     ['converter', 'tabs.converter'],
-    ['history', 'tabs.history'],
-    ['calendar', 'tabs.calendar'],
-    ['analytics', 'tabs.analytics'],
+    ['(records)/history', 'tabs.history'],
+    ['(records)/calendar', 'tabs.calendar'],
+    ['(records)/analytics', 'tabs.analytics'],
     ['settings', 'tabs.settings'],
   ]);
   deepEqual(screens.map(([, k]) => ja(k)), ['カメラ', '翻訳', '換算', '履歴', 'カレンダー', '分析', '設定']);
@@ -386,8 +386,8 @@ test('下タブの表示条件：href の指定は翻訳タブの1か所だけ�
   const code = strip(src('../app/(tabs)/_layout.tsx').replace(/\r\n/g, '\n'));
   equal((code.match(/href:/g) ?? []).length, 1);
   ok(code.includes("...(Platform.OS !== 'ios' ? { href: null } : {}),"));
-  const icons = [...code.matchAll(/name="([a-z]+)"[\s\S]*?<TabIcon[\s\S]*?name=\{\{ ios: '([^']+)'/g)].map((m) => [m[1], m[2]]);
-  deepEqual(icons, [["index","camera"],["translation","character.bubble"],["converter","arrow.left.arrow.right"],["history","clock"],["calendar","calendar"],["analytics","chart.bar"],["settings","gearshape"]]);
+  const icons = [...code.matchAll(/name="([a-z()/]+)"[\s\S]*?<TabIcon[\s\S]*?name=\{\{ ios: '([^']+)'/g)].map((m) => [m[1], m[2]]);
+  deepEqual(icons, [["index","camera"],["translation","character.bubble"],["converter","arrow.left.arrow.right"],["(records)/history","clock"],["(records)/calendar","calendar"],["(records)/analytics","chart.bar"],["settings","gearshape"]]);
 });
 
 // ─── G3：Pro+ の予定（schedule・event-edit）─────────────────────────────────

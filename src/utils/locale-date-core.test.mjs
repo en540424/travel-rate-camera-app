@@ -351,7 +351,7 @@ test('(C) 月をまたぐ移動（前月・翌月・年またぎ）で、どの�
 
 // ─── (D) 静的：画面 ───────────────────────────────────────────────────────
 
-const cal = read('app', '(tabs)', 'calendar', 'index.tsx');
+const cal = read('app', '(tabs)', '(records)', 'calendar', 'index.tsx');
 const calCode = code(cal);
 
 test('(D) 静的：calendar/index.tsx は buildCalendar を持たず、buildMonthGrid に REGION_FORMAT.firstWeekday を渡す。見出しは weekdayColumns の順', () => {

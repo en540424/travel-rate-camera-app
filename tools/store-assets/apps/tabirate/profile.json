@@ -271,7 +271,7 @@
     "spending-summary": {
       "status": "released",
       "label": "分析：購入済みの合計・月別の購入済み金額・旅行別（無料）",
-      "$note": "src/app/(tabs)/analytics.tsx。無料版と Pro の違いはカテゴリー別の集計だけ（pro-analytics）。2026-11-24 確認"
+      "$note": "src/app/(tabs)/(records)/analytics.tsx。無料版と Pro の違いはカテゴリー別の集計だけ（pro-analytics）。2026-11-24 確認"
     },
     "pro-unlimited": {
       "status": "released",

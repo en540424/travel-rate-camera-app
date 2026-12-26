@@ -16,9 +16,9 @@ const CORE = 'src/i18n/i18n-core.ts';
 const INDEX = 'src/i18n/index.ts';
 const EN = 'src/i18n/dict/en.ts';
 const JA = 'src/i18n/dict/ja.ts';
-const HIST = 'src/app/(tabs)/history/index.tsx';
-const DETAIL = 'src/app/(tabs)/history/item-detail.tsx';
-const ANA = 'src/app/(tabs)/analytics.tsx';
+const HIST = 'src/app/(tabs)/(records)/history/index.tsx';
+const DETAIL = 'src/app/(tabs)/(records)/history/item-detail.tsx';
+const ANA = 'src/app/(tabs)/(records)/analytics.tsx';
 const SCHED = 'src/app/proplus/schedule.tsx';
 
 const TESTS = [

@@ -324,10 +324,10 @@ test('D-6 `recordDateKey`・`recordClock`・`rowToDateKey` の呼び手は、第
   }
   // 呼び手の一覧を固定する：新しい呼び手が増えたら、この一覧を見直す（行を縮めていないか）
   deepEqual(callers, {
-    'app/(tabs)/analytics.tsx': ['rowToDateKey(row)', 'rowToDateKey(row)', 'recordClock(row)'],
-    'app/(tabs)/calendar/index.tsx': ['rowToDateKey(row)', 'rowToDateKey(r)'],
-    'app/(tabs)/history/index.tsx': ['recordClock(row)', 'recordDateKey(row)'],
-    'app/(tabs)/history/item-detail.tsx': ['recordClock(row)', 'recordDateKey(row)'],
+    'app/(tabs)/(records)/analytics.tsx': ['rowToDateKey(row)', 'rowToDateKey(row)', 'recordClock(row)'],
+    'app/(tabs)/(records)/calendar/index.tsx': ['rowToDateKey(row)', 'rowToDateKey(r)'],
+    'app/(tabs)/(records)/history/index.tsx': ['recordClock(row)', 'recordDateKey(row)'],
+    'app/(tabs)/(records)/history/item-detail.tsx': ['recordClock(row)', 'recordDateKey(row)'],
     'app/(tabs)/index.tsx': ['recordDateKey(row)'],
     'app/trip-records.tsx': ['recordDateKey(row)'],
     'hooks/use-all-history.web.ts': ['rowToDateKey(r)'],
@@ -340,7 +340,7 @@ test('D-6 行の出どころ：native は `SELECT *`（列がそのまま来る�
   const analytics = strip(read('./analytics-core.ts'));
   ok(/dateKey: string/.test(analytics) && !/created_utc_offset_min/.test(analytics), '集計の表は日付キー（行の時差で作られた後の文字）だけを持つ');
   // カレンダー・分析は日付キーを rowToDateKey(行) で作る（`created_at` を直接 Date に渡して日付にしない）
-  for (const rel of ['../app/(tabs)/analytics.tsx', '../app/(tabs)/calendar/index.tsx', '../app/(tabs)/history/index.tsx', '../app/(tabs)/history/item-detail.tsx', '../app/trip-records.tsx']) {
+  for (const rel of ['../app/(tabs)/(records)/analytics.tsx', '../app/(tabs)/(records)/calendar/index.tsx', '../app/(tabs)/(records)/history/index.tsx', '../app/(tabs)/(records)/history/item-detail.tsx', '../app/trip-records.tsx']) {
     const text = strip(read(rel));
     ok(!/new Date\([^)]*created_at/.test(text), `${rel}: created_at を直接 Date にして日付・時刻を作らない`);
     ok(!/parseStoredUtc\(/.test(text), `${rel}: 日付・時刻は history-date-core の関数だけで作る`);

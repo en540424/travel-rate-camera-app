@@ -189,7 +189,7 @@ test('SF-3：変更時の外貨の額は入力のまま・基準通貨の額は�
 });
 
 test('SF-1：画面（item-edit.tsx）は3か所すべてで記録の基準通貨を渡し、初期値・プレビューの式を直書きしない', () => {
-  const src = readFileSync(new URL('../app/(tabs)/history/item-edit.tsx', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../app/(tabs)/(records)/history/item-edit.tsx', import.meta.url), 'utf8');
   equal(src.match(/home: editHomeContextFor\(/g)?.length, 3);
   // 初期値・プレビューは画面の記録（item）、保存は保存する記録（current）をそのまま渡す
   for (const [call, row] of [['initialAmountText({', 'item'], ['previewHomeAmount({', 'item'], ['resolveEditedAmount({', 'current']]) {

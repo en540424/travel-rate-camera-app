@@ -145,7 +145,7 @@ function refRowToDateKey(row) {
   const iso = row.created_at.includes('T') ? row.created_at : \`\${row.created_at.replace(' ', 'T')}Z\`;
   return toDateKey(new Date(iso));
 }
-// (tabs)/history/index.tsx の formatCardDate（HEAD）・(tabs)/history/item-detail.tsx の formatSavedAt（HEAD）。
+// (tabs)/(records)/history/index.tsx の formatCardDate（HEAD）・(tabs)/(records)/history/item-detail.tsx の formatSavedAt（HEAD）。
 // t の代わりに { rel, time, month, day } を返す（today・yesterday は month・day を使わない）
 function refCard(row, nowDate) {
   const iso = row.created_at.includes('T') ? row.created_at : \`\${row.created_at.replace(' ', 'T')}Z\`;
@@ -185,7 +185,7 @@ function refIsToday(row, now) {
   const dt = new Date(iso);
   return dt.getFullYear() === y && dt.getMonth() === m && dt.getDate() === d;
 }
-// (tabs)/analytics.tsx・(tabs)/history/*.tsx の時刻の文字（HEAD）
+// (tabs)/(records)/analytics.tsx・(tabs)/(records)/history/*.tsx の時刻の文字（HEAD）
 function refTime(row) {
   const iso = row.created_at.includes('T') ? row.created_at : \`\${row.created_at.replace(' ', 'T')}Z\`;
   const d = new Date(iso);
@@ -401,8 +401,8 @@ test('静的：src/app に created_at を自分で Date に直す書き写しが
 });
 
 test('静的：5か所の画面が history-date-core の関数を通る', () => {
-  const history = read('app', '(tabs)', 'history', 'index.tsx');
-  const detail = read('app', '(tabs)', 'history', 'item-detail.tsx');
+  const history = read('app', '(tabs)', '(records)', 'history', 'index.tsx');
+  const detail = read('app', '(tabs)', '(records)', 'history', 'item-detail.tsx');
   for (const [name, src] of [['history/index', history], ['item-detail', detail]]) {
     ok(/recordClock\(row, deviceOffsetMinutesAt\)/.test(src), `${name}: recordClock`);
     ok(/recordDateKey\(row, deviceOffsetMinutesAt\)/.test(src), `${name}: recordDateKey`);
@@ -414,12 +414,12 @@ test('静的：5か所の画面が history-date-core の関数を通る', () => 
   ok(/recordDateKey\(row, deviceOffsetMinutesAt\)\.split\('-'\)\.map\(Number\)/.test(trip), 'trip-records');
   const home = read('app', '(tabs)', 'index.tsx');
   ok(/isSameDateKey\(recordDateKey\(row, deviceOffsetMinutesAt\), todayKey\)/.test(home), 'home todayCount');
-  const analytics = read('app', '(tabs)', 'analytics.tsx');
+  const analytics = read('app', '(tabs)', '(records)', 'analytics.tsx');
   ok(/recordClock\(row, deviceOffsetMinutesAt\)/.test(analytics), 'analytics time');
 });
 
 test('静的：分析の「今日」は画面に戻った時（useFocusEffect の中）に読み直す', () => {
-  const src = read('app', '(tabs)', 'analytics.tsx');
+  const src = read('app', '(tabs)', '(records)', 'analytics.tsx');
   ok(/const \[todayDate, setTodayDate\] = useState\(\(\) => new Date\(\)\);/.test(src));
   const m = src.match(/useFocusEffect\(\s*useCallback\(\(\) => \{([\s\S]*?)\}, \[reload\]\),?\s*\);/);
   ok(m, 'useFocusEffect のブロックが見つからない');

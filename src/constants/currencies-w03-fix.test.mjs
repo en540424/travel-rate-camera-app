@@ -54,7 +54,7 @@ test('C2：追加の通貨は getCurrencyLabel（名前。記録の基準通貨�
 });
 
 test('C2：item-detail は getRecordCurrencyText に記録の基準通貨（正規化）を渡す。通貨コードの三項は残さない・記号と数は formatForeign 経由（直結しない）', () => {
-  const src = strip(read('../app/(tabs)/history/item-detail.tsx'));
+  const src = strip(read('../app/(tabs)/(records)/history/item-detail.tsx'));
   ok(src.includes('getRecordCurrencyText(item.currency, normalizeHomeCurrency(item.home_currency), t)'));
   ok(!/item\.currency === 'JPY' \? t\('itemDetail\.currencyName\.jpy'\)/.test(src));
   ok(!/\.symbol\}\{|symbol\}\$\{|\.symbol\s*\+/.test(src), '記号と数を直接つないでいる');

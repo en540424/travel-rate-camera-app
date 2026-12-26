@@ -27,7 +27,11 @@ const t = createTranslator(DICTIONARIES, 'ja');
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BEFORE = '85fb3f0';
 const NOW_OLD = process.env.SHAPE_OLD === '1';
-const show = (ref, path) => execFileSync('git', ['show', `${ref}:src/${path}`], { encoding: 'utf8', maxBuffer: 1 << 24 });
+/** 前の版では、記録の 3 つの面は `(tabs)` の直下（UX-02 U2 の前） */
+const pathAt = (ref, path) => {
+  try { execFileSync('git', ['cat-file', '-e', `${ref}:src/${path}`], { stdio: 'ignore' }); return path; } catch { return path.replace('(tabs)/(records)/', '(tabs)/'); }
+};
+const show = (ref, path) => execFileSync('git', ['show', `${ref}:src/${pathAt(ref, path)}`], { encoding: 'utf8', maxBuffer: 1 << 24 });
 const source = (path, old) => (old ? show(BEFORE, path)
   : process.env.SHAPE_REF ? show(process.env.SHAPE_REF, path) : readFileSync(join(SRC, path), 'utf8')).replace(/\r\n/g, '\n');
 
@@ -81,7 +85,7 @@ const HX72 = {
       "      </View>",
     ]],
   ],
-  "app/(tabs)/history/index.tsx": [
+  "app/(tabs)/(records)/history/index.tsx": [
     [[
       "import { useCallback, useEffect, useMemo, useRef, useState } from 'react';",
       "import { FlatList, Pressable, StyleSheet, TouchableOpacity, View, useWindowDimensions } from 'react-native';",
@@ -154,7 +158,7 @@ const HX72 = {
       "    alignItems: 'flex-end',",
     ]],
   ],
-  "app/(tabs)/calendar/index.tsx": [
+  "app/(tabs)/(records)/calendar/index.tsx": [
     [["import { Alert, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ImageStyle, type StyleProp } from 'react-native';"], ["import { Alert, Platform, Pressable, ScrollView, StyleSheet, View, type ImageStyle, type StyleProp } from 'react-native';"]],
     [['export default function CalendarScreen() {', '  const { fontScale } = useWindowDimensions();'], ['export default function CalendarScreen() {']],
     [[
@@ -727,12 +731,12 @@ const HX86_HISTORY = [
     [''],
   ],
 ];
-const withoutHx86 = (path, code) => (path === 'app/(tabs)/history/index.tsx'
+const withoutHx86 = (path, code) => (path === 'app/(tabs)/(records)/history/index.tsx'
   ? HX86_HISTORY.reduce((out, [after, before]) => out.replace(`\n${after.join('\n')}\n`, () => `\n${before.join('\n')}\n`), code)
   : code);
 
 test('履歴とカレンダーは、カードの説明だけをその hook の文にする', () => {
-  for (const [path, key] of [['app/(tabs)/history/index.tsx', 'history.proPlusMap.body'], ['app/(tabs)/calendar/index.tsx', 'calendar.proPlus.body']]) {
+  for (const [path, key] of [['app/(tabs)/(records)/history/index.tsx', 'history.proPlusMap.body'], ['app/(tabs)/(records)/calendar/index.tsx', 'calendar.proPlus.body']]) {
     const now = NOW_OLD || process.env.SHAPE_REF ? source(path, NOW_OLD) : withoutHx72(path, source(path, NOW_OLD));
     const text = withoutHx86(path, now);
     ok(text.includes(`const proPlusBodyKey = useProPlusShortcutBodyKey('${key}');`), path);
@@ -740,7 +744,7 @@ test('履歴とカレンダーは、カードの説明だけをその hook の�
     // ほかの行は直す前と同じ
     // H-X69（記録を消した後の写真の片付け）で替わった行も除く
     const changed = /from '@\/hooks\/use-proplus'|ProPlusShortcutBodyKey|proPlusBodyKey|body=\{t\(/;
-    const calendar = path === 'app/(tabs)/calendar/index.tsx';
+    const calendar = path === 'app/(tabs)/(records)/calendar/index.tsx';
     const HX69_NEW = ["import { useDiscardUnsavedPhoto } from '@/hooks/use-discard-unsaved-photo';", '  const discardUnsavedPhoto = useDiscardUnsavedPhoto(); // 写真は、どの記録も使っていない時だけ消す（H-X69）', '              try { await discardUnsavedPhoto(item.image_uri); } catch {}'];
     const HX69_OLD = ["import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';", '              try { await deleteStoredPhotoFile(item.image_uri); } catch {}'];
     const rest = (src, hx69) => src.split('\n').filter((l) => !changed.test(l) && !(calendar && hx69.includes(l)));

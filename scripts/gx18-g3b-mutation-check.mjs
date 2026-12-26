@@ -13,7 +13,7 @@ guardCli(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FORMAT = 'src/utils/format.ts';
 const REGION = 'src/i18n/region-format.ts';
-const CAL = 'src/app/(tabs)/calendar/index.tsx';
+const CAL = 'src/app/(tabs)/(records)/calendar/index.tsx';
 const SETUP = 'src/app/rate-setup.tsx';
 const HOME = 'src/app/(tabs)/index.tsx';
 const MAP = 'src/app/proplus/map.tsx';

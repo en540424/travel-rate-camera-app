@@ -63,18 +63,29 @@ test('詳細・編集の「戻れない時」の行き先は itemExitPathFor（P
 // ─── (2) ルートの組み方 ───────────────────────────────────────
 
 const TABS = fileURLToPath(new URL('../app/(tabs)/', import.meta.url));
-const read = (rel) => readFileSync(TABS + rel, 'utf8');
+/** 記録になる 3 つの面の置き場（UX-02 U2） */
+const RECORDS = `${TABS}(records)/`;
+const read = (rel) => readFileSync(RECORDS + rel, 'utf8');
 
 test('カレンダーは1つだけ：旧`(tabs)/calendar.tsx`が残っていない（下タブの二重生成を防ぐ）', () => {
   ok(!existsSync(TABS + 'calendar.tsx'));
-  ok(existsSync(TABS + 'calendar/index.tsx'));
-  ok(existsSync(TABS + 'calendar/_layout.tsx'));
+  ok(!existsSync(RECORDS + 'calendar.tsx'));
+  ok(existsSync(RECORDS + 'calendar/index.tsx'));
+  ok(existsSync(RECORDS + 'calendar/_layout.tsx'));
+});
+
+test('記録になる 3 つの面は `(records)/` の下（UX-02 U2）。`(tabs)` の直下には残っていない', () => {
+  const tabs = fileURLToPath(new URL('../app/(tabs)/', import.meta.url));
+  for (const name of ['history', 'calendar', 'analytics.tsx']) {
+    ok(!existsSync(tabs + name), `(tabs)/${name} が残っている`);
+    ok(existsSync(`${tabs}(records)/${name}`), `(records)/${name} が無い`);
+  }
 });
 
 test('下タブの構成は従来どおり（`calendar`・`history`のTabs.Screenは1つずつ）', () => {
-  const tabs = read('_layout.tsx');
+  const tabs = readFileSync(TABS + '_layout.tsx', 'utf8');
   const names = [...tabs.matchAll(/<Tabs\.Screen\s+name="([^"]+)"/g)].map((m) => m[1]);
-  deepEqual(names, ['index', 'translation', 'converter', 'history', 'calendar', 'analytics', 'settings']);
+  deepEqual(names, ['index', 'translation', 'converter', '(records)/history', '(records)/calendar', '(records)/analytics', 'settings']);
 });
 
 test('カレンダーのStack：詳細（戻るは「カレンダー」）・編集を登録し、直接開いてもカレンダー本体が下に入る', () => {

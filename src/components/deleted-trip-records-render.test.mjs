@@ -99,7 +99,7 @@ async function mount(screen, { row = record(), fromHistory = true } = {}) {
     '@/hooks/use-amount-input-guard': { useAmountInputGuard: () => ({}) },
     '@/components/number-input-error': { NumberInputError: nothing, numberInputErrorMessage: () => null },
   };
-  const Screen = load(`app/(tabs)/history/${screen}.tsx`, { ...common, ...(screen === 'item-detail' ? detail : edit) }).default;
+  const Screen = load(`app/(tabs)/(records)/history/${screen}.tsx`, { ...common, ...(screen === 'item-detail' ? detail : edit) }).default;
   const view = await render(h(Screen));
   return {
     log, env, view,

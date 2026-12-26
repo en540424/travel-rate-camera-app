@@ -482,7 +482,7 @@ test('静的：number-input-error.tsx は readings で文を選び、整数だ�
   ok(/numberInput\.error\.ambiguous', \{ integer: readings\.integer, decimal: readings\.decimal \}/.test(src));
   ok(/numberInput\.error\.ambiguousInteger', \{ integer: readings\.integer \}/.test(src));
   ok(/numberInput\.error\.groupingHint', \{ integer: readings\.integer \}/.test(src));
-  const edit = readFileSync(join(import.meta.dirname, '..', 'app', '(tabs)', 'history', 'item-edit.tsx'), 'utf8');
+  const edit = readFileSync(join(import.meta.dirname, '..', 'app', '(tabs)', '(records)', 'history', 'item-edit.tsx'), 'utf8');
   ok(/numberInputErrorMessage\(\s*editAmount\.parsed,\s*t,\s*amountKeyboard\([\s\S]*?\)\.keyboardType === 'number-pad',?\s*\)/.test(edit));
   const dec = readFileSync(join(import.meta.dirname, 'decimal-input.ts'), 'utf8');
   ok(!/ambiguousExample/.test(dec));

@@ -266,7 +266,7 @@ test('静的：listener を使わない（addLocaleListener・useLocales・Local
 });
 
 test('静的：画面は deviceDecimalSeparator を @/i18n/device-number-format から import する（@/utils/decimal-input からは import しない）', () => {
-  const screens = ['app/(tabs)/index.tsx', 'app/(tabs)/index.web.tsx', 'app/(tabs)/converter.tsx', 'app/(tabs)/history/item-edit.tsx', 'app/rate-setup.tsx', 'app/trip-create.tsx', 'app/trip-edit.tsx'];
+  const screens = ['app/(tabs)/index.tsx', 'app/(tabs)/index.web.tsx', 'app/(tabs)/converter.tsx', 'app/(tabs)/(records)/history/item-edit.tsx', 'app/rate-setup.tsx', 'app/trip-create.tsx', 'app/trip-edit.tsx'];
   for (const s of screens) {
     const src = read(...s.split('/'));
     ok(src.includes("import { deviceDecimalSeparator } from '@/i18n/device-number-format';"), s);

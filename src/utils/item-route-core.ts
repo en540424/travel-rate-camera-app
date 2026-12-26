@@ -5,8 +5,8 @@
  * `node --test`から直接importして検証できる状態を保つ（`analytics-core.ts`等と同じ規律）。
  *
  * ■ 詳細・編集は2つのタブのStackに同じ画面として登録している
- *   - 履歴タブ：`(tabs)/history/_layout.tsx`（`/history/item-detail`・`/history/item-edit`）
- *   - カレンダータブ：`(tabs)/calendar/_layout.tsx`（`/calendar/item-detail`・`/calendar/item-edit`。中身は再export）
+ *   - 履歴タブ：`(tabs)/(records)/history/_layout.tsx`（`/history/item-detail`・`/history/item-edit`）
+ *   - カレンダータブ：`(tabs)/(records)/calendar/_layout.tsx`（`/calendar/item-detail`・`/calendar/item-edit`。中身は再export）
  *   別のタブに属するURLへpushすると下タブがそちらへ切り替わり、戻るとそのタブのStackをpopする
  *   （Expo Router公式「Going back to the tab you came from」）。2026-10-25まではカレンダーから
  *   `/history/item-detail`へpushしていたため、戻ると履歴一覧へ着いていた。

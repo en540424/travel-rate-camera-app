@@ -91,7 +91,8 @@ for (const profileFile of ['profile.json', 'profile-hawaii.json']) test(`profile
   assert.ok(modal.has('rate-setup'), 'アプリの modal の画面を読めている（_layout.tsx の書き方が変わったらこの検査を直す）');
   const profile = loadProfile(path.join(here, profileFile));
   const routeName = (s) => String(s.route ?? '').replace(/^\//, '');
-  const isTab = (s) => routeName(s) === '' || ['', '.tsx'].some((ext) => fs.existsSync(path.join(appDir, '(tabs)', `${routeName(s)}${ext}`)));
+  // `(records)` は道に出ない組（UX-02）。その下の画面もタブ
+  const isTab = (s) => routeName(s) === '' || ['(tabs)', '(tabs)/(records)'].some((group) => ['', '.tsx'].some((ext) => fs.existsSync(path.join(appDir, group, `${routeName(s)}${ext}`))));
   const linked = profile.capture.screens.filter((s) => s.deepLink);
   const plain = linked.filter((s) => !s.interact);
   const firstModal = plain.findIndex((s) => modal.has(routeName(s)));

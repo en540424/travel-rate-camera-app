@@ -199,7 +199,7 @@ test('静的：国旗・OCR の表は Partial（Record の網羅を要求しな�
     ok(/Partial<Record<CurrencyCode,/.test(src), `${rel} は Partial<Record<CurrencyCode, …>>`);
     ok(!/[^l]<?Record<CurrencyCode,/.test(src.replace(/Partial<Record<CurrencyCode,/g, '')), `${rel} に網羅の Record が残っている`);
   }
-  const cal = read('../app/(tabs)/calendar/index.tsx');
+  const cal = read('../app/(tabs)/(records)/calendar/index.tsx');
   ok(!/require\(['"]@\/assets\/flags/.test(cal), 'カレンダーに国旗 PNG の require（写し）が残っている');
   ok(!/const FLAG_IMAGES\b/.test(cal), 'カレンダーに FLAG_IMAGES の写しが残っている');
   ok(/from '@\/constants\/flags'/.test(cal), 'カレンダーは constants/flags の FLAG_IMAGES を使う');

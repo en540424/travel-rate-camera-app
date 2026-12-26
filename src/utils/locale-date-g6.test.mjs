@@ -333,7 +333,7 @@ test('(D) 静的：locale-date-core は画面・翻訳の入口だけが使う�
 
 test('(D) 静的：画面の3か所（履歴・記録の詳細・分析）と Pro+ の予定は formatClockTime／formatEventTimeLocal を通し、時刻の文字を手で組まない', () => {
   const handBuilt = /String\((?:hours|minutes|h|m)\)\.padStart\(2, '0'\)\}:\$\{String/;
-  for (const f of [['app', '(tabs)', 'history', 'index.tsx'], ['app', '(tabs)', 'history', 'item-detail.tsx'], ['app', '(tabs)', 'analytics.tsx']]) {
+  for (const f of [['app', '(tabs)', '(records)', 'history', 'index.tsx'], ['app', '(tabs)', '(records)', 'history', 'item-detail.tsx'], ['app', '(tabs)', '(records)', 'analytics.tsx']]) {
     const src = code(read(...f));
     ok(!handBuilt.test(src), `${f.join('/')}: 時刻の文字を手で組まない`);
     ok(src.includes('formatClockTime('), `${f.join('/')}: formatClockTime を通す`);
@@ -345,9 +345,9 @@ test('(D) 静的：画面の3か所（履歴・記録の詳細・分析）と Pr
   // R4：言語の引数は、画面の useAppLanguage() の値（変数 language）。文字列の固定（'ja' など）にしない（履歴・記録の詳細・分析・予定の4画面とも）
   const argsOf = (src, fn) => [...src.matchAll(new RegExp(fn + String.raw`\(([^;]*?)\)(?=[;,}<\s]|$)`, 'g'))].map((m) => m[1]);
   const clockScreens = [
-    [['app', '(tabs)', 'history', 'index.tsx'], 'formatClockTime', 3],
-    [['app', '(tabs)', 'history', 'item-detail.tsx'], 'formatClockTime', 3],
-    [['app', '(tabs)', 'analytics.tsx'], 'formatClockTime', 3],
+    [['app', '(tabs)', '(records)', 'history', 'index.tsx'], 'formatClockTime', 3],
+    [['app', '(tabs)', '(records)', 'history', 'item-detail.tsx'], 'formatClockTime', 3],
+    [['app', '(tabs)', '(records)', 'analytics.tsx'], 'formatClockTime', 3],
     [['app', 'proplus', 'schedule.tsx'], 'formatEventTimeLocal', 3],
   ];
   for (const [f, fn, langIndex] of clockScreens) {

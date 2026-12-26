@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, test } from 'node:test';
 
 import { device, expoRouter, h, Host, load, mounted, require, startApp } from '../../tools/test-helpers/expo-router-app.mjs';
-import { currentRoutes, fiveTabRoutes, navigations, page, reactNavigation, received } from '../../tools/test-helpers/expo-router-routes.mjs';
+import { currentRoutes, fiveTabRoutes, navigations, page, reactNavigation, received, scrollReset } from '../../tools/test-helpers/expo-router-routes.mjs';
 
 const { TabActions } = reactNavigation;
 const source = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -277,3 +277,63 @@ for (const [tree, routes] of [['今の形', currentRoutes], ['計画の形', fiv
     });
   }
 }
+
+// ─── UX-02 U2：3 つの面を `(records)/` へ動かした今の形（`currentRoutes`。7 タブのまま） ───
+
+test('U2：動かした道は、前と同じ画面に当たる（URL は変わらず、ファイルは `(records)` の下）', async () => {
+  await start(currentRoutes());
+  for (const [href, screen] of [
+    ['/history', 'history/index'],
+    ['/history/item-detail', 'history/item-detail'],
+    ['/history/item-edit', 'history/item-edit'],
+    ['/calendar', 'calendar/index'],
+    ['/calendar/item-detail', 'calendar/item-detail'],
+    ['/calendar/item-edit', 'calendar/item-edit'],
+    ['/analytics', 'analytics'],
+  ]) {
+    await app.router('navigate', href);
+    equal(app.focused(), `(tabs)/(records)/${screen}`, href);
+  }
+});
+
+test('U2：下タブは 7 つのまま・並びも同じ。押すと面の名前（`(records)/` 無し）で先頭へ戻し、詳細を開いたまま押すと一覧へ', async () => {
+  await start(currentRoutes());
+  deepEqual(
+    device.pressables.map((p) => p['aria-label']).filter((l) => l?.includes(', tab,')),
+    ['camera', 'translation', 'converter', 'history', 'calendar', 'analytics', 'settings'].map((name, i) => `tabs.${name}, tab, ${i + 1} of 7`),
+  );
+  const reset = [];
+  const unregister = ['history', 'calendar', 'analytics'].map((name) => scrollReset.registerTabScrollReset(name, () => reset.push(name)));
+  for (const name of ['history', 'calendar', 'analytics']) await app.press(`tabs.${name}`);
+  unregister.forEach((off) => off());
+  deepEqual(reset, ['history', 'calendar', 'analytics']);
+  for (const face of ['history', 'calendar']) {
+    await app.router('navigate', `/${face}/item-detail`);
+    await app.press(`tabs.${face}`);
+    equal(app.focused(), `(tabs)/(records)/${face}/index`, face);
+  }
+});
+
+test('U2：未保存の確認で「破棄」を選ぶと、押した面へ移る（タブの名前は丸ごと渡す）', async () => {
+  const { useUnsavedChangesStore } = load('stores/unsaved-changes-store.ts');
+  const routes = currentRoutes();
+  routes['(tabs)/_layout'] = load('app/(tabs)/_layout.tsx', {
+    'expo-router': expoRouter,
+    'expo-symbols': { SymbolView: () => null },
+    'react-native': require('react-native'),
+    '@/i18n': { useT: () => (key) => key },
+    '@/constants/designTokens': load('constants/designTokens.ts', { 'react-native': require('react-native') }),
+    '@/theme/tokens': load('theme/tokens.ts'),
+    '@/stores/unsaved-changes-store': { useUnsavedChangesStore },
+    '@/utils/tab-scroll-reset': scrollReset,
+  });
+  await start(routes);
+  for (const face of ['history', 'calendar', 'analytics']) {
+    await app.press('tabs.camera');
+    useUnsavedChangesStore.getState().setHasUnsavedChanges(true);
+    await app.press(`tabs.${face}`);
+    equal(app.focused(), '(tabs)/index', '確認の前は移らない');
+    await app.act(() => device.alerts.at(-1).buttons.find((b) => b.style === 'destructive').onPress());
+    ok(app.focused().startsWith(`(tabs)/(records)/${face}`), `${face}：${app.focused()}`);
+  }
+});

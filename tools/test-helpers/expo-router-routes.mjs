@@ -100,6 +100,9 @@ function files(dir) {
   });
 }
 
+/** 下タブの「もう一度押し」で先頭へ戻す登録簿（`currentRoutes` の `_layout` が使う本物） */
+export const scrollReset = load('utils/tab-scroll-reset.ts');
+
 /** 今の製品の形。画面の名前は `src/app` から。`(tabs)` と Stack の `_layout`・root の `_layout` は本物 */
 export function currentRoutes() {
   const routes = { '+native-intent': nativeIntent() };
@@ -117,7 +120,7 @@ export function currentRoutes() {
         '@/i18n': { useT: () => (k) => k },
         ...theme(),
         '@/stores/unsaved-changes-store': load('stores/unsaved-changes-store.ts'),
-        '@/utils/tab-scroll-reset': load('utils/tab-scroll-reset.ts'),
+        '@/utils/tab-scroll-reset': scrollReset,
       });
     else if (key.endsWith('_layout')) routes[key] = load(`app/${file}`, { 'expo-router': expoRouter, '@/i18n': { useT: () => (k) => k } });
     else routes[key] = page(key);
