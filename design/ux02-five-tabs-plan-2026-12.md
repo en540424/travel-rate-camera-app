@@ -234,7 +234,7 @@ src/app/
 **変えない所**：`tabs.history`・`tabs.calendar` は**消さない・値を変えない**（ウィジェットの札 `apple-labels-core.ts:28-29` と `aw-mutation-check` が使う）。`tabs.analytics`・`tabs.settings` は U11 で片付ける
 **先に落ちる試験**：`gx07g-screens.test.mjs` に、新しい 5 つの ja の値・`tabs.trip` が 13 言語とも `tripList.title` と同じ・`tabs.records` が 13 言語とも空でなく §4 の表の語、を足す
 **直す今の試験・道具**：用語集 `src/i18n/glossary/fr.mjs`（`tabs.records` の「Registre」を例外に足す。書き方は同じファイルの今の例外に合わせる）・`src/i18n/i18n-glossary.test.mjs`
-**注意**：場所が変わって嘘になる 7 つの文は、行き先（`/settings`→`/trip`）と同じ U7a の commit で直す。U4 では 13 言語の案を報告に書くまでにする（先に入れると、間の版で文と行き先がずれる）
+**注意**：場所が変わって嘘になる 7 つの文は、行き先（`/settings`→`/trip`）と同じ U7a の commit で直す。U4 では 13 言語の案を報告に書くまでにする（先に入れると、間の版で文と行き先がずれる） 案は `design/ux02-u7a-texts-draft.json`（AI の下訳。U7a で辞書へ入れたら消す）
 
 ### U5 「記録」タブ（7 → 5 タブ：カメラ・翻訳・換算・記録・設定）
 **変える所**
