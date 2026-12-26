@@ -249,3 +249,13 @@ test('検品の変異で見逃していた守り', () => {
   // 数の続く形（`24.–28.`）は書き直さないので、前の額が候補に残る（書き直すと `24.0028.` になって消える）
   ok(shown('CHF 24.–28.', 'CHF').some((v) => v.slice(1) === '24'), '24.–28.');
 });
+
+test('ZAR：番号の見出しの語のすぐ後ろの `R`＋1〜3 桁は、値段の札が画面に在っても確かにしない', () => {
+  const heads = ['Rm', 'Office', 'Lab', 'Classroom', 'Boardroom', 'Venue:', 'Level 2', 'Block B', 'Flight', 'Order', 'Order number', 'Boarding', 'Departure', 'Arrivals', 'Version', 'Version 1.0', 'Firmware', 'Chapter',
+    'Page', 'Page 3 of', 'Figure', 'Step', 'Question', 'Answer', 'Number', '#', 'PO Box', 'Valid until', 'Expires', 'Since', 'Phone', 'Hotline', 'Date', 'Time', 'Hours', 'Class of', 'Lane', 'Berth', 'Desk', 'Sec', 'Postal', 'Plate CA'];
+  const sureOf = (text) => shown(text, 'ZAR').filter((v) => v.startsWith('◎'));
+  for (const head of heads) deepEqual(sureOf(`Coffee R25.00\n${head} R12`).filter((v) => v === '◎12'), [], head);
+  for (const label of ['Flight', 'Table', 'Winter tyre', 'Winter tyres:']) deepEqual(sureOf(`Coffee R25.00\n${label}\nR12`).filter((v) => v === '◎12'), [], label);
+  // 4 桁の額・小数の付いた額・ふつうの品名の後ろは下げない
+  deepEqual(sureOf('Coffee R25.00\nOffice R1 299\nLevel 2 R129.99\nBurger R89'), wanted(['◎25', '◎1299', '◎129.99', '◎89']).filter((v) => v.startsWith('◎')));
+});

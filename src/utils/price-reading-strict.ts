@@ -392,8 +392,10 @@ function bareDash(before: string, mine: readonly string[], code: string, country
       // 小文字のコードも。普通の語でもある物は、数に接する時だけ
       new RegExp(`(?:^|[^A-Za-z])(?:${codes.split('|').filter((c) => !PLAIN_WORD_CODES.includes(c)).join('|')})(?![A-Za-z])`, 'i'),
       new RegExp(`(?:^|[^A-Za-z])(?:${PLAIN_WORD_CODES.join('|')})${HS}?\\d|\\d${HS}?(?:${PLAIN_WORD_CODES.join('|')})(?![A-Za-z])`, 'i'),
-      // `Europreis`・フィンランドの `9,50 e`・免税の札
-      /(?:^|[^A-Za-z])euro|\d[.,]\d{2}[^\S\r\n]?e(?![A-Za-z])|tax[^\S\r\n]?-?[^\S\r\n]?free/i,
+      // `Europreis`・フィンランドの `9,50 e`
+      /(?:^|[^A-Za-z])euro|\d[.,]\d{2}[^\S\r\n]?e(?![A-Za-z])/i,
+      // 自分のコードの付いた額（`NOK 459,-`）が在る画面の裸の額は、どの通貨の値段か分からない
+      new RegExp(`(?:^|[^A-Za-z])${code}(?![A-Za-z])${HS}?\\d|\\d(?:[.,:]?[-\\u2013\\u2014])?${HS}?${code}(?![A-Za-z])`, 'i'),
       // 違う形の横線の札が混ざる画面（この通貨の形でない `,-`・`.-`・`:-`・`;-`）
       form([...',.:;'].filter((c) => !dash.includes(c)).join('')),
       new RegExp(`(?:^|[^${LETTER}])(?:${words})(?![${LETTER}])`, 'i'),
@@ -581,6 +583,9 @@ const HEAD_END = String.raw`[^\S\r\n]*[.:#\-]?[^\S\r\n]*$`;
 const ARAB_EXCEPT = ['unit', 'stand', 'seat', 'table', 'bus', 'ticket', 'token', 'age', 'under', 'size', 'sz'];
 const headed = (mark: RegExp): Strict['numbered'] => ({ mark, before: new RegExp(`(?:^|[^A-Za-z])(?:${heads([...PLACE_HEADS, ...NUMBER_HEADS], ARAB_EXCEPT)})${HEAD_END}`, 'i'), line: /(?!)/ });
 
+/** ZAR だけの番号の見出し語（`Office R12`・`Flight R123`・`Page 3 of R18`）。車名やメーカー名は、品名と字では分けられないので入れない */
+const ZAR_HEADS = String.raw`(?:(?:^|[^A-Za-z])(?:rm|office|lab|classroom|boardroom|venue|(?:level|block)(?:\s+(?:\d{1,3}|[A-Z]))?|flight|order(?:\s+(?:number|no\.?))?|boarding|departures?|arrivals?|version(?:\s+[\d.]+)?|firmware|chapter|page(?:\s+\d{1,4}\s+of)?|figure|step|question|answer|number|po\s+box|(?:valid\s+)?until|expires|since|phone|hotline|date|time|hours|class\s+of|lane|berth|desk|sec|postal|plate(?:\s+ca)?)|#)`;
+
 /** タイヤの大きさ（`195/65`・`195 / 65`・`31x10.5`） */
 const TYRE = String.raw`\d{3}\s?\/\s?\d{2}|\d{2}x\d{1,2}(?:\.\d{1,2})?`;
 /** 区切りが落ちた・崩れたタイヤの大きさ（`195 65`・`19565`・`195/65-`・`195-65-`・`195|65`）。幅は末尾 5。印のすぐ前だけに使う（行だけの証拠には使わない） */
@@ -710,6 +715,8 @@ const UNIT4: Readonly<Record<string, Strict>> = {
       LABEL_LINE,
       // 年齢の断り（`No persons under 18`）。`Children under 12 R70` は値段
       /(?:^|[^A-Za-z])not?(?![A-Za-z])[^\d]{0,40}under[^\S\r\n]+(?:the[^\S\r\n]+age[^\S\r\n]+of[^\S\r\n]+)?\d{1,2}(?!\d)/i,
+      // 番号の見出しだけの行のうち、`LABEL_LINE` が値段の表の見出しとして外している語
+      /^\s*(?:flight|table|winter\s+tyres?)\s*:?\s*$/i,
       // 道の名だけの行（`West Coast Road`。番地の数字の在る行は数えない）
       /^[^\d]*[A-Za-z][^\S\r\n]+(?:road|rd)\.?\s*$/i,
       /(?:^|[^A-Za-z])(?:age[^\S\r\n]+restrict(?:ion|ed)|gov(?:ernmen)?t\.?[^\S\r\n]+notice|regulations?|now[^\S\r\n]+serving|queue|your[^\S\r\n]+(?:(?:queue|ticket)[^\S\r\n]+)?number|acceptability)(?![A-Za-z])/i,
@@ -718,7 +725,7 @@ const UNIT4: Readonly<Record<string, Strict>> = {
     numbered: {
       mark: /^r$/,
       // タイヤの大きさ（`195/65 R15`）と、番号の見出しの語
-      before: new RegExp(`(?:${TYRE}|${TYRE_BEFORE})${HS}*$|(?:^|[^A-Za-z])(?:${heads([...PLACE_HEADS, ...NUMBER_HEADS])})${HEAD_END}`, 'i'),
+      before: new RegExp(`(?:${TYRE}|${TYRE_BEFORE})${HS}*$|(?:^|[^A-Za-z])(?:${heads([...PLACE_HEADS, ...NUMBER_HEADS])})${HEAD_END}|${ZAR_HEADS}${HEAD_END}`, 'i'),
       line: /(?:^|[^A-Za-z])(?:(?:room|unit|gate|stand|kamer|locker|bay|tyres?|tires?|rims?|alloys?|mags?)(?![A-Za-z])|(?:bed|shelf|bin|court|suite|flat|house|class|lot)[^\S\r\n]+R[^\S\r\n]?\d{1,2}(?!\d))/i,
       anyLine: /(?:^|[^A-Za-z])(?:inverter|refrigerant|air[\s-]?con(?:d(?:itioners?|itioning)?)?|btu)(?![A-Za-z])/i,
     },

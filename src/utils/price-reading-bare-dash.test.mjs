@@ -159,7 +159,7 @@ test('監査の小：番号の語の後ろと日付の形の横線は候補', ()
 
 test('監査の小：ほかの通貨の印の見落とし', () => {
   for (const [currency, text] of [['SEK', '99:-'], ['NOK', '99,-'], ['CHF', '99.–']]) {
-    for (const other of ['9 eur', '9 usd', '9 pln', '9 huf', 'huf 900', '900 Ft', 'Europreis 9', '9,50 e', '50 kn', '5 KM', '50 DH', 'Tax free', 'TAX-FREE', '50 try', 'cop 5']) {
+    for (const other of ['9 eur', '9 usd', '9 pln', '9 huf', 'huf 900', '900 Ft', 'Europreis 9', '9,50 e', '50 kn', '5 KM', '50 DH', '50 try', 'cop 5']) {
       deepEqual(anySure(`${text}\n${other}`, currency), [], `${currency} ${other}`);
     }
     // 距離・英語の語は、ほかの通貨の印と見ない
@@ -312,4 +312,18 @@ test('国を付けた通貨の印（`sFr`・`Dkr`・`n.kr.` ほか）：ほか�
 
 test('1 字の札は、離れた所に在っても数えない（`Oslo S`）', () => {
   check([['NOK', 'Oslo S\nKaffe 39,-\nBolle 25,-', [39, 25]]]);
+});
+
+test('下げ過ぎ：`Tax free` は通貨の印に数えない', () => {
+  check([['NOK', 'Tax free\n99,-', [99]], ['SEK', 'TAX-FREE 99:-', [99]]]);
+});
+
+test('自分のコードの付いた額が在る画面の、裸の横線の額は候補（6 通貨）', () => {
+  for (const [currency, d] of Object.entries(DASH_OF)) {
+    for (const text of [`Buffet 299${d}\n${currency} 459`, `${currency} 459\nBuffet 299${d}`, `Buffet 299${d}\n459 ${currency}`, `Buffet 299${d}\n459${d} ${currency}`, `Buffet 299${d}\n${currency.toLowerCase()} 459`]) {
+      ok(!anySure(text, currency).includes(299), `${currency} ${text}`);
+    }
+    // 数に接しないコードは、今までどおり
+    ok(anySure(`Priser i ${currency}\nBuffet 299${d}`, currency).includes(299), currency);
+  }
 });
