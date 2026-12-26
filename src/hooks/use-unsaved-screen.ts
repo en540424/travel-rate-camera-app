@@ -6,6 +6,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useUnsavedChangesStore, type UnsavedScreen } from '@/stores/unsaved-changes-store';
 
+/** 下タブの印を、登録している値から数え直す（「破棄」で印を下ろしたのに、下書きが残った時） */
+export const recountUnsaved = (): void => useUnsavedChangesStore.getState().recount();
+
 export function useUnsavedScreen(dirty: boolean, actions: Omit<UnsavedScreen, 'dirty'> = {}): () => void {
   const [key] = useState(() => ({}));
   // 呼ぶ時の最新の関数を使う（描き直しのたびに登録し直さない）

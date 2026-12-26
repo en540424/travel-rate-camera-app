@@ -925,6 +925,17 @@ test('画面：保存に失敗した後に「破棄」すると、失敗の文�
   assert.equal(s.texts().includes('保存できませんでした'), false);
 });
 
+test('画面：「破棄」で作り直したフォームは「変えていない」に戻る（別の画面がその 1 件を保存すると、次の 1 件へ作り直す）', async (tc) => {
+  const w = filled(tc, [[name(1), G], [name(2), G2]]);
+  const s = await screen(w);
+  await s.type('打ちかけ');
+  await s.act(() => s.ctl.discard());
+  await s.act(() => w.store.consumeSharedItem(name(1)));
+  await s.type('二軒目');
+  await s.save();
+  assert.equal(urlOf(s), G2);
+});
+
 // ─── 読み直し・削除の続き ───────────────────────────────────────────────────────────
 
 test('消せなかった物は、読み直しの時にもう一度消す', (tc) => {
@@ -1077,11 +1088,11 @@ test('案内の置き場：ホームに 1 つ。予定は書ける時だけで�
     '@/components/themed-text': names('ThemedText'), '@/components/ui/SecondaryButton': names('SecondaryButton'), '@/components/ui/SectionCard': names('SectionCard'),
     '@/config/assist-gate': { canConsult: () => false }, '@/config/feature-flags': { PRO_PLUS_QA: false },
     '@/hooks/use-proplus': { useProPlusDataOnFocus: () => ({ data: {}, loadStatus: { status: 'ok' } }), useProPlusSimulated: () => false, useRightsSettled: () => true },
-    '@/hooks/use-rate-labels': { useRateLabels: () => ({}) }, '@/hooks/use-trip-hub': { useTripHub: () => ({ access: 'full' }) },
+    '@/hooks/use-rate-labels': { useRateLabels: () => ({}) }, '@/hooks/use-trip-hub': { useTripHub: () => ({ access: 'full', plus: { kind: 'ready' } }) },
     '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' }, '@/i18n/region-format': { REGION_FORMAT: {} },
     '@/lib/proplus/device-services': { deviceTimeZone: () => 'Asia/Tokyo' }, '@/lib/proplus/opened-trip-core': { parseRouteTripId: () => ({ kind: 'none' }) },
     '@/lib/proplus/trip-intro-closed': { tripIntroClosedStore: { subscribe: () => () => {}, getSnapshot: () => SNAPSHOT } },
-    '@/lib/proplus/trip-hub-screen-core': { buildTripHubScreen: () => ({}) }, '@/lib/proplus/trip-tab-hub-core': { buildTripTabHub: () => ({ kind: 'none' }) },
+    '@/lib/proplus/trip-hub-screen-core': { buildTripHubScreen: () => ({}) }, '@/lib/proplus/trip-tab-hub-core': { buildTripTabHub: () => ({ kind: 'none' }), needsRightsNotice: () => false },
     '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: { id: 1 } }) }, '@/theme/tokens': { spacing: {} },
     '@/utils/locale-date-core': {},
   });

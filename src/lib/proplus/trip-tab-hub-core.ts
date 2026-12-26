@@ -42,3 +42,13 @@ export function buildTripTabHub(screen: HubScreen, access: ProPlusAccess): TripT
     }
   }
 }
+
+/**
+ * 権利が決まっていない（確認中・確かめられない）間に、節の中の帯も紹介も出ない形（旅行が無い・旅行の行を読めない）では、帯（`AccessNotice`）を 1 つ出す。
+ * 旅行が在る時と同じ条件：書ける人には出さず、Pro+ の保存を読み込み中の間も出さない。`screen` は旅行タブ用に選ぶ前の、しおりの出来た物
+ */
+export function needsRightsNotice(screen: HubScreen, access: ProPlusAccess, settled: boolean, plusLoading: boolean): boolean {
+  if (settled || plusLoading || (access !== 'upsell' && access !== 'read_only')) return false;
+  if (screen.kind === 'failed') return true;
+  return screen.kind === 'noTrip' && !screen.accessNotice;
+}
