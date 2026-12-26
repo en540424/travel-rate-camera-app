@@ -88,7 +88,8 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     flexShrink: 0,
     flexBasis: 'auto',
-    maxWidth: '70%',
+    // 狭い画面で、長い題（フランス語）の時も、値の 1 語と「›」が入る幅を残す
+    maxWidth: '60%',
   },
   labelDanger: {
     color: color.danger,
@@ -101,6 +102,8 @@ const styles = StyleSheet.create({
   },
   rightShrink: {
     flexShrink: 1,
+    // 題は上の幅で止まるので、残りの空きは左へ寄せる（「›」が行ごとにずれない）
+    marginLeft: 'auto',
   },
   valueShrink: {
     flexShrink: 1,
