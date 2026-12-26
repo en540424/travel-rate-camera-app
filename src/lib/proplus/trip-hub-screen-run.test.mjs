@@ -3,6 +3,7 @@
  * 画面・読み取りの hook（`use-trip-hub-shared.ts`）・核は本物。偽物は端末の部品・store・読み方（DB）。
  */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { test } from 'node:test';
@@ -29,7 +30,7 @@ const tripRow = (id, over = {}) => ({
   auto_rate_date: null, auto_rate_provider: null, auto_rate_fetched_at: null, ...over,
 });
 
-async function mount({ gate = null, params = {}, access = 'full', activeTripId = 7, data = EMPTY_PROPLUS_STATE_V2, fail = false, over = {}, loadStatus = { status: 'ok' }, saveUnknown = false, readOnlyTrip = false, settled = true } = {}) {
+async function mount({ gate = null, params = {}, access = 'full', activeTripId = 7, data = EMPTY_PROPLUS_STATE_V2, fail = false, over = {}, loadStatus = { status: 'ok' }, saveUnknown = false, readOnlyTrip = false, settled = true, deep = false, screenText, sectionsText } = {}) {
   const world = { params, access, activeTripId, data, fail, deleted: new Set() };
   const log = { pushes: [], press: new Map(), reads: [], switches: [], notices: [] };
   const trips = new Map([[7, tripRow(7, over)], [9, tripRow(9, { archived_at: '2026-01-01' })]]);
@@ -70,7 +71,7 @@ async function mount({ gate = null, params = {}, access = 'full', activeTripId =
     return active;
   }
   const labels = { noConversion: '変換なし', rateUnset: 'レート未設定' };
-  const screen = load('app/proplus/trip-hub.tsx', {
+  const stubs = {
     ...REAL,
     'expo-router': { router: { push: (x) => log.pushes.push(x) }, useLocalSearchParams: () => world.params },
     'react-native': rn,
@@ -98,7 +99,11 @@ async function mount({ gate = null, params = {}, access = 'full', activeTripId =
     '@/lib/proplus/device-services': { deviceTimeZone: () => 'Asia/Tokyo' },
     '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: activeTrip() }) },
     '@/theme/tokens': { color: {}, radius: {}, spacing: {} },
-  }).default;
+  };
+  if (deep) Object.assign(stubs, recordingStubs(press));
+  // 節ごとの描画の部品は本物（画面と同じ代役で読む）
+  stubs['@/components/proplus/trip-hub-sections'] = load('components/proplus/trip-hub-sections.tsx', stubs, sectionsText);
+  const screen = load('app/proplus/trip-hub.tsx', stubs, screenText).default;
   const app = await render(h(screen));
   await flush();
   return {
@@ -106,6 +111,24 @@ async function mount({ gate = null, params = {}, access = 'full', activeTripId =
     text: () => app.text(),
     tap: async (name) => { const fn = log.press.get(name); assert.ok(fn, `押せる物が無い：${name}（${[...log.press.keys()].join(' / ')}）`); await app.act(fn); await flush(); },
     rerender: async () => { await app.rerender(h(screen)); await flush(); },
+  };
+}
+/** 部品の名前・属性（見た目の値も）・中身を、そのまま文にして描く代役（描画を丸ごと比べる） */
+function recordingStubs(press) {
+  const json = (v) => JSON.stringify(v, (_, x) => (typeof x === 'function' ? '関数' : x));
+  const names = (prefix) => new Proxy({}, { get: (_, key) => `${prefix}.${String(key)}` });
+  const rec = (name) => ({ children, ...props }) => h('rec', null, `<${name} ${json(props)}>`, typeof children === 'function' ? children({ pressed: false }) : children, `</${name}>`);
+  const Pressable = (props) => { press(props.accessibilityLabel ?? textOf(props.children), props.onPress); return rec('Pressable')(props); };
+  const pressed = (name, key, run) => (props) => { press(props[key], props[run]); return rec(name)(props); };
+  return {
+    'react-native': { ScrollView: rec('ScrollView'), View: rec('View'), Pressable, StyleSheet: { create: (o) => o } },
+    '@/components/proplus/no-trip-guide': { NoTripGuide: rec('NoTripGuide') },
+    '@/components/proplus/proplus-ui': { pp: names('pp'), AccessNotice: rec('AccessNotice'), Notice: rec('Notice'), LinkRow: pressed('LinkRow', 'title', 'onPress') },
+    '@/components/themed-text': { ThemedText: rec('ThemedText') },
+    '@/components/ui/SecondaryButton': { SecondaryButton: pressed('SecondaryButton', 'title', 'onPress') },
+    '@/components/ui/SectionCard': { SectionCard: rec('SectionCard') },
+    '@/components/ui/SettingRow': { SettingRow: pressed('SettingRow', 'label', 'onPress') },
+    '@/theme/tokens': { color: names('color'), radius: names('radius'), spacing: names('spacing') },
   };
 }
 const NOW = new Date('2026-12-08T00:00:00.000Z');
@@ -297,6 +320,44 @@ test('切り替え：止められたら上限のシート・読めなければ�
   assert.equal(failed.log.sheet, null);
   assert.equal(failed.log.closed, 1);
   assert.equal(failed.log.alerts.length, 1);
+});
+
+// ─── 部品化（UX-02 U8a）：直す前の画面と同じ描画 ────────────────────────────────
+
+const BASE_SCREEN = execFileSync('git', ['show', '8cc0017a:src/app/proplus/trip-hub.tsx'], { encoding: 'utf8' });
+
+test('節ごとの描画を部品にしても、直す前（8cc0017a）と同じ描画：部品・属性・見た目の値・文・順が全部同じ', async () => {
+  const reminder = { id: 'r', tripId: 7, target: { type: 'none' }, title: '集合', trigger: { kind: 'absolute', atLocal: '2026-12-08T12:00', tz: 'Asia/Tokyo' }, enabled: true, doneAt: null, ...meta };
+  const data = {
+    ...EMPTY_PROPLUS_STATE_V2, events: [event], reminders: [reminder],
+    listItems: [listItem('p', 'packing', { phase: 'before_departure' }), listItem('t', 'shopping', {}), listItem('d', 'shopping', { tripId: null })],
+  };
+  const trip = (started_at, ended_at) => ({ over: { started_at, ended_at }, data });
+  const cases = {
+    旅行中: trip('2026-12-07', '2026-12-10'),
+    出発前: { over: { started_at: '2026-12-20', ended_at: '2026-12-22' }, data },
+    終了した旅行: { params: { tripId: '9' }, data },
+    予定なし: {},
+    見るだけの権利: { ...trip('2026-12-07', '2026-12-10'), access: 'read_only' },
+    閲覧のみの旅行: { readOnlyTrip: true, data },
+    紹介: { access: 'upsell' },
+    確認中: { access: 'upsell', settled: false },
+    読めない保存: { loadStatus: { status: 'blocked', reason: 'newer_version' } },
+    保存が不明: { saveUnknown: true, data },
+    旅行なし: { activeTripId: null, data },
+    読み込みの失敗: { fail: true },
+    見つからない: { params: { tripId: 'abc' } },
+  };
+  const seen = new Set();
+  for (const [name, options] of Object.entries(cases)) {
+    const before = await mount({ ...options, deep: true, screenText: BASE_SCREEN });
+    const after = await mount({ ...options, deep: true });
+    assert.equal(after.text(), before.text(), name);
+    assert.deepEqual([...after.log.press.keys()], [...before.log.press.keys()], name);
+    for (const [, kind] of after.text().matchAll(/<(\w+) /g)) seen.add(kind);
+  }
+  // 空の画面どうしを比べていない
+  assert.deepEqual([...seen].sort(), ['AccessNotice', 'LinkRow', 'NoTripGuide', 'Notice', 'Pressable', 'ScrollView', 'SecondaryButton', 'SectionCard', 'SettingRow', 'ThemedText', 'View'].sort());
 });
 
 // ─── 入口と登録 ──────────────────────────────────────────────────────────────────
