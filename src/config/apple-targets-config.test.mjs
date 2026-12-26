@@ -21,6 +21,9 @@ const eas = JSON.parse(read('eas.json')).build;
 const pkg = JSON.parse(read('package.json'));
 const GROUPS = 'com.apple.security.application-groups';
 const PLUGIN = '@bacons/apple-targets';
+// 全部の設定に足す、プッシュ通知の印を外す plugin（H-X04）
+const LOCAL_ONLY = './modules/local-notifications/with-local-notifications-only.js';
+const withLocalOnly = (config) => ({ ...config, plugins: [...config.plugins, LOCAL_ONLY] });
 const MARKS = ['TABIRATE_APPLE_COMPANION', 'TABIRATE_SHARE_EXTENSION'];
 const DEV = { TABIRATE_APP_VARIANT: 'dev-isolated', TABIRATE_IOS_LANGUAGE_MENU: '1' };
 
@@ -44,8 +47,8 @@ test('印が無い時：設定を読んだ結果が、印の仕組みを入れ�
   const languages = resolve({ TABIRATE_IOS_LANGUAGE_MENU: '1' }).plugins.find((p) => Array.isArray(p) && p[0] === 'expo-localization');
   const locales = resolve({ TABIRATE_IOS_LANGUAGE_MENU: '1' }).locales;
   const flagOn = JSON.parse(read('src/config/multilingual-ui-flag.json')).SHOW_MULTILINGUAL_UI;
-  const release = flagOn ? { ...appJson, locales } : appJson;
-  const development = { ...appJson, plugins: appJson.plugins.map((p) => (p === 'expo-localization' ? languages : p)), locales };
+  const release = withLocalOnly(flagOn ? { ...appJson, locales } : appJson);
+  const development = withLocalOnly({ ...appJson, plugins: appJson.plugins.map((p) => (p === 'expo-localization' ? languages : p)), locales });
   // 開発専用アプリは、どの言語でも開発の版の名前にする（H-W7・withVariantDisplayName）
   const named = Object.fromEntries(Object.entries(locales).map(([lang, file]) => [lang, { ios: { ...JSON.parse(read(file)).ios, CFBundleDisplayName: 'DEV旅レート' } }]));
   const isolated = {

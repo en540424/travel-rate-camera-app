@@ -7,7 +7,7 @@ import { Platform } from 'react-native';
 
 import type { NotificationScheduler } from './notification-scheduler';
 
-/** `expo-notifications` の予約の module の名前（部品を入れる時に確かめる） */
+/** `expo-notifications` の予約の module の名前（iOS の `SchedulerModule.swift` の `Name`） */
 const NATIVE_MODULE = 'ExpoNotificationScheduler';
 
 let cached: NotificationScheduler | null | undefined;

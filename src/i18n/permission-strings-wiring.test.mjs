@@ -51,6 +51,8 @@ const EXPECTED_LOCALES = Object.fromEntries(LANGS.map((l) => [l, `./locales/ios/
 const DEV_ISOLATED_LOCALES = Object.fromEntries(
   LANGS.map((l) => [l, { ios: { ...JSON.parse(read('locales', 'ios', `${l}.json`)).ios, CFBundleDisplayName: 'DEV旅レート' } }]),
 );
+// 全部の設定に足す、プッシュ通知の印を外す plugin（H-X04）。app.json との違いは、これ 1 つだけ
+const appWithLocalOnly = { ...APP.expo, plugins: [...APP.expo.plugins, './modules/local-notifications/with-local-notifications-only.js'] };
 const FLAG_COPY_PATH = ['src', 'config', 'multilingual-ui-flag.json'];
 const FEATURE_FLAGS_TS = ['src', 'config', 'feature-flags.ts'];
 
@@ -207,8 +209,8 @@ test('(W4) 公開フラグが真の時（写しを差し替えて、本物の ap
   // 印も profile も無い時も、フラグが真なら入る・偽なら入らない
   deepEqual(withEnv({}, () => on({ config: clone(APP.expo) })).locales, EXPECTED_LOCALES);
   equal(withEnv({}, () => off({ config: clone(APP.expo) })).locales, undefined);
-  // 偽で印が無ければ、app.json をそのまま返す（何も足さない）
-  deepEqual(withEnv({}, () => off({ config: clone(APP.expo) })), APP.expo);
+  // 偽で印が無ければ、app.json のまま（印を外す plugin のほかは何も足さない）
+  deepEqual(withEnv({}, () => off({ config: clone(APP.expo) })), appWithLocalOnly);
   // 写しが真偽値でなければ止める（打ち間違いで黙って無効にしない）
   for (const bad of ['true', 'false', 1, null, undefined]) {
     const broken = loadAppConfigWithFlagCopy({ SHOW_MULTILINGUAL_UI: bad });
@@ -273,9 +275,9 @@ test('(W6) 足すのは locales だけ：Bundle ID・版・権限の plugin の�
     deepEqual(deriveExpectedStrings(out).strings, deriveExpectedStrings(APP).strings, `${label}：権限の plugin の引数から導く文`);
     deepEqual(deriveExpectedStrings(out).problems, [], label);
   }
-  // 足すのは locales だけ（印の無い本番相当に、公開フラグだけで足す時は、他の所は app.json と1字も違わない）
+  // 足すのは locales だけ（印の無い本番相当に、公開フラグだけで足す時は、他の所は印を外す plugin のほか app.json と1字も違わない）
   const { locales: _locales, ...rest } = withEnv(buildEnv('production'), () => flagOn({ config: clone(APP.expo) }));
-  deepEqual(rest, APP.expo);
+  deepEqual(rest, appWithLocalOnly);
   // 入力を書き換えない・足す関数は単独でも元を書き換えない
   const base = clone(APP.expo);
   const added = dynamic.withPermissionLocales(base);

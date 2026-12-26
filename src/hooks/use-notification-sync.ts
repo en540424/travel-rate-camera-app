@@ -1,7 +1,7 @@
 /**
  * 通知の予約の契機（W-16b・設計書 §5-4）：起動・前面への復帰・保存の後・権利の変化・`saveUnknown` が解けた時・使用中の旅行の変化・
  * 旅行の終了と再開や許可の後の合図。続けて来た分は1回にまとめる。言語の変更は契機にしない（通知の文は利用者の入力だけ）。
- * ルートの layout に `<NotificationSyncBoot />` を1つ置く。**通知の部品が無い環境（今の全部の Build）では、何も購読せず・読まず・timer も回さない。**
+ * ルートの layout に `<NotificationSyncBoot />` を1つ置く。**通知の部品が無い環境（Web・部品を入れる前の Build）では、何も購読せず・読まず・timer も回さない。**
  */
 import { router, type Href } from 'expo-router';
 import { createElement, useCallback, useEffect, useRef, type ReactElement } from 'react';

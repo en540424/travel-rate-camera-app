@@ -1522,7 +1522,7 @@ export type ProPlusStateV2 = {
 
 ### 5-4. リマインダーの通知（PP-03）
 
-- 依存：`expo-notifications`（`package.json` に無い＝Build が要る・Human。§9-2 HX-5）。予約は `scheduleNotificationAsync`（日付の trigger）・取り消しは `cancelScheduledNotificationAsync`・一覧は `getAllScheduledNotificationsAsync`（Expo の文書で確認。2026-12-03）
+- 依存：`expo-notifications`（2026-12-27 に `package.json` へ入れた。動くのは次の Build から・Human。§9-2 HX-5）。予約は `scheduleNotificationAsync`（日付の trigger）・取り消しは `cancelScheduledNotificationAsync`・一覧は `getAllScheduledNotificationsAsync`（Expo の文書で確認。2026-12-03）
 - **予約の範囲**（H-X87 で変更。前は「14日以内」）：これから鳴る、`enabled` で `doneAt` が無いリマインダーのうち、早い順に50件まで（日数では切らない）。理由：iOS のアプリごとの予約の上限（64件と広く言われる。Apple の文書では未確認）に余裕を残す。14日で切ると、アプリを14日開かないと出発の日の通知が予約されない
 - **予約し直す時**：起動・前面復帰・リマインダーと予定の変更の保存の後・アクセスの変化。純粋関数 `planNotifications(state, access, now)` が「あるべき予約の集合」（キー＝`reminderId` と鳴る時刻）を返し、kv `proplus_notifications_v1`（`{ [reminderId]: { osId, fireAt } }`）との差だけを取り消し・予約する
 - **対象が消えた・チェック済みのリマインダーは予約しない（射影にも出さない）**：`isReminderActive(state, reminder)`（1つの関数。通知の予約と射影が同じものを使う）が偽なら対象外。偽になるのは、無効（`enabled: false`）・完了（`doneAt`）・論理削除のほか、**対象（`target`）の予定・持ち物が論理削除されている時**と**対象の持ち物がチェック済みの時**（相対の時刻でも絶対の時刻でも）。**行は消さず**、対象が生き返る・チェックを外すと、また予約・表示される。`target.type === 'none'` は今までどおり。予定を消した時にリマインダーの行を残すのは、予定を戻した時（同期の墓標）に戻すため（D-28）
@@ -1543,59 +1543,16 @@ export type ProPlusStateV2 = {
 - 限界：全部の取り消しが返らないままなら、アプリを開き直すまで新しい予約をしない
 - **通知の題はリマインダーの題・本文は予定の名前で、ロック画面にも出る**（隠すかは Human の判断待ち）
 
-**部品を入れる時（H-X04）にする事**：`package.json` に `expo-notifications` を足し、`notification-adapter.ts` を次の形に置き換える（試験 `use-notification-sync.test.mjs` が、依存と実体の片方だけを落とす）。API の名前と native の module の名前 `ExpoNotificationScheduler`（`notification-bridge.ts`）は、入れる版の文書とソースで確かめる（未確認）。
+**部品を入れた（H-X04・2026-12-27。`expo-notifications` 56.0.15）**：口の実体は `src/lib/proplus/notification-adapter.ts`、Web は `notification-adapter.web.ts`（null。本体を書き出しに入れない）。前の下書きのコードは、実体と二重になるので外した。API の名前・引数・戻りと native の module の名前 `ExpoNotificationScheduler` は、部品の型と iOS のソースで確かめた。下書きから変えた所は 2 つ：
 
-```ts
-import * as Notifications from 'expo-notifications';
-import { Platform } from 'react-native';
-import type { NotificationPermission, NotificationPort } from './notification-scheduler';
+- **許可は `ios.status` で決める**：仮（PROVISIONAL）と一時（EPHEMERAL）は、全体の状態では「未確認」で返る（`ExpoNotificationsPermissionsRequester.swift`）ので、許可として扱う。拒否は `denied`、未確認は `undetermined`。`ios` の無い答え（Android）は `granted`・`canAskAgain`
+- **押した時は、同じ 1 回を 2 度開かない**：iOS は最後の 1 件を覚えてから知らせを送る（`EmitterModule.swift`）ので、購読がその間に入ると両方で来る。番号と出た時刻で見分ける
 
-const CHANNEL = 'reminders'; // Android。チャンネルの表示名・重要度は未決
+音は指定しない（iOS は指定が無ければ既定の音：`NotificationRecords.swift`）。過ぎた時刻の予約は失敗で返る（`DateTriggerRecord`）。
 
-export function createNotificationPort(): NotificationPort | null {
-  // 前面でも出す（指定しないと、開いている間は出ない）
-  Notifications.setNotificationHandler({ handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }) });
-  const permission = (p: { granted: boolean; canAskAgain: boolean }): NotificationPermission => (p.granted ? 'granted' : p.canAskAgain ? 'undetermined' : 'denied');
-  const channel = () => (Platform.OS === 'android'
-    ? Notifications.setNotificationChannelAsync(CHANNEL, { name: CHANNEL, importance: Notifications.AndroidImportance.DEFAULT })
-    : Promise.resolve(null));
-  return {
-    schedule: async (n) => {
-      await channel();
-      await Notifications.scheduleNotificationAsync({
-        identifier: n.id, content: { title: n.title, body: n.body, data: n.data },
-        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: n.date, channelId: CHANNEL },
-      });
-    },
-    cancel: (id) => Notifications.cancelScheduledNotificationAsync(id),
-    cancelAll: async () => {
-      await Notifications.cancelAllScheduledNotificationsAsync();
-      await Notifications.dismissAllNotificationsAsync();
-    },
-    listScheduled: async () => (await Notifications.getAllScheduledNotificationsAsync()).map((n) => ({ id: n.identifier, fireAt: n.content.data?.fireAt, sig: n.content.data?.sig })),
-    listPresented: async () => (await Notifications.getPresentedNotificationsAsync()).map((n) => ({ id: n.request.identifier })),
-    dismiss: (id) => Notifications.dismissNotificationAsync(id),
-    getPermission: async () => permission(await Notifications.getPermissionsAsync()),
-    requestPermission: async () => {
-      await channel(); // Android 13 以降は、チャンネルが無いと確認の窓が出ない
-      return permission(await Notifications.requestPermissionsAsync());
-    },
-    addTapListener: (cb) => {
-      // 先に登録してから、閉じた状態から開いた時の分を1回だけ渡す（読んだら消す）
-      const sub = Notifications.addNotificationResponseReceivedListener((r) => {
-        Notifications.clearLastNotificationResponse(); // 開いている間に押した分も残さない（購読し直した時に二度開かない）
-        cb(r.notification.request.identifier);
-      });
-      const last = Notifications.getLastNotificationResponse();
-      if (last) {
-        Notifications.clearLastNotificationResponse();
-        cb(last.notification.request.identifier);
-      }
-      return () => sub.remove();
-    },
-  };
-}
-```
+**プッシュ通知の印（`aps-environment`）は付けない**：部品の config plugin は自動で当たり、この印を必ず足すので、`modules/local-notifications/with-local-notifications-only.js`（`app.config.js` が全部の設定で足す）が外す。端末の中の予約・表示・許可は `UNUserNotificationCenter` だけを使い、Apple への登録（`registerForRemoteNotifications`）は push の token を求める API の中だけ（`PushTokenModule.swift`）。アプリはその API を呼ばない（`notification-adapter.test.mjs`）。部品を読んだ時に動く自動の登録（`DevicePushTokenAutoRegistration.fx`）は、`getExpoPushTokenAsync` が残した記録が在る時だけ働く。
+
+**読み込みと handler の時機**：`proplus-store.ts` を読んだ時（起動）に橋が調べ、native の module が在る時だけ本体を読んで `setNotificationHandler` を置く。公開の門が閉でも同じ（許可は求めず、予約もしない。前に残った自分の予約だけを取り消す）。部品の無い前の開発用アプリでは、本体を読まない。
 
 - Android で時刻ちょうどに鳴らすには権限 `SCHEDULE_EXACT_ALARM` が要る（v56 の文書）。無いと遅れ得る。入れるかは H-X04 で決める（`app.json` と公開の申告に関わる）
 

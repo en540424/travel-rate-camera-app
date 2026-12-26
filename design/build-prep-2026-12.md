@@ -4,7 +4,7 @@
 ここの命令は書いてあるだけで、流すのは Human（⚠ の行は、Claude Code は打たない）。
 
 - 作る物：いつものアプリの隣に並ぶ「DEV旅レート」（`com.estep.travelratecamera.dev`・profile `development-isolated`）。中にウィジェット 3 種類・Apple Watch アプリ・文字盤が入る
-- 公開用・いつものアプリ・ほかの profile は変わらない（印 `TABIRATE_APPLE_COMPANION` の無い組み立てには、部品も設定も入らない）
+- ウィジェット・Watch については、公開用・いつものアプリ・ほかの profile は変わらない（印 `TABIRATE_APPLE_COMPANION` の無い組み立てには、部品も設定も入らない。通知の部品は §9 のとおり全部に入る）
 - 見た目は仮（質問票 22 が未決）。値は `apple-shared/Look/TabirateLook.swift` の 1 つのファイルに集めてあり、決まったらそこだけを直す
 
 ## 0. 先に Human に聞く事：使える Mac が在るか
@@ -123,3 +123,11 @@ Apple のチーム ID は書かなくてよい見込み：plugin は「無い」
 - 確かめた：別のフォルダーに写した模型で `expo prebuild` を流し、①ウィジェットは本体の中・Watch アプリは本体の `Watch/` の中・文字盤は Watch アプリの中へ入る ②下限は iOS 16.4・watchOS 10.0 ③4 つの名前と App Group ④Watch アプリの親が `….dev` である事。Swift は文字の検査（括弧・名前・版の守り・題名を出さない所）だけ
 - 確かめていない：Swift のコンパイル・署名・Apple への登録・端末への入り方・見た目・Watch との受け渡し・文字盤の更新の速さ・電池
 - 気をつける事：手元で prebuild すると `targets/watch/Assets.xcassets` が出来る（plugin が作る絵）。commit しない。模型では本体の番号の欄（`CURRENT_PROJECT_VERSION`）が 1 のままだった。EAS は番号を target ごとに入れ直す（ソースで確かめた）が、できた物で本体と拡張の番号が同じかを見る
+
+## 9. 通知の部品（H-X04・PP-03・決定 18。2026-12-27）
+
+- `expo-notifications` 56.0.15 を入れ、口をつないだ（設計 `world-data-architecture-2026-12.md` §5-4 の追記）。**次の組み立てから、全部の profile に入る**。前の開発用アプリで新しい JS を動かしても、本体は読まず、何も変わらない
+- **Apple への登録は増えない見込み**：端末の中の通知だけなので、プッシュ通知の印（`aps-environment`）を `modules/local-notifications` の plugin が全部の設定で外す。§3 の 4 で Apple の画面に Push Notifications の capability や鍵の登録が出たら、進めずに止める
+- 確かめた：`expo config --type introspect` を、直す前（`b5174609`）と後で、`eas.json` の 5 つの profile と env なしの 6 通りで比べた。iOS と Android の結果（Info.plist・entitlements・manifest ほか）は同じ。違いは plugin の一覧・plugin の版の記録・autolink の一覧（`expo-notifications`・`expo-application`・`expo-document-picker`）だけ
+- 確かめていない：組み立て・署名・実機での予約と表示と許可と押した時の画面の移り方。
+- **プッシュ通知の鍵は作らない**：`eas.json` に `cli.promptToConfigurePushNotifications: false` を足した。Expo の文書では、`expo-notifications` が依存に在ると、iOS の署名を用意する時に、プッシュ通知の鍵を作るかを聞かれる。`false` で聞かれない。それでも聞かれたら、作らずに止める。`eas.json` は公開の承認の指紋の対象なので、承認が「未」のうちに入れた（`requireCommit` と同じ）
