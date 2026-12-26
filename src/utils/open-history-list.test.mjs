@@ -171,7 +171,10 @@ test('旅行一覧の「履歴を見る」：履歴の詳細を開いたまま�
   deepEqual(stackOf('history'), ['index']);
 });
 
-/** 下タブの下に別の画面が在る並びになる道：`url` で起動して、`pre` で下タブへ出る */
+/**
+ * `url` で起動して、`pre` で下タブへ出る道。下タブが出た所で下の画面は外れる（下タブは必ずいちばん下）。
+ * 下タブが出た時に保存の途中の画面が在ると外さないので、下に画面が残る並びはその形で組む（`holding`）
+ */
 const BELOW_TABS = [
   ['ウィジェット（予定）で起動 → 旅行の無い案内 → 一覧 → 履歴を見る', 'x/trip/schedule', 'full', [() => app.router('push', '/trip-list'), () => app.act(viewHistory)]],
   ['外のリンクのプランで起動 → 購入 → カメラへ', 'x/plans', 'full', [() => app.router('push', '/purchase-confirm'), () => app.router('replace', '/purchase-complete'), () => app.act(() => openTab('/'))]],
@@ -182,18 +185,23 @@ const BELOW_TABS = [
 ];
 
 test('旅行一覧の「履歴を見る」：下タブの下に別の画面が在っても、下タブを消さず履歴の一覧へ移る（書きかけの確認は 1 回）', async () => {
-  for (const [label, url, access, pre] of BELOW_TABS) {
+  for (const [[label, url, access, pre], holding] of BELOW_TABS.flatMap((c) => [[c, false], [c, true]])) {
     for (const style of [null, 'cancel', 'destructive']) {
       // 上に閉じる画面が 2 枚（設定 → 一覧）の時も、1 組だけ見る
       const over = style === null && url === 'x/plans' ? ['/settings'] : [];
-      const where = `${label} 書きかけ=${style} 上=${over}`;
+      const where = `${label} 書きかけ=${style} 上=${over} 下が保存の途中=${holding}`;
       proPlusGate.access = access;
       const routes = withTripList(currentRoutes());
       if (style) routes['(tabs)/(records)/history/item-edit'] = draftPage(front('history', 'item-edit'));
       await start(routes, { url: `travelratecameraapp://${url}` });
+      const saving = {};
+      const { setScreen } = shared.unsaved.useUnsavedChangesStore.getState();
+      if (holding) setScreen(saving, { dirty: false, holding: () => true });
       for (const step of pre) await step();
+      setScreen(saving, null);
       const below = app.stack();
-      ok(below.indexOf('(tabs)') > 0 && below.at(-1) === '(tabs)', `下タブの下に画面が在る形になっていない：${where}（${below}）`);
+      if (holding) ok(below.indexOf('(tabs)') > 0 && below.at(-1) === '(tabs)', `下タブの下に画面が在る形になっていない：${where}（${below}）`);
+      else deepEqual(below, ['(tabs)'], `下タブの下の画面が外れていない：${where}`);
       const key = app.tabs()[0].key;
       await app.press('tabs.records');
       await app.router('push', '/history/item-detail');

@@ -2,6 +2,7 @@ import { Redirect, router, Stack, useNavigation } from 'expo-router';
 import { Alert, Linking, ScrollView, StyleSheet, View, type ColorValue } from 'react-native';
 
 import { DevPlanNotice } from '@/components/domain/DevPlanSection';
+import { openTab } from '@/components/navigation/open-tab';
 import { ProPlusBackButton } from '@/components/proplus/proplus-back-button';
 import { ThemedText } from '@/components/themed-text';
 import { GhostButton, PrimaryButton } from '@/components/ui';
@@ -88,6 +89,12 @@ function PlansWithHeader() {
   );
 }
 
+/** 「あとで」「戻る」。リンクで直接開いて戻り先が無い時は、旅行タブへ */
+function leave() {
+  if (router.canGoBack()) router.back();
+  else openTab('/trip');
+}
+
 /** Pro+ の公開の門が閉の版の画面（今の公開の形）。`SHOW_PRO` の確かめは `ProScreen` が済ませている */
 function ProOnlyScreen() {
   const t = useT();
@@ -154,7 +161,7 @@ function ProOnlyScreen() {
               onPress={() => openSubscriptionManagement(managementURL, t)}
             />
             <GhostButton title={t('plan.restore')} onPress={() => router.push('/purchase-restore')} />
-            <GhostButton title={t('common.back')} onPress={() => router.back()} />
+            <GhostButton title={t('common.back')} onPress={leave} />
           </View>
         </ScrollView>
       </View>
@@ -209,7 +216,7 @@ function ProOnlyScreen() {
           <PrimaryButton title={t('plan.viewPlans')} onPress={() => router.push('/purchase-confirm')} />
           <GhostButton title={t('pro.viewDifferences')} onPress={() => router.push('/pro-features')} />
           <GhostButton title={t('plan.restore')} onPress={() => router.push('/purchase-restore')} />
-          <GhostButton title={t('plan.later')} onPress={() => router.back()} />
+          <GhostButton title={t('plan.later')} onPress={leave} />
         </View>
       </ScrollView>
     </View>

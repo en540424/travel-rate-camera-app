@@ -80,7 +80,7 @@ function world(a, lang, { open, old = false } = {}) {
       return h('pressable', null, typeof children === 'function' ? children({ pressed: false }) : children);
     },
   };
-  const router = { push: (to) => pushed.push(to), back: () => pushed.push('back'), replace: (to) => pushed.push(`replace ${to}`) };
+  const router = { canGoBack: () => true, push: (to) => pushed.push(to), back: () => pushed.push('back'), replace: (to) => pushed.push(`replace ${to}`) };
   const flags = { SHOW_PRO: true, SHOW_PRO_PLUS: false, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: open };
   const pkg = a.price ? { product: { priceString: '¥1', introPrice: null } } : null;
   const purchases = {
@@ -142,6 +142,8 @@ function world(a, lang, { open, old = false } = {}) {
     '@/components/themed-text': ui,
     '@/components/ui': uiButtons,
     '@/components/domain/DevPlanSection': { DevPlanNotice: () => null },
+    // 「戻る」は戻り先が在る形（`canGoBack` が真）なので呼ばれない。無い時の行き先は `utils/tabs-bottom.test.mjs`
+    '@/components/navigation/open-tab': { openTab: () => {} },
     '@/config/external-links': { EXTERNAL_LINKS: { terms: 'T', privacyPolicy: 'P' } },
     '@/config/feature-flags': flags,
     '@/config/limits': { FREE_LIMITS: { saves: 10, trips: 1 } },

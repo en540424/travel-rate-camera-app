@@ -850,7 +850,8 @@ test('U7a：`/pro` だけで起動 → 購入の完了の「設定へ」は `pro
   await app.act(() => (expoRouter.router.dismissAll(), expoRouter.router.navigate('/settings')));
   deepEqual(app.stack(), ['pro', 'settings']);
   await pressHeaderBack();
-  deepEqual(app.stack(), ['pro', '(tabs)']);
+  // 下タブが出た所で、下に残った `/pro` を外す（下タブは必ずいちばん下）
+  deepEqual(app.stack(), ['(tabs)']);
   expect('(tabs)/trip');
 });
 
@@ -989,6 +990,7 @@ function planRoutes() {
   });
   const pro = load('app/pro.tsx', {
     ...common,
+    '@/components/navigation/open-tab': openTabModule,
     '@/components/proplus/proplus-back-button': { ProPlusBackButton },
     '@/hooks/use-proplus': proPlus,
     '@/hooks/use-purchases': purchases,

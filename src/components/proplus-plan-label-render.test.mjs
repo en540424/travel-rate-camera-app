@@ -58,7 +58,7 @@ function world(a, lang, old) {
       return h('pressable', null, typeof children === 'function' ? children({ pressed: false }) : children);
     },
   };
-  const router = { push: (to) => pushed.push(to), back: () => pushed.push('back') };
+  const router = { canGoBack: () => true, push: (to) => pushed.push(to), back: () => pushed.push('back') };
   const customerInfo = { entitlements: { active: a.tier === 'free' ? {} : a.tier === 'pro' ? { pro: {} } : { pro: {}, pro_plus: {} } } };
   const hooks = {
     usePurchases: () => ({
@@ -105,6 +105,8 @@ function world(a, lang, old) {
   };
   // `/pro` は公開の門が閉の版の画面を見る（UX-02 U10。門が開の時はプランの画面＝`plans-screen-render`）。閉の時、直前までの版の案内は何も描かない
   const proStubs = {
+    // 「戻る」は戻り先が在る形（`canGoBack` が真）なので呼ばれない
+    '@/components/navigation/open-tab': { openTab: () => {} },
     '@/components/proplus/plan-compare': { ProPlusPlanCallout: () => null },
     '@/components/proplus/proplus-back-button': { ProPlusBackButton: () => null },
     '@/hooks/use-proplus': { useProPlusEntryVisible: () => false },

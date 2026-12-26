@@ -171,7 +171,8 @@ function Running({ bridge }: { bridge: NotificationScheduler }): null {
     // 行き先は外の道と同じ守り（公開の設定。権利は画面が見る）を通す
     const stopTap = bridge.onTap(() => {
       const to = externalPath('/x/trip/reminders');
-      if (to) router.push(to as Href);
+      // 行き先がホーム（公開の門が閉）の時は何もしない：`push` は下タブをもう 1 枚積み、`openTab` は上の画面を閉じて書きかけの確認を出す。開いている画面のままにする
+      if (to && to !== '/') router.push(to as Href);
     });
     return () => {
       app.remove();
