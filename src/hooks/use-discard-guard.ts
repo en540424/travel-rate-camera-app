@@ -5,24 +5,22 @@
  * - `source: undefined` を先に置く：画面の `dispatch` は、`source` の無い action にこの画面の key を足す。直接開いた時の `router.replace` は外側の Stack が対象で、
  *   この key が付くと「見つからない＝何も変わらない」になり出られない。元の action に `source` があればそれが残る
  * - 前面でない時は流さない（確認が 2 つ重なって両方で破棄しても、2 画面戻らない）
- * 外からのリンクは上を通らないので、`useUnsavedScreen` にも登録する。
+ * 外からのリンクは上を通らないので、`useUnsavedScreen` にも登録する。`discard` は、リンクの「破棄」で画面が残る時に入力を始めの形へ戻す。
+ * 確認は `confirmDiscard` を通す（リンクの確認と 2 枚にしない）。
  * この hook の本文は `hook-frozen-bodies.mjs` と文ごとに比べて固定している。
  */
 import { useNavigation } from 'expo-router';
 import { usePreventRemove } from 'expo-router/react-navigation';
-import { Alert } from 'react-native';
-
 import { useUnsavedScreen } from '@/hooks/use-unsaved-screen';
 import { useT, type MessageKey } from '@/i18n';
+import { confirmDiscard } from '@/lib/discard-confirm';
 
-export function useDiscardGuard(active: boolean, keys: { title: MessageKey; body: MessageKey; keep?: MessageKey; leave?: MessageKey }): void {
+export function useDiscardGuard(active: boolean, keys: { title: MessageKey; body: MessageKey; keep?: MessageKey; leave?: MessageKey }, discard?: () => void): void {
   const t = useT();
   const navigation = useNavigation();
-  useUnsavedScreen(active);
+  useUnsavedScreen(active, { discard });
   usePreventRemove(active, ({ data }) => {
-    Alert.alert(t(keys.title), t(keys.body), [
-      { text: t(keys.keep ?? 'itemEdit.alert.discard.keep'), style: 'cancel' },
-      { text: t(keys.leave ?? 'itemEdit.alert.discard.confirm'), style: 'destructive', onPress: () => { if (navigation.isFocused()) navigation.dispatch({ source: undefined, ...data.action }); } },
-    ]);
+    // 戻る時は画面が外れるので、入力は戻さない
+    confirmDiscard(t, () => { if (navigation.isFocused()) navigation.dispatch({ source: undefined, ...data.action }); }, { discard: () => {}, keys });
   });
 }

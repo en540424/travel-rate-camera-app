@@ -68,7 +68,7 @@ test('B6-S1 画面：経路の引数 tripId を生のまま hook へ渡す・門
   assert.match(SCREEN, /if \(add\.gate\.kind === 'loading'\) return <View style=\{styles\.screen\} \/>;/);
   assert.match(SCREEN, /add\.gate\.kind === 'notFound' \|\| add\.gate\.kind === 'notAllowed'/);
   assert.match(SCREEN, /add\.gate\.kind === 'notFound' \? t\('tripEdit\.notFound'\) : t\('tripRecordAdd\.notAllowed'\)/);
-  assert.match(SCREEN, /<AddForm key=\{add\.gate\.trip\.id\} add=\{add\} trip=\{add\.gate\.trip\} plan=\{add\.plan\} \/>/);
+  assert.match(SCREEN, /<AddForm key=\{`\$\{add\.gate\.trip\.id\}:\$\{round\}`\} add=\{add\} trip=\{add\.gate\.trip\} plan=\{add\.plan\} onDiscard=\{\(\) => setRound\(\(n\) => n \+ 1\)\} \/>/);
   assert.ok(SCREEN.indexOf("add.gate.kind === 'loading'") < SCREEN.indexOf('<AddForm'), '門の分岐は入力の欄より前');
   assert.ok(SCREEN.indexOf("add.gate.kind === 'notAllowed'") < SCREEN.indexOf('<AddForm'));
   // 保存：核が検査して作った値（`evaluation.input`）だけ。画面で4つの値・出所・日付を組み立てない
@@ -124,7 +124,7 @@ test('B6-S2 旅行・使用中の旅行・為替・設定を書かない・使�
   assert.deepEqual(importPaths(SCREEN, 's.tsx'), [
     '@/components/domain', '@/components/domain/PhotoChangeSheet', '@/components/fit-photo', '@/components/number-input-error', '@/components/photo-modal', '@/components/themed-text', '@/components/ui',
     '@/config/categories', '@/constants/currencies', '@/hooks/use-amount-input-guard', '@/hooks/use-discard-unsaved-photo', '@/hooks/use-rate-labels', '@/hooks/use-trip-record-add', '@/hooks/use-unsaved-screen', '@/i18n', '@/i18n/device-number-format',
-    '@/i18n/weekday-keys', '@/lib/camera-denied-alert', '@/theme/tokens', '@/utils/decimal-input', '@/utils/format', '@/utils/home-currency-core', '@/utils/trip-period-core', '@/utils/trip-record-add-core',
+    '@/i18n/weekday-keys', '@/lib/camera-denied-alert', '@/lib/discard-confirm', '@/theme/tokens', '@/utils/decimal-input', '@/utils/format', '@/utils/home-currency-core', '@/utils/trip-period-core', '@/utils/trip-record-add-core',
     'expo-file-system/legacy', 'expo-image-picker', 'expo-router', 'react', 'react-native',
   ].sort());
   // 画面は DB・旅行の queries・保存の流れを import しない（hook を通す）
@@ -346,10 +346,14 @@ test('B6-S9 入力したまま戻る時の確認：item-edit に倣う。保存�
     stmts[4],
   ]);
   assert.equal(stmts.length, 5);
+  // 確認は下タブ・リンクと同じ 1 つ（`lib/discard-confirm.ts`。文は既定の itemEdit.alert.discard.*）
   assert.equal(
     stmts[4],
-    "Alert.alert(t('itemEdit.alert.discard.title'), t('itemEdit.alert.discard.body'), [ { text: t('itemEdit.alert.discard.keep'), style: 'cancel' }, { text: t('itemEdit.alert.discard.confirm'), style: 'destructive', onPress: () => { allowLeaveRef.current = true; leftRef.current = true; navigation.dispatch(e.data.action); }, }, ]);",
+    "confirmDiscard( t, () => { allowLeaveRef.current = true; leftRef.current = true; navigation.dispatch(e.data.action); }, { discard: () => {} }, );",
   );
+  const confirm = stripComments(readRepo('src/lib/discard-confirm.ts'));
+  assert.match(confirm, /const DISCARD_KEYS: Keys = \{ title: 'itemEdit\.alert\.discard\.title', body: 'itemEdit\.alert\.discard\.body' \};/);
+  for (const key of ['itemEdit.alert.discard.keep', 'itemEdit.alert.discard.confirm']) assert.ok(confirm.includes(`?? '${key}'`), key);
   // 止めるのは確認を出す1か所だけ（保存の途中は止めない：保存の呼び出しが返らなくても画面から出られる）
   assert.equal(count(SCREEN, /\be\.preventDefault\(\)/g), 1);
   assert.match(SCREEN, /\}, \[navigation, hasDraft, add\.saving, t\]\);/);
@@ -359,7 +363,7 @@ test('B6-S9 入力したまま戻る時の確認：item-edit に倣う。保存�
   // スワイプバック：入力がある間・保存の途中は無効（item-edit と同じ）
   assert.match(SCREEN, /navigation\.setOptions\(\{ gestureEnabled: !\(hasDraft \|\| add\.saving\) \}\);/);
   // 下タブの確認の store は直接読まない（この画面はルートの Stack の上。下タブは見えない）。外からのリンク向けの登録は `use-unsaved-screen` の 1 か所だけ
-  assert.equal(count(SCREEN, /useUnsavedScreen\(hasDraft && !add\.saving\);/g), 1);
+  assert.equal(count(SCREEN, /const settleUnsaved = useUnsavedScreen\(hasDraft, \{ holding: \(\) => saveRunningRef\.current, discard: onDiscard \}\);/g), 1);
   assert.equal(SCREEN.includes('unsaved-changes-store'), false);
   // 確認の文は既存の辞書のキー（13言語）。新しい文を足さない
   for (const key of ['itemEdit.alert.discard.title', 'itemEdit.alert.discard.body', 'itemEdit.alert.discard.keep', 'itemEdit.alert.discard.confirm']) {
@@ -386,6 +390,8 @@ test('B6-S10 保存の途中に画面から離れた後：保存が終わって�
   assert.deepEqual(
     saved.thenStatement.statements.map((s) => norm(s.getText(tree))),
     [
+      // 未保存の印を下ろす（store の登録だけ。画面の state は触らない）
+      'settleUnsaved();',
       'savedRef.current = true;',
       'allowLeaveRef.current = true;',
       'if (leftRef.current) return;',
@@ -419,7 +425,7 @@ test('B6-S11 保存ボタンの二重押し（通しの独立監査 小-A）：�
   assert.equal(count(SCREEN, /const saveRunningRef = useRef\(false\);/g), 1);
   const tree = sf(SCREEN, 'trip-record-add.tsx');
   const idents = (name) => { const r = []; const visit = (n) => { if (ts.isIdentifier(n) && n.text === name) r.push(n); ts.forEachChild(n, visit); }; visit(tree); return r; };
-  assert.equal(idents('saveRunningRef').length, 8, '印の名前は宣言・先頭で見る・立てる・戻すと、写真を採る前と写真の3つの入口で読む物だけ（保存の中身は触らない）');
+  assert.equal(idents('saveRunningRef').length, 9, '印の名前は宣言・先頭で見る・立てる・戻すと、写真を採る前と写真の3つの入口・外からのリンクを捨てる判断で読む物だけ（保存の中身は触らない）');
   assert.match(SCREEN, /if \(saveRunningRef\.current \|\| savedRef\.current \|\| leftRef\.current\) \{\s*await discardUnsavedPhoto\(destUri\);\s*return;/, '増えた1つは、写しを待った後の読み取り（H-X67）');
   // 入口：先頭で見て返る → 保存を待つ前に立てる → try／finally（catch なし＝例外は呼び出し元へ通し、印は必ず戻す）
   const { node } = screenFnNode('handleSave');

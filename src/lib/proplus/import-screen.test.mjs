@@ -410,6 +410,12 @@ function loadGuard(alerts) {
     '@/i18n': { useT: () => t },
     // 外からのリンク向けの登録（描かずに呼ぶので、ここでは何もしない。動きは `src/utils/unsaved-link.test.mjs`）
     '@/hooks/use-unsaved-screen': { useUnsavedScreen: () => {} },
+    // 確認は本物を、同じ偽の Alert で動かす（`[title, body, buttons]` を見る）
+    '@/lib/discard-confirm': loadExports(readSource(new URL('../discard-confirm.ts', import.meta.url)), {
+      'react-native': { Alert: { alert: (...a) => alerts.push(a) } },
+      '@/i18n': { getT: () => t },
+      '@/stores/unsaved-changes-store': { useUnsavedChangesStore: { getState: () => ({}) } },
+    }),
   });
   return { module, calls, dispatched, screenState };
 }
@@ -443,7 +449,9 @@ test('戻る時の確認の hook：止めるかはそのまま渡す。呼ばれ
   assert.deepEqual(buttons.map((b) => [b.text, b.style]), [[t('itemEdit.alert.discard.keep'), 'cancel'], [t('itemEdit.alert.discard.confirm'), 'destructive']]);
   buttons[0].onPress?.();
   assert.equal(g.dispatched.length, 0, '「続ける」は何もしない');
-  buttons[1].onPress();
+  // 答えた後の Alert は閉じている。もう一度戻ると、新しい Alert が出る
+  g.calls[1].callback({ data: { action } });
+  alerts[1][2][1].onPress();
   assert.equal(g.dispatched.length, 1);
   assert.deepEqual(g.dispatched[0], { type: 'GO_BACK', source: undefined });
   assert.ok(Object.hasOwn(g.dispatched[0], 'source'), 'source の欄を明示して渡す（無いと画面の key が足される）');

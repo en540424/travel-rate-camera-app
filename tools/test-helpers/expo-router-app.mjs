@@ -53,7 +53,7 @@ const reactNative = loose({
   Dimensions: { get: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }), addEventListener: subscription },
   useWindowDimensions: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
   useColorScheme: () => 'light',
-  Alert: { alert: (title, body, buttons) => device.alerts.push({ title, body, buttons }) },
+  Alert: { alert: (title, body, buttons, options) => device.alerts.push({ title, body, buttons, options }) },
   BackHandler: { addEventListener: subscription },
   Keyboard: { dismiss() {}, addListener: subscription },
   AccessibilityInfo: { announceForAccessibility() {}, addEventListener: subscription, isReduceMotionEnabled: async () => false },
