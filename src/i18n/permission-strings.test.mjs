@@ -943,10 +943,11 @@ test('(E) 文に書いていない権限の API を、アプリのコードが�
   const hits = [];
   for (const f of walk(path.join(ROOT, 'src'))) {
     const text = fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-    for (const name of FORBIDDEN) if (new RegExp(`from '${name}'|require\\('${name}'\\)|import\\('${name}'\\)`).test(text)) hits.push(`${path.relative(ROOT, f)}: ${name}`);
+    for (const name of FORBIDDEN) if (new RegExp(`from '${name}'|require\\('${name}'\\)|import\\('${name}'\\)`).test(text)) hits.push(`${path.relative(ROOT, f).replace(/\\/g, '/')}: ${name}`);
   }
-  deepEqual(hits, []);
+  // 通知の許可には、Info.plist の文が要らない。読んでよいのは、口の実体の 1 ファイルだけ
+  deepEqual(hits, ['src/lib/proplus/notification-adapter.ts: expo-notifications']);
   // 依存に、この文のファイルが扱わない権限の packages が足されていない
   const deps = Object.keys(JSON.parse(read('package.json')).dependencies);
-  for (const name of FORBIDDEN) ok(!deps.includes(name), `${name} が dependencies にある（権限の文を足す）`);
+  for (const name of FORBIDDEN.filter((n) => n !== 'expo-notifications')) ok(!deps.includes(name), `${name} が dependencies にある（権限の文を足す）`);
 });

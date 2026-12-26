@@ -250,9 +250,12 @@ App Store submission も同様にHuman承認後。
 
 - 本repoに `ios/` ディレクトリは**存在しない**（CNG＝prebuildで都度生成）。
   したがって**repo内にアプリ側の`PrivacyInfo.xcprivacy`が無いのは正常**で、欠落ではない
-- 依存ライブラリが同梱しているマニフェストは**9件**（実測）：
-  `expo-constants` / `expo-device` / `expo-file-system` / `expo-system-ui` /
-  `react-native`（React・cxxreact・boost・glog・RCT-Folly）
+- `package.json` の `dependencies` から入る package の中の `PrivacyInfo.xcprivacy` は**14件**（2026-12-27 に `node_modules` を数えた）：
+  `expo-application` / `expo-constants` / `expo-device` / `expo-file-system` / `expo-localization` / `expo-notifications` / `expo-system-ui` /
+  `react-native`（5件：React・cxxreact・boost・glog・RCT-Folly） /
+  `react-native-maps`（2件：`ios/` の直下と、Google Maps 用。`react-native-maps.podspec` が束ねると書いているのは Google の subspec の分だけで、既定は `Maps`。IPA に入るかは 7-4 で見る）
+- **通知の部品で、集めるデータの申告は増えない**：`expo-notifications`・`expo-application` の `NSPrivacyCollectedDataTypes` は空。
+  中身が在るのは前から入っている `react-native-maps` の 2 件だけ（正確な位置・クラッシュの記録）
 - **`react-native-purchases`（RevenueCat）と `expo-text-extractor` は同梱していない**
 - → Appleの要求対象SDKに該当するかは**Humanが公式資料で確認**する
   （Vault提出パッケージ §B-3-3 / §B-3-4 と同じ項目）

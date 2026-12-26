@@ -45,8 +45,8 @@ test('正式のアプリの値は app.json のまま（env が無い・言語の
     equal(out.scheme, 'travelratecameraapp', name);
     equal(out.ios.infoPlist.CFBundleDisplayName, undefined, name);
   }
-  // env が無い時は app.json の値をそのまま返す（何も足さない・変えない）
-  deepEqual(withEnv({}, () => dynamic({ config: structuredClone(appJson) })), appJson);
+  // env が無い時は app.json の値のまま。足すのは、全部の設定に足すプッシュ通知の印を外す plugin（H-X04）だけ
+  deepEqual(withEnv({}, () => dynamic({ config: structuredClone(appJson) })), { ...appJson, plugins: [...appJson.plugins, './modules/local-notifications/with-local-notifications-only.js'] });
 });
 
 test('DEV（development-isolated）：Bundle ID・ホーム画面の名前・scheme だけが変わり、言語のメニューも出る', () => {

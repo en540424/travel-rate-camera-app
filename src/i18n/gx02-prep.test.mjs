@@ -95,12 +95,15 @@ test('GX-02 のネイティブ（2026-12-01）：iOS の言語のメニューは
     // フラグが真になったら locales だけを足す（H-X41。フラグの写しは src/config/multilingual-ui-flag.json・解決の試験は permission-strings-wiring.test.mjs）
     const flagOn = JSON.parse(readFileSync('src/config/multilingual-ui-flag.json', 'utf8')).SHOW_MULTILINGUAL_UI;
     const unmarked = dynamic({ config: base });
-    if (flagOn) deepEqual(unmarked, { ...base, locales: Object.fromEntries(C.APP_LANGUAGES.map((l) => [l, `./locales/ios/${l}.json`])) });
-    else equal(unmarked, base, '印が無ければ同じもの');
+    // 全部の設定に足す、プッシュ通知の印を外す plugin（H-X04）。それ以外は同じ
+    const same = { ...base, plugins: [...base.plugins, './modules/local-notifications/with-local-notifications-only.js'] };
+    if (flagOn) deepEqual(unmarked, { ...same, locales: Object.fromEntries(C.APP_LANGUAGES.map((l) => [l, `./locales/ios/${l}.json`])) });
+    else deepEqual(unmarked, same, '印が無ければ、外す plugin のほかは同じもの');
     process.env.TABIRATE_IOS_LANGUAGE_MENU = '1';
     // 開発の版（言語のメニューの印）では、権限の文の13言語（locales）も同時に足す（H-X41）
     deepEqual(Object.keys(dynamic({ config: base }).locales), [...C.APP_LANGUAGES], '開発の版は locales も13言語');
-    deepEqual(dynamic({ config: base }).plugins, ['expo-router', ['expo-localization', { supportedLocales: { ios: [...C.APP_LANGUAGES] } }]]);
+    // 末尾は、全部の設定に足す、プッシュ通知の印を外す plugin（H-X04）
+    deepEqual(dynamic({ config: base }).plugins, ['expo-router', ['expo-localization', { supportedLocales: { ios: [...C.APP_LANGUAGES] } }], './modules/local-notifications/with-local-notifications-only.js']);
     deepEqual(dynamic({ config: base }).plugins[1][1].supportedLocales.ios, ['ja', 'en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'es', 'fr', 'de', 'pt', 'id', 'vi', 'it'], '13言語を Human の決定の順で');
     deepEqual(base.plugins, ['expo-router', 'expo-localization'], '元の設定を書き換えない');
     // plugin が無い・設定つきで置かれている時は黙って続けない（宣言の無い Build・設定の上書きを防ぐ）
