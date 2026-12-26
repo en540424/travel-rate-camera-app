@@ -1,0 +1,104 @@
+/**
+ * 「旅行」タブ（UX-02 U6）。今は下タブに出さない（`_layout.tsx` の `href: null`。出すのは U7a）。
+ * 中身は設定の画面の「現在の旅行」と「旅行とレート」と同じ部品・同じ値。U7a まで両方に在る。
+ */
+import { router } from 'expo-router';
+import { useEffect, useRef } from 'react';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { ThemedText } from '@/components/themed-text';
+import { SettingRow, SettingSection } from '@/components/ui';
+import { ActiveTripSwitchSheets } from '@/components/domain/ActiveTripSwitchSheets';
+import { CurrentTripCard } from '@/components/domain/CurrentTripCard';
+import { useActiveTripSwitch } from '@/hooks/use-active-trip-switch';
+import { useActiveTripRate } from '@/hooks/use-active-trip-rate';
+import { useFxEntryVisible } from '@/hooks/use-fx-actions';
+import { useHistory } from '@/hooks/use-history';
+import { useRateLabels } from '@/hooks/use-rate-labels';
+import { useTrips } from '@/hooks/use-trips';
+import { useT } from '@/i18n';
+import { color } from '@/theme/tokens';
+import { formatShortRate } from '@/utils/format';
+import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
+import { rateFormatSource } from '@/utils/rate-source-core';
+import { registerTabScrollReset } from '@/utils/tab-scroll-reset';
+
+export default function TripScreen() {
+  const scrollRef = useRef<ScrollView>(null);
+  useEffect(() => {
+    return registerTabScrollReset('trip', () => {
+      scrollRef.current?.scrollTo({ y: 0, animated: false });
+    });
+  }, []);
+
+  // 為替の入口は設定と同じ（`useFxActions()` は中で `useTrips()` を呼ぶので使わない）
+  const fxEntryVisible = useFxEntryVisible();
+  const { activeTrip, loadTrips, switchTrip, endCurrentAndSwitchTrip, isReadOnlyTrip } = useTrips();
+  const t = useT();
+  const rateLabels = useRateLabels();
+  const { budgetTotals } = useHistory();
+  const resolvedRate = useActiveTripRate(activeTrip);
+  const rateSource = rateFormatSource(resolvedRate);
+  const tripSwitch = useActiveTripSwitch({ loadTrips, switchTrip, endCurrentAndSwitchTrip, isReadOnlyTrip });
+  const { trips, setShowSwitch } = tripSwitch;
+  const homeCurrency = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
+
+  return (
+    <View style={styles.screen}>
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <ScrollView ref={scrollRef} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+          <ThemedText style={styles.title}>{t('tabs.trip')}</ThemedText>
+
+          <CurrentTripCard activeTrip={activeTrip} budgetTotals={budgetTotals} resolvedRate={resolvedRate} onSwitch={() => setShowSwitch(true)} />
+
+          <SettingSection title={t('settings.section.tripRate')}>
+            <SettingRow
+              label={t('settings.row.tripList')}
+              value={t('settings.row.tripCount', { count: trips.length })}
+              onPress={() => router.push('/trip-list')}
+            />
+            <SettingRow
+              label={t('settings.row.rateSetup')}
+              wrapLabel
+              value={activeTrip && !isDomesticTrip(activeTrip) && resolvedRate != null && resolvedRate.rate > 0 ? formatShortRate(resolvedRate.rate, activeTrip.base_currency, homeCurrency, rateLabels, rateSource) : undefined}
+              onPress={() => router.push('/rate-setup')}
+            />
+            {fxEntryVisible && <SettingRow label={t('fx.settings.title')} wrapLabel onPress={() => router.push('/fx-settings')} />}
+            {activeTrip != null && (
+              <SettingRow
+                label={t('nav.tripRecords')}
+                wrapLabel
+                onPress={() => router.push({ pathname: '/trip-records', params: { id: String(activeTrip.id) } })}
+              />
+            )}
+            <SettingRow label={t('nav.tripCreate')} wrapLabel onPress={() => router.push('/trip-create')} />
+          </SettingSection>
+        </ScrollView>
+      </SafeAreaView>
+
+      <ActiveTripSwitchSheets activeTrip={activeTrip} state={tripSwitch} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: color.bgScreen },
+  safe: { flex: 1 },
+  scroll: {
+    paddingHorizontal: 18,
+    paddingTop: 8,
+    paddingBottom: 96,
+    gap: 18,
+    maxWidth: 480,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  title: {
+    fontSize: 26,
+    fontWeight: '700',
+    color: color.text,
+    letterSpacing: -0.5,
+    lineHeight: 33,
+  },
+});

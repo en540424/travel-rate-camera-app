@@ -330,6 +330,7 @@ test('A-4 静的：使うレートを読む所は、確かめた印を渡す1つ
     'app/(tabs)/index.web.tsx',
     'app/(tabs)/settings.tsx',
     'app/(tabs)/translation.tsx',
+    'app/(tabs)/trip.tsx',
     'app/rate-setup.tsx',
     'app/trip-created.tsx',
     'hooks/use-trip-record-add.ts',
