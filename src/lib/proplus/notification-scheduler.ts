@@ -97,6 +97,8 @@ export function createNotificationScheduler(port: NotificationPort) {
   let purged: ProPlusStateV2 | null = null;
   /** 消す呼び出しが返らなかった通知の番号。次からは最後に回す（先頭の 1 件のせいで、ほかが消えないままにならない） */
   const slowDismiss = new Set<string>();
+  /** 同期の中の取り消しが返らなかった番号。扱いは `slowDismiss` と同じ。予約の一覧から消えたら外す */
+  const slowCancel = new Set<string>();
 
   function enqueue<T>(job: () => Promise<T>): Promise<T> {
     const run = tail.then(job, job);
@@ -113,6 +115,17 @@ export function createNotificationScheduler(port: NotificationPort) {
       await limit(() => (call = port.cancel(id)), ms);
     } catch (e) {
       if (e instanceof ProPlusHookTimeoutError && call) (call as Promise<void>).then(requestNotificationSync, () => undefined);
+      throw e;
+    }
+  }
+
+  /** 同期の中の 1 件の取り消し。返らなかった番号に印を付け、取れたら外す */
+  async function cancelMarked(osId: string): Promise<void> {
+    try {
+      await cancelOne(osId);
+      slowCancel.delete(osId);
+    } catch (e) {
+      if (e instanceof ProPlusHookTimeoutError) slowCancel.add(osId);
       throw e;
     }
   }
@@ -159,16 +172,22 @@ export function createNotificationScheduler(port: NotificationPort) {
     const drop = (osId: string) => {
       for (const [id, e] of Object.entries(next)) if (e.osId === osId) delete next[id];
     };
+    const held = () => Object.keys(next).length;
     let complete = listed !== null;
 
     let toSchedule: DesiredNotification[] = [];
+    /** 取り消せなければ、新しい時刻・文へ置き換える物 */
+    let moved: DesiredNotification[] = [];
     let targets = plan.cancel.map((c) => c.osId);
     if (plan.kind === 'sync') {
       const permission = await limit(() => port.getPermission()).catch(() => null);
       if (permission === null) complete = false;
       if (permission === 'granted') {
-        if (cancellingAll === 0) toSchedule = plan.schedule;
-        else if (plan.schedule.length > 0) complete = false;
+        if (cancellingAll === 0) {
+          toSchedule = plan.schedule;
+          // 一覧が読めない時は、OS に在るか分からないので足さない
+          if (listed !== null) moved = plan.moved ?? [];
+        } else if (plan.schedule.length > 0) complete = false;
       }
       // 同じ番号で予約し直す物は取り消さない（置き換わる。遅れた取り消しが新しい予約を消さない）
       const replaced = new Set(toSchedule.map((d) => notificationId(d.reminderId)));
@@ -176,14 +195,38 @@ export function createNotificationScheduler(port: NotificationPort) {
     }
     /** 取り消せなかった番号 */
     const stuck = new Set<string>();
-    for (const osId of targets) {
-      if (yielded()) return false;
-      if (await attempt(() => cancelOne(osId))) drop(osId);
-      else {
+    const tryCancel = async (osId: string): Promise<'ok' | 'failed' | 'timeout'> => {
+      try {
+        await cancelMarked(osId);
+        drop(osId);
+        return 'ok';
+      } catch (e) {
         stuck.add(osId);
         complete = false;
+        return e instanceof ProPlusHookTimeoutError ? 'timeout' : 'failed';
+      }
+    };
+    if (listed !== null) {
+      const pending = new Set(listed.map((l) => l.id));
+      for (const osId of slowCancel) if (!pending.has(osId)) slowCancel.delete(osId);
+    }
+    // 一覧が読めない時（対応表からの計画）は、順を変えない
+    const queue = listed === null ? targets : [...targets].sort((a, b) => Number(slowCancel.has(a)) - Number(slowCancel.has(b)));
+    /** 返らない取り消しが出たので、新しい予約の後に回した番号 */
+    let deferred: string[] = [];
+    for (let i = 0; i < queue.length; i++) {
+      if (yielded()) return false;
+      // 予約する物が在る時は、残りを 1 件ずつ待たずに予約へ進む。無い時は急がないので、続けて全部試す
+      if ((await tryCancel(queue[i])) === 'timeout' && listed !== null && toSchedule.length > 0) {
+        deferred = queue.slice(i + 1);
+        complete = false;
+        break;
       }
     }
+    // 後へ回した分は、同じ回で全部試す（次の同期へ回すと、消した物が今より多く鳴り残る）。削除が割り込んだら降りる
+    const cancelDeferred = async () => {
+      while (deferred.length > 0 && !yielded()) await tryCancel(deferred.shift()!);
+    };
     // 出ている通知（題名が残る）は、予約の一覧にも対応表にも無い。出ている一覧から、消した物の分だけを消す
     if (f.gone) {
       const shown = await limit(() => port.listPresented()).catch(() => null);
@@ -207,7 +250,6 @@ export function createNotificationScheduler(port: NotificationPort) {
     }
     // 枠：鳴るべき早い物（計画の 50 件）を全部入れるのが先。50 件を超えるのは、取り消せない予約が残っている時だけ。
     // OS の上限に達した時は、今入れる物より後に鳴る予約を、取り消せる物から遠い順に 1 つ外してから入れる
-    let held = Object.keys(next).length;
     let cancelHangs = false;
     const firesLater = (e: ScheduledEntry, than: string) => Date.parse(e.fireAt ?? '') > Date.parse(than);
     const makeRoom = async (than: string): Promise<void> => {
@@ -217,9 +259,8 @@ export function createNotificationScheduler(port: NotificationPort) {
       for (const [id, e] of far) {
         if (cancelHangs || yielded()) return;
         try {
-          await cancelOne(e.osId);
+          await cancelMarked(e.osId);
           delete next[id];
-          held--;
           complete = false;
           return;
         } catch (err) {
@@ -233,25 +274,38 @@ export function createNotificationScheduler(port: NotificationPort) {
       if (yielded()) return false;
       const osId = notificationId(d.reminderId);
       const added = !next[d.reminderId];
-      if (added && held >= OS_PENDING_LIMIT) {
+      // 枠が足りない時は、後へ回した取り消しを先に済ませる
+      if (added && held() >= OS_PENDING_LIMIT) await cancelDeferred();
+      if (yielded()) return false;
+      if (added && held() >= OS_PENDING_LIMIT) {
         await makeRoom(d.fireAt);
         if (yielded()) return false;
-        if (held >= OS_PENDING_LIMIT) {
+        if (held() >= OS_PENDING_LIMIT) {
           complete = false;
           continue;
         }
       }
       if (await reserve(d)) {
-        if (added) held++;
         next[d.reminderId] = { osId, fireAt: d.fireAt, sig: d.sig };
       } else {
         complete = false;
         // 時刻・文が変わった物を置き換えられない：古い予約は鳴らさない
         if (next[d.reminderId] && !yielded() && (await attempt(() => cancelOne(osId)))) {
           delete next[d.reminderId];
-          held--;
         }
       }
+    }
+    await cancelDeferred();
+    // 取り消せなかった物がまだ鳴るリマインダーなら、古い時刻・文で鳴らさない：同じ番号なので置き換わる（数は増えない）
+    for (const d of moved) {
+      const osId = notificationId(d.reminderId);
+      if (!stuck.has(osId)) continue; // 取り消せた物は入れ直さない。`stuck` の物は `makeRoom` も外さないので、枠の数は変わらない
+      if (yielded()) return false;
+      // 取り消しを待つ間に、消した・契約が切れた・旅行が終わった・中身が変わった事がある（どれも `yielded` には出ない）。材料を読み直して、今の中身だけを入れる
+      const again = await limit(facts).then((x) => x?.plan(next)).catch(() => undefined);
+      if (yielded()) return false;
+      const now = again?.kind === 'sync' ? [...again.schedule, ...(again.moved ?? [])].find((x) => x.reminderId === d.reminderId) : undefined;
+      if (now && (await reserve(now))) next[d.reminderId] = { osId, fireAt: now.fireAt, sig: now.sig };
     }
     if (yielded()) return false;
     const json = JSON.stringify(next);

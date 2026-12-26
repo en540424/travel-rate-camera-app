@@ -61,7 +61,8 @@ export type NotificationCancel = { reminderId: string; osId: string };
 export type NotificationPlan =
   | { kind: 'keep' }
   | { kind: 'cancel_all'; cancel: NotificationCancel[] }
-  | { kind: 'sync'; cancel: NotificationCancel[]; schedule: DesiredNotification[]; desired: DesiredNotification[] };
+  /** `moved`：枠（`desired`）の外に在り、予約済みの時刻・文が古い物（今の中身）。取り消せなかった時に、同じ番号で置き換えるために使う。無ければ項目ごと無い */
+  | { kind: 'sync'; cancel: NotificationCancel[]; schedule: DesiredNotification[]; desired: DesiredNotification[]; moved?: DesiredNotification[] };
 
 /**
  * あるべき予約の集合（`ok` で `full` の時の中身。単独でも使える）。
@@ -126,12 +127,13 @@ export function planNotifications(input: {
   const want = new Map(desired.map((d) => [d.reminderId, d]));
   const cancel: NotificationCancel[] = [];
   const kept = new Set<string>();
+  const same = (cur: ScheduledEntry, w: DesiredNotification) => Date.parse(cur.fireAt) === Date.parse(w.fireAt) && (cur.sig === undefined || cur.sig === w.sig);
   for (const reminderId of Object.keys(scheduled).sort()) {
     const cur = scheduled[reminderId];
     const w = want.get(reminderId);
-    const same = w !== undefined && Date.parse(cur.fireAt) === Date.parse(w.fireAt) && (cur.sig === undefined || cur.sig === w.sig);
-    if (same) kept.add(reminderId);
+    if (w !== undefined && same(cur, w)) kept.add(reminderId);
     else cancel.push({ reminderId, osId: cur.osId });
   }
-  return { kind: 'sync', cancel, schedule: desired.filter((d) => !kept.has(d.reminderId)), desired };
+  const moved = upcomingNotifications(state, now, endedTripIds).slice(PROPLUS_LIMITS.notificationMaxScheduled).filter((d) => scheduled[d.reminderId] && !same(scheduled[d.reminderId], d));
+  return { kind: 'sync', cancel, schedule: desired.filter((d) => !kept.has(d.reminderId)), desired, ...(moved.length > 0 ? { moved } : {}) };
 }
