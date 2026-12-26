@@ -431,8 +431,9 @@ async function screen(w, o = {}) {
     '@/lib/proplus/proplus-store-core': { newLocalId: forbidden },
     '@/lib/proplus/screen-flow-core': Flow,
   });
+  const params = create(() => ({ from: o.from ?? 'share' }));
   const Screen = load('app/proplus/import.tsx', {
-    'expo-router': { useLocalSearchParams: () => ({ from: o.from ?? 'share' }) },
+    'expo-router': { useLocalSearchParams: () => ({ from: params((s) => s.from) }) },
     'react-native': { ScrollView: host('scroll'), View: host('view'), Switch: cap('Switch'), Alert: { alert: (...a) => alerts.push(a) } },
     '@/components/proplus/itinerary-read-panel': names('ItineraryReadPanel'),
     '@/components/proplus/itinerary-review': names('ItineraryReview'),
@@ -445,7 +446,7 @@ async function screen(w, o = {}) {
     '@/components/ui/PrimaryButton': names('PrimaryButton'),
     '@/components/ui/SecondaryButton': names('SecondaryButton'),
     '@/hooks/use-apply-flow': useApplyFlow,
-    '@/hooks/use-discard-guard': { useDiscardGuard: (active) => { ctl.guard = active; } },
+    '@/hooks/use-discard-guard': { useDiscardGuard: (active, keys, discard) => { ctl.guard = active; ctl.discard = discard; } },
     '@/hooks/use-itinerary-import': o.itinerary ? { useItineraryImport: () => o.itinerary } : useItineraryImport,
     '@/hooks/use-opened-trip': { useOpenedTrip },
     '@/hooks/use-proplus': { useProPlusAccess: () => rights((s) => s.access), useProPlusData: () => ({ data: data.current, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false }) },
@@ -467,7 +468,7 @@ async function screen(w, o = {}) {
   const all = (type) => [...live.values()].filter((c) => c.type === type).map((c) => c.props);
   const find = (type, key, value) => all(type).find((p) => p[key] === value);
   const api = {
-    view, saves, ctl, nav, alerts, rights,
+    view, saves, ctl, nav, alerts, rights, params,
     texts: () => all('ThemedText').map((p) => p.children),
     act: (run) => view.act(async () => { run(); await flush(); }),
     nameInput: () => find('FormInput', 'label', t('proplus.place.name.label')),
@@ -885,6 +886,43 @@ test('画面：共有の 1 件を開いて何も変えなければ、戻る時�
   assert.equal(c.ctl.guard, false);
   await c.act(() => c.input().onChangeText('x'));
   assert.equal(c.ctl.guard, true, '受け箱でない時は今のまま');
+});
+
+test('画面：入力中に共有のリンクが来て「破棄」を選ぶと、前の入力は消え、共有の 1 件が入る', async (tc) => {
+  const w = filled(tc, [[name(1), G]]);
+  const s = await screen(w, { from: 'map' });
+  await s.act(() => s.input().onChangeText('打ちかけ'));
+  assert.equal(s.ctl.guard, true);
+  // `x/trip/import` の確認で「破棄」（戻す処理）→ 同じ画面の経路の引数が替わる
+  await s.act(() => s.ctl.discard());
+  await s.act(() => s.params.setState({ from: 'share' }));
+  assert.equal(s.ctl.guard, false, '共有の 1 件を開いて何も変えていない');
+  assert.equal(s.input().value, '');
+  await s.type('店');
+  await s.save();
+  assert.equal(urlOf(s), G);
+  assert.deepEqual(w.names(), []);
+});
+
+test('画面：共有の 1 件を直した後に「破棄」すると、直しは消え、同じ 1 件が入り直す', async (tc) => {
+  const w = filled(tc, [[name(1), G]]);
+  const s = await screen(w);
+  await s.type('打ちかけ');
+  await s.act(() => s.ctl.discard());
+  assert.equal(s.nameInput().value, '');
+  assert.equal(s.ctl.guard, false);
+  assert.deepEqual(w.names(), [name(1)], '受け箱は消さない');
+});
+
+test('画面：保存に失敗した後に「破棄」すると、失敗の文も残らない', async (tc) => {
+  const w = filled(tc, [[name(1), G]]);
+  const s = await screen(w);
+  s.ctl.result = { ok: false, errors: ['保存できませんでした'] };
+  await s.type('店');
+  await s.save();
+  assert.ok(s.texts().includes('保存できませんでした'));
+  await s.act(() => s.ctl.discard());
+  assert.equal(s.texts().includes('保存できませんでした'), false);
 });
 
 // ─── 読み直し・削除の続き ───────────────────────────────────────────────────────────

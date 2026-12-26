@@ -69,6 +69,7 @@ test('U6 行の並びと行き先：無料・Pro × 旅行あり／なし × 為
     deepEqual(sections.map((n) => n.props.title), [ja('settings.section.tripRate')], label);
     const texts = find(app.s.tree, 'ThemedText').map(textOf);
     equal(texts[0], ja('tabs.trip'), label);
+    equal(find(app.s.tree, 'ThemedText')[0].props.accessibilityRole, 'header', `${label}: 題は見出し`);
     ok(texts.includes(ja('settings.currentTrip.label')), label);
     ok(texts.includes(trip ? ja('settings.hero.caption') : ja('settings.hero.empty.title')), label);
     // 通貨の説明は設定の物（この画面には通貨の行が無い）

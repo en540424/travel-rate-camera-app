@@ -1,6 +1,6 @@
 /**
  * 旅行の「行く国・地域」の読み込み（PP-01）。`enabled` が偽の間は kv を読まず、空。
- * `loaded` が偽の間（読み込み中・読めない）は、空とは扱わない。画面に来るたびに読み直す。
+ * `loaded` が偽の間（読み込み中・読み取りの失敗）は、空とは扱わない。画面に来るたびに読み直す。
  */
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useSyncExternalStore } from 'react';
@@ -15,6 +15,7 @@ export function useTripRegions(tripId: number | null | undefined, enabled: boole
       if (enabled) void tripRegionsStore.load();
     }, [enabled]),
   );
-  const loaded = enabled && snapshot.status === 'ready';
+  // 中身が壊れている時も、空の欄と同じに選べる（選んで保存すると作り直す）
+  const loaded = enabled && (snapshot.status === 'ready' || snapshot.status === 'broken');
   return { loaded, failed: enabled && snapshot.status === 'failed', pending: enabled && snapshot.status === 'idle', codes: regionsOf(loaded ? snapshot.map : new Map(), tripId) };
 }

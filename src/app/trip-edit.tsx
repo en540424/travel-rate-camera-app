@@ -297,7 +297,8 @@ export default function TripEditScreen() {
       // 旅行の行は保存できた。行く国・地域は待たない・失敗しても止めない
       if (TRIP_REGIONS_ACTIVE && pickedRegions !== null) {
         void tripRegionsStore.save(id, pickedRegions).then((saved) => {
-          if (!saved) Alert.alert(t('tripRegions.saveFailed'), undefined, [{ text: t('common.ok') }]);
+          // 選んだ国も保存済みの国も無ければ、失われる物が無いので知らせない。保存済みの国を読めていない時は知らせる（壊れた入れ物は、空の保存では作り直さない）
+          if (!saved && (pickedRegions.length > 0 || storedRegions.codes.length > 0 || storedRegions.failed)) Alert.alert(t('tripRegions.saveFailed'), undefined, [{ text: t('common.ok') }]);
         });
       }
       if (autoTrip) {

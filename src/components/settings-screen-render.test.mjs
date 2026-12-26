@@ -15,6 +15,10 @@ const { tripRow } = await import('../../tools/test-helpers/screen-env-w10b.mjs')
 const { component, loadModuleText, readSrc, textOf } = await import('../../tools/test-helpers/screen-harness-w10b.mjs');
 const { makeSettingsEnv, loadSettingsTab } = await import('../../tools/test-helpers/settings-tab-env-w10c.mjs');
 const { DICTIONARIES } = await import('../i18n/dict/index.ts');
+const { openExpoSqliteCompat } = await import('../../tools/store-assets/engine/fixtures/expo-sqlite-node.mjs');
+const { migrateDatabase } = await import('../db/schema.ts');
+const T = await import('../db/queries/trips.ts');
+const { loadUseHistory } = await import('../../tools/test-helpers/hook-slice-w07.mjs');
 
 const ja = (key) => DICTIONARIES.ja[key];
 
@@ -25,18 +29,16 @@ function find(node, name, out = []) {
   return find(node.children, name, out);
 }
 
-async function open(scn = {}, { canGoBack = true, text = readSrc('app/settings.tsx') } = {}) {
+async function open(scn = {}, { text = readSrc('app/settings.tsx'), flags = null, useHistory = null } = {}) {
   const { env, extra, counts } = await makeSettingsEnv(scn);
-  const nav = { canGoBack };
-  const router = { ...env.modules['expo-router'].router, canGoBack: () => nav.canGoBack };
-  extra['expo-router'] = { ...env.modules['expo-router'], router, Stack: { Screen: component('Stack.Screen') } };
-  extra['expo-router/react-navigation'] = { HeaderBackButton: component('HeaderBackButton') };
+  extra['expo-router'] = { ...env.modules['expo-router'], Stack: { Screen: component('Stack.Screen') } };
+  if (flags) extra['@/config/feature-flags'] = { ...env.modules['@/config/feature-flags'], ...flags };
   const loaded = [];
   extra['@/lib/home-currency-default-load'] = {
     loadDefaultHome: async (hasAnyTripData) => { loaded.push(hasAnyTripData); return { home: hasAnyTripData ? 'JPY' : 'KRW' }; },
   };
   // 画面の 1 回の描画は `useHistory()` を 1 回呼ぶので、描画の数の目印にする
-  const history = extra['@/hooks/use-history'].useHistory;
+  const history = useHistory ?? extra['@/hooks/use-history'].useHistory;
   let renders = 0;
   extra['@/hooks/use-history'] = { useHistory: () => { renders += 1; return history(); } };
   const tripsApi = extra['@/hooks/use-trips'].useTrips;
@@ -46,11 +48,10 @@ async function open(scn = {}, { canGoBack = true, text = readSrc('app/settings.t
   s.render();
   await s.settle();
   return {
-    s, env, nav, loaded, counts,
+    s, env, loaded, counts,
     renders: () => renders,
     listReads: () => listReads,
     rows: () => find(s.tree, 'SettingRow').map((n) => n.props),
-    back: () => find(s.tree, 'Stack.Screen').map((n) => n.props.options.headerLeft({})),
   };
 }
 
@@ -101,28 +102,61 @@ test('U7a：`useTrips()` は 1 回の描画で 1 回。旅行の一覧は読ま�
   }
 });
 
-test('U7a：戻る先が無い時（直接開かれた時）だけ、左上の戻るで旅行タブへ。判定は開いた時の 1 回', async () => {
-  const app = await open({ plan: 'free' }, { canGoBack: false });
-  const [button] = app.back();
-  equal(app.back().length, 1);
-  equal(button.type.displayName, 'HeaderBackButton');
-  equal(button.props.accessibilityLabel, ja('common.back'));
-  button.props.onPress();
-  deepEqual(app.env.log.router, [['replace', '/trip']]);
-  // 上にほかの画面が載ると `canGoBack()` は真になる。描き直してもボタンは残る
-  app.nav.canGoBack = true;
-  app.s.render();
-  await app.s.settle();
-  equal(app.back().length, 1);
+test('U7a：上の帯は root の `_layout` が決める（画面は触らない。戻るの出し分けは `records-tab-nested.test.mjs`）', async () => {
+  const app = await open({ plan: 'free' });
+  equal(find(app.s.tree, 'Stack.Screen').length, 0);
+  ok(!/canGoBack|headerLeft/.test(readSrc('app/settings.tsx')));
   app.s.unmount();
+});
 
-  const normal = await open({ plan: 'free' });
-  equal(normal.back().length, 0, '歯車から開いた時は、標準の戻るボタンだけ');
-  normal.nav.canGoBack = false;
-  normal.s.render();
-  await normal.s.settle();
-  equal(normal.back().length, 0);
-  normal.s.unmount();
+test('U7a：現在のプランのカードは、`SHOW_PRO` の時だけ、一覧の一番下に 1 つ', async () => {
+  for (const SHOW_PRO of [true, false]) for (const plan of ['free', 'pro', 'pro_plus']) {
+    const app = await open({ plan }, { flags: { SHOW_PRO } });
+    const [scroll] = find(app.s.tree, 'ScrollView');
+    const cards = find(app.s.tree, 'CurrentPlanCard');
+    equal(cards.length, SHOW_PRO ? 1 : 0, `${plan}/${SHOW_PRO}`);
+    if (SHOW_PRO) equal(scroll.children.flat(Infinity).filter(Boolean).at(-1), cards[0], '一番下');
+    app.s.unmount();
+  }
+});
+
+test('U7a：保存件数は、本物の `useHistory` が読めるまで値を出さない（開くたびの「0 件」を見せない）。読めた 0 件は「0 件」', async () => {
+  const count = (n) => DICTIONARIES.ja['settings.row.savedCount'].other.replace('{count}', String(n));
+  for (const rows of [0, 3, 'fail']) {
+    const db = openExpoSqliteCompat(':memory:');
+    await migrateDatabase(db);
+    const id = await T.insertTrip(db, { name: 't', budget_jpy: 0, base_currency: 'USD', target_currency: 'JPY', manual_rate: 150 });
+    for (let i = 0; i < (rows === 'fail' ? 1 : rows); i++) await db.runAsync("INSERT INTO conversion_history (currency, foreign_amount, jpy_amount, rate_used, trip_id) VALUES ('USD', 1, 150, 150, ?)", id);
+    const hook = await loadUseHistory({ db, activeTrip: await T.getTripById(db, id) });
+    const app = await open({ plan: 'free' }, { useHistory: () => hook.render() });
+    const value = () => app.rows().find((p) => p.label === ja('settings.row.dataManagement')).value;
+    equal(value(), undefined, `${rows}: 読む前`);
+    if (rows === 'fail') db.getAllAsync = db.getFirstAsync = async () => { throw new Error('read failed'); };
+    await hook.render().reload().catch(() => {});
+    app.s.render();
+    await app.s.settle();
+    equal(value(), rows === 'fail' ? undefined : count(rows), `${rows}: 読んだ後`);
+    app.s.unmount();
+  }
+});
+
+test('U7a：`SHOW_PRO` が偽の時、購入の 5 つの画面の行き先は設定（`/settings`）', () => {
+  for (const name of ['pro', 'pro-features', 'purchase-confirm', 'purchase-complete', 'purchase-restore']) {
+    const text = readSrc(`app/${name}.tsx`).replace(/\r\n/g, '\n');
+    equal(text.match(/<Redirect /g)?.length, 1, name);
+    ok(/if \(!SHOW_PRO\) \{\s*return <Redirect href="\/settings" \/>;\s*\}/.test(text), name);
+  }
+});
+
+test('U7a：旅行が無い時の案内の 4 か所は、その案内のボタンで旅行タブ（`/trip`）へ', () => {
+  const PUSH = String.raw`router\.push\('\/trip'\)`;
+  const cases = [
+    ['app/(tabs)/(records)/history/index.tsx', String.raw`title: t\('history\.noTrip\.action'\), onPress: \(\) => ${PUSH} \}`],
+    ['app/(tabs)/converter.tsx', String.raw`title: t\('converter\.empty\.action'\), onPress: \(\) => ${PUSH} \}`],
+    ['app/(tabs)/index.tsx', String.raw`onPress=\{\(\) => ${PUSH}\}(?:(?!onPress)[\s\S])*?accessibilityLabel=\{t\('home\.noTrip\.action'\)\}`],
+    ['app/(tabs)/index.web.tsx', String.raw`onPress=\{\(\) => ${PUSH}\}(?:(?!onPress)[\s\S])*?t\('home\.web\.noTrip\.link'\)`],
+  ];
+  for (const [file, pattern] of cases) ok(new RegExp(pattern).test(readSrc(file)), file);
 });
 
 test('U7a：歯車は読み上げが「設定」・44pt・押すと `navigate(/settings)`（`push` は 2 枚になる）', async () => {

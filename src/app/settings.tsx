@@ -1,8 +1,7 @@
 /**
  * 設定（下タブの外の画面・UX-02 U7a）。開くのは記録・旅行の右上の歯車。旅行のカード・旅行管理・レート設定・為替の行は「旅行」タブに在る。
  */
-import { router, Stack, useFocusEffect } from 'expo-router';
-import { HeaderBackButton } from 'expo-router/react-navigation';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
@@ -24,11 +23,9 @@ import { defaultHomeAfterSave, type DefaultHome } from '@/lib/home-currency-defa
 import { useSettingsStore } from '@/stores/settings-store';
 import { color } from '@/theme/tokens';
 import { useT } from '@/i18n';
+import { EMPTY_BUDGET_TOTALS } from '@/utils/budget-core';
 
 export default function SettingsScreen() {
-  // 直接開かれた時（下に画面が無い）は標準の戻るボタンが出ないので、旅行タブへ行くボタンを足す。
-  // 判定は開いた時の 1 回だけ：`canGoBack()` はアプリ全体の値で、この上に画面が載ると真になる
-  const [openedAlone] = useState(() => !router.canGoBack());
   const proPlusAccess = useProPlusAccess();
   const proPlusDelete = useProPlusDataDelete();
   const { features: proPlusFeatureList, hasVoice: proPlusHasVoice } = useProPlusFeatures();
@@ -39,7 +36,9 @@ export default function SettingsScreen() {
   const { hasAnyTripData } = useTrips();
   const t = useT();
   const showAiConsents = useAiConsentsRowVisible();
-  const { totalCount } = useHistory();
+  // 合計が始めの値のままの間は読めていない（件数の 0 を「0 件」と出さない）
+  const { totalCount, budgetTotals } = useHistory();
+  const countLoaded = budgetTotals !== EMPTY_BUDGET_TOTALS;
 
   // 新しい旅行の既定の基準通貨（W-05・設計書 §3-1）。変えても今ある旅行の基準通貨は変わらない（次に作る旅行だけ）
   const [defaultHome, setDefaultHome] = useState<DefaultHome | null>(null);
@@ -76,20 +75,6 @@ export default function SettingsScreen() {
 
   return (
     <View style={styles.screen}>
-      {openedAlone && (
-        <Stack.Screen
-          options={{
-            headerLeft: ({ tintColor }) => (
-              <HeaderBackButton
-                displayMode="minimal"
-                tintColor={tintColor}
-                accessibilityLabel={t('common.back')}
-                onPress={() => router.replace('/trip')}
-              />
-            ),
-          }}
-        />
-      )}
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         {/* 旅行とレート */}
         <View style={styles.group}>
@@ -115,7 +100,7 @@ export default function SettingsScreen() {
           <SettingRow
             label={t('settings.row.dataManagement')}
             wrapLabel
-            value={t('settings.row.savedCount', { count: totalCount })}
+            value={countLoaded ? t('settings.row.savedCount', { count: totalCount }) : undefined}
             onPress={() => router.push('/data-management')}
           />
           {/* AI の同意の取り消し（H-X87）。同意が残っている人か AI の機能が開いている人にだけ出る */}

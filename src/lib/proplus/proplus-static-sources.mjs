@@ -1025,9 +1025,9 @@ export const SEARCH_IMPORT_ALLOW = {
   'src/hooks/use-discard-guard.ts': {
     'expo-router': ['useNavigation'],
     'expo-router/react-navigation': ['usePreventRemove'],
-    'react-native': ['Alert'],
     '@/i18n': ['useT', 'MessageKey'],
     '@/hooks/use-unsaved-screen': ['useUnsavedScreen'],
+    '@/lib/discard-confirm': ['confirmDiscard'],
   },
   'src/app/proplus/import.tsx': {
     '@/components/proplus/itinerary-read-panel': ['ItineraryReadPanel'],

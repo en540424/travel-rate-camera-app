@@ -77,11 +77,12 @@ test('hook：読み込み中は pending。読めたら、その旅行の国', as
   deepEqual(await s.after(), { loaded: true, failed: false, pending: false, codes: ['FR'] });
 });
 
-test('hook：読めない時（例外・壊れた入れ物）は、読めた扱いにしない', async () => {
+test('hook：読み取りの失敗は読めた扱いにしない。壊れた入れ物は、空の欄と同じに選べる', async () => {
   const thrown = fakes();
   thrown.fail.get = true;
-  for (const f of [thrown, fakes({ trip_regions_v1: '{"5":["FR"]' }), fakes({ trip_regions_v1: '[]' })]) {
-    deepEqual(await mountHook(f, 5, true).after(), { loaded: false, failed: true, pending: false, codes: [] });
+  deepEqual(await mountHook(thrown, 5, true).after(), { loaded: false, failed: true, pending: false, codes: [] });
+  for (const f of [fakes({ trip_regions_v1: '{"5":["FR"]' }), fakes({ trip_regions_v1: '[]' })]) {
+    deepEqual(await mountHook(f, 5, true).after(), { loaded: true, failed: false, pending: false, codes: [] });
   }
 });
 

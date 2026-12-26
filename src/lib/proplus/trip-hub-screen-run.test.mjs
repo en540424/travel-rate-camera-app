@@ -30,7 +30,7 @@ const tripRow = (id, over = {}) => ({
   auto_rate_date: null, auto_rate_provider: null, auto_rate_fetched_at: null, ...over,
 });
 
-async function mount({ gate = null, params = {}, access = 'full', activeTripId = 7, data = EMPTY_PROPLUS_STATE_V2, fail = false, over = {}, loadStatus = { status: 'ok' }, saveUnknown = false, readOnlyTrip = false, settled = true, deep = false, screenText, sectionsText, regions = [] } = {}) {
+async function mount({ gate = null, params = {}, access = 'full', activeTripId = 7, data = EMPTY_PROPLUS_STATE_V2, fail = false, over = {}, loadStatus = { status: 'ok' }, saveUnknown = false, readOnlyTrip = false, settled = true, deep = false, screenText, sectionsText, regions = [], regionsFailed = false } = {}) {
   const world = { params, access, activeTripId, data, fail, deleted: new Set() };
   const log = { pushes: [], press: new Map(), reads: [], switches: [], notices: [] };
   const trips = new Map([[7, tripRow(7, over)], [9, tripRow(9, { archived_at: '2026-01-01' })]]);
@@ -94,7 +94,7 @@ async function mount({ gate = null, params = {}, access = 'full', activeTripId =
     '@/hooks/use-proplus': { useRightsSettled: () => settled, useRightsState: () => (settled ? 'settled' : 'checking'), useProPlusData: () => ({ data: world.data, loadStatus, deleteIncomplete: false }) },
     '@/hooks/use-rate-labels': { useRateLabels: () => labels },
     '@/hooks/use-trip-hub': { useTripHub: (id) => shared.useTripHubFrom(readers, id) },
-    '@/hooks/use-trip-regions': { useTripRegions: () => ({ codes: regions }) },
+    '@/hooks/use-trip-regions': { useTripRegions: () => ({ codes: regions, failed: regionsFailed }) },
     '@/lib/trip-regions-flag': { TRIP_REGIONS_ACTIVE: true },
     '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' },
     '@/i18n/region-format': { REGION_FORMAT: { clock: '24h' } },
@@ -494,4 +494,11 @@ test('行く国・地域：名前と期間の行に、表示言語の名前で�
   const s = await mount({ regions: ['FR', 'IT'] });
   assert.ok(s.text().includes(t('region.name.FR')) && s.text().includes(t('region.name.IT')), s.text());
   assert.ok(!(await mount()).text().includes(t('region.name.FR')));
+});
+
+test('行く国の読み取りが失敗した時だけ、旅のしおりに読めない事が出る', async () => {
+  const failed = await mount({ regionsFailed: true });
+  assert.ok(failed.text().includes(t('tripRegions.loadFailed')));
+  const ok = await mount({});
+  assert.ok(!ok.text().includes(t('tripRegions.loadFailed')));
 });

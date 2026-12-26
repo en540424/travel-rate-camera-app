@@ -22,6 +22,7 @@ import { useT } from '@/i18n';
 import { deviceDecimalSeparator } from '@/i18n/device-number-format';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import { showCameraDeniedAlert } from '@/lib/camera-denied-alert';
+import { confirmDiscard } from '@/lib/discard-confirm';
 import { color, radius, shadow } from '@/theme/tokens';
 import { acceptAmountTextChange, formatNumberForInput } from '@/utils/decimal-input';
 import { amountKeyboard, formatHomeAmount, formatManualRate } from '@/utils/format';
@@ -51,6 +52,7 @@ export default function TripRecordAddScreen() {
   const params = useLocalSearchParams<{ tripId?: string | string[] }>();
   const add = useTripRecordAdd(params.tripId);
   const t = useT();
+  const [round, setRound] = useState(0);
 
   if (add.gate.kind === 'loading') return <View style={styles.screen} />;
   if (add.gate.kind === 'notFound' || add.gate.kind === 'notAllowed') {
@@ -66,13 +68,13 @@ export default function TripRecordAddScreen() {
     );
   }
   if (add.plan === null) return <View style={styles.screen} />;
-  // 旅行・経路の引数が変わったらフォームを作り直す（別の旅行へ下書きを持ち越さない）
-  return <AddForm key={add.gate.trip.id} add={add} trip={add.gate.trip} plan={add.plan} />;
+  // 旅行・経路の引数が変わったらフォームを作り直す（別の旅行へ下書きを持ち越さない）。外からのリンクで「破棄」した時も作り直す
+  return <AddForm key={`${add.gate.trip.id}:${round}`} add={add} trip={add.gate.trip} plan={add.plan} onDiscard={() => setRound((n) => n + 1)} />;
 }
 
 type AddHook = ReturnType<typeof useTripRecordAdd>;
 
-function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRatePlan }) {
+function AddForm({ add, trip, plan, onDiscard }: { add: AddHook; trip: AddTrip; plan: AddRatePlan; onDiscard: () => void }) {
   const t = useT();
   const rateLabels = useRateLabels();
   const decimalSeparator = deviceDecimalSeparator();
@@ -168,24 +170,22 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
       }
       if (!hasDraft) return;
       e.preventDefault();
-      Alert.alert(t('itemEdit.alert.discard.title'), t('itemEdit.alert.discard.body'), [
-        { text: t('itemEdit.alert.discard.keep'), style: 'cancel' },
-        {
-          text: t('itemEdit.alert.discard.confirm'),
-          style: 'destructive',
-          onPress: () => {
-            allowLeaveRef.current = true;
-            leftRef.current = true;
-            navigation.dispatch(e.data.action);
-          },
+      // リンクの確認と 2 枚にしない。戻る時は画面が閉じるので、入力は戻さない
+      confirmDiscard(
+        t,
+        () => {
+          allowLeaveRef.current = true;
+          leftRef.current = true;
+          navigation.dispatch(e.data.action);
         },
-      ]);
+        { discard: () => {} },
+      );
     });
     return unsubscribe;
   }, [navigation, hasDraft, add.saving, t]);
 
-  // 外からのリンクの確認。保存の途中は上と同じく聞かずに通す（画面が閉じれば `leftRef` が立ち、戻るを重ねない）
-  useUnsavedScreen(hasDraft && !add.saving);
+  // 外からのリンクの確認。保存の途中のリンクは、聞かずに捨てる。保存できた後のフォームは数えない（`settleUnsaved`）
+  const settleUnsaved = useUnsavedScreen(hasDraft, { holding: () => saveRunningRef.current, discard: onDiscard });
 
   // 入力がある間・保存の途中は、スワイプバックを無効にする（ジェスチャが始まると JS 側から止められない場合があるため、確認の出るヘッダー戻る・Android の戻るへ寄せる。item-edit と同じ。保存の途中も、この2つなら確認なしで離れられる）
   useEffect(() => {
@@ -261,6 +261,8 @@ function AddForm({ add, trip, plan }: { add: AddHook; trip: AddTrip; plan: AddRa
     const outcome = await add.save(input);
     if (outcome.kind === 'saved') {
       // 保存できた写真は記録が使うので、閉じる時に消さない
+      // フォームが残る事がある（上に画面が載った）ので、未保存の印はここで下ろす
+      settleUnsaved();
       savedRef.current = true;
       allowLeaveRef.current = true;
       // 保存の途中で画面から離れていた時は、もう戻らない（戻ると、離れた先の画面まで閉じる）。記録は入っている

@@ -121,9 +121,9 @@ export const FROZEN_HOOK_BODIES = {
   "src/hooks/use-discard-guard.ts": [
     "import { useNavigation } from 'expo-router';",
     "import { usePreventRemove } from 'expo-router/react-navigation';",
-    "import { Alert } from 'react-native';",
     "import { useUnsavedScreen } from '@/hooks/use-unsaved-screen';",
     "import { useT, type MessageKey } from '@/i18n';",
-    "export function useDiscardGuard(active: boolean, keys: { title: MessageKey; body: MessageKey; keep?: MessageKey; leave?: MessageKey; }): void { const t = useT(); const navigation = useNavigation(); useUnsavedScreen(active); usePreventRemove(active, ({ data }) => { Alert.alert(t(keys.title), t(keys.body), [ { text: t(keys.keep ?? 'itemEdit.alert.discard.keep'), style: 'cancel' }, { text: t(keys.leave ?? 'itemEdit.alert.discard.confirm'), style: 'destructive', onPress: () => { if (navigation.isFocused()) navigation.dispatch({ source: undefined, ...data.action }); } }, ]); }); }",
+    "import { confirmDiscard } from '@/lib/discard-confirm';",
+    "export function useDiscardGuard(active: boolean, keys: { title: MessageKey; body: MessageKey; keep?: MessageKey; leave?: MessageKey; }, discard?: () => void): void { const t = useT(); const navigation = useNavigation(); useUnsavedScreen(active, { discard }); usePreventRemove(active, ({ data }) => { confirmDiscard(t, () => { if (navigation.isFocused()) navigation.dispatch({ source: undefined, ...data.action }); }, { discard: () => { }, keys }); }); }",
   ],
 };

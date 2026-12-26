@@ -243,7 +243,11 @@ function AssistBody({ tripId, banner, onRetry, entry, onEntry }: BodyProps) {
   useEffect(() => { if (!saveUnknown && !lost) clearErrors(); }, [saveUnknown, lost, clearErrors]);
 
   // 保存の途中は、離れる確認を重ねない
-  useDiscardGuard(assistant.needsLeaveConfirm && !busy, leaveKeys(stage.at));
+  useDiscardGuard(assistant.needsLeaveConfirm && !busy, leaveKeys(stage.at), () => {
+    // 外からのリンクで「破棄」して画面が残る時：送っている間は待つのをやめてから、最初の画面へ
+    assistant.release();
+    reset();
+  });
 
   function reset() {
     // 記録へ書いた後は、本体を作り直して読み直す（分類別の合計が、書く前の値のまま答えに出ないように）
