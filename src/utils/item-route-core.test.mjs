@@ -82,10 +82,10 @@ test('記録になる 3 つの面は `(records)/` の下（UX-02 U2）。`(tabs)
   }
 });
 
-test('下タブの構成（UX-02 U5）：記録の Tabs.Screen は `(records)` の 1 つ。3 つの面は `(records)/_layout` に 1 つずつ', () => {
+test('下タブの構成（UX-02 U5）：記録の Tabs.Screen は `(records)` の 1 つ（最後の `trip` は U6 の隠した画面）。3 つの面は `(records)/_layout` に 1 つずつ', () => {
   const tabs = readFileSync(TABS + '_layout.tsx', 'utf8');
   const names = [...tabs.matchAll(/<Tabs\.Screen\s+name="([^"]+)"/g)].map((m) => m[1]);
-  deepEqual(names, ['index', 'translation', 'converter', '(records)', 'settings']);
+  deepEqual(names, ['index', 'translation', 'converter', '(records)', 'settings', 'trip']);
   deepEqual([...read('_layout.tsx').matchAll(/<Tabs\.Screen name="([^"]+)"/g)].map((m) => m[1]), ['history', 'calendar', 'analytics']);
 });
 

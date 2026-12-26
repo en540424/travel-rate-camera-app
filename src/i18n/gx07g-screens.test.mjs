@@ -396,10 +396,11 @@ test('データ管理の配線：全削除の確認の題・削除ボタン・�
   equal(ja('dataManagement.note.backup.title'), "バックアップについて");
 });
 
-test('下タブの表示条件：href の指定は翻訳タブの1か所だけで、各タブのアイコンは従来どおり（Fable 5.2 の監査 should-fix 2）', () => {
+test('下タブの表示条件：href の指定は翻訳タブと、まだ出さない旅行タブ（UX-02 U6）の2か所だけで、各タブのアイコンは従来どおり（Fable 5.2 の監査 should-fix 2）', () => {
   const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/^\s*\/\/.*$/gm, '');
   const code = strip(src('../app/(tabs)/_layout.tsx').replace(/\r\n/g, '\n'));
-  equal((code.match(/href:/g) ?? []).length, 1);
+  equal((code.match(/href:/g) ?? []).length, 2);
+  ok(code.includes(`<Tabs.Screen name="trip" options={{ href: null, title: t('tabs.trip') }} />`));
   ok(code.includes("...(Platform.OS !== 'ios' ? { href: null } : {}),"));
   const icons = [...code.matchAll(/name="([a-z()/]+)"[\s\S]*?<TabIcon[\s\S]*?name=\{\{ ios: '([^']+)'/g)].map((m) => [m[1], m[2]]);
   deepEqual(icons, [["index","camera"],["translation","character.bubble"],["converter","arrow.left.arrow.right"],["(records)","clock"],["settings","gearshape"]]);

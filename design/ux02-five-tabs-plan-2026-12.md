@@ -341,6 +341,7 @@ if (route.name === RECORDS_ROUTE) {
 | `hx87-ai-consents:213`・`gx02-prep:57`・`trip-create-screen:53`・`proplus-boot-core:144`・`proplus-entry:58-63` | `src/app/settings.tsx` |
 | `fx-static-w10c:92,135,150`・`fx-w10c-mutation-check.mjs:60`（TAB）・`use-fx-lapse-px05:331`・`screen-wiring-w07:87`・`history-budget-home:288`・`trip-period-core:106` | `src/app/(tabs)/trip.tsx`（または U3 の部品） |
 | `trips-core:191`（切り替えの直書きが無い事） | 両方 |
+| `current-trip-card-render`（U3 の描画と切り替えの流れ。今は設定の画面を読む） | `src/app/(tabs)/trip.tsx` へ移す |
 | `proplus-entry:130-132`（戻り先と実在）・`gate-core:679`（root の一覧に `settings`）・`gx07g-screens:21-37,382`・`gx07g-screens:58-88`（root の題） | 新しい形 |
 | `settings-tab-equivalence-w10c`（7 本） | 下 |
 | `proplus-public-build-render:179` ほか（直す前の版 `652b7c0` と比べる） | 比べるのを「Pro+ の節の行」だけに絞る。13 言語で「準備中」「AI」が無い事は残す |
@@ -634,7 +635,7 @@ export default function ProScreen() {
 
 **分析**（U2）：`scripts/`＝`gx18-g6-mutation-check`・`gx18-r-mutation-check`。`src/db/queries/trip-category-totals`・`src/lib/web-check-script`・**`history-date-gx18:417,422`**・`history-date-hx18`・**`locale-date-g6:336,350`**・`tools/store-assets/apps/tabirate/profile.json:274`
 
-**設定**（U3・U6・U7a）：`scripts/fx-w10c-mutation-check:60`・`tools/test-helpers/settings-tab-env-w10c.mjs`・`src/components/proplus-public-build-render:179`・`src/db/queries/history-budget-home:288`・`src/db/queries/trips-core:191`・`src/hooks/settings-tab-equivalence-w10c`・`src/hooks/use-fx-lapse-px05:331`・`src/i18n/gx02-prep:57`・`src/i18n/ja-literals-baseline.json:3`・`src/lib/ai/hx87-ai-consents:213`・`src/lib/fx/fx-static-w10c:92,135,150`・`src/lib/proplus/proplus-boot-core:144`・`src/lib/proplus/proplus-entry:58`・`src/lib/trip-create-screen:53`・`src/utils/screen-wiring-w07:87`・`src/utils/trip-period-core:106`
+**設定**（U3・U6・U7a）：`scripts/fx-w10c-mutation-check:60`・`tools/test-helpers/settings-tab-env-w10c.mjs`・`src/components/proplus-public-build-render:179`・`src/components/current-trip-card-render`（U7a で見る先を `trip.tsx` へ）・`src/db/queries/history-budget-home:288`・`src/db/queries/trips-core:191`・`src/hooks/settings-tab-equivalence-w10c`・`src/hooks/use-fx-lapse-px05:331`・`src/i18n/gx02-prep:57`・`src/i18n/ja-literals-baseline.json:3`・`src/lib/ai/hx87-ai-consents:213`・`src/lib/fx/fx-static-w10c:92,135,150`・`src/lib/proplus/proplus-boot-core:144`・`src/lib/proplus/proplus-entry:58`・`src/lib/trip-create-screen:53`・`src/utils/screen-wiring-w07:87`・`src/utils/trip-period-core:106`
 
 **タブの名前と数**（U2・U5・U6・U7a）：`src/i18n/gx07g-screens:21-37,48-56,382-391`・`src/utils/item-route-core.test:77`・`src/lib/proplus/proplus-entry` の `Tabs.Screen` の数・`tools/store-assets/apps/tabirate/fixture.test.mjs:94`（`npm test` に入らない）
 

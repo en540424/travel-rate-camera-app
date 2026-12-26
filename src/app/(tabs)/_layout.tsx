@@ -158,6 +158,8 @@ export default function TabsLayout() {
           ),
         }}
       />
+      {/* 旅行の画面（UX-02 U6）。U7a で出すまで下タブに出さない。この指定が無いと 6 つ目のタブとして出る */}
+      <Tabs.Screen name="trip" options={{ href: null, title: t('tabs.trip') }} />
     </Tabs>
   );
 }
