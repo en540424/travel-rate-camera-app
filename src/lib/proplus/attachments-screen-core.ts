@@ -627,7 +627,13 @@ export function keptShotKey(tripId: number, owner: AttachmentOwner): string {
 export function cameraSpaceMessage(attachments: readonly Attachment[], tripId: number, t: Translate): string | null {
   const free = PROPLUS_LIMITS.attachmentsPerTripMaxBytes - tripAttachmentBytes(attachments, tripId);
   if (free >= PROPLUS_LIMITS.cameraMinFreeBytes) return null;
-  return attachmentIssueMessage({ code: 'attachment.tripTotalTooLarge', params: { maxBytes: PROPLUS_LIMITS.attachmentsPerTripMaxBytes } }, t);
+  return t('proplus.attachments.image.cameraSpace', { maxMb: Math.floor(PROPLUS_LIMITS.attachmentsPerTripMaxBytes / BYTES_PER_MIB) });
+}
+
+/** 撮った 1 枚を持っている画面か（写真の追加で、撮った時と同じ旅行と持ち主）。真の間は、書けなくなってもフォームを畳まない */
+export function holdsShot(keptKey: string | null, mode: AttachmentAddMode, tripId: number | null, target: AttachmentTarget): boolean {
+  if (keptKey === null || mode !== 'image' || tripId === null || target.kind === 'ownerNotFound') return false;
+  return keptKey === keptShotKey(tripId, target.kind === 'item' ? target.owner : { type: 'trip' });
 }
 
 /** カメラの道具（`ImagePicker` の許可と撮影・断られた時の案内） */

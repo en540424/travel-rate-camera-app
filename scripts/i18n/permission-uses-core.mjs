@@ -104,8 +104,8 @@ export const CONCEPTS = {
     de: ['eintr'], pt: ['registro'], id: ['catatan'], vi: ['bản ghi'], it: ['registrazion'],
   },
   attachment: {
-    ja: ['添付'], en: ['attachment'], ko: ['첨부'], 'zh-Hans': ['附件'], 'zh-Hant': ['附件'], th: ['ไฟล์แนบ'], es: ['adjunto'], fr: ['pièce'],
-    de: ['anhang'], pt: ['anexo'], id: ['lampiran'], vi: ['đính kèm'], it: ['allegat'],
+    ja: ['添付'], en: ['attachment', 'to attach to a trip'], ko: ['첨부'], 'zh-Hans': ['附件'], 'zh-Hant': ['附件'], th: ['ไฟล์แนบ'], es: ['adjunto', 'adjuntarlas'], fr: ['pièce', 'à joindre'],
+    de: ['anhang'], pt: ['anexo', 'para anexar'], id: ['lampiran', 'dilampirkan'], vi: ['đính kèm'], it: ['allegat', 'da allegare'],
   },
   translate: {
     ja: ['翻訳'], en: ['translat'], ko: ['번역'], 'zh-Hans': ['翻译'], 'zh-Hant': ['翻譯'], th: ['แปลข้อความ'], es: ['traduc'], fr: ['traduire'],

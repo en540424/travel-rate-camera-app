@@ -80,7 +80,7 @@ function fakePort({ width = 4032, height = 3024, failAt = null, sizes = {}, rele
     async size(uri) {
       fail('size');
       const found = Object.entries(sizes).find(([part]) => uri.includes(part));
-      return found ? found[1] : null;
+      return found ? found[1] : 50;
     },
     ...rest,
   };
@@ -140,8 +140,9 @@ for (const [name, ext, sizes, kept] of [
   ['JPEG が元と同じ大きさは写し', 'jpg', { [OUT]: 100, '.jpg': 100 }, true],
   ['PNG が元より大きくなったら元', 'png', { [OUT]: 101, '.png': 100 }, false],
   ['元が上限を超える時は、写しが上限の中なら写し', 'jpg', { [OUT]: LIMIT, '.jpg': LIMIT + 1 }, true],
-  ['元の大きさが分からなければ写し', 'jpg', { [OUT]: 101 }, true],
-  ['写しの大きさが分からなければ写し', 'jpg', { '.jpg': 1 }, true],
+  ['元の大きさが分からなければ写し', 'jpg', { [OUT]: 101, '.jpg': null }, true],
+  ['写しの大きさが読めなければ元', 'jpg', { [OUT]: null }, false],
+  ['写しが 0 バイトなら元（HEIC でも）', 'heic', { [OUT]: 0 }, false],
 ]) {
   test(`写しか元か：${name}`, async () => {
     const { port, log } = fakePort({ sizes });
@@ -151,9 +152,10 @@ for (const [name, ext, sizes, kept] of [
   });
 }
 
-test('大きさを測る所が投げても、写しを使う', async () => {
-  const { port } = fakePort({ failAt: 'size' });
-  assert.notEqual(await S.shrinkImage(port, source()), null);
+test('大きさを測る所が投げたら元を使い、写しは消す', async () => {
+  const { port, log } = fakePort({ failAt: 'size' });
+  assert.equal(await S.shrinkImage(port, source()), null);
+  assert.equal(log.discarded.length, 1);
 });
 
 test('放す所が投げても、写しを返し、全部放そうとする。失敗した時も null で終わる', async () => {

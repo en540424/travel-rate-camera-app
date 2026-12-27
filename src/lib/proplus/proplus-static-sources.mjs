@@ -957,7 +957,7 @@ export const SEARCH_IMPORT_ALLOW = {
       'ATTACHMENT_KIND_KEYS', 'attachmentFileMaxMb', 'formatMegabytes',
       'applyAttachmentPatch', 'ATTACHMENT_WRITE_NOTICE_KEYS', 'attachmentAddControls', 'attachmentBlockParams', 'attachmentLimitView',
       'checkAttachmentDraft', 'EMPTY_ATTACHMENT_DRAFT', 'parseAddMode', 'resolveAttachmentEdit', 'AttachmentAddMode', 'AttachmentDraft',
-      'sameAttachmentDraft', 'cameraSpaceMessage', 'keptShotKey',
+      'sameAttachmentDraft', 'cameraSpaceMessage', 'holdsShot', 'keptShotKey',
     ],
     '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner'],
     '@/stores/trip-store': ['useTripStore'],

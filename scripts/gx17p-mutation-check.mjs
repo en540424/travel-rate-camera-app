@@ -32,8 +32,8 @@ const ATTACH = 'src/hooks/use-attachment-image-add.ts';
 const TESTS = ['src/i18n/permission-strings.test.mjs', 'src/i18n/permission-strings-wiring.test.mjs'].filter((t) => fs.existsSync(path.join(ROOT, t)));
 
 const longMic = `Uses the microphone ${'so that what you say can be translated, '.repeat(6)}ok.`;
-const enCamera = 'Uses the camera to scan price tags and menus, convert prices into your own currency, translate text, and take photos of products and trip attachments.';
-const esCamera = 'Usa la cámara para leer etiquetas de precio y menús, convertir a tu moneda, traducir textos, fotografiar productos y hacer fotos como adjuntos del viaje.';
+const enCamera = 'Uses the camera to scan price tags and menus, convert prices into your own currency, translate text, and take photos of products and photos to attach to a trip.';
+const esCamera = 'Usa la cámara para leer etiquetas de precio y menús, convertir precios a tu moneda, traducir textos, fotografiar productos y tomar fotos para adjuntarlas al viaje.';
 const thMic = 'ใช้ไมโครโฟนสำหรับป้อนด้วยเสียง เพื่อแปลสิ่งที่คุณพูด';
 const hansMic = '使用麦克风进行语音输入，以便翻译您所说的内容。';
 const hantMic = '使用麥克風進行語音輸入，以便翻譯您所說的內容。';
@@ -70,7 +70,7 @@ const MUTANTS = [
   { id: 'P-23 ③ id に二重引用符', op: 'edit', file: L('id'), find: 'memindai label harga', replace: 'memindai \\"label harga\\"' },
   // ⑦ 長さ・1文
   { id: 'P-24 ⑦ en の文が長すぎる', op: 'edit', file: L('en'), find: 'Uses the microphone for voice input, so that what you say can be translated.', replace: longMic },
-  { id: 'P-25 ⑦ fr の文が2文', op: 'edit', file: L('fr'), find: 'pièce jointe d’un voyage."', replace: 'pièce jointe d’un voyage. Autre phrase."' },
+  { id: 'P-25 ⑦ fr の文が2文', op: 'edit', file: L('fr'), find: 'joindre à un voyage."', replace: 'joindre à un voyage. Autre phrase."' },
   // ⑧ 用語表・⑨ 取り違え
   { id: 'P-26 ⑧ de の「Preisschild」を別の語へ', op: 'edit', file: L('de'), find: 'Scannen von Preisschildern', replace: 'Scannen von Etiketten' },
   { id: 'P-27 ⑨ es のカメラの文が en と同じ', op: 'edit', file: L('es'), find: esCamera, replace: enCamera },
@@ -97,7 +97,7 @@ const MUTANTS = [
   { id: 'P-43 ⑩ ko の写真の文から「기록（記録）」を外す', op: 'edit', file: L('ko'), find: '이미지를 기록의 사진이나', replace: '이미지를 사진이나' },
   { id: 'P-44 ⑩ zh-Hant の写真の文から「翻譯照片中的文字」を外す', op: 'edit', file: L('zh-Hant'), find: '，並翻譯照片中的文字。', replace: '。' },
   { id: 'P-45 ⑩ th の写真の文から「ไฟล์แนบ（添付）」を外す', op: 'edit', file: L('th'), find: 'ของรายการหรือไฟล์แนบของทริป', replace: 'ของรายการหรือเอกสารของทริป' },
-  { id: 'P-46 ⑩ en のカメラの文から「商品の写真」を外す', op: 'edit', file: L('en'), find: ', translate text, and take photos of products and trip attachments.', replace: ', translate text, and take photos for trip attachments.' },
+  { id: 'P-46 ⑩ en のカメラの文から「商品の写真」を外す', op: 'edit', file: L('en'), find: ', translate text, and take photos of products and photos to attach to a trip.', replace: ', translate text, and take photos to attach to a trip.' },
   // ⑩ 用途の表・コードの走査
   { id: 'P-47 ⑩ 用途の表から converter.tsx の行を外す（旧い表＝漏れていた用途）', op: 'edit', file: USES_CORE, find: "  { key: PHOTO, use: '手入力の記録に写真を付ける（換算の画面）', file: 'src/app/(tabs)/converter.tsx', needle: 'launchImageLibraryAsync', concept: 'record-photo' },\n", replace: '' },
   { id: 'P-48 ⑩ 用途の表から Pro+ の添付の行を外す', op: 'edit', file: USES_CORE, find: "  { key: PHOTO, use: 'Pro+ の旅行の添付に画像を追加', file: 'src/hooks/use-attachment-image-add.ts', needle: 'launchImageLibraryAsync', concept: 'attachment' },\n", replace: '' },
@@ -195,7 +195,7 @@ const MUTANTS = [
   { id: 'P-128 ④⑩ app.json の ja のカメラの文が、商品の写真の撮影の無い旧い文に戻る（ja.json と食い違う）', op: 'edit', file: APP, find: '通貨の換算や翻訳、商品の写真の撮影、', replace: '通貨の換算や翻訳、' },
   { id: 'P-129 ④⑩ ja.json のカメラの文から「商品の写真の撮影」を外す（app.json と食い違う）', op: 'edit', file: L('ja'), find: '通貨の換算や翻訳、商品の写真の撮影、', replace: '通貨の換算や翻訳、' },
   { id: 'P-130 core の用途の語（商品の写真）の ja が null（既知の差）に戻る', op: 'edit', file: USES_CORE, find: "ja: ['商品の写真'], en: ['photos of products'],", replace: "ja: null, en: ['photos of products']," },
-  { id: 'P-131 ⑧ id のカメラの文から「foto」を外す（用語表：写真＝foto。ja の文に「写真」が入ったので要る）', op: 'edit', file: L('id'), find: 'dan mengambil foto produk', replace: 'dan memotret produk' },
+  { id: 'P-131 ⑧ id のカメラの文から「foto」を外す（用語表：写真＝foto。ja の文に「写真」が入ったので要る）', op: 'edit', file: L('id'), find: 'mengambil foto produk dan foto untuk', replace: 'memotret produk, dan memotret untuk' },
   // ─── H-GX17p-1（H-X41 ①の承認〈2026-12-05〉に含まれる。番号での個別の承認ではない）：ja のカメラの文の「円換算」→「通貨の換算」。円の言い切りが戻ったら落ちる ───
   { id: 'P-132 ④⑥ ja.json のカメラの文に「円換算」が戻る（app.json と食い違い・通貨の言い切り）', op: 'edit', file: L('ja'), find: '通貨の換算や翻訳、商品の写真の撮影、', replace: '円換算や翻訳、商品の写真の撮影、' },
   { id: 'P-133 ④ app.json のカメラの文に「円換算」が戻る（ja.json と食い違う）', op: 'edit', file: APP, find: '通貨の換算や翻訳、商品の写真の撮影、', replace: '円換算や翻訳、商品の写真の撮影、' },

@@ -153,7 +153,7 @@ async function screen(init = {}, params = { mode: 'image' }, os = 'ios') {
     '@/hooks/use-apply-flow': await loadReal('hooks/use-apply-flow.ts', hookStubs),
     '@/hooks/use-attachment-image-add': imageAdd,
     '@/hooks/use-attachment-document-add': { documentAddAvailable: () => false, useAttachmentDocumentAdd: () => ({ busy: false, errors: [], pick() {}, add() {}, release() {} }) },
-    '@/hooks/use-opened-trip': { useOpenedTrip: () => openedCore.OPENED_TRIP_IDLE },
+    '@/hooks/use-opened-trip': { useOpenedTrip: () => d.loaded ?? openedCore.OPENED_TRIP_IDLE },
     '@/hooks/use-proplus': { useNoContract: () => false, useProPlusAccess: () => d.access, useProPlusData: () => ({ ...state() }) },
     '@/stores/trip-store': { useTripStore: (pick) => pick({ activeTrip: { id: 1, name: '旅', ended_at: null } }) },
     '@/utils/format': { formatDisplayNumberText: (x) => x },
@@ -386,7 +386,8 @@ const bigShot = 'x'.repeat(10 * MIB + 1);
 test('旅行の合計の残りが 3MB 未満：カメラは開かず、許可も聞かず、合計の上限の文。写真を選ぶ方は今のまま', async () => {
   const seed = [row(1, { owner: { type: 'event', id: 'e1' }, byteSize: 100 * MIB - 3 * MIB + 1 })];
   const v = await screen({ seed });
-  ok(v.words().includes(t('proplus.attachments.error.tripTotalTooLarge', { maxMb: 100 })), v.words());
+  ok(v.words().includes(t('proplus.attachments.image.cameraSpace', { maxMb: 100 })), v.words());
+  ok(!v.words().includes(t('proplus.attachments.error.tripTotalTooLarge', { maxMb: 100 })), v.words());
   deepEqual([v.buttons.get(TAKE).disabled, v.buttons.get(PICK).disabled], [true, false]);
   await v.tap(TAKE);
   deepEqual([v.log.asked, v.log.launched.length], [0, 0]);
@@ -456,16 +457,52 @@ test('契約が切れて残した下書き（題を打った後）にも、撮�
   ok(!v.words().includes(TAKE) && !v.words().includes(NOTE_LINE), v.words());
 });
 
-test('残した 1 枚を捨てる：画面が前面でなくなる・別の写真を足せた', async () => {
+test('残した 1 枚：画面が前面でなくなっても残る（戻って追加できる）。別の写真を足せたら捨てる', async () => {
   const left = await screen({ shotText: bigShot });
   await left.tap(TAKE);
-  ok(shown(left));
   await left.blur();
-  ok(!shown(left));
+  await left.rerender();
+  ok(shown(left));
   const other = await screen({ shotText: bigShot });
   await other.tap(TAKE);
   await other.tap(PICK);
   deepEqual([other.rows().length, shown(other), other.env.files.has(SHOT)], [1, false, true]);
+});
+
+test('経路の持ち主・旅行が変わった画面では、撮った 1 枚のボタンを出さず、足さない。戻れば出る', async () => {
+  const params = { mode: 'image', owner: 'event:e1', tripId: '1' };
+  const v = await screen({ shotText: bigShot }, params);
+  await v.tap(TAKE);
+  ok(shown(v));
+  delete params.owner;
+  await v.rerender();
+  ok(v.words().includes(TAKE) && !shown(v), v.words());
+  params.tripId = '2';
+  v.d.loaded = { status: 'ready', trip: { id: 2, name: '次の旅', ended: false } };
+  await v.rerender();
+  ok(v.words().includes(TAKE) && !shown(v), v.words());
+  equal(v.rows().length, 0);
+  params.owner = 'event:e1';
+  params.tripId = '1';
+  await v.rerender();
+  ok(shown(v));
+});
+
+test('書けなくなった画面を畳まないのは、撮った時と同じ持ち主・旅行の写真の追加の時だけ', async () => {
+  const params = { mode: 'image', owner: 'event:e1', tripId: '1' };
+  const v = await screen({ shotText: bigShot }, params);
+  await v.tap(TAKE);
+  v.engine.setAccess('read_only');
+  v.d.access = 'read_only';
+  const formShown = async () => { v.inputs.clear(); await v.rerender(); return v.inputs.size > 0; };
+  equal(await formShown(), true);
+  params.mode = 'url';
+  equal(await formShown(), false);
+  params.mode = 'image';
+  delete params.owner;
+  equal(await formShown(), false);
+  params.owner = 'event:e1';
+  equal(await formShown(), true);
 });
 
 test('撮り直し：撮るのをやめた時は前の 1 枚が残る。撮り直して足せなければ入れ替わり、足せれば消える', async () => {
@@ -480,13 +517,13 @@ test('撮り直し：撮るのをやめた時は前の 1 枚が残る。撮り�
   deepEqual([v.rows().length, shown(v)], [1, false]);
 });
 
-test('前面でない間に足せなかった 1 枚は持たない。写真を選んで足せなかった時は、もう一度のボタンを出さず、写しも残す', async () => {
+test('前面でない間に足せなかった 1 枚も持つ。写真を選んで足せなかった時は、やり直しのボタンを出さず、写しも残す', async () => {
   const camera = hold();
   const away = await screen({ cameraHold: camera.promise, shotText: bigShot });
   await away.tap(TAKE);
   away.d.focused = false;
   await away.act(() => { camera.open(); });
-  ok(!shown(away));
+  ok(shown(away));
   const lib = await screen({ libAsset: { fileSize: 40 * MIB } });
   await lib.tap(PICK);
   deepEqual([shown(lib), lib.env.files.has(PICKED)], [false, true]);

@@ -648,7 +648,7 @@ test('撮る前の残りの確かめ：旅行の合計の残りが 3MB 未満な
   const total = Limits.attachmentsPerTripMaxBytes;
   const used = (bytes, over) => S.cameraSpaceMessage([file('a', bytes, over)], 1, tJa);
   assert.equal(used(total - 3 * MIB), null);
-  assert.equal(used(total - 3 * MIB + 1), tJa('proplus.attachments.error.tripTotalTooLarge', { maxMb: 100 }));
+  assert.equal(used(total - 3 * MIB + 1), tJa('proplus.attachments.image.cameraSpace', { maxMb: 100 }));
   assert.equal(used(total, { tripId: 2 }), null);
   assert.equal(used(total, { deletedAt: T0 }), null);
 });

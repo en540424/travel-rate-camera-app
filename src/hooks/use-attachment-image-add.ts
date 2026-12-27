@@ -6,7 +6,7 @@
  * （直す時は `node src/lib/proplus/hook-freeze.mjs` の出力を見て期待値も直す）。
  *
  * 撮って追加（`capture`）も同じ流れで、`pick` だけが違う（`pickFromCamera`：許可 → 撮る）。撮った写真は「写真」アプリへ保存しない（部品は `cache` に置くだけ）。
- * 撮ったのに足せなかった 1 枚は、この画面に居る間だけ持ち、撮らずにもう一度追加できる（`retry`）。画面が前面でなくなる・別の写真を足せた・撮り直しで足せなかった時は入れ替わる（もう一度が失敗した時は、持ったまま）。
+ * 撮ったのに足せなかった 1 枚は、この画面が消えるまで持ち、撮らずに追加をやり直せる（`retry`。前面でなくなるだけでは捨てない。戻った時に写しが OS に消されていれば、保存の失敗になる）。別の写真を足せたら捨て、撮り直しで足せなかったら入れ替える（やり直しが失敗した時は、持ったまま）。
  * 足せた後は、その 1 つの写し（`cache/ImagePicker`）を消す。
  *
  * 画像は、`quality: 1`・編集なし・1枚で選び、保存の前に 1 回だけ小さくする（`shrinkImage`。部品が無い時はそのまま）。iOS の写真の選択は PHPicker で、写真へのアクセスの許可を求めない見込み（実機では未確認＝TEST_CHECKLIST #149 確認⑧）。
@@ -82,9 +82,6 @@ export function useAttachmentImageAdd(args: { fallback?: Href } = {}) {
     resumeDeferredLeave(tools());
   }, [tools]));
 
-  // 前面でなくなったら、持っている 1 枚は捨てる
-  useFocusEffect(useCallback(() => () => setShot(null), []));
-
   /** 選ぶ・撮る・撮った写真をもう一度、で同じ流れ（違うのは `pick` だけ）。`from` は回る印を出すボタン（門を通った時だけ変わる） */
   const run = useCallback((req: { tripId: number; owner: AttachmentOwner; title: string }, pick: () => Promise<PickImageResult>, from: 'library' | 'camera' | 'kept'): void => {
     void runApplyFlow(buildApplyFlowDeps(
@@ -97,7 +94,7 @@ export function useAttachmentImageAdd(args: { fallback?: Href } = {}) {
           if (added) {
             setShot(null);
             await removePickedImageCopy(sourceUri);
-          } else if (from === 'camera' && navigation.isFocused()) {
+          } else if (from === 'camera') {
             setShot({ picked, key: keptShotKey(req.tripId, req.owner) });
           }
         };
@@ -105,7 +102,7 @@ export function useAttachmentImageAdd(args: { fallback?: Href } = {}) {
       },
       { leaveOnSuccess: true, requireTripId: req.tripId },
     ));
-  }, [addAttachmentFile, navigation, tools, t]);
+  }, [addAttachmentFile, tools, t]);
 
   const add = useCallback((req: { tripId: number; owner: AttachmentOwner; title: string }): void => {
     run(req, () => launchImageLibraryAsync(PICKER_OPTIONS), 'library');

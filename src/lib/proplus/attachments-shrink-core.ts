@@ -13,7 +13,7 @@
  *
  * ほかに、そのままにする時：画素数が `imageShrinkMaxInputPixels` を超える（開くと落ち得る）／とても細長くて、縮めると短い辺が読めない細さになり、上限の中。
  * 部品が失敗した時もそのまま（今までどおり、上限を超えれば断る）。
- * 作った写しが 1 枚の上限を超えた時と、形を変えない（JPEG→JPEG・PNG→PNG）のに上限の中の元より大きくなった時も、写しを消して元を使う。
+ * 作った写しの大きさが読めない・0・1 枚の上限を超えた時と、形を変えない（JPEG→JPEG・PNG→PNG）のに上限の中の元より大きくなった時も、写しを消して元を使う。
  */
 import { PROPLUS_LIMITS } from '@/config/proplus-limits';
 
@@ -92,12 +92,11 @@ function releaseQuietly(target: { release(): void }): void {
   }
 }
 
-/** 写しより元を使うか（大きさが分からない時は写しを使う） */
+/** 写しより元を使うか（写しの大きさが読めない・0 なら、壊れているかもしれないので元） */
 async function preferSource(port: ImageShrinkPort, source: ShrinkSource, copy: string, format: ShrinkFormat): Promise<boolean> {
   const sizeOf = (uri: string) => port.size(uri).catch(() => null);
   const made = await sizeOf(copy);
-  if (made === null) return false;
-  if (made > PROPLUS_LIMITS.imageMaxBytes) return true;
+  if (made === null || made === 0 || made > PROPLUS_LIMITS.imageMaxBytes) return true;
   if (sourceFormat(source.ext) !== format) return false; // HEIC → JPEG は、大きくなっても写し
   const original = await sizeOf(source.uri);
   return original !== null && original <= PROPLUS_LIMITS.imageMaxBytes && made > original;

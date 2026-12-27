@@ -2005,6 +2005,7 @@ export const en: Record<MessageKey, DictValue> = {
   'proplus.attachments.image.pick': 'Choose a photo and add it',
   'proplus.attachments.image.hint': 'Large photos are made smaller before saving (limit after resizing: {maxMb} MB each).',
   'proplus.attachments.image.camera': 'Take a photo and add it',
+  'proplus.attachments.image.cameraSpace': 'Not enough attachment space left to add with the camera (up to {maxMb} MB in total for this trip)',
   'proplus.attachments.image.retry': 'Try adding your photo again',
   'proplus.attachments.image.cameraNote': 'Photos you take here aren’t saved to the Photos app.',
   'proplus.attachments.delete.title': 'Delete this attachment?',

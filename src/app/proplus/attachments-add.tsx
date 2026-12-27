@@ -1,5 +1,5 @@
 /**
- * 添付の追加（PP-07・W-17）。`mode=image`：題名を決めて写真を選ぶ（大きい写真は保存の前に小さくする。小さくできない時はそのまま。上限を超える画像は断る）か、その場で撮る（Web には出さない。旅行の合計の残りが少ない時は開かない。撮ったのに足せなかった 1 枚は、この画面に居る間はもう一度追加できる）。`mode=url`：題名と https の URL を入れて足す。
+ * 添付の追加（PP-07・W-17）。`mode=image`：題名を決めて写真を選ぶ（大きい写真は保存の前に小さくする。小さくできない時はそのまま。上限を超える画像は断る）か、その場で撮る（Web には出さない。旅行の合計の残りが少ない時は開かない。撮ったのに足せなかった 1 枚は、この画面が消えるまでは追加をやり直せる）。`mode=url`：題名と https の URL を入れて足す。
  * 状態・入力の検査・上限の判断・部品の出し分けは `lib/proplus/attachments-screen-core.ts`、URL の保存の入力は `attachments-ops-core.ts`、画像の追加は
  * `hooks/use-attachment-image-add.ts`（画像を選ぶ → ファイルを置く → 行を足して保存。置く・消す手順は engine の `addAttachmentFile`）、PDF・ファイル（`mode=file`。部品がある時だけ）は
  * `hooks/use-attachment-document-add.ts`（選ぶ → 題名はファイル名が入る → 追加。`cache` の写しは追加の後・断った後・画面を離れた後に消す）、結果から「戻る・残って理由を出す」と
@@ -35,7 +35,7 @@ import { attachmentOwnerKey, ownerFallbackParams, parseRouteOwner, resolveAttach
 import { buildSaveUrlOp } from '@/lib/proplus/attachments-ops-core';
 import {
   applyAttachmentPatch, ATTACHMENT_KIND_KEYS, ATTACHMENT_WRITE_NOTICE_KEYS, attachmentAddControls, attachmentBlockParams, attachmentFileMaxMb, attachmentLimitView, formatMegabytes,
-  checkAttachmentDraft, EMPTY_ATTACHMENT_DRAFT, parseAddMode, resolveAttachmentEdit, cameraSpaceMessage, keptShotKey,
+  checkAttachmentDraft, EMPTY_ATTACHMENT_DRAFT, parseAddMode, resolveAttachmentEdit, cameraSpaceMessage, holdsShot, keptShotKey,
   type AttachmentAddMode, type AttachmentDraft,
   sameAttachmentDraft,
 } from '@/lib/proplus/attachments-screen-core';
@@ -81,7 +81,7 @@ export default function AttachmentAddScreen() {
   const state = resolveAttachmentEdit({
     access, loadStatus, deleteIncomplete, saveUnknown, tripId: openedTripId, openedGate: opened.gate, attachmentId: null, attachments: data.attachments, deleting: flow.deleting, target,
     // 写真・ファイルを選んでいる・追加している間は、題が始めのままでも畳まない
-    keepDraft: typedKey === draftKey || imageAdd.busy || imageAdd.keptKey !== null || documentAdd.busy,
+    keepDraft: typedKey === draftKey || imageAdd.busy || holdsShot(imageAdd.keptKey, parseAddMode(mode, documentAddAvailable()), openedTripId, target) || documentAdd.busy,
   });
   // 追加のフォームでなくなった（外れた）ら、下書きは無いので印も消す
   if (typedKey !== null && state.kind !== 'create') setTypedKey(null);
@@ -282,7 +282,6 @@ function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd, edi
         )}
         {editable && addMode === 'image' && <ThemedText style={pp.muted}>{t('proplus.attachments.image.hint', { maxMb: limit.imageMaxMb })}</ThemedText>}
         {editable && camera && <ThemedText style={pp.muted}>{t('proplus.attachments.image.cameraNote')}</ThemedText>}
-        {editable && cameraSpace !== null && limit.block === null && <Notice>{cameraSpace}</Notice>}
         {editable && addMode === 'file' && <ThemedText style={pp.muted}>{t('proplus.attachments.file.hint', { maxMb: attachmentFileMaxMb() })}</ThemedText>}
         {/* 選んだ物：元のファイル名（長い時は折り返す。読み上げにも入る）・種類・大きさ */}
         {picked !== null && (
@@ -311,6 +310,7 @@ function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd, edi
             disabled={!controls.saveEnabled}
           />
         )}
+        {editable && cameraSpace !== null && limit.block === null && <Notice>{cameraSpace}</Notice>}
         {editable && camera && (
           <PrimaryButton title={t('proplus.attachments.image.camera')} onPress={shoot} loading={imageAdd.busy && imageAdd.capturing} disabled={!controls.saveEnabled || cameraSpace !== null} />
         )}
