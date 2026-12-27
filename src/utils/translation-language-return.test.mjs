@@ -467,27 +467,30 @@ test('再試行しない：許可の拒否・結果を受け取った後・初�
   deepEqual([server.starts, server.errors, server.ended()], [[false], ['language_not_supported'], 1]);
 });
 
-test('利用者が止めた後は再試行せず、後から届いた失敗の文も出さない', async () => {
+// 停止の後に変わるのは「再試行しない」だけ。失敗の文は、停止の前と同じに出す（話して停止した後に届く通信の失敗を、無言にしない）
+test('停止の後は再試行せず、失敗の文は停止の前と同じに出す', async () => {
+  const table = [
+    ['network', 'network'], ['audio-capture', 'audio_capture'], ['service-not-allowed', 'service_unavailable'],
+    ['no-speech', 'no_speech'], ['not-allowed', 'permission_denied'], [RETRY, 'language_not_supported'],
+  ];
+  for (const [code, shown] of table) {
+    const before = await recognition();
+    await before.send('start');
+    await before.fail(code);
+    deepEqual([before.starts, before.errors], code === RETRY ? [[true, false], []] : [[true], [shown]], `停止の前 ${code}`);
+
+    const after = await recognition();
+    await after.send('start');
+    await after.service.stopRecognition();
+    await after.fail(code);
+    deepEqual([after.starts, after.errors, after.ended()], [[true], [shown], 1], `停止の後 ${code}`);
+  }
+  // 失敗が先で、停止が `end` より先：再試行せず、静かに終わる
   const early = await recognition();
   await early.send('error', { error: RETRY });
   await early.service.stopRecognition();
   await early.send('end');
   deepEqual([early.starts, early.errors, early.ended(), early.stops()], [[true], [], 1, 1]);
-
-  for (const code of [RETRY, 'service-not-allowed', 'not-allowed']) {
-    const late = await recognition();
-    await late.service.stopRecognition();
-    await late.fail(code);
-    deepEqual([late.starts, late.errors, late.ended()], [[true], [], 1], code);
-  }
-});
-
-test('話さずに停止した時の無音の知らせは、今まで通り出す', async () => {
-  const r = await recognition();
-  await r.send('start');
-  await r.service.stopRecognition();
-  await r.fail('no-speech');
-  deepEqual([r.starts, r.errors, r.ended()], [[true], [r.service.normalizeRecognitionError('no-speech')], 1]);
 });
 
 test('画面を離れて破棄した後は、遅れて届く `end` で聞き取りを始めない', async () => {
@@ -574,6 +577,36 @@ test('終わりと破棄は、音の設定を 1 回ずつ解放する', async ()
   equal(left.releases(), 1);
 });
 
+test('持ち主の無い認識を破棄した後の解放は、次の `end` の 1 回だけ。ふつうの `end` では増えない', async () => {
+  const normal = await recognition();
+  await normal.send('start');
+  await normal.send('end');
+  await normal.send('end');
+  equal(normal.releases(), 1);
+
+  const orphan = await recognition();
+  await orphan.service.stopRecognition();
+  await orphan.send('end');
+  await orphan.send('start');
+  const before = orphan.releases();
+  await orphan.send('end');
+  equal(orphan.releases() - before, 1);
+  await orphan.send('end');
+  equal(orphan.releases() - before, 1, '印を下げる');
+});
+
+test('破棄した認識の `end` の前に次の回が生きていれば、その `end` では解放しない', async () => {
+  const r = await recognition();
+  await r.service.stopRecognition();
+  await r.send('end');
+  await r.send('start');
+  await r.begin();
+  await r.send('error', { error: RETRY });
+  const before = r.releases();
+  await r.send('end');
+  deepEqual([r.releases() - before, r.starts], [0, [true, true, false]]);
+});
+
 test('再試行した回が、結果も失敗も無く終わった時は「失敗」を出す。初回の無音は今のまま', async () => {
   const second = await recognition();
   await second.fail(RETRY);
@@ -608,6 +641,14 @@ test('言語を入れ替えると、聞き取りを止め、前の認識の失�
   equal(world.speech.aborts, before + 1);
   ok(app.text().includes('translation.mic.start'), app.text());
   ok(!app.text().includes('translation.speechError.'), app.text());
+});
+
+test('言語を入れ替えても、許可の知らせは残る', async () => {
+  world.speech.permission = { status: 'denied', canAskAgain: false };
+  await start();
+  await tap('translation.mic.start');
+  await swap();
+  ok(app.text().includes('translation.speechError.permissionDenied'), app.text());
 });
 
 test('許可の確認を待つ間に入れ替えたら、前の言語では始めない', async () => {

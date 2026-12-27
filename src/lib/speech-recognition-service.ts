@@ -252,7 +252,7 @@ type ActiveSession = {
   lastInterim: string;
   /** `end`到達時にserver認識で再試行するか */
   retryWithServer: boolean;
-  /** 利用者が停止を押した（この後は再試行せず、失敗の文も出さない） */
+  /** 利用者が停止を押した（この後は再試行しない） */
   stopRequested: boolean;
   /** server認識で再試行した */
   retried: boolean;
@@ -480,12 +480,9 @@ export async function startRecognition(
 
     speech.addListener('error', (event) => {
       if (!isCurrent()) return;
-      // 停止を押した後の失敗は、再試行もしないし、知らせもしない。無音（`no-speech`）だけは今まで通り知らせる
-      if (session.stopRequested && event.error !== 'no-speech') return;
-
       // on-deviceで始めて「モデルが無い」類で落ちた場合のみ、server認識へ1回だけ落とす。
-      // 結果を受け取った後は再試行しない（同じ発話を二重に取り込まないため）
-      if (session.onDevice && !session.receivedResult && shouldRetryWithServer(event.error)) {
+      // 結果を受け取った後は再試行しない（同じ発話を二重に取り込まないため）。停止を押した後も再試行しない（文は出す）
+      if (session.onDevice && !session.receivedResult && !session.stopRequested && shouldRetryWithServer(event.error)) {
         session.retryWithServer = true;
         return; // `end`到達時に再start
       }
@@ -572,7 +569,7 @@ export async function abortRecognition(): Promise<void> {
 async function abortActiveSession(): Promise<void> {
   const session = activeSession;
   if (!session) {
-    // セッションが無くてもsessionが残っている可能性があるため解放だけは行う
+    // セッションが無い時は、残っている購読を外すだけ（音の設定の解放は、終わった時・破棄した時に済んでいる）
     clearSubscriptions();
     return;
   }
