@@ -35,10 +35,12 @@ export function makeRuntime() {
       const i = idx++;
       if (!slots[i]) slots[i] = { v: typeof init === 'function' ? init() : init };
       const s = slots[i];
-      return [s.v, (u) => {
+      // 本物の React と同じく、書き込みの関数は描画をまたいで同じ物（依存の配列に入れても、effect がやり直されない）
+      s.set ??= (u) => {
         const nv = typeof u === 'function' ? u(s.v) : u;
         if (!Object.is(nv, s.v)) { s.v = nv; dirty = true; }
-      }];
+      };
+      return [s.v, s.set];
     },
     useRef(init) {
       const i = idx++;

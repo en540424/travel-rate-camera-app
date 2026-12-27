@@ -61,29 +61,41 @@ export function useFxEntryVisible(): boolean {
   return fxEntryVisibleFor(gate, consent);
 }
 
+/**
+ * 旅行の作成画面が使う分だけ（入口を出してよいか・端末の状態の読み・模擬の値を使ってよいか）。書く操作は持たない。
+ * **`useTrips()` を呼ばない**（独立検品の中-1）：呼ぶと、使用中の旅行が無い間、入口の出ない無料版・国内でも旅行の一覧の読みが 1 回増える
+ */
+export function useFxScreenReads(): Pick<FxActions, 'canShowFxUi' | 'readView' | 'allowMock'> {
+  const deps = useFxDeps();
+  const hasPro = useHasTier('pro');
+  const hasProPlus = useHasTier('pro_plus');
+  const tier: PlanTier = hasProPlus ? 'pro_plus' : hasPro ? 'pro' : 'free';
+  return useMemo(() => fxActionsFor(deps, tier, async () => false), [deps, tier]);
+}
+
+function fxActionsFor(deps: ReturnType<typeof useFxDeps>, tier: PlanTier, confirmTripAutoRate: Parameters<typeof createFxActions>[0]['confirmTripAutoRate']): FxActions {
+  return createFxActions({
+    storage: deps.storage,
+    tier,
+    now: deps.now,
+    available: () => (deps.available === undefined ? true : deps.available()),
+    parseValue: (value) => deps.trips.parseValue(value),
+    readTrip: (id) => deps.trips.getTrip(id),
+    confirmTripAutoRate,
+    sourceReady: () => deps.source.configured === undefined || deps.source.configured(),
+    allowMock: () => deps.source.id === 'mock',
+    pending: {
+      get: () => useFxStore.getState().pendingSurge,
+      clear: () => useFxStore.getState().clearPendingSurge(),
+    },
+  });
+}
+
 export function useFxActions(): FxActions {
   const deps = useFxDeps();
   const hasPro = useHasTier('pro');
   const hasProPlus = useHasTier('pro_plus');
   const tier: PlanTier = hasProPlus ? 'pro_plus' : hasPro ? 'pro' : 'free';
   const { confirmTripAutoRate } = useTrips();
-  return useMemo(
-    () =>
-      createFxActions({
-        storage: deps.storage,
-        tier,
-        now: deps.now,
-        available: () => (deps.available === undefined ? true : deps.available()),
-        parseValue: (value) => deps.trips.parseValue(value),
-        readTrip: (id) => deps.trips.getTrip(id),
-        confirmTripAutoRate,
-        sourceReady: () => deps.source.configured === undefined || deps.source.configured(),
-        allowMock: () => deps.source.id === 'mock',
-        pending: {
-          get: () => useFxStore.getState().pendingSurge,
-          clear: () => useFxStore.getState().clearPendingSurge(),
-        },
-      }),
-    [deps, tier, confirmTripAutoRate],
-  );
+  return useMemo(() => fxActionsFor(deps, tier, confirmTripAutoRate), [deps, tier, confirmTripAutoRate]);
 }

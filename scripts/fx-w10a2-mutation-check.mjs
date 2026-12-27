@@ -142,10 +142,10 @@ const M = [
   /* ── 小-12：hook の結線（use-fx・use-fx-actions） ── */
   ['H01 F01：操作の hook がプランをいつも pro_plus にする', USEACT, [["  const tier: PlanTier = hasProPlus ? 'pro_plus' : hasPro ? 'pro' : 'free';\n  const { confirmTripAutoRate } = useTrips();", "  const tier: PlanTier = 'pro_plus';\n  const { confirmTripAutoRate } = useTrips();"]]],
   ['H02 F01：操作の hook が Pro を pro_plus にする', USEACT, [["  const tier: PlanTier = hasProPlus ? 'pro_plus' : hasPro ? 'pro' : 'free';\n  const { confirmTripAutoRate } = useTrips();", "  const tier: PlanTier = hasPro ? 'pro_plus' : 'free';\n  const { confirmTripAutoRate } = useTrips();"]]],
-  ['H03 F02：操作の hook が Web の本番でも使えると返す', USEACT, [['        available: () => (deps.available === undefined ? true : deps.available()),', '        available: () => true,']]],
-  ['H04 F02：操作の hook が省略を使えないと返す', USEACT, [['        available: () => (deps.available === undefined ? true : deps.available()),', '        available: () => (deps.available === undefined ? false : deps.available()),']]],
-  ['H05 F04：操作の hook が確認待ちを消さない', USEACT, [['          clear: () => useFxStore.getState().clearPendingSurge(),', '          clear: () => undefined,']]],
-  ['H06 操作の hook が書く直前の読み直しをしない（いつも書ける旅行を返す）', USEACT, [['        readTrip: (id) => deps.trips.getTrip(id),', "        readTrip: async () => ({ rate_mode: 'auto', base_currency: 'USD', target_currency: 'JPY', archived_at: null, auto_rate_fetched_at: null }),"]]],
+  ['H03 F02：操作の hook が Web の本番でも使えると返す', USEACT, [['    available: () => (deps.available === undefined ? true : deps.available()),\n    parseValue:', '    available: () => true,\n    parseValue:']]],
+  ['H04 F02：操作の hook が省略を使えないと返す', USEACT, [['    available: () => (deps.available === undefined ? true : deps.available()),\n    parseValue:', '    available: () => (deps.available === undefined ? false : deps.available()),\n    parseValue:']]],
+  ['H05 F04：操作の hook が確認待ちを消さない', USEACT, [['      clear: () => useFxStore.getState().clearPendingSurge(),', '      clear: () => undefined,']]],
+  ['H06 操作の hook が書く直前の読み直しをしない（いつも書ける旅行を返す）', USEACT, [['    readTrip: (id) => deps.trips.getTrip(id),', "    readTrip: async () => ({ rate_mode: 'auto', base_currency: 'USD', target_currency: 'JPY', archived_at: null, auto_rate_fetched_at: null }),"]]],
   ['H07 E03：use-fx が stored にいつも pro_plus を渡す', USEFX, [['        ? await runFxStored(deps, { tier: request.tier })', "        ? await runFxStored(deps, { tier: 'pro_plus' })"]]],
 
   /* ── 小-10：置き場のキーの検査そのもの（fx-static-w09.test.mjs の検査と感度の試験） ── */

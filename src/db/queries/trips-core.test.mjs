@@ -183,12 +183,13 @@ test('配線（SF4）：addEntry は INSERT の直前に基準通貨を読み直
   ok(/addEntry\(\s*currency: CurrencyCode,\s*foreignAmount: number,\s*jpyAmount: number,\s*rateUsed: number,\s*memo\?: string,\s*imageUri\?: string,\s*isPurchased\?: boolean,\s*category\?: string \| null,\s*expectedHome\?: string,/.test(native));
 });
 
-test('配線（C2）：基準通貨を変える関数は両方のフックが持つが、今はどの画面も呼ばない（Human の承認の後に出す）', () => {
+test('配線（C2）：基準通貨を変える関数は両方のフックが持ち、呼ぶ画面は旅行の編集だけ（GX-06 の C2 の画面を出した・2026-12-27）', () => {
+  ok(read('../../app/trip-edit.tsx').includes('changeTripHomeCurrency(id, {'));
   // 本体は trip-write-flow.ts（DB 版・Web 版）にあり、両方のフックがそれを返す
   equal((strip(read('./trip-write-flow.ts')).match(/async function changeTripHomeCurrency\(/g) ?? []).length, 2);
   ok(strip(read('../../hooks/use-trips.native.ts')).includes('changeTripHomeCurrency: tripOps.changeTripHomeCurrency,'));
   ok(strip(read('../../hooks/use-trips.ts')).includes('changeTripHomeCurrency: tripOps.changeTripHomeCurrency,'));
-  for (const rel of ['../../app/trip-edit.tsx', '../../app/trip-create.tsx', '../../app/rate-setup.tsx', '../../app/settings.tsx', '../../app/(tabs)/trip.tsx', '../../components/domain/CurrentTripCard.tsx', '../../components/domain/ActiveTripSwitchSheets.tsx', '../../hooks/use-active-trip-switch.ts', '../../app/trip-list.tsx']) {
+  for (const rel of ['../../app/trip-create.tsx', '../../app/rate-setup.tsx', '../../app/settings.tsx', '../../app/(tabs)/trip.tsx', '../../components/domain/CurrentTripCard.tsx', '../../components/domain/ActiveTripSwitchSheets.tsx', '../../hooks/use-active-trip-switch.ts', '../../app/trip-list.tsx']) {
     ok(!/changeTripHomeCurrency/.test(read(rel)), `${rel} が基準通貨の変更を呼んでいる`);
   }
 });

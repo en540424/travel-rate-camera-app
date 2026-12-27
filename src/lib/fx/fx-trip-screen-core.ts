@@ -222,8 +222,9 @@ export type FxProvenanceLines = {
 };
 
 function noticeDays(view: Pick<FxProvenanceView, 'daysAgo' | 'date'>, now: Date): number | null {
-  if (view.daysAgo === null) return null;
   const rateDateDays = rateDateAgeDays(view.date, now);
+  // 取得日時が端末の今より先（時計が戻った）：取得からの日数は言えないので、レートの日付が前ならその日数
+  if (view.daysAgo === null) return rateDateDays !== null && rateDateDays > 0 ? rateDateDays : null;
   return rateDateDays === null ? view.daysAgo : Math.max(view.daysAgo, rateDateDays);
 }
 
@@ -246,7 +247,8 @@ export function describeProvenanceLines(
     // 日数は取得日時とレート日付の**古い方**（取得は1時間前でも、レート日付が6日前なら「6日前」。「0日前」と出さない：W-10b2・小-8）
     const count = noticeDays(view, ctx.now);
     const key = view.noticeKey === FX_KEYS.noticeUnavailable && ctx.canFetch === false ? FX_KEYS.noticeUnavailableManual : view.noticeKey;
-    lines.push(count !== null ? fxText(key, { count }) : fxText(key));
+    // 古さの文は日数が要る。日数が出せない時は、日数の要らない「取得日時が端末の日時より先」の文にする（「{count}」を画面に出さない）
+    lines.push(count !== null ? fxText(key, { count }) : fxText(FX_KEYS.noticeFutureFetched));
   }
   if (view.referenceNoticeKey !== null) lines.push(fxText(view.referenceNoticeKey));
   lines.push(fxText(FX_KEYS.noticeUsage));
@@ -493,4 +495,11 @@ export const FX_TRIP_SCREEN_KEYS: readonly string[] = [
   FX_KEYS.resultApplyFailed,
   FX_KEYS.switchToAutoStale,
   FX_KEYS.consentOpen,
+  // GX-14：旅行の作成画面の「参考レートを取得」（§4-4）
+  FX_KEYS.createFetch,
+  FX_KEYS.createFetching,
+  FX_KEYS.createUseValue,
+  FX_KEYS.createEnterManually,
+  FX_KEYS.createBecameOld,
+  FX_KEYS.createOldUnused,
 ];

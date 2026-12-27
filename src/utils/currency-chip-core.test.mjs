@@ -65,10 +65,11 @@ for (const file of ['index.tsx', 'index.web.tsx']) {
   });
 }
 
-test('trip-edit に基準通貨（target_currency）の操作を足していない（C2 は実装承認の保留中）', () => {
+test('trip-edit が基準通貨（target_currency）を書くのは C2 の関数の呼び出し 1 か所だけ（GX-06 の C2 の画面を出した・2026-12-27。旅行の更新には渡さない）', () => {
   const src = readFileSync(new URL('../app/trip-edit.tsx', import.meta.url), 'utf8');
   const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-  ok(!/target_currency\s*:/.test(code), 'trip-edit は target_currency を書かない');
+  equal((code.match(/target_currency\s*:/g) ?? []).length, 1);
+  ok(/changeTripHomeCurrency\(id, \{ target_currency: homeCurrency,/.test(code));
 });
 
 test('案内の文は13言語にある（旅行・通貨・レートの訳語は用語の対応表どおり）', () => {

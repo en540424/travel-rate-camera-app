@@ -38,6 +38,7 @@ import {
   type FxConfirmView,
   type FxConsentState,
   type FxCreateFetchStatus,
+  type FxCreateValue,
   type FxLocalChangeView,
   type FxMixedBanner,
   type FxSnapshotInfo,
@@ -122,11 +123,18 @@ export type FxTripScreen = {
   refetch: () => Promise<FxScreenNotice>;
   /** 通信しない反映（保存済みの値で旅行を組み直す）。入口が出せない間は何もしない。投げない */
   refreshStored: () => Promise<void>;
+  /** 旅行の通貨の組を書き換えた後：この旅行の前の組の確認待ちを捨ててから `refreshStored`。投げない */
+  refreshAfterPairChange: () => Promise<void>;
   /**
    * 端末の状態（同意・保存済みの値・最後の試み）を読み直す（W-10c）：同意の画面から戻った時に、同意が書かれたかを見直す。**読むだけ**で書かない・通信しない。
    * 入口が出せない間は何もしない。投げない。identity は変わらない（画面の `useFocusEffect` に渡せる）
    */
   reloadStored: () => Promise<void>;
+  /**
+   * 基準通貨の変更（trip-edit）：新しい組（旅行の今の L・`home`）の値を、保存してある値から作る。**読むだけ・通信しない**。
+   * 入口が出せない・読めない時は null。使ってよい値かは呼び手が決める。投げない
+   */
+  storedValueForHome: (home: CurrencyCode) => Promise<FxCreateValue | null>;
 };
 
 const NONE: FxScreenNotice = { notice: null, failure: false };
@@ -221,6 +229,10 @@ export function useFxTripScreen(input: {
   }, [enabled, tripId, runStored]);
 
   const refreshStored = runStored;
+  const refreshAfterPairChange = useCallback(async (): Promise<void> => {
+    if (useFxStore.getState().pendingSurge?.tripId === tripId) useFxStore.getState().clearPendingSurge();
+    await runStored();
+  }, [tripId, runStored]);
 
   // 端末の状態の読み直し（読むだけ）。画面を閉じた後・入口が出せない間は何もしない
   const reloadStored = useCallback(async (): Promise<void> => {
@@ -232,6 +244,16 @@ export function useFxTripScreen(input: {
       // 読めなくても今の表示のまま
     }
   }, []);
+
+  async function storedValueForHome(home: CurrencyCode): Promise<FxCreateValue | null> {
+    if (!enabled || trip === null) return null;
+    try {
+      const view = await actions.readView();
+      return pairValueForCreate(view.snapshot, trip.base_currency, home, new Date(), { allowMock: actions.allowMock() });
+    } catch {
+      return null;
+    }
+  }
 
   const loaded = enabled && stored.loaded;
   const mixedRow = trip !== null && isMixedRow(trip, manualRate);
@@ -434,6 +456,8 @@ export function useFxTripScreen(input: {
     refetchEntry,
     refetch,
     refreshStored,
+    refreshAfterPairChange,
     reloadStored,
+    storedValueForHome,
   };
 }

@@ -11,7 +11,7 @@ import { collect, component, createElement, flatten, Fragment, loadModuleText, m
 globalThis.__DEV__ = false;
 register('../../src/lib/proplus/ts-resolve-hook.mjs', import.meta.url);
 
-const [CORE, TCORE, ACORE, CLOCK, CUR, DICT, I18N, FXTEXT, HOME, RATECHECK, INPUT, MONEY, RSRC, PICK, DEC, DNF, FLAGS, TRI, INSTANT, SCORE] = await Promise.all([
+const [CORE, TCORE, ACORE, CLOCK, CUR, DICT, I18N, FXTEXT, HOME, RATECHECK, INPUT, MONEY, RSRC, PICK, DEC, DNF, FLAGS, TRI, INSTANT, SCORE, CCORE, HDEF] = await Promise.all([
   real('lib/fx/fx-screen-core.ts'),
   real('lib/fx/fx-trip-screen-core.ts'),
   real('lib/fx/fx-actions-core.ts'),
@@ -32,6 +32,8 @@ const [CORE, TCORE, ACORE, CLOCK, CUR, DICT, I18N, FXTEXT, HOME, RATECHECK, INPU
   real('utils/trip-rate-input-core.ts'),
   real('utils/instant-text-core.ts'),
   real('lib/fx/fx-settings-screen-core.ts'),
+  real('lib/fx/fx-create-screen-core.ts'),
+  real('lib/home-currency-default-core.ts'),
 ]);
 
 export const CORES = { CORE, TCORE, ACORE, CUR, FXTEXT, CLOCK, SCORE, INSTANT };
@@ -119,6 +121,7 @@ export async function makeEnv(rawScn) {
   const tripOps = {
     editTrip: async (id, fields) => { log.editTrip.push({ id, fields }); return 'editOutcome' in scn.trips ? scn.trips.editOutcome : { ok: true }; },
     switchTrip: async (id) => { log.switchTrip.push(id); return { blocked: false }; },
+    hasAnyTripData: async () => true,
     removeTrip: async () => {}, restoreTrip: async () => ({ blocked: false }),
     isReadOnlyTrip: () => scn.isReadOnly,
     switchTripToAuto: async (id, value) => { log.switchToAuto.push({ id, value }); return scn.trips.switchToAuto ?? true; },
@@ -140,11 +143,12 @@ export async function makeEnv(rawScn) {
 
   const focusRefs = new Set();
   const useFxStore = (selector) => selector(state);
-  useFxStore.getState = () => ({ confirmStale: (id, at) => log.confirmStale.push([id, at]), clearPendingSurge: () => { state.pendingSurge = null; } });
+  useFxStore.getState = () => ({ pendingSurge: state.pendingSurge, confirmStale: (id, at) => log.confirmStale.push([id, at]), clearPendingSurge: () => { state.pendingSurge = null; } });
 
   const alert = (title, message, buttons) => { log.alerts.push({ title, message, buttons: (buttons ?? []).map((b) => b.text) }); state.lastAlert = { title, message, buttons: buttons ?? [] }; };
   const router = {
     back: () => log.router.push('back'),
+    canGoBack: () => scn.canGoBack !== false,
     push: (x) => log.router.push(['push', x]),
     replace: (x) => log.router.push(['replace', x]),
   };
@@ -180,6 +184,9 @@ export async function makeEnv(rawScn) {
     '@/lib/currency-picker-core': PICK,
     '@/lib/currency-recent': { getRecentCurrencies: async () => [] },
     '@/hooks/use-all-history': { useAllHistory: () => ({ tripMap: new Map([[scn.trip.id, scn.trip]]) }) },
+    '@/lib/home-currency-default-core': HDEF,
+    // 基準通貨の行を出すかの根拠（作成の画面と同じ）。既定は「既存の利用者で何も選んでいない」＝行を出さない
+    '@/lib/home-currency-default-load': { loadDefaultHome: async () => ({ home: 'JPY', source: 'legacy' }) },
     '@/hooks/use-purchases': { useIsPro: () => scn.plan !== 'free' },
     '@/hooks/use-rates': { useRates: () => ({ saveRate: async (c, r) => { log.saveRate.push([c, r]); } }) },
     '@/hooks/use-trips': { useTrips: () => ({ activeTrip: state.activeTrip, ...tripOps }) },
@@ -208,11 +215,14 @@ export async function makeEnv(rawScn) {
     // 本物の `fxTextToString` と `formatInstantText`（時差は日本時間で固定。時計は24時間）
     '@/i18n/use-fx-line': { useFxLine: () => (text) => FXTEXT.fxTextToString(t, text, DNF.deviceDecimalSeparator(), (iso) => INSTANT.formatInstantText(iso, { now: new Date(), t, clock: '24h', language: 'ja', offsetAt: () => 540 })) },
     '@/lib/fx/fx-settings-screen-core': SCORE,
+    '@/lib/fx/fx-create-screen-core': CCORE,
+    // 画面の知らせの読み上げは記録するだけ
+    '@/hooks/use-announce': { useAnnounce: (message) => { if (message) (log.announced ??= []).push(message); } },
     '@/lib/fx/fx-screen-core': CORE,
     '@/lib/fx/fx-trip-screen-core': TCORE,
     // 新しい画面だけが取り込む
     '@/hooks/use-fx': { useFx: () => ({ tier, refresh: async (trigger) => { log.refresh.push(trigger); return scn.refreshResult ? scn.refreshResult(trigger) : { status: 'skipped', reason: 'not_due' }; } }) },
-    '@/hooks/use-fx-actions': { useFxActions: () => actions },
+    '@/hooks/use-fx-actions': { useFxActions: () => actions, useFxScreenReads: () => actions },
     '@/stores/fx-store': { useFxStore, useStaleConfirmed: () => scn.staleConfirmed },
   };
   return { scn, log, state, modules, React, rt, actions, t, tripOps, storage, focusRefs };
@@ -225,7 +235,7 @@ export async function loadScreen(text, env, fileName, options = {}) {
   const { rt, React, modules } = env;
   const map = { ...modules, ...(options.extraModules ?? {}), react: React };
   // 画面が取り込む為替の hook は、本物のソースを読み込む（`options.hookText` は use-fx-trip-screen の別の版＝変異の確認用。`options.hookTexts[名前]` は別の hook の別の版）
-  for (const name of ['use-fx-trip-screen', 'use-fx-consent-screen', 'use-fx-settings-screen']) {
+  for (const name of ['use-fx-trip-screen', 'use-fx-create-screen', 'use-trip-home-change', 'use-fx-consent-screen', 'use-fx-settings-screen']) {
     if (!text.includes(`@/hooks/${name}`)) continue;
     const hookText = (name === 'use-fx-trip-screen' ? options.hookText : undefined) ?? options.hookTexts?.[name] ?? readSrc(`hooks/${name}.ts`);
     map[`@/hooks/${name}`] = loadModuleText(hookText, `${name}.ts`, map, React);

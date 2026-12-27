@@ -148,6 +148,8 @@ export const FX_KEYS = {
   createFetch: 'fx.create.fetch',
   createFetching: 'fx.create.fetching',
   createUseValue: 'fx.create.useValue',
+  createBecameOld: 'fx.create.becameOld',
+  createOldUnused: 'fx.create.oldUnused',
   createConfirmFirst: 'fx.create.confirmFirst',
   createFailed: 'fx.create.failed',
   createNoPair: 'fx.create.noPair',

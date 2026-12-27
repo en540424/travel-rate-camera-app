@@ -114,7 +114,7 @@ const M = [
   ['T12 手動の取得の失敗を value として扱う', TCORE, [["  if (status === 'failed' || status === 'error') return 'failed';\n", '']]],
   ['T13 値が1つも無くても value として扱う', TCORE, [["  return hasSnapshot ? 'value' : 'failed';", "  return 'value';"]]],
   ['T14 自動でない旅行にも出所の行を出す', TCORE, [["  if (view.kind !== 'auto') return { view, lines: [], showStaleUse: false, showSwitchToManual: false };\n", '']]],
-  ["T15 出所の行の古さの日数を渡さない", TCORE, [["    lines.push(count !== null ? fxText(key, { count }) : fxText(key));","    lines.push(fxText(key));"]]],
+  ["T15 出所の行の古さの日数を渡さない", TCORE, [["    lines.push(count !== null ? fxText(key, { count }) : fxText(FX_KEYS.noticeFutureFetched));","    lines.push(fxText(key));"]]],
   ['T16 入口が出せない間も自動の旅行として扱う（編集）', TCORE, [['  const auto = input.enabled && isAutoTrip(input.trip);', '  const auto = isAutoTrip(input.trip);']]],
   ['T17 「レートの設定へ」を使用中でない旅行にも出す', TCORE, [['    toRateSetup: input.isActive ? fxText(FX_KEYS.editToRateSetup) : null,', '    toRateSetup: fxText(FX_KEYS.editToRateSetup),']]],
   ['T18 自動の値の1行の通貨を取り違える', TCORE, [['describeEditSummary({ local: input.trip.base_currency, home, mixed })', 'describeEditSummary({ local: home, home, mixed })']]],
@@ -137,10 +137,10 @@ const M = [
   ['A02 入口の可否がプラン・環境を見ない', ACT, [["    return deps.available() && isTierAtLeast(deps.tier, 'pro') && (deps.sourceReady === undefined || deps.sourceReady() === true);", '    return deps.sourceReady === undefined || deps.sourceReady() === true;']]],
   ['A03 出所の判定が投げたら入口を出す', ACT, [["    return deps.available() && isTierAtLeast(deps.tier, 'pro') && (deps.sourceReady === undefined || deps.sourceReady() === true);\n  } catch {\n    return false;", "    return deps.available() && isTierAtLeast(deps.tier, 'pro') && (deps.sourceReady === undefined || deps.sourceReady() === true);\n  } catch {\n    return true;"]]],
   ['A04 allowMock を常に真にする', ACT, [['        return deps.allowMock?.() === true;', '        return true;']]],
-  ['U01 hook が出所の設定を渡さない（sourceReady を常に真）', USEACT, [['        sourceReady: () => deps.source.configured === undefined || deps.source.configured(),', '        sourceReady: () => true,']]],
-  ['U02 hook が出所の設定を取り違える', USEACT, [['        sourceReady: () => deps.source.configured === undefined || deps.source.configured(),', '        sourceReady: () => deps.source.configured === undefined || !deps.source.configured(),']]],
-  ['U03 hook の allowMock を常に真にする', USEACT, [["        allowMock: () => deps.source.id === 'mock',", '        allowMock: () => true,']]],
-  ['U04 hook の allowMock を模擬でない時に真にする', USEACT, [["        allowMock: () => deps.source.id === 'mock',", "        allowMock: () => deps.source.id !== 'mock',"]]],
+  ['U01 hook が出所の設定を渡さない（sourceReady を常に真）', USEACT, [['    sourceReady: () => deps.source.configured === undefined || deps.source.configured(),\n    allowMock:', '    sourceReady: () => true,\n    allowMock:']]],
+  ['U02 hook が出所の設定を取り違える', USEACT, [['    sourceReady: () => deps.source.configured === undefined || deps.source.configured(),\n    allowMock:', '    sourceReady: () => deps.source.configured === undefined || !deps.source.configured(),\n    allowMock:']]],
+  ['U03 hook の allowMock を常に真にする', USEACT, [["    allowMock: () => deps.source.id === 'mock',", '    allowMock: () => true,']]],
+  ['U04 hook の allowMock を模擬でない時に真にする', USEACT, [["    allowMock: () => deps.source.id === 'mock',", "    allowMock: () => deps.source.id !== 'mock',"]]],
   ['R01 中継の出所を常に設定済みにする（本番の Build でも入口が出る）', RELAY, [['    configured: () => isConfiguredHttpsUrl(env.relayUrl ?? FX_RELAY_URL),', '    configured: () => true,']]],
   ['R02 模擬の出所を未設定にする', MOCK, [['    configured: () => true,', '    configured: () => false,']]],
 
@@ -160,15 +160,15 @@ const M = [
   ['P14 確認の「使う」を hook でなく画面が直に書く（decideConfirm を呼ばない）', RS, [["    const r = await fxs.decideConfirm(decision);", "    const r = { notice: null, failure: false };"]]],
 
   // ── 画面：trip-edit ──
-  ["E01 自動の旅行として扱わない（編集の入口が出ない）", TE, [["  const autoTrip = isAutoTrip(trip);","  const autoTrip = false;"],["  const autoSummary = fxs.editPlan.auto && !openedClosed;","  const autoSummary = false;"]]],
+  ["E01 自動の旅行として扱わない（編集の入口が出ない）", TE, [["  const autoTrip = isAutoTrip(trip);","  const autoTrip = false;"],["  const autoSummary = fxs.editPlan.auto && !openedClosed && !homeChanged;","  const autoSummary = false;"]]],
   ['E02 旅行を切り替えた後に stored を呼ばない', TE, [['        void fxs.refreshStored();\n', '']]],
   ['E03 L を変えても自動の値を消さない（changeLocal を呼ばない）', TE, [['        if (cur !== origCurrencyRef.current) {\n          const local = await fxs.changeLocal(', '        if (false) {\n          const local = await fxs.changeLocal(']]],
-  ["E04 入口が出せる自動の旅行にもレートの入力欄を出す", TE, [["        {!isJpy && !autoSummary && (","        {!isJpy && ("]]],
+  ["E04 入口が出せる自動の旅行にもレートの入力欄を出す", TE, [["        {!isJpy && !autoSummary && !autoKeep && !autoPending && (","        {!isJpy && !autoKeep && !autoPending && ("]]],
   ['E05 「レートの設定へ」の行き先を取り違える', TE, [["router.push('/rate-setup')", "router.push('/')"]]],
   ["E06 旅行の保存の結果の文を出さない（自動・手動とも）", TE, [["      if (edited.noticeKey !== null) {","      if (false) {"]]],
   ["E07 自動の旅行の L の変更の確認が手動の文のまま", TE, [["autoSummary && fxs.editPlan.summary !== null ? fxLine({ key: FX_KEYS.editLocalChangeConfirm }) : t('tripEdit.alert.currencyChange.body')","t('tripEdit.alert.currencyChange.body')"]]],
-  ['E08 自動の旅行も保存の列を手動と同じにする', TE, [['buildTripEditFields({ auto: autoTrip, name: nm,', 'buildTripEditFields({ auto: false, name: nm,']]],
-  ['E09 自動の旅行でも保存のレートの条件を求める', TE, [['    if (!autoTrip && cur !== homeCurrency && r <= 0) return;', '    if (cur !== homeCurrency && r <= 0) return;']]],
+  ['E08 自動の旅行も保存の列を手動と同じにする', TE, [['buildTripEditFields({ auto: homeChanged ? autoKeep : autoTrip, name: nm,', 'buildTripEditFields({ auto: false, name: nm,']]],
+  ['E09 自動の旅行でも保存のレートの条件を求める', TE, [['    if ((!autoTrip || homeChanged) && !autoKeep && cur !== homeCurrency && r <= 0) return;', '    if (!autoKeep && cur !== homeCurrency && r <= 0) return;']]],
 
   // ── 文の組み立て・辞書 ──
   ['X01 レートを端末の小数点で書かない', FXTEXT, [["        ? localizeNumberText(String(value), decimalSeparator)", '        ? String(value)']]],
@@ -260,7 +260,7 @@ const M = [
   ["E12 L を変えた後の注（入れ直し・国内）を出さない（N51）", TE, [["          if (local.notice !== null && !manualEntry) Alert.alert(t('tripEdit.alert.currencyChange.title'), fxLine(local.notice), [{ text: t('common.ok') }]);\n",""]]],
   ['E13 この保存で使用中にする旅行の L の変更の注を、使用中でない扱いにする（小-6）', TE, [['fxs.changeLocal(cur, makeActive && activeTrip?.id !== id)', 'fxs.changeLocal(cur)']]],
   ['E14 自動の旅行の1行を、選び直した通貨でなく保存済みの L で出す（小-5）', TE, [['fxs.editSummaryFor(initedTripId === trip.id ? currency : trip.base_currency) ?? fxs.editPlan.summary', 'fxs.editPlan.summary']]],
-  ['E15 自動の旅行の1行のラベルが「（手入力）」になる（小-5）', TE, [["{t('tripCreated.summary.rate')}", "{t('trip.form.rate.label')}"]]],
+  ['E15 自動の旅行の1行のラベルが「（手入力）」になる（小-5）', TE, [["小-5・小-7） */}\n            <ThemedText style={styles.label}>{t('tripCreated.summary.rate')}", "小-5・小-7） */}\n            <ThemedText style={styles.label}>{t('trip.form.rate.label')}"]]],
   ['E16 L の変更だけが書けなかった時も「保存できませんでした」と言い切る（小-12）', TE, [["            else Alert.alert(fxLine(local.notice), undefined, [{ text: t('common.ok') }]);\n            return;", "            else Alert.alert(t('trip.alert.saveFailed.title'), fxLine(local.notice), [{ text: t('common.ok') }]);\n            return;"]]],
   ['E17 trip-edit が R3 の判定に手入力の値を渡さない（小-7）', TE, [['    manualRate: fxManualRate,\n    ops:', '    manualRate: undefined,\n    ops:']]],
 
