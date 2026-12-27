@@ -493,4 +493,9 @@ export const FX_TRIP_SCREEN_KEYS: readonly string[] = [
   FX_KEYS.resultApplyFailed,
   FX_KEYS.switchToAutoStale,
   FX_KEYS.consentOpen,
+  // GX-14：旅行の作成画面の「参考レートを取得」（§4-4）
+  FX_KEYS.createFetch,
+  FX_KEYS.createFetching,
+  FX_KEYS.createUseValue,
+  FX_KEYS.createEnterManually,
 ];

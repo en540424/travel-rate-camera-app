@@ -11,7 +11,7 @@ import { collect, component, createElement, flatten, Fragment, loadModuleText, m
 globalThis.__DEV__ = false;
 register('../../src/lib/proplus/ts-resolve-hook.mjs', import.meta.url);
 
-const [CORE, TCORE, ACORE, CLOCK, CUR, DICT, I18N, FXTEXT, HOME, RATECHECK, INPUT, MONEY, RSRC, PICK, DEC, DNF, FLAGS, TRI, INSTANT, SCORE] = await Promise.all([
+const [CORE, TCORE, ACORE, CLOCK, CUR, DICT, I18N, FXTEXT, HOME, RATECHECK, INPUT, MONEY, RSRC, PICK, DEC, DNF, FLAGS, TRI, INSTANT, SCORE, CCORE] = await Promise.all([
   real('lib/fx/fx-screen-core.ts'),
   real('lib/fx/fx-trip-screen-core.ts'),
   real('lib/fx/fx-actions-core.ts'),
@@ -32,6 +32,7 @@ const [CORE, TCORE, ACORE, CLOCK, CUR, DICT, I18N, FXTEXT, HOME, RATECHECK, INPU
   real('utils/trip-rate-input-core.ts'),
   real('utils/instant-text-core.ts'),
   real('lib/fx/fx-settings-screen-core.ts'),
+  real('lib/fx/fx-create-screen-core.ts'),
 ]);
 
 export const CORES = { CORE, TCORE, ACORE, CUR, FXTEXT, CLOCK, SCORE, INSTANT };
@@ -208,6 +209,9 @@ export async function makeEnv(rawScn) {
     // 本物の `fxTextToString` と `formatInstantText`（時差は日本時間で固定。時計は24時間）
     '@/i18n/use-fx-line': { useFxLine: () => (text) => FXTEXT.fxTextToString(t, text, DNF.deviceDecimalSeparator(), (iso) => INSTANT.formatInstantText(iso, { now: new Date(), t, clock: '24h', language: 'ja', offsetAt: () => 540 })) },
     '@/lib/fx/fx-settings-screen-core': SCORE,
+    '@/lib/fx/fx-create-screen-core': CCORE,
+    // 画面の知らせの読み上げは記録するだけ
+    '@/hooks/use-announce': { useAnnounce: (message) => { if (message) (log.announced ??= []).push(message); } },
     '@/lib/fx/fx-screen-core': CORE,
     '@/lib/fx/fx-trip-screen-core': TCORE,
     // 新しい画面だけが取り込む
@@ -225,7 +229,7 @@ export async function loadScreen(text, env, fileName, options = {}) {
   const { rt, React, modules } = env;
   const map = { ...modules, ...(options.extraModules ?? {}), react: React };
   // 画面が取り込む為替の hook は、本物のソースを読み込む（`options.hookText` は use-fx-trip-screen の別の版＝変異の確認用。`options.hookTexts[名前]` は別の hook の別の版）
-  for (const name of ['use-fx-trip-screen', 'use-fx-consent-screen', 'use-fx-settings-screen']) {
+  for (const name of ['use-fx-trip-screen', 'use-fx-create-screen', 'use-fx-consent-screen', 'use-fx-settings-screen']) {
     if (!text.includes(`@/hooks/${name}`)) continue;
     const hookText = (name === 'use-fx-trip-screen' ? options.hookText : undefined) ?? options.hookTexts?.[name] ?? readSrc(`hooks/${name}.ts`);
     map[`@/hooks/${name}`] = loadModuleText(hookText, `${name}.ts`, map, React);

@@ -256,13 +256,15 @@ export const GUARDS = {
   // 旅行の画面の為替の入口（W-10b2・中-4）：取り込めるのは 2 つの画面だけ。カメラ・ライブ文字・utils・ほかの hook・再 export から経由して、
   // `use-fx`・`use-fx-actions` の守り（カメラは取り込めない）を抜けさせない
   'hooks/use-fx-trip-screen': ['app/trip-edit', 'app/rate-setup'],
+  // 旅行の作成画面の「参考レートを取得」（GX-14）：取り込めるのは作成画面だけ
+  'hooks/use-fx-create-screen': ['app/trip-create'],
   // 同意の画面・為替の設定の画面（W-10c）：それぞれ自分の画面だけが取り込める（同意を書く道・取り消す道を、別の画面・hook から開けない）
   'hooks/use-fx-consent-screen': ['app/fx-consent'],
   'hooks/use-fx-settings-screen': ['app/fx-settings'],
 };
 
 /** 画面の為替の入口を束ねる hook（W-10b・W-10c）。画面と同じ扱い（use-fx・use-fx-actions を値で取り込める・取得・保存の核を型でも取り込まない） */
-export const SCREEN_HOOKS = ['hooks/use-fx-trip-screen', 'hooks/use-fx-consent-screen', 'hooks/use-fx-settings-screen'];
+export const SCREEN_HOOKS = ['hooks/use-fx-trip-screen', 'hooks/use-fx-create-screen', 'hooks/use-fx-consent-screen', 'hooks/use-fx-settings-screen'];
 
 /** `hooks/use-fx` は画面（`app/**`・`components/**`〈camera・live-text を除く〉）と `use-fx-auto-refresh` だけが値で取り込める。取り込める名前は `useFx` だけ */
 export const USE_FX_KEY = 'hooks/use-fx';

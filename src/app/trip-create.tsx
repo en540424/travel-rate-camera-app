@@ -23,6 +23,8 @@ import {
   watchDefaultHomeLoad,
 } from '@/lib/home-currency-default-core';
 import { loadDefaultHome } from '@/lib/home-currency-default-load';
+import { useAnnounce } from '@/hooks/use-announce';
+import { useFxCreateScreen } from '@/hooks/use-fx-create-screen';
 import { useTrips } from '@/hooks/use-trips';
 import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow } from '@/theme/tokens';
@@ -35,6 +37,7 @@ import { rateCheckPromptFor } from '@/utils/rate-check-core';
 import { rateTextOnCurrencyChange, type RateDrafts } from '@/utils/trip-rate-input-core';
 import { hasNumberInputError, NumberInputError } from '@/components/number-input-error';
 import { useT } from '@/i18n';
+import { useFxLine } from '@/i18n/use-fx-line';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -112,10 +115,27 @@ export default function TripCreateScreen() {
 
   // 国内（現地通貨＝基準通貨）。基準通貨が円の旅行では今の `currency === 'JPY'` と同じ値（設計書 §3-5）
   const isDomesticNew = isDomesticNewTrip(currency, home);
+  // Pro の「参考レートを取得」（GX-14・§4-4）。入口を出せない間（無料・出所が無い Build・Web の本番・国内・基準通貨が未決定）は、今の画面と同じ
+  const fxc = useFxCreateScreen({ local: currency, home: homeLoad.loaded ? home : null, domestic: isDomesticNew });
+  const fxLine = useFxLine();
+  useAnnounce(fxc.notice === null ? null : fxLine(fxc.notice));
+  // 同意の画面などから戻った時は読み直すだけ（勝手に取得しない）。画面を離れる時は、途中の取得の結果を捨てる
+  const { reloadStored, discardPending } = fxc;
+  const firstFocus = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      if (firstFocus.current) firstFocus.current = false;
+      else void reloadStored();
+      return discardPending;
+    }, [reloadStored, discardPending]),
+  );
+
   // 入力の全体を検査して読む（H-GX10：曖昧・不正な入力は保存しない。欄の下に理由を出す）
   const decimalSeparator = deviceDecimalSeparator();
   const rateParse = parseNumberInput(rate, { kind: 'rate', decimalSeparator });
-  const rateNum = rateParse.ok ? rateParse.value : NaN;
+  // 自動の値を選んでいる間は、その値（手入力の欄の文字は残すが使わない）
+  const autoInput = fxc.autoRate;
+  const rateNum = autoInput !== null ? autoInput : rateParse.ok ? rateParse.value : NaN;
   const budgetInput = parseBudgetInput(budget, decimalSeparator);
   const budgetParse = budgetInput.parsed;
   // 予算は空欄なら 0（今までどおり）。読めない入力の時は作成・保存できない（黙って 0 や途中の値にしない）
@@ -198,20 +218,26 @@ export default function TripCreateScreen() {
    */
   async function handleCreate(endCurrent = false, rateConfirmed = false) {
     if (creatingRef.current) return; // 連打：2回目以降は何もしない
+    fxc.discardPending(); // 作成を押した後に届いた取得の結果は使わない
     const nm = name.trim();
     if (!nm) return;
     const cur = currency;
     if (!homeLoad.loaded || home == null) return;
     const domestic = isDomesticNewTrip(cur, home);
-    const r = domestic ? 0 : rateParse.ok ? rateParse.value : 0;
-    if (!domestic && r <= 0) return;
+    // 取得した値で作るか（作る直前に、値の組と古さをもう一度見る）。`auto` の時は手入力の値を渡さない（INV-21）
+    const taken = domestic ? null : fxc.take();
+    if (taken?.kind === 'stop') return;
+    const autoRate = taken?.kind === 'auto' ? taken.value : null;
+    const r = domestic || autoRate !== null ? 0 : rateParse.ok ? rateParse.value : 0;
+    if (!domestic && autoRate === null && r <= 0) return;
     if (!budgetOk) return;
     const bud = budgetInput.value;
 
     const dates = validateDates();
     if (dates == null) return;
 
-    // レートが入力例と桁違いなら、作成の前に確認（G1b。公開フラグの後ろ。値は直さない・作成は止めない）
+    // レートが入力例と桁違いなら、作成の前に確認（G1b。公開フラグの後ろ。値は直さない・作成は止めない）。
+    // 確認は手入力の時だけ（取得した値で作る時は r が 0 なので、確認は出ない）
     if (!rateConfirmed && !domestic) {
       const prompt = rateCheckPromptFor<CurrencyCode>({
         enabled: RATE_CHECK_ENABLED,
@@ -242,9 +268,14 @@ export default function TripCreateScreen() {
     // 保存失敗時に何も表示されない箇所があったため try/catch + Alert を追加（P0-08）。
     // 保存ロジック本体（createTrip/editTrip）は変更しない。
     try {
-      const trip = endCurrent
-        ? await endCurrentAndCreateTrip(nm, bud, cur, r, home)
-        : await createTrip(nm, bud, cur, r, home);
+      const trip =
+        autoRate === null
+          ? endCurrent
+            ? await endCurrentAndCreateTrip(nm, bud, cur, r, home)
+            : await createTrip(nm, bud, cur, r, home)
+          : endCurrent
+            ? await endCurrentAndCreateTrip(nm, bud, cur, r, home, autoRate)
+            : await createTrip(nm, bud, cur, r, home, autoRate);
       if (trip == null) {
         setShowTripLimitSheet(true);
         return;
@@ -349,21 +380,23 @@ export default function TripCreateScreen() {
         {home != null && !isDomesticNew && (
           <View style={styles.field}>
             <ThemedText style={styles.label}>{t('trip.form.rate.label')}</ThemedText>
-            <View style={styles.rateRow}>
-              <ThemedText style={styles.ratePrefix}>1 {currency} =</ThemedText>
-              <TextInput
-                style={styles.rateInput}
-                value={rate}
-                accessibilityLabel={t('trip.form.rate.label')}
-                onChangeText={setRate}
-                // 通貨ごとの桁感に合わせた入力例。実勢レートではないため「例」と明示する
-                placeholder={t('trip.form.rate.example', { example: localizeForInputField(getRateInputExampleForHome(currency, home), deviceDecimalSeparator()) })}
-                placeholderTextColor={color.faint2}
-                keyboardType="decimal-pad"
-              />
-              <ThemedText style={styles.rateSuffix}>{home === 'JPY' ? t('trip.form.rate.suffix.jpy') : home}</ThemedText>
-            </View>
-            <NumberInputError result={rateParse} text={rate} />
+            {autoInput === null && (
+              <View style={styles.rateRow}>
+                <ThemedText style={styles.ratePrefix}>1 {currency} =</ThemedText>
+                <TextInput
+                  style={styles.rateInput}
+                  value={rate}
+                  accessibilityLabel={t('trip.form.rate.label')}
+                  onChangeText={setRate}
+                  // 通貨ごとの桁感に合わせた入力例。実勢レートではないため「例」と明示する
+                  placeholder={t('trip.form.rate.example', { example: localizeForInputField(getRateInputExampleForHome(currency, home), deviceDecimalSeparator()) })}
+                  placeholderTextColor={color.faint2}
+                  keyboardType="decimal-pad"
+                />
+                <ThemedText style={styles.rateSuffix}>{home === 'JPY' ? t('trip.form.rate.suffix.jpy') : home}</ThemedText>
+              </View>
+            )}
+            {autoInput === null && <NumberInputError result={rateParse} text={rate} />}
             <View style={styles.preview}>
               <ThemedText style={styles.previewLabel}>{t('trip.form.preview.title')}</ThemedText>
               <ThemedText style={styles.previewValue}>
@@ -372,6 +405,45 @@ export default function TripCreateScreen() {
                   : t('tripCreate.preview.empty')}
               </ThemedText>
             </View>
+            {fxc.picked !== null && (
+              <View style={styles.fxCard}>
+                {fxc.picked.lines.map((line, i) => (
+                  <ThemedText key={`${line.key}:${i}`} style={styles.hint}>{fxLine(line)}</ThemedText>
+                ))}
+                <Pressable
+                  onPress={fxc.chooseAuto}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: fxc.picked.useAuto }}
+                  style={[styles.fxButton, fxc.picked.useAuto && styles.chipSelected]}>
+                  <ThemedText style={[styles.fxButtonText, fxc.picked.useAuto && styles.chipTextSelected]}>{fxLine(fxc.picked.useLabel)}</ThemedText>
+                </Pressable>
+                <Pressable
+                  onPress={fxc.chooseManual}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: !fxc.picked.useAuto }}
+                  style={[styles.fxButton, !fxc.picked.useAuto && styles.chipSelected]}>
+                  <ThemedText style={[styles.fxButtonText, !fxc.picked.useAuto && styles.chipTextSelected]}>{fxLine(fxc.picked.manualLabel)}</ThemedText>
+                </Pressable>
+              </View>
+            )}
+            {fxc.notice !== null && <ThemedText style={styles.hint}>{fxLine(fxc.notice)}</ThemedText>}
+            {fxc.fetchButton !== null && (
+              <Pressable
+                onPress={() => { void fxc.requestRate(); }}
+                disabled={!fxc.fetchButton.enabled || isCreating}
+                accessibilityRole="button"
+                style={[styles.fxButton, (!fxc.fetchButton.enabled || isCreating) && styles.fxButtonDisabled]}>
+                <ThemedText style={styles.fxButtonText}>{fxLine(fxc.fetchButton.label)}</ThemedText>
+              </Pressable>
+            )}
+            {fxc.consent !== null && (
+              <>
+                <ThemedText style={styles.hint}>{fxLine(fxc.consent.reason)}</ThemedText>
+                <Pressable onPress={() => router.push('/fx-consent')} accessibilityRole="button" style={styles.fxButton}>
+                  <ThemedText style={styles.fxButtonText}>{fxLine(fxc.consent.link)}</ThemedText>
+                </Pressable>
+              </>
+            )}
           </View>
         )}
 
@@ -450,7 +522,7 @@ export default function TripCreateScreen() {
             {/* 読めない入力がある時は「未入力」と言わない（ui 審査 S2） */}
             {homeLoad.loaded && home == null
               ? t('homeCurrency.create.hint.choose')
-              : (!isDomesticNew && hasNumberInputError(rateParse)) || hasNumberInputError(budgetParse)
+              : (!isDomesticNew && autoInput === null && hasNumberInputError(rateParse)) || hasNumberInputError(budgetParse)
                 ? t('form.checkInput')
                 : t('tripCreate.footer.missing')}
           </ThemedText>
@@ -533,6 +605,20 @@ const styles = StyleSheet.create({
   },
   previewLabel: { fontSize: 12.5, fontWeight: '700', color: color.primaryDark },
   previewValue: { marginLeft: 'auto', fontSize: 14, lineHeight: 19, fontWeight: '700', color: color.primaryDark, fontVariant: ['tabular-nums'] },
+  fxCard: { gap: 8 },
+  fxButton: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: radius.pill,
+    borderWidth: 1.5,
+    borderColor: color.inputBorder,
+    backgroundColor: color.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fxButtonDisabled: { opacity: 0.5 },
+  fxButtonText: { fontSize: 13, fontWeight: '700', color: color.primaryDark, textAlign: 'center' },
   budgetRow: {
     flexDirection: 'row',
     alignItems: 'center',
