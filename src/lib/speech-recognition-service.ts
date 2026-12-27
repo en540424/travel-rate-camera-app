@@ -113,6 +113,10 @@ export function normalizeRecognitionError(nativeCode: string): SpeechRecognition
  * on-deviceモデルがある保証はない。そのため「on-deviceで一度試し、モデルが無い類の失敗なら
  * serverへ落とす」という1回限りの再試行で実効的なon-device優先を成立させる。
  *
+ * 端末内の資産が無い時（iOS の 102）も `service-not-allowed` で届くが、再試行しない。native（56.0.3）は音声入力が切（201）と
+ * 同じコード・同じ文で返すので分けられず、再試行すると音声入力を切っている人の声が Apple のサーバーへ行き得る。
+ * 広げるかは人の決定が要る。
+ *
  * 権限拒否・利用者による中断・無音は再試行しても結果が変わらないため対象外。
  */
 function shouldRetryWithServer(nativeCode: string): boolean {
@@ -248,6 +252,12 @@ type ActiveSession = {
   lastInterim: string;
   /** `end`到達時にserver認識で再試行するか */
   retryWithServer: boolean;
+  /** 利用者が停止を押した（この後は再試行しない） */
+  stopRequested: boolean;
+  /** server認識で再試行した */
+  retried: boolean;
+  /** 失敗を画面へ知らせた */
+  errorReported: boolean;
   /** 停止要求済み（`onEnd`の二重発火を防ぐ） */
   finished: boolean;
 };
@@ -310,9 +320,47 @@ async function finishSession(session: ActiveSession): Promise<void> {
   session.callbacks.onEnd();
 }
 
+/** 出した`start`のうち、nativeの`start`も失敗もまだ届いていない数 */
+let pendingStarts = 0;
+/** 持ち主の無い認識を破棄した後の`end`で、もう一度音の設定を解放する */
+let releaseOnOrphanEnd = false;
+let watchingStarts = false;
+
+/**
+ * nativeは`start`の後に許可の確認を待つので、その間の停止・離脱はtaskが無く`end`だけが返り、認識は後から始まる。
+ * セッションの購読とは別に聞き続け、**自分の出した**`start`が持ち主の無いまま始まったら破棄する
+ * （イベントは全部の認識で同じ物なので、数えていない`start`〈AI会話の認識〉には触らない）。
+ */
+function watchStarts(speech: SpeechRecognitionModule): void {
+  if (watchingStarts) return;
+  watchingStarts = true;
+  speech.addListener('error', (event) => {
+    // `aborted`は自分の`abort`の知らせで、本来の`start`はこの後にも届き得る
+    if (event.error !== 'aborted' && pendingStarts > 0) pendingStarts -= 1;
+  });
+  speech.addListener('start', () => {
+    if (pendingStarts === 0) return;
+    pendingStarts -= 1;
+    // 後から出した`start`が残っていれば、それが前の認識を置き換える
+    if (activeSession && !activeSession.finished && !activeSession.stopRequested) return;
+    releaseOnOrphanEnd = true;
+    try {
+      speech.abort();
+    } catch {
+      // 既に停止済み
+    }
+    void releaseAudioSession();
+  });
+  speech.addListener('end', () => {
+    if (!releaseOnOrphanEnd) return;
+    releaseOnOrphanEnd = false;
+    if (!activeSession) void releaseAudioSession();
+  });
+}
+
 /** 実際に`start`を投げる（初回・server再試行の共通経路） */
 function invokeStart(speech: SpeechRecognitionModule, session: ActiveSession): void {
-  speech.start({
+  const options: Parameters<SpeechRecognitionModule['start']>[0] = {
     lang: session.locale,
     // 途中経過を見せるため取得する。入力欄へ書き込むのは`isFinal`のときだけ
     interimResults: true,
@@ -345,7 +393,14 @@ function invokeStart(speech: SpeechRecognitionModule, session: ActiveSession): v
     maxAlternatives: 1,
     // iosCategoryは既定（playAndRecord / measurement）のまま。
     // 独自調整はせず、後片付け（setActive(false)）だけをアプリ側の責務とする
-  });
+  };
+  pendingStarts += 1;
+  try {
+    speech.start(options);
+  } catch (error) {
+    pendingStarts -= 1;
+    throw error;
+  }
 }
 
 /**
@@ -373,6 +428,7 @@ export async function startRecognition(
   const native = await loadNative();
   if (!native) return false;
   const speech = native.ExpoSpeechRecognitionModule;
+  watchStarts(speech);
 
   // 直前のセッションが残っていれば確実に畳む（購読も解除される）。
   // 自分の世代を進めないよう内部用のabortを使う（公開版は世代を進める）
@@ -390,6 +446,9 @@ export async function startRecognition(
     finalAccumulator: EMPTY_TRANSCRIPT_ACCUMULATOR,
     lastInterim: '',
     retryWithServer: false,
+    stopRequested: false,
+    retried: false,
+    errorReported: false,
     finished: false,
   };
   activeSession = session;
@@ -421,31 +480,35 @@ export async function startRecognition(
 
     speech.addListener('error', (event) => {
       if (!isCurrent()) return;
-
       // on-deviceで始めて「モデルが無い」類で落ちた場合のみ、server認識へ1回だけ落とす。
-      // 結果を受け取った後は再試行しない（同じ発話を二重に取り込まないため）
-      if (session.onDevice && !session.receivedResult && shouldRetryWithServer(event.error)) {
+      // 結果を受け取った後は再試行しない（同じ発話を二重に取り込まないため）。停止を押した後も再試行しない（文は出す）
+      if (session.onDevice && !session.receivedResult && !session.stopRequested && shouldRetryWithServer(event.error)) {
         session.retryWithServer = true;
         return; // `end`到達時に再start
       }
 
       // 利用者自身の停止操作はエラーとして見せない
       if (event.error === 'aborted') return;
+      session.errorReported = true;
       callbacks.onError(normalizeRecognitionError(event.error));
     }),
 
     speech.addListener('end', () => {
       if (!isCurrent()) return;
 
-      if (session.retryWithServer) {
+      if (session.retryWithServer && !session.stopRequested) {
         session.retryWithServer = false;
         session.onDevice = false;
+        session.retried = true;
         try {
           invokeStart(speech, session);
           return; // セッションは継続。`onEnd`はまだ通知しない
         } catch {
           callbacks.onError('failed');
         }
+      } else if (session.retried && !session.stopRequested && !session.receivedResult && !session.errorReported) {
+        // 再試行した回が、結果も失敗も無く終わった：何も起きなかったように見せない
+        callbacks.onError('failed');
       }
 
       void finishSession(session);
@@ -470,6 +533,7 @@ export async function startRecognition(
 export async function stopRecognition(): Promise<void> {
   const session = activeSession;
   if (!session || session.finished) return;
+  session.stopRequested = true;
   const native = await loadNative();
   if (!native) {
     await finishSession(session);
@@ -505,7 +569,7 @@ export async function abortRecognition(): Promise<void> {
 async function abortActiveSession(): Promise<void> {
   const session = activeSession;
   if (!session) {
-    // セッションが無くてもsessionが残っている可能性があるため解放だけは行う
+    // セッションが無い時は、残っている購読を外すだけ（音の設定の解放は、終わった時・破棄した時に済んでいる）
     clearSubscriptions();
     return;
   }
