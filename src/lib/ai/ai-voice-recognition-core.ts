@@ -8,12 +8,10 @@
  *  3. 始められない時に、**別の方式へ黙って行かない**（クラウドの認識・音声の中継・`requiresOnDeviceRecognition: false` でのやり直し）。
  *     始めない理由を返すだけ。始める呼び出しは**1回だけ**で、失敗しても繰り返さない（`runStrictRecognitionStart`）。
  *
- * ■ なぜ locale ごとの確認が要るか（依存 `expo-speech-recognition` 56.0.3 の native の読み〈導入済みのソース〉）
+ * ■ なぜ自作の native（`modules/on-device-speech`）か（依存 `expo-speech-recognition` 56.0.3 の native の読み〈導入済みのソース〉）
  *  - `ExpoSpeechRecognizer.swift:579-581`：その locale の recognizer が端末内に未対応だと、`requiresOnDeviceRecognition: true` を**黙って付けず**、
- *    サーバーの認識になる。だから `true` を渡すだけでは足りない。
- *  - `supportsOnDeviceRecognition()`・`isRecognitionAvailable()` は引数が無く、**端末の既定の locale** の recognizer（`SFSpeechRecognizer()`）で答える。
- *    選んだ locale の答えではないので、確認に使わない。`getSupportedLocales().installedLocales` も iOS では `locales` と同じ（端末内の印ではない）。
- *  → **今の依存には、locale ごとの端末内の確認が無い**。A2（自作の native。Human の Build が要る別の単位）が入るまで、確認は「できない」を返し、**この入口は始めない**。
+ *    サーバーの認識になる。端末内の確認も、端末の既定の locale の答えしか無い。だから、この入口は依存を使わない（翻訳タブの音声入力は今までどおり依存を使う）。
+ *  - 自作の native は、対応していない locale では始めない。サーバーの認識へ替える枝を持たない。
  */
 import {
   isConversationSpeechLocale,
@@ -79,7 +77,7 @@ export const SYSTEM_STRICT_CLOCK: StrictClock = {
 
 /**
  * locale ごとの確認が返らない時に、始めない（`on_device_unverified`）と決めるまでの時間。**暫定の値（実機で確かめていない）**。
- * 確認は native の同期の呼び出しの想定で、通常は一瞬で返る。返らない確認を待ち続けると、画面が「確認中」のまま固まる。
+ * 確認は native の別の queue で動き、通常は一瞬で返る。返らない確認を待ち続けると、画面が「確認中」のまま固まる。
  */
 export const STRICT_PROBE_TIMEOUT_MS = 3000;
 
@@ -100,7 +98,7 @@ export const STRICT_STOP_WATCHDOG_MS = 5000;
 /**
  * locale ごとの端末内の確認（A2・native）の型。**`true` を返した時だけ**「その locale は端末内で認識できる」と読む
  * （`SFSpeechRecognizer(locale: Locale(identifier: locale))?.supportsOnDeviceRecognition`）。同期でも非同期でもよい。投げた・拒否された・
- * `STRICT_PROBE_TIMEOUT_MS` までに返らない時は「確認できない」。今の依存（56.0.3）にこの確認は無い（上の注）。
+ * `STRICT_PROBE_TIMEOUT_MS` までに返らない時は「確認できない」。
  */
 export type OnDeviceLocaleProbe = (locale: string) => boolean | Promise<boolean>;
 
@@ -253,6 +251,8 @@ export function normalizeStrictRecognitionError(nativeCode: unknown): StrictReco
       return 'permission_denied';
     case 'service-not-allowed':
       return 'service_unavailable';
+    // `dictation-disabled`：端末の設定で Siri か音声入力が切（自作の native の 201）。画面の文は、今在る「この端末の中で文字にできません」を使う
+    case 'dictation-disabled':
     case 'language-not-supported':
       return 'language_not_supported';
     case 'no-speech':

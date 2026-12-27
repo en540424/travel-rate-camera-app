@@ -75,11 +75,11 @@ export const PERMISSION_USES = [
   { key: MIC, use: '話した内容を翻訳（リアルタイム音声の取り込み）', file: 'src/lib/ai/voice-audio.native.ts', needle: 'AudioRecorder', concept: null },
   { key: SPEECH, use: '話した内容を文字にして翻訳', file: 'src/lib/speech-recognition-service.ts', needle: 'requestPermissionsAsync', concept: null },
   // PX-04 案B（A1）の厳格な端末内の認識の入口。権限の要求は呼び出し側（A5）が行う＝この2行は「この入口が権限を使う」ことの記録（権限の文は変えない）
-  { key: MIC, use: '話した内容を端末内で文字にして翻訳（AI 音声翻訳の端末内の認識）', file: 'src/lib/ai/ai-voice-recognition.ts', needle: 'expo-speech-recognition', concept: null },
-  { key: SPEECH, use: '話した内容を端末内で文字にして翻訳（AI 音声翻訳の端末内の認識）', file: 'src/lib/ai/ai-voice-recognition.ts', needle: 'expo-speech-recognition', concept: null },
-  // PX-04 案B（A5）の会話の hook。マイクの許可を求める（端末内の認識の指定では音声認識の許可は求めないが、認識の module を読むので行は両方要る）
+  { key: MIC, use: '話した内容を端末内で文字にして翻訳（AI 音声翻訳の端末内の認識）', file: 'src/lib/ai/ai-voice-recognition.ts', needle: 'on-device-speech', concept: null },
+  { key: SPEECH, use: '話した内容を端末内で文字にして翻訳（AI 音声翻訳の端末内の認識）', file: 'src/lib/ai/ai-voice-recognition.ts', needle: 'on-device-speech', concept: null },
+  // PX-04 案B（A5）の会話の hook。マイクの許可に続けて、音声認識の許可を求める（Human 決定 2026-12-25・75）
   { key: MIC, use: '話した内容を翻訳（AI 音声翻訳の会話：マイクの許可）', file: 'src/hooks/use-conversation-session.ts', needle: 'requestMicrophonePermissionsAsync', concept: null },
-  { key: SPEECH, use: '話した内容を端末内で文字にして翻訳（AI 音声翻訳の会話）', file: 'src/hooks/use-conversation-session.ts', needle: 'expo-speech-recognition', concept: null },
+  { key: SPEECH, use: '話した内容を端末内で文字にして翻訳（AI 音声翻訳の会話）', file: 'src/hooks/use-conversation-session.ts', needle: 'requestSpeechRecognizerPermissionsAsync', concept: null },
   { key: LOCATION, use: '買い物マップで今の場所からの距離・買った場所の記録', file: 'src/lib/proplus/device-services.ts', needle: 'requestForegroundPermissionsAsync', concept: null },
   { key: LOCATION, use: '現在地を出す画面（買い物マップ）', file: 'src/app/proplus/map.tsx', needle: 'getCurrentLocation', concept: null },
   { key: LOCATION, use: '買った場所を記録する画面', file: 'src/hooks/use-place-location.ts', needle: 'getCurrentLocation', concept: null },
@@ -159,11 +159,17 @@ export const BACKGROUND_LOCATION_MODULES = ['expo-task-manager'];
 /** 写真の許可を求める呼び出し（フルアクセスの確認が出る）。アプリは使わない＝写真の選択は PHPicker で確認が出ない見込み（#149 確認⑧） */
 export const PHOTO_PERMISSION_REQUEST_APIS = ['requestMediaLibraryPermissionsAsync', 'useMediaLibraryPermissions'];
 
-/** 自作のネイティブ（`modules/`）が直に使うと権限が要る iOS の API（今は無い） */
+/** 自作のネイティブ（`modules/`）が直に使うと権限が要る iOS の API。使ってよいのは `NATIVE_PERMISSION_FILES` のファイルと名前の組だけ */
 export const NATIVE_PERMISSION_APIS = [
   'AVCaptureDevice\\.requestAccess', 'PHPhotoLibrary', 'PHPickerViewController', 'CLLocationManager', 'EKEventStore', 'SFSpeechRecognizer',
   'requestRecordPermission', 'AVAudioSession', 'CNContactStore', 'requestWhenInUseAuthorization', 'UNUserNotificationCenter',
 ];
+
+/** 用途の表（マイク・音声認識の行）と権限の文を合わせ済みの、自作のネイティブ。会話の翻訳の端末内の認識（PX-04 A2） */
+export const NATIVE_PERMISSION_FILES = {
+  'modules/on-device-speech/ios/TabirateOnDeviceRecognizer.swift': ['SFSpeechRecognizer'],
+  'modules/on-device-speech/ios/TabirateOnDeviceSpeechEngine.swift': ['SFSpeechRecognizer', 'AVAudioSession'],
+};
 
 /** コメントを除く（`/* … *\/` と、行の頭の `//`）。文字列の中の `/*` までは見ない（簡易） */
 export function stripComments(text) {
@@ -310,10 +316,10 @@ export function checkPermissionUses({ appJson, expectedKeys, strings, langs, sou
   }
 
   // ⑩e 自作のネイティブが権限の API を直に使わない
-  const nativeRx = new RegExp(`\\b(?:${NATIVE_PERMISSION_APIS.join('|')})\\b`);
+  const nativeRx = new RegExp(`\\b(?:${NATIVE_PERMISSION_APIS.join('|')})\\b`, 'g');
   for (const [file, text] of Object.entries(stripped)) {
     if (!file.startsWith('modules/') || !/\.(swift|kt|m|mm|java)$/.test(file)) continue;
-    const m = nativeRx.exec(text);
+    const m = [...text.matchAll(nativeRx)].find((x) => !(NATIVE_PERMISSION_FILES[file] ?? []).includes(x[0]));
     if (m) push(problems, '⑩', null, null, `${file}：自作のネイティブが権限の API（${m[0]}）を直に使う（用途の表・権限の文に足す）`);
   }
 

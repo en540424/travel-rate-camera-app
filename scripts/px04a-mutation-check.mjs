@@ -14,8 +14,8 @@
  *   落ちた試験の題を `by` と照らし合わせて分ける：`stopped`＝`by` の試験が落ちた／`OTHER`＝別の試験で止まった（`by` か試験を見直す。終了コード 4）。
  * - **この表の `by` は、書いた時点では `--check`（from の一意と試験の id の存在）だけを確かめ、全件は流していない**（書いた者が流したのは一部の番号だけ。親が全件を流す）。
  *   初めて流して「別の試験で止まった」（OTHER）が出たら、`by` を実際に落ちた試験へ直す。
- * - 範囲：偽の native で動かす試験（`ai-voice-recognition.test.mjs`）は、本物の `expo-speech-recognition` 56.0.3・実機の端末内の認識を動かさない。locale ごとの確認の native（A2）が入ったら、
- *   `onDeviceLocaleProbe` の字面（`= null`）を前提にした試験（R-14・R-20）と、変異 PA24・PA46〜PA51 を見直す（CLAUDE.md の「規則を変えたら」と同じ考え方）。
+ * - 範囲：偽の native で動かす試験（`ai-voice-recognition.test.mjs`）は、自作の native（`modules/on-device-speech`）・実機の端末内の認識を動かさない。
+ *   Swift の作りは `on-device-speech.test.mjs` が見る（壊し方の表もそのファイルの中）。
  * - R-15（依存の前提の固定）は `node_modules` の中身を読む試験なので、この表の対象にならない（依存を書き換えて走らせない）。依存が変わった時に落ちる事を、変異では確かめていない。
  * - 入口（`ai-voice-recognition.ts`）の `end` 待ち・停止の見張り・確認の時間切れ（PA64〜PA110）は、偽の時計で動かす試験（R-16・R-27〜R-37）が止める。
  *   試験は1本ごとに時間切れ（8秒）を持つ：`end` を待ったまま固まる変異でも、そのファイルの後の試験を巻き込まず、「止まった」と数えられる。
@@ -136,10 +136,10 @@ const M = [
   ['PA45 error の購読の中で、同じオプションで start し直す', ENTRY, [['            callbacks.onError(normalizeStrictRecognitionError(event.error));\n', '            callbacks.onError(normalizeStrictRecognitionError(event.error));\n            speech.start(options);\n']], { by: ['R-13', 'R-23'] }],
 
   // ── 入口：A2 の差し込み口（確認の代用を作らない） ──
-  ['PA46 確認を `supportsOnDeviceRecognition()`（端末の既定 locale の答え）で代用する', ENTRY, [['export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = null;', 'export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = async () => (await loadNative())?.ExpoSpeechRecognitionModule.supportsOnDeviceRecognition() ?? null;']], { by: ['R-11', 'R-14', 'R-20'] }],
-  ['PA47 確認を `isRecognitionAvailable()`（端末の既定 locale の答え）で代用する', ENTRY, [['export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = null;', 'export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = async () => (await loadNative())?.ExpoSpeechRecognitionModule.isRecognitionAvailable() ?? null;']], { by: ['R-11', 'R-14', 'R-20'] }],
-  ['PA48 確認を `getSupportedLocales().installedLocales`（iOS では対応の一覧と同じ）で代用する', ENTRY, [['export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = null;', 'export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = async (locale) => (await (await loadNative())?.ExpoSpeechRecognitionModule.getSupportedLocales({}))?.installedLocales.includes(locale) ?? null;']], { by: ['R-11', 'R-14', 'R-20'] }],
-  ['PA49 確認を常に true にする（確認なしで始める）', ENTRY, [['export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = null;', 'export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = () => true;']], { by: ['R-14', 'R-20'] }],
+  ['PA46 確認を `supportsOnDeviceRecognition()`（端末の既定 locale の答え）で代用する', ENTRY, [['export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = probeOnDeviceLocale;', 'export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = async () => (await import(\'expo-speech-recognition\')).ExpoSpeechRecognitionModule.supportsOnDeviceRecognition();']], { by: ['R-10', 'R-11', 'R-14', 'R-20'] }],
+  ['PA47 確認を `isRecognitionAvailable()`（端末の既定 locale の答え）で代用する', ENTRY, [['export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = probeOnDeviceLocale;', 'export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = async () => (await import(\'expo-speech-recognition\')).ExpoSpeechRecognitionModule.isRecognitionAvailable();']], { by: ['R-10', 'R-11', 'R-14', 'R-20'] }],
+  ['PA48 確認を `getSupportedLocales().installedLocales`（iOS では対応の一覧と同じ）で代用する', ENTRY, [['export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = probeOnDeviceLocale;', 'export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = async (locale) => (await (await import(\'expo-speech-recognition\')).ExpoSpeechRecognitionModule.getSupportedLocales({})).installedLocales.includes(locale);']], { by: ['R-10', 'R-11', 'R-14', 'R-20'] }],
+  ['PA49 確認を常に true にする（確認なしで始める）', ENTRY, [['export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = probeOnDeviceLocale;', 'export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = () => true;']], { by: ['R-14', 'R-20'] }],
   ['PA50 開始が OS を固定の iOS で渡す（入口の配線）', ENTRY, [['      platform: Platform.OS,\n      probe: onDeviceLocaleProbe,\n      clock: recognitionClock,\n      begin:', "      platform: 'ios',\n      probe: onDeviceLocaleProbe,\n      clock: recognitionClock,\n      begin:"]], { by: ['R-20'] }],
   ['PA51 可否の確認（画面用）が確認を常に true にする', ENTRY, [['  return gateStrictRecognition({ platform: Platform.OS, languageCode, probe: onDeviceLocaleProbe, clock: recognitionClock });', '  return gateStrictRecognition({ platform: Platform.OS, languageCode, probe: () => true, clock: recognitionClock });']], { by: ['R-14', 'R-20'] }],
 
@@ -198,7 +198,7 @@ const M = [
   ['PA93 可否の確認が OS を固定の iOS で渡す', ENTRY, [['  return gateStrictRecognition({ platform: Platform.OS, languageCode, probe: onDeviceLocaleProbe, clock: recognitionClock });', "  return gateStrictRecognition({ platform: 'ios', languageCode, probe: onDeviceLocaleProbe, clock: recognitionClock });"]], { by: ['R-35'] }],
   ['PA94 可否の確認が言語を固定する', ENTRY, [['  return gateStrictRecognition({ platform: Platform.OS, languageCode, probe: onDeviceLocaleProbe, clock: recognitionClock });', "  return gateStrictRecognition({ platform: Platform.OS, languageCode: 'ja', probe: onDeviceLocaleProbe, clock: recognitionClock });"]], { by: ['R-35'] }],
   ['PA95 native が無い時の結果を cancelled にする', ENTRY, [["    if (!native) return 'native_unavailable';", "    if (!native) return 'cancelled';"]], { by: ['R-35'] }],
-  ['PA96 native の読み込みの失敗を握りつぶさない（始める時に投げ、start_failed になる）', ENTRY, [["  nativeModulePromise = import('expo-speech-recognition').catch(() => null);", "  nativeModulePromise = import('expo-speech-recognition');"]], { by: ['R-35'] }],
+  ['PA96 native の読み込みの失敗を握りつぶさない（始める時に投げ、start_failed になる）', ENTRY, [["  nativeModulePromise = import('../../../modules/on-device-speech').catch(() => null);", "  nativeModulePromise = import('../../../modules/on-device-speech');"]], { by: ['R-35'] }],
   ['PA97 end が来る前に AVAudioSession を解放する（解放を end 待ちの前へ移す）', ENTRY, [['    abortNativeAndWaitForEnd(session.native);\n    await closing;\n    releaseAudioSession(session.native);\n    return;', '    abortNativeAndWaitForEnd(session.native);\n    releaseAudioSession(session.native);\n    await closing;\n    return;']], { by: ['R-28'] }],
   ['PA98 畳んだセッションを現在のセッションから外さない（自分で終えたセッションを、次の開始が abort する）', ENTRY, [['  if (activeSession?.id === session.id) activeSession = null;\n', '']], { by: ['R-27'] }],
   // ── 入口：stop の見張りの後の end 待ちの間の離脱・次の開始／callback が投げた時の記録／離脱の native の abort（確認の検品の小1〜小3の直し） ──

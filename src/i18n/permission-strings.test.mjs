@@ -498,6 +498,10 @@ test('(B)⑩ 自作のネイティブ（modules/）：権限の API の名前を
     const p = native(`import Foundation\nfunc f() { _ = ${api}(nil) }\n`);
     ok(isNative(p).some((x) => x.message.includes('ZzNew.swift') && x.message.includes(api)), `${api}: ${JSON.stringify(p)}`);
   }
+  // 表にあるファイルは、表の名前だけ通る（別の API・表に無いファイルは指摘される）
+  const engine = 'modules/on-device-speech/ios/TabirateOnDeviceSpeechEngine.swift';
+  deepEqual(isNative(native('func f() { _ = AVAudioSession.sharedInstance() }\n', engine)), []);
+  ok(isNative(native('func f() { _ = AVAudioSession.sharedInstance(); session.requestRecordPermission { _ in } }\n', engine)).some((x) => x.message.includes('requestRecordPermission')));
   // 見ない：コメント・modules/ の外の Swift・modules/ の中の TypeScript（アプリの src/ のコードは別の走査）
   deepEqual(isNative(native('// PHPhotoLibrary CLLocationManager\nfunc f() {}\n')), []);
   deepEqual(isNative(native('func f() { _ = PHPhotoLibrary.shared() }\n', 'src/native/ZzNew.swift')), []);

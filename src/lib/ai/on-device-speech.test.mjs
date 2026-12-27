@@ -29,10 +29,10 @@ export async function resolve(specifier, context, next) {
 }`)}`);
 
 const ROOT = new URL('../../../', import.meta.url);
-/** Build に入れる前は `native-drafts/`、入れた後は `modules/`。両方に在ってはいけない（どちらが本物か分からなくなる） */
-const HOMES = ['modules/on-device-speech/', 'native-drafts/on-device-speech/'].map((p) => new URL(p, ROOT)).filter((url) => existsSync(url));
-assert.equal(HOMES.length, 1, `on-device-speech の置き場は1つ：${HOMES.map(String).join(' ')}`);
-const HOME = HOMES[0];
+/** 部品の置き場は `modules/` の 1 つ。前の下書きの置き場に残っていてはいけない（どちらが本物か分からなくなる） */
+const HOME = new URL('modules/on-device-speech/', ROOT);
+assert.ok(existsSync(HOME), 'modules/on-device-speech が無い');
+assert.ok(!existsSync(new URL('native-drafts/on-device-speech/', ROOT)), 'native-drafts/on-device-speech が残っている');
 const read = (path) => readFileSync(new URL(path, HOME), 'utf8').replace(/\r\n/g, '\n');
 const count = (text, needle) => text.split(needle).length - 1;
 /** 空白と改行の違いだけを無視する */

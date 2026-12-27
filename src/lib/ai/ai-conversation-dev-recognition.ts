@@ -1,6 +1,7 @@
 /**
  * PX-04 案B（A6 §5）：開発用の見本の認識。**開発の Build（`__DEV__`）で、かつ模擬の中継の時だけ**使う（`selectConversationRecognition`）。
- * 端末内の確認（A2）が入るまで画面を見るための物で、マイクを使わない・許可を求めない・通信しない。release と本物の中継では使わない。
+ * 端末の認識を使わずに画面と会話の流れを見るための物で、マイクを使わない・許可を求めない・通信しない。release と本物の中継では使わない。
+ * 端末内の認識の部品（`modules/on-device-speech`）が入った開発のアプリでも、模擬の中継の間はこちらになる（本物で試す手順は、その README の「準備」）。
  */
 import type { StrictRecognitionCallbacks } from './ai-voice-recognition';
 import { gateStrictRecognition, type StrictGateResult, type StrictStartResult } from './ai-voice-recognition-core';

@@ -2,10 +2,10 @@
  * PX-04 案B（A1）：厳格な端末内の音声認識の入口（`ai-voice-recognition.ts`）を、**偽の native** で実際に動かす。
  *
  * 実行: node --test src/lib/ai/ai-voice-recognition.test.mjs
- * 偽の部品：`react-native`（`Platform.OS`）と `expo-speech-recognition`（`start`・`addListener` など）を `ai-voice-recognition-test-hook.mjs` が差し替える。
- *   - 「実際のファイル」（REAL）：`onDeviceLocaleProbe` は `null` のまま＝**今の Build と同じ**（locale ごとの確認が無い）。
+ * 偽の部品：`react-native`（`Platform.OS`）と `modules/on-device-speech`（`start`・`addListener` など）を `ai-voice-recognition-test-hook.mjs` が差し替える。
+ *   - 「実際のファイル」（REAL）：`onDeviceLocaleProbe` は、偽の native の `canRecognizeOnDevice` に聞く。
  *   - 「確認つき」（WIRED）：URL に `?probe=delegate` を付けて読み、確認の差し込み口だけを試験の関数へ替える（A2 が入った後の動きの想定）。
- *   - 「native 無し」（MISSING）：`native=missing` を付けて読み、`expo-speech-recognition` の読み込みが失敗する Build を再現する。
+ *   - 「native 無し」（MISSING・NO_NATIVE）：`native=missing` を付けて読み、native の読み込みが失敗する Build を再現する（NO_NATIVE は確認も実際のファイルのまま）。
  *   - 待ち時間（確認の時間切れ・`abort` の `end` 待ち・`stop` の見張り）の時計は、どの読み込みでも偽の時計（`ai-voice-recognition-test-clock.mjs`）。時間は試験が進める。
  * 偽の native は、`abort()`・`stop()` の後に `error: aborted`・`end` を**後から**送る（本物の `ExpoSpeechRecognitionModule.swift` の `abort` と同じ。送る時機は試験が選ぶ：
  *   `auto`＝次の周回で／`manual`＝試験が `release()` するまで／`sync`＝呼び出しの中で／`never`＝送らない）。`abort()` は、保留中の `stop()` の `end` を打ち切る（Swift の `reset` の読み。実機は未確認）。
@@ -30,6 +30,7 @@ const K = await import('./ai-voice-recognition-core.ts');
 const REAL = await import('./ai-voice-recognition.ts');
 const WIRED = await import(new URL('./ai-voice-recognition.ts?probe=delegate', import.meta.url).href);
 const MISSING = await import(new URL('./ai-voice-recognition.ts?probe=delegate&native=missing', import.meta.url).href);
+const NO_NATIVE = await import(new URL('./ai-voice-recognition.ts?native=missing', import.meta.url).href);
 
 const ALL_LANGUAGES = [...C.AI_RELAY_LANGUAGES];
 /**
@@ -70,7 +71,7 @@ function track(promise) {
 const count = (log, entry) => log.filter((e) => e === entry).length;
 
 /** 偽の native：呼ばれた順の記録（log）と、`start` に渡されたオプション（starts）を持つ */
-function makeNative({ onStart, onStop, abortDelivery = 'auto', stopDelivery = 'auto', abortKeepsStop = false, leakyRemove = false } = {}) {
+function makeNative({ canRecognizeOnDevice = async () => true, onStart, onStop, abortDelivery = 'auto', stopDelivery = 'auto', abortKeepsStop = false, leakyRemove = false } = {}) {
   const log = [];
   const starts = [];
   const sessionCalls = [];
@@ -90,6 +91,7 @@ function makeNative({ onStart, onStop, abortDelivery = 'auto', stopDelivery = 'a
     log,
     starts,
     sessionCalls,
+    canRecognizeOnDevice,
     start(options) {
       log.push('start');
       starts.push(options);
@@ -153,7 +155,7 @@ function setup({ os = 'ios', probe, ...nativeOptions } = {}) {
 
 /** 動いているセッション・`end` 待ちを片付ける（`abort` は `end` か上限まで戻らないので、時計を進めながら待つ）。試験の終わりに必ず呼ぶ */
 async function teardown() {
-  const finished = Promise.all([REAL.abortStrictRecognition(), WIRED.abortStrictRecognition(), MISSING.abortStrictRecognition()]);
+  const finished = Promise.all([REAL.abortStrictRecognition(), NO_NATIVE.abortStrictRecognition(), WIRED.abortStrictRecognition(), MISSING.abortStrictRecognition()]);
   const state = track(finished);
   for (let i = 0; i < 12 && !state.done; i += 1) {
     await settle();
@@ -165,28 +167,48 @@ async function teardown() {
   await settle();
 }
 
-test('R-20 今の Build（実際のファイル・確認が null）：13言語のどれも始めない。native に一切触れない・コールバックも呼ばない・時計も使わない', HANG_GUARD, async () => {
+test('R-20 native の無い Build（実際のファイル）：13言語のどれも始めない。native に一切触れない・コールバックも呼ばない・時計は外れる', HANG_GUARD, async () => {
   const { native, callbacks, events, clock } = setup();
   try {
-    assert.equal(REAL.onDeviceLocaleProbe, null, '今の依存（56.0.3）に locale ごとの確認が無い＝確認できない');
     for (const code of ALL_LANGUAGES) {
-      assert.deepEqual(await REAL.startStrictRecognition(code, callbacks), { ok: false, reason: 'on_device_unverified' }, code);
-      assert.deepEqual(await REAL.checkStrictRecognitionAvailability(code), { ok: false, reason: 'on_device_unverified' }, code);
+      assert.deepEqual(await NO_NATIVE.startStrictRecognition(code, callbacks), { ok: false, reason: 'on_device_unverified' }, code);
+      assert.deepEqual(await NO_NATIVE.checkStrictRecognitionAvailability(code), { ok: false, reason: 'on_device_unverified' }, code);
     }
     // OS・言語の断りは、確認より先
     globalThis.__px04aPlatformOS = 'android';
-    assert.deepEqual(await REAL.startStrictRecognition('ja', callbacks), { ok: false, reason: 'platform_unsupported' });
+    assert.deepEqual(await NO_NATIVE.startStrictRecognition('ja', callbacks), { ok: false, reason: 'platform_unsupported' });
     globalThis.__px04aPlatformOS = 'ios';
-    assert.deepEqual(await REAL.startStrictRecognition('pt-PT', callbacks), { ok: false, reason: 'language_not_defined' });
-    assert.deepEqual(await REAL.startStrictRecognition('', callbacks), { ok: false, reason: 'language_not_defined' });
+    assert.deepEqual(await NO_NATIVE.startStrictRecognition('pt-PT', callbacks), { ok: false, reason: 'language_not_defined' });
+    assert.deepEqual(await NO_NATIVE.startStrictRecognition('', callbacks), { ok: false, reason: 'language_not_defined' });
     // 停止・破棄は、始めていなければ何もしない（native の stop・abort も呼ばない）
-    await REAL.stopStrictRecognition();
-    await REAL.abortStrictRecognition();
+    await NO_NATIVE.stopStrictRecognition();
+    await NO_NATIVE.abortStrictRecognition();
     assert.deepEqual(native.log, [], 'native の呼び出しが1つも無い（購読・start・stop・abort・AVAudioSession）');
     assert.deepEqual(events, []);
-    assert.equal(clock.pending, 0, '確認の手段が無い時は、待ち時間の時計も使わない');
+    assert.equal(clock.pending, 0, '確認が投げたら、確認の時間切れの時計は外れている');
   } finally {
     await teardown();
+  }
+});
+
+test('R-20b 実際のファイルの確認：native の canRecognizeOnDevice に、表の locale で1回だけ聞く。true の時だけ始める（13言語）・false なら on_device_unsupported・投げたら on_device_unverified', HANG_GUARD, async () => {
+  for (const code of ALL_LANGUAGES) {
+    const locale = S.resolveConversationSpeechLocale(code);
+    for (const [answer, expected] of [
+      [async () => true, { ok: true, locale }],
+      [async () => false, { ok: false, reason: 'on_device_unsupported' }],
+      [async () => { throw new Error('boom'); }, { ok: false, reason: 'on_device_unverified' }],
+    ]) {
+      const asked = [];
+      const { native, callbacks } = setup({ canRecognizeOnDevice: (l) => (asked.push(l), answer()) });
+      try {
+        assert.deepEqual(await REAL.startStrictRecognition(code, callbacks), expected, code);
+        assert.deepEqual(asked, [locale]);
+        assert.equal(native.starts.length, expected.ok ? 1 : 0);
+      } finally {
+        await teardown();
+      }
+    }
   }
 });
 
@@ -240,6 +262,7 @@ test('R-23 error の後に始め直さない：native のどのエラーでも s
   // 翻訳タブの旧い層は、この5つ（language-not-supported・bad-grammar・client・unknown・service-not-allowed）でサーバーの認識へ落とす。この入口は落とさない
   const codes = [
     ['language-not-supported', 'language_not_supported'],
+    ['dictation-disabled', 'language_not_supported'],
     ['bad-grammar', 'failed'],
     ['client', 'failed'],
     ['unknown', 'failed'],

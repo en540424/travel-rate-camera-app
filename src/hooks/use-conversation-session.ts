@@ -5,7 +5,7 @@
  * - 公開のフラグ `AI_CONVERSATION_READY` が偽の間は、開発の模擬の中継でだけ始まる（模擬は `getAiGateway` が __DEV__ の時だけ選ぶ）
  * - 始める前に、両方の言語の端末内の認識を確かめて返す（`availability`。認識は始めない・許可を求めない）。画面を離れた後・言語を替えた後の答えは使わない
  * - 開発の Build の模擬の中継では、見本の認識（`ai-conversation-dev-recognition.ts`）を使う
- * - 端末内の認識の確認（A2）が入るまで、認識はどの言語も始まらない（`on_device_unverified`）
+ * - 端末内の認識の native（`modules/on-device-speech`・A2）が無い Build では、認識はどの言語も始まらない（`on_device_unverified`）
  * - 画面が隠れた（blur・タブの切り替え・画面を閉じる）・背面に回った：認識を破棄して読み上げを止め、会話を終える。戻っても自動で再開しない
  * **実機での動作は未確認。**
  */

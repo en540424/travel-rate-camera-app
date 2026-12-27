@@ -1,5 +1,5 @@
 /**
- * PX-04 案B（A1・A2 の入口）：AI 音声翻訳の「厳格な端末内の音声認識」。`expo-speech-recognition` を、**端末内の認識だけ**で動かす入口。
+ * PX-04 案B（A1・A2 の入口）：AI 音声翻訳の「厳格な端末内の音声認識」。自作の `modules/on-device-speech`（端末の中の認識しか持たない native）を動かす入口。
  * 純粋な判定は `ai-voice-recognition-core.ts`（ここは、native の読み込み・購読・AVAudioSession の後片付け・待ち時間だけ）。設計 `PX04案B_AI音声翻訳とH-X09暫定枠_設計_2026-12-06` §2-3・§2-4。
  *
  * ■ 翻訳タブの音声入力（`src/lib/speech-recognition-service.ts`）とは**別の入口**。そちらは変えない。この入口は、そちらにある
@@ -8,33 +8,34 @@
  *
  * ■ 守ること（詳しくは core の冒頭）
  *  - 始める前に、**選んだ locale ごとの端末内の確認**（`onDeviceLocaleProbe`・A2）が `true` を返した時だけ `start` を呼ぶ。
- *    **今の依存（`expo-speech-recognition` 56.0.3）には、その確認が無い**ので、確認は「できない」（`null`）＝**今の Build では、この入口は始めない**。
- *    `supportsOnDeviceRecognition()`・`isRecognitionAvailable()`（端末の既定の locale の答え）・`getSupportedLocales()` を、確認の代わりに使わない（試験が固定する）。
+ *    確認と開始は、native の同じ関数（`TabirateOnDeviceRecognizer.make`）が答える。確認の後に端末の状態が変わっても、native が始める時に自分でもう一度見て、
+ *    対応していなければ始めない（サーバーの認識へ替える枝が native に無い。`on-device-speech.test.mjs` が Swift の文字で固定する）。
+ *    native の無い Build では、確認が「できない」（`on_device_unverified`）になり、始めない。
  *  - `start` に渡すオプションは、core がゲートを通した物を**そのまま**渡す（端末内の指定のプロパティ名は、このファイルのコードに出てこない）。
  *  - `start` は**1か所だけ**（購読の中では呼ばない）。error の後に再び `start` しない・別のオプションで始め直さない。
- *  - 権限（マイク・音声認識）は**要求しない**。要求は呼び出し側（A5 の hook）が行う（端末内の指定の時、native は音声認識の権限の確認を飛ばすが、マイクの権限は要る）。
- *    権限が無ければ `permission_denied` の error になる。
+ *  - 権限（マイク・音声認識）は**要求しない**。要求は呼び出し側（A5 の hook）がマイク → 音声認識の順に行う（Human 決定 75）。
+ *    native が始める前に自分で見るのはマイクの権限だけ。無ければ `permission_denied` の error になる。
  *
  * ■ 呼び出し側（A5・A6）が知っておくこと
  *  - `startStrictRecognition` の `{ ok: true }` は「開始を**要求した**」で、「認識が始まった」ではない。権限が無い・native が locale を知らない・端末内のモデルが無い、は
  *    **その後**に `error`（と `end`）で届く。`error` を伴わない `end` もありうる。**終わりは `end`（`onEnd`）で扱う**。
- *  - native のイベント（`result`・`error`・`end`）は、`expo-speech-recognition` を使う全部の場所へ同じ物が届き、**どの認識の物かを区別できない**。
+ *  - native のイベントは、固有の名前と認識の番号つきで届く（翻訳タブの `expo-speech-recognition` の物とは混ざらない）。ただしマイクは1つなので、
  *    翻訳タブの認識（`speech-recognition-service.ts`）と、この入口の認識を、**同時に動かさない**。画面を離れる・タブを替える時（blur）は、A5 が必ず
- *    `abortStrictRecognition()` を呼ぶ（呼ばないと、相手の認識の `end` が、ここのセッションを閉じる）。
+ *    `abortStrictRecognition()` を呼ぶ。
  *  - 新しい開始・断られた開始は、動いている前のセッションを**先に畳む**（前のセッションの `onEnd` は呼ばない＝呼び出し側が、自分で新しい開始を始めたので分かる）。
  *  - **`stopStrictRecognition()` の後は、`onEnd` を待ってから次を始める**。待たずに次を始めると、止めた側の最後の確定結果を捨てる
- *    （次の開始が前のセッションを `abort` で畳む）うえに、止めた側の `end` と `abort` の `end` が重なって届く窓（下の「範囲」）を開く。
+ *    （次の開始が前のセッションを `abort` で畳む）。
  *
- * ■ 古い `end` が新しいセッションを閉じない（native の `abort` は `error: aborted` と `end` を**後から**送る。`ExpoSpeechRecognitionModule.swift` の `abort`・`ExpoSpeechRecognizer.swift` の `reset`）
- *  - イベントに世代の印が無いので、`abort` した後は、その `end`（または上限 `STRICT_END_WAIT_MS`）が来るまで**新しい購読を付けない**・次の `start` を呼ばない（`closing`）。
+ * ■ 古い `end` が新しいセッションを閉じない（native の `abort` は `end` を**後から**送る）
+ *  - `modules/on-device-speech` の口が、今の番号と違う通知を捨てる。それとは別に、`abort` した後は、その `end`（または上限 `STRICT_END_WAIT_MS`）が来るまで
+ *    **新しい購読を付けない**・次の `start` を呼ばない（`closing`。前の認識がマイクを放してから始めるため）。
  *  - `stop` は購読を付けたまま `end` を待つ（最後の確定結果が来るため）。`end` が `STRICT_STOP_WATCHDOG_MS` までに来ない時は見切って `abort` で畳む
  *    （その `end` 待ちの間に離脱・次の開始が入ったら、解放だけして `onFinal`・`onEnd` は呼ばない）。
- *  - 範囲：**実機で確かめていない**。上限を超えて遅れた `end`・`stop` の `end` が JS へ届く前に次の開始が入り、`abort` の `end` と**2回**届く場合（Swift の読みでは狭い時間の窓）は、
- *    新しいセッションを JS の上で閉じてしまうのを**防げない**。その後 `activeSession` が無いので `stop`・`abort` は動いているセッションを見つけられないが、
- *    `abortStrictRecognition()` は（`start` を出した後で `abort` の `end` を確かめていなければ）native の `abort` を出すので、**画面を離れた時にはマイクが必ず止まる**（`nativeMayBeRunning`）。
+ *  - 範囲：**実機で確かめていない**。`end` が来ないまま JS だけが閉じた時も、`abortStrictRecognition()` は（`start` を出した後で `abort` の `end` を確かめていなければ）
+ *    native の `abort` を出すので、**画面を離れた時にはマイクが必ず止まる**（`nativeMayBeRunning`）。
  *
- * ■ AVAudioSession：認識が始まると `playAndRecord` / `measurement` で active になり、package は `setActive(false)` を呼ばない。
- *   直後の読み上げが小さくなる・マイクの表示が残るので、`end`・停止・破棄の**どれでも**ここで非活性化する（冪等）。呼び出し側の callback が投げても、解放と `onEnd` は行う。
+ * ■ AVAudioSession：認識が始まると `playAndRecord` / `measurement` で active になる。native が終わる時に自分で放すが、放せなかった時のために、
+ *   `end`・停止・破棄の**どれでも**ここからもう一度頼む（冪等）。呼び出し側の callback が投げても、解放と `onEnd` は行う。
  */
 import { Platform } from 'react-native';
 
@@ -60,34 +61,33 @@ import {
   type StrictStartResult,
 } from './ai-voice-recognition-core';
 
-type SpeechRecognitionNative = typeof import('expo-speech-recognition');
-type SpeechModule = SpeechRecognitionNative['ExpoSpeechRecognitionModule'];
+type OnDeviceSpeechNative = typeof import('../../../modules/on-device-speech');
+type SpeechModule = OnDeviceSpeechNative['OnDeviceSpeech'];
 
 /** `addListener` の戻り値。`remove` だけを使う */
 type Subscription = { remove: () => void };
 
 /**
- * A2 の差し込み口：locale ごとの端末内の確認。**今は `null`＝確認できない**（今の依存 56.0.3 に、locale を受ける確認が無い）。
- * A2（自作の native。設計 §6-2 A2・別の単位・Human の Build が要る）が入ったら、ここを
- * `(locale) => TabirateOnDeviceSpeech.supportsOnDeviceRecognition(locale)`（`SFSpeechRecognizer(locale:)?.supportsOnDeviceRecognition ?? false`）に替える。
- * **端末の既定の locale の `supportsOnDeviceRecognition()` で代用しない。**
- *
- * **確認の口だけでは、窓が残る**：`start` が端末内の指定（`requiresOnDeviceRecognition`）を付けるか落とすかは、確認の答えではなく、**依存が持つ別の認識器**
- * （`ExpoSpeechRecognitionModule.swift` の `start` が1つだけ持ち、locale が変わるまで**同じ物を使い回す**）の `supportsOnDeviceRecognition` で決まる
- * （`ExpoSpeechRecognizer.swift` 579〜581 行。未対応なら黙って落とし、サーバーの認識になる）。自作の確認が `true` でも、この認識器の答えと一致する保証は無い。
- * だから A2 は、確認の口を足すだけで終えず、**579〜581 行の patch か、自作の認識（依存を使わない）**を、**機内モードの実機確認と一緒に**行う（試験 R-15 が、その行の本文と版を固定している）。
+ * A2 の差し込み口：locale ごとの端末内の確認。native の無い Build では投げる＝「確認できない」（`on_device_unverified`）で、始めない。
+ * **端末の既定の locale の答え（`expo-speech-recognition` の引数の無い確認）で代用しない。**
  */
-export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = null;
+export const onDeviceLocaleProbe: OnDeviceLocaleProbe | null = probeOnDeviceLocale;
+
+async function probeOnDeviceLocale(locale: string): Promise<boolean> {
+  const native = await loadNative();
+  if (!native) throw new Error('on-device speech native module is not in this build');
+  return native.canRecognizeOnDevice(locale);
+}
 
 /** 待ち時間の時計（ゲートの確認の時間切れ・`abort` の `end` 待ち・`stop` の見張り）。試験は `ai-voice-recognition-test-hook.mjs` で偽の時計へ替える */
 const recognitionClock: StrictClock = SYSTEM_STRICT_CLOCK;
 
-let nativeModulePromise: Promise<SpeechRecognitionNative | null> | undefined;
+let nativeModulePromise: Promise<OnDeviceSpeechNative | null> | undefined;
 
 /** native を遅延読み込みする（読めない Build では `null`。成否を問わず1回だけ確定させる） */
-function loadNative(): Promise<SpeechRecognitionNative | null> {
+function loadNative(): Promise<OnDeviceSpeechNative | null> {
   if (nativeModulePromise) return nativeModulePromise;
-  nativeModulePromise = import('expo-speech-recognition').catch(() => null);
+  nativeModulePromise = import('../../../modules/on-device-speech').catch(() => null);
   return nativeModulePromise;
 }
 
@@ -283,7 +283,7 @@ export async function startStrictRecognition(
       begin: async (options: StrictRecognitionOptions): Promise<StrictBeginOutcome> => {
         const native = await loadNative();
         if (!native) return 'native_unavailable';
-        const speech = native.ExpoSpeechRecognitionModule;
+        const speech = native.OnDeviceSpeech;
 
         // 確認（probe）を待つ間に、後の開始・離脱が入っていたら、古いこの呼び出しは何もしない。
         // 先にこれを確かめないと、次の `abortActiveSession()` が**後から始まった生きているセッション**を壊す
