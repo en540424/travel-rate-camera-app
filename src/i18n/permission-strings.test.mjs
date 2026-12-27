@@ -103,7 +103,7 @@ const PHOTO_KEY = 'NSPhotoLibraryUsageDescription';
 
 // ─── (A) 実際のファイル ──────────────────────────────────────────────────
 
-test('(A) 13 言語・7 キー：実際の文のファイルと app.json とアプリのコードが、検査の全項目（①〜⑫）を通る', (t) => {
+test('(A) 13 言語・8 キー：実際の文のファイルと app.json とアプリのコードが、検査の全項目（①〜⑫）を通る', (t) => {
   deepEqual(LANGS, ['ja', 'en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'es', 'fr', 'de', 'pt', 'id', 'vi', 'it']);
   const problems = run();
   deepEqual(problems, [], JSON.stringify(problems, null, 1));
@@ -116,6 +116,7 @@ test('(A) 13 言語・7 キー：実際の文のファイルと app.json とア�
     'NSCameraUsageDescription',
     'NSLocationWhenInUseUsageDescription',
     'NSMicrophoneUsageDescription',
+    'NSPhotoLibraryAddUsageDescription',
     'NSPhotoLibraryUsageDescription',
     'NSSpeechRecognitionUsageDescription',
   ]);
@@ -762,8 +763,8 @@ test('(C) ios.infoPlist に直に NS…UsageDescription を足すと、キーの
   equal(Object.hasOwn(dead.strings, 'NSLocationWhenInUseUsageDescription'), false);
   // 検査の全体でも落ちる（導く時の問題は②で報告する）
   ok(codes(run({ appJson: withPlist((p) => { p.NSCameraUsageDescription = '別の文'; }) })).includes('②'));
-  // 今の app.json の infoPlist には、権限の文が無い（plugin の引数だけ）
-  deepEqual(Object.keys(APP_JSON.expo.ios.infoPlist).filter((k) => /UsageDescription$/.test(k)), []);
+  // 今の app.json の infoPlist の権限の文は、plugin に引数の無い「写真へ追加」の 1 つだけ（ほかは plugin の引数）
+  deepEqual(Object.keys(APP_JSON.expo.ios.infoPlist).filter((k) => /UsageDescription$/.test(k)), ['NSPhotoLibraryAddUsageDescription']);
 });
 
 test('(C) infoPlist：NS で始まらない …UsageDescription（NFCReaderUsageDescription）も拾う。UsageDescription で終わらないキーは見ない', () => {

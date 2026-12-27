@@ -230,11 +230,11 @@ const WIRING = [
   { id: 'W-14 配線：写しの値が文字列 "false"（真偽値でない）', op: 'edit', file: FLAG_COPY, find: '"SHOW_MULTILINGUAL_UI": false', replace: '"SHOW_MULTILINGUAL_UI": "false"' },
   // 足す中身
   { id: 'W-15 配線：locales の参照先のパスを間違える（ios/ が無い）', op: 'edit', file: CONFIG, find: LOCALE_PATH_LINE, replace: 'locales[lang] = `./locales/${lang}.json`;' },
-  { id: 'W-16 配線：locales に13言語以外（ru）が入る', op: 'edit', file: CONFIG, find: 'return { ...config, locales };', replace: "locales.ru = './locales/ios/ru.json';\n  return { ...config, locales };" },
+  { id: 'W-16 配線：locales に13言語以外（ru）が入る', op: 'edit', file: CONFIG, find: 'return { ...config, locales, ios: { ...config.ios, infoPlist: { ...config.ios?.infoPlist, CFBundleAllowMixedLocalizations: true } } };', replace: "locales.ru = './locales/ios/ru.json';\n  return { ...config, locales, ios: { ...config.ios, infoPlist: { ...config.ios?.infoPlist, CFBundleAllowMixedLocalizations: true } } };" },
   { id: 'W-17 配線：locales から fr が落ちる', op: 'edit', file: CONFIG, find: 'for (const lang of IOS_APP_LANGUAGES) locales[lang] =', replace: "for (const lang of IOS_APP_LANGUAGES.filter((l) => l !== 'fr')) locales[lang] =" },
   { id: 'W-18 配線：pt が id の文のファイルを指す（取り違え）', op: 'edit', file: CONFIG, find: LOCALE_PATH_LINE, replace: "locales[lang] = `./locales/ios/${lang === 'pt' ? 'id' : lang}.json`;" },
-  { id: 'W-19 配線：足す関数が元の設定を書き換える', op: 'edit', file: CONFIG, find: 'return { ...config, locales };', replace: 'config.locales = locales;\n  return config;' },
-  { id: 'W-20 配線：足す時に CFBundleAllowMixedLocalizations も足す（今は足さない）', op: 'edit', file: CONFIG, find: 'return { ...config, locales };', replace: 'return { ...config, locales, ios: { ...config.ios, infoPlist: { ...config.ios?.infoPlist, CFBundleAllowMixedLocalizations: true } } };' },
+  { id: 'W-19 配線：足す関数が元の設定を書き換える', op: 'edit', file: CONFIG, find: 'return { ...config, locales, ios: { ...config.ios, infoPlist: { ...config.ios?.infoPlist, CFBundleAllowMixedLocalizations: true } } };', replace: 'config.locales = locales;\n  return config;' },
+  { id: 'W-20 配線：locales と一緒に CFBundleAllowMixedLocalizations を足さない', op: 'edit', file: CONFIG, find: 'return { ...config, locales, ios: { ...config.ios, infoPlist: { ...config.ios?.infoPlist, CFBundleAllowMixedLocalizations: true } } };', replace: 'return { ...config, locales };' },
   { id: 'W-21 配線：app.json に locales があっても止めない（上書きして足す）', op: 'edit', file: CONFIG, find: 'if (config.locales !== undefined) throw new Error(', replace: 'if (false) throw new Error(' },
   // app.json・eas.json
   { id: 'W-22 配線：app.json に locales を直に書く（本番にも出る）', op: 'edit', file: APP, find: '"orientation": "portrait",', replace: '"orientation": "portrait",\n    "locales": { "ja": "./locales/ios/ja.json" },' },

@@ -2,6 +2,7 @@
  * iOS の権限の理由の文：`expo.locales` の配線の試験（GX-17p ②・H-X41・Human 承認 2026-12-05）。
  *
  * 決定：「`expo.locales` は `SHOW_MULTILINGUAL_UI` と環境の条件で（`app.config.js`）・`CFBundleAllowMixedLocalizations` は今は足さず Build で確かめる」。
+ * 2026-12-27：Expo の文書に合わせて、`locales` を足す時（同じ条件・同じ関数）だけ `CFBundleAllowMixedLocalizations: true` を足す形にした。
  * `app.json` には `locales` を書かない（書くと全 profile の本番の Build にも13の言語の宣言が出来て、設定アプリの言語の一覧に13言語が出る見込み＝GX-02 の守りを越える）。
  * `app.config.js` が、次のどちらかの時だけ13言語（アプリの表示言語と同じ並び）→ `./locales/ios/<言語>.json` を足す：
  *   - 多言語の公開フラグが真（TS の定数 `SHOW_MULTILINGUAL_UI`。`app.config.js` は TS を読めないので、同じ値の写し `src/config/multilingual-ui-flag.json` を読む）
@@ -13,12 +14,12 @@
  *   (W3) Expo 自身の読み取り（`@expo/config` の `getConfig`＝app.json に app.config.js を重ねる）で eas.json の各 profile の env を解く：
  *        13言語が出るのは「公開フラグが真」か development・development-isolated だけ。本番・preview・Pro+ の検証用は、フラグが偽の間は出ない
  *   (W4) 公開フラグが真の時（写しを差し替えて本物の `app.config.js` の関数を通す）：どの profile でも13言語。真偽値でない写しは止まる
- *   (W5) Expo 自身の読み取り（`getResolvedLocalesAsync`）：iOS に7キー・Android に何も出ない（権限の文が Android の strings.xml に漏れない）
- *   (W6) 足すのは `locales` だけ：Bundle ID・版・権限の plugin の引数（日本語の文）・infoPlist は変えない。入力を書き換えない。`app.json` に `locales` があれば止まる
+ *   (W5) Expo 自身の読み取り（`getResolvedLocalesAsync`）：iOS に8キー・Android に何も出ない（権限の文が Android の strings.xml に漏れない）
+ *   (W6) 足すのは `locales` と `CFBundleAllowMixedLocalizations` だけ：Bundle ID・版・権限の plugin の引数（日本語の文）・ほかの infoPlist は変えない。入力を書き換えない。`app.json` に `locales` があれば止まる
  *   (W7) 配線の検査（`checkLocalesWiring`）が壊し方を検出する
  *   (W8) 本番相当の profile（production・preview・testflight-proplus-qa）に開発の版の印（言語のメニュー・開発専用アプリ）が入っていたら Build を止める
  *        （expo.dev の環境変数の誤設定で、言語のメニューも locales も黙って本番へ入るのを防ぐ。QA の env の守りと同じ形）。EAS の Build でない時は止めない
- * 文の中身の検査は `permission-strings.test.mjs`。実機の表示・設定アプリの言語の一覧・`CFBundleAllowMixedLocalizations` の要否は Build で確かめる（TEST_CHECKLIST #149）。
+ * 文の中身の検査は `permission-strings.test.mjs`。実機の表示・設定アプリの言語の一覧は Build で確かめる（TEST_CHECKLIST #149）。
  */
 import { deepEqual, equal, ok, throws } from 'node:assert/strict';
 import fs from 'node:fs';
@@ -130,11 +131,11 @@ test('(W1) 写しの値は TS の定数と同じ・形は真偽値1つだけ・a
   equal((code.match(/require\('[^']*multilingual-ui-flag\.json'\)/g) ?? []).length, 1, '写しを読むのは1か所だけ');
   ok(/const MULTILINGUAL_UI_FLAG = require\('\.\/src\/config\/multilingual-ui-flag\.json'\)\.SHOW_MULTILINGUAL_UI;/.test(code), '写しの SHOW_MULTILINGUAL_UI を読む（値の直書きにしない）');
   equal((code.match(/MULTILINGUAL_UI_FLAG/g) ?? []).length, 2, 'その値を使うのは判定の1か所だけ');
-  // app.json：locales は書かない（app.config.js が条件つきで足す）・CFBundleAllowMixedLocalizations は今は足さない（Build で要るかを確かめる）
+  // app.json：locales は書かない（app.config.js が条件つきで足す）・CFBundleAllowMixedLocalizations も書かない（`locales` と一緒に app.config.js が足す）
   equal(APP.expo.locales, undefined);
   equal((read('app.json').match(/"locales"/g) ?? []).length, 0, 'app.json に locales の記述は無い');
   equal(APP.expo.ios.infoPlist.CFBundleAllowMixedLocalizations, undefined);
-  equal(code.includes('CFBundleAllowMixedLocalizations'), false, 'app.config.js のコードにも無い（コメントの言及は除く）');
+  equal((code.match(/CFBundleAllowMixedLocalizations/g) ?? []).length, 1, 'app.config.js で足すのは、locales を足す関数の 1 か所だけ');
 });
 
 test('(W2) 足す条件の真理値表：公開フラグが真、または開発の版の環境（言語のメニューの印が "1"・開発専用アプリの印が空でない）。フラグが真偽値でなければ止まる', () => {
@@ -218,10 +219,10 @@ test('(W4) 公開フラグが真の時（写しを差し替えて、本物の ap
   }
 });
 
-test('(W5) Expo 自身の読み取り（@expo/config-plugins の getResolvedLocalesAsync）：iOS に権限の文の7キーとアプリの名前・Android には何も出ない（権限の文が Android の strings.xml に漏れない）', async () => {
+test('(W5) Expo 自身の読み取り（@expo/config-plugins の getResolvedLocalesAsync）：iOS に権限の文の8キーとアプリの名前・Android には何も出ない（権限の文が Android の strings.xml に漏れない）', async () => {
   const { getResolvedLocalesAsync } = require('@expo/config-plugins/build/utils/locales.js');
   const { strings } = deriveExpectedStrings(APP);
-  equal(Object.keys(strings).length, 7);
+  equal(Object.keys(strings).length, 8);
   const flagOn = loadAppConfigWithFlagCopy({ SHOW_MULTILINGUAL_UI: true });
   const resolved = {
     development: expoResolved(buildEnv('development')),
@@ -251,7 +252,7 @@ test('(W5) Expo 自身の読み取り（@expo/config-plugins の getResolvedLoca
   }
 });
 
-test('(W6) 足すのは locales だけ：Bundle ID・版・権限の plugin の引数（日本語の文）・infoPlist を変えない。入力を書き換えない。app.json に locales があれば止まる', () => {
+test('(W6) 足すのは locales と CFBundleAllowMixedLocalizations だけ：Bundle ID・版・権限の plugin の引数（日本語の文）・ほかの infoPlist を変えない。入力を書き換えない。app.json に locales があれば止まる', () => {
   const permissionPlugins = ['expo-camera', 'expo-image-picker', 'expo-speech-recognition', 'expo-location', 'expo-calendar'];
   const pluginOf = (config, name) => (config.plugins ?? []).find((p) => (Array.isArray(p) ? p[0] : p) === name);
   const flagOn = loadAppConfigWithFlagCopy({ SHOW_MULTILINGUAL_UI: true });
@@ -268,16 +269,20 @@ test('(W6) 足すのは locales だけ：Bundle ID・版・権限の plugin の�
     equal(out.version, '1.0.0');
     deepEqual(out.android, APP.expo.android, `${label}：Android の設定（権限の有無）`);
     deepEqual(out.ios.infoPlist.ITSAppUsesNonExemptEncryption, false);
-    equal(out.ios.infoPlist.CFBundleAllowMixedLocalizations, undefined, `${label}：CFBundleAllowMixedLocalizations は足さない（Build で要るかを確かめる）`);
-    // infoPlist に権限の文を直に足さない（足すと app.json だけを見る検査の外になる）
-    deepEqual(Object.keys(out.ios.infoPlist).filter((k) => /UsageDescription$/.test(k)), [], label);
+    equal(out.ios.infoPlist.CFBundleAllowMixedLocalizations, true, `${label}：locales と一緒に立てる`);
+    // app.config.js は infoPlist に権限の文を足さない（足すと app.json だけを見る検査の外になる）
+    const usageKeys = (plist) => Object.entries(plist).filter(([k]) => /UsageDescription$/.test(k));
+    deepEqual(usageKeys(out.ios.infoPlist), usageKeys(APP.expo.ios.infoPlist), label);
     for (const name of permissionPlugins) deepEqual(pluginOf(out, name), pluginOf(APP.expo, name), `${label}：${name} の plugin の引数（日本語の文）はそのまま`);
     deepEqual(deriveExpectedStrings(out).strings, deriveExpectedStrings(APP).strings, `${label}：権限の plugin の引数から導く文`);
     deepEqual(deriveExpectedStrings(out).problems, [], label);
   }
-  // 足すのは locales だけ（印の無い本番相当に、公開フラグだけで足す時は、他の所は印を外す plugin のほか app.json と1字も違わない）
+  // 足すのはこの 2 つだけ（印の無い本番相当に、公開フラグだけで足す時は、他の所は印を外す plugin のほか app.json と1字も違わない）
   const { locales: _locales, ...rest } = withEnv(buildEnv('production'), () => flagOn({ config: clone(APP.expo) }));
-  deepEqual(rest, appWithLocalOnly);
+  const mixed = { ...appWithLocalOnly, ios: { ...APP.expo.ios, infoPlist: { ...APP.expo.ios.infoPlist, CFBundleAllowMixedLocalizations: true } } };
+  deepEqual(rest, mixed);
+  // locales を足さない本番相当は、この値も立てない（今の公開用の設定は変わらない）
+  for (const profile of RELEASE_PROFILES) equal(withEnv(buildEnv(profile), () => dynamic({ config: clone(APP.expo) })).ios.infoPlist.CFBundleAllowMixedLocalizations, TS_FLAG.value ? true : undefined, profile);
   // 入力を書き換えない・足す関数は単独でも元を書き換えない
   const base = clone(APP.expo);
   const added = dynamic.withPermissionLocales(base);

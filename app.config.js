@@ -25,7 +25,7 @@
  *    3 の QA の env の守りと同じ形）。EAS の Build でない時（EAS_BUILD_PROFILE が無い・空。手元の expo start など）は止めない。
  *    言語のファイルには、言語別のアプリの名前（CFBundleDisplayName・H-W7）も入る。InfoPlist.strings の値は Info.plist の値より優先されるので、
  *    開発専用のアプリ（上の 2）では、どの言語でも開発の版の名前に置き換える（withVariantDisplayName。置き換えないと正式版と見分けが付かない）。
- *    実機で確かめる事（`CFBundleAllowMixedLocalizations` は今は足さず、Build で要るかを確かめる）は RELEASE_PREP.md の §9・TEST_CHECKLIST.md の #149。
+ *    `locales` を足す時は、`ios.infoPlist.CFBundleAllowMixedLocalizations` も一緒に足す（app.json には書かない）。実機で確かめる事は RELEASE_PREP.md の §9・TEST_CHECKLIST.md の #149。
  * 5. iPhone のウィジェット・Apple Watch・文字盤（TABIRATE_APPLE_COMPANION=1）と共有メニューの拡張（TABIRATE_SHARE_EXTENSION=1）は、印が在る時だけ足す
  *    （Human 決定 2026-12-25：1 回目は、いつものアプリと並ぶ別のアプリ＝development-isolated だけ）。印の無い時は、設定を読んだ結果が 1 文字も変わらない。
  *    開発専用アプリの印（TABIRATE_APP_VARIANT=dev-isolated）が無い時・EAS の Build で profile が development-isolated でない時は、Build を止める。
@@ -105,12 +105,13 @@ function assertNoStaticLocales(config) {
   if (config.locales !== undefined) throw new Error('app.json に locales がある。権限の文の locales は app.config.js が条件つきで足す（app.json には書かない）（app.config.js）');
 }
 
-/** 13言語（`IOS_APP_LANGUAGES` の並び）の権限の文のファイルへの参照を足す。元の設定は書き換えない */
+/** 13言語（`IOS_APP_LANGUAGES` の並び）の権限の文のファイルへの参照と、`CFBundleAllowMixedLocalizations` を足す。元の設定は書き換えない */
 function withPermissionLocales(config) {
   assertNoStaticLocales(config);
   const locales = {};
   for (const lang of IOS_APP_LANGUAGES) locales[lang] = `./locales/ios/${lang}.json`;
-  return { ...config, locales };
+  // Expo の文書（https://docs.expo.dev/guides/localization/ の Translating app metadata）：`locales` を使う時は、先にこの値を立てる
+  return { ...config, locales, ios: { ...config.ios, infoPlist: { ...config.ios?.infoPlist, CFBundleAllowMixedLocalizations: true } } };
 }
 
 /** 開発専用のアプリ：言語別の名前を、開発の版の名前に置き換える。ファイルの参照の代わりに中身を直に持たせる（文のファイルは書き換えない） */

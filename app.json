@@ -11,7 +11,8 @@
       "bundleIdentifier": "com.estep.travelratecamera",
       "icon": "./assets/images/icon.png",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSPhotoLibraryAddUsageDescription": "共有の画面で画像や動画の保存を選んだ時に、写真ライブラリへ保存するために使用します"
       }
     },
     "android": {

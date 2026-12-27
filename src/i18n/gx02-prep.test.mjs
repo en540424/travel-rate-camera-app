@@ -97,7 +97,7 @@ test('GX-02 のネイティブ（2026-12-01）：iOS の言語のメニューは
     const unmarked = dynamic({ config: base });
     // 全部の設定に足す、プッシュ通知の印を外す plugin（H-X04）。それ以外は同じ
     const same = { ...base, plugins: [...base.plugins, './modules/local-notifications/with-local-notifications-only.js'] };
-    if (flagOn) deepEqual(unmarked, { ...same, locales: Object.fromEntries(C.APP_LANGUAGES.map((l) => [l, `./locales/ios/${l}.json`])) });
+    if (flagOn) deepEqual(unmarked, { ...same, locales: Object.fromEntries(C.APP_LANGUAGES.map((l) => [l, `./locales/ios/${l}.json`])), ios: { infoPlist: { CFBundleAllowMixedLocalizations: true } } });
     else deepEqual(unmarked, same, '印が無ければ、外す plugin のほかは同じもの');
     process.env.TABIRATE_IOS_LANGUAGE_MENU = '1';
     // 開発の版（言語のメニューの印）では、権限の文の13言語（locales）も同時に足す（H-X41）
