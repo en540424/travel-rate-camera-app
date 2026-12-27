@@ -39,7 +39,7 @@ import { useT } from '@/i18n';
 import { notAddedShown } from '@/lib/proplus/draft-notice-core';
 import { eventDeleteMessage } from '@/lib/proplus/attachment-owner-core';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
-import { editOtherTripNotice, EDIT_WRITE_NOTICE_KEYS, type EditWriteNotice } from '@/lib/proplus/edit-screen-common-core';
+import { applyReloadPatch, editOtherTripNotice, EDIT_WRITE_NOTICE_KEYS, reloadedDraft, type EditWriteNotice } from '@/lib/proplus/edit-screen-common-core';
 import { buildRemoveEventOp, buildSaveEventOp } from '@/lib/proplus/events-ops-core';
 import {
   applyEventDraftPatch, calendarAlertFor, duplicateParams, eventCalendarRequest, eventDuplicate, eventFormControls, eventFormTrip, eventLastTz, eventPlaceChoices,
@@ -188,20 +188,30 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
   const formTrip = eventFormTrip({ formTripId: tripId, activeTrip, loaded: openedLoad, also: formTripLoad });
   // 開いた時の端末の時刻帯。入力の途中で端末の時刻帯が変わっても、初めに入れた値と比べて確かめる
   const [openedDeviceTz] = useState(() => deviceTimeZone());
-  // 開いた時の値。以後、予定の有無には依らない（削除の保存の間に一度「無い」になる）
-  const [draft, setDraft] = useState<EventDraft>(() => openEventDraft({
+  // 開く時の変換。保存済みの値との比べも、これを通した物どうしで行う（時刻と時間帯は保存の文字のまま）
+  const open = () => openEventDraft({
     event: liveEventById(data.events, eventId), dateParam, formTrip, lastTz: eventLastTz(data.events, tripId), deviceTz: openedDeviceTz, today: todayLocalDate(new Date()),
-  }));
+  });
+  // 開いた時の値。以後、予定の有無には依らない（削除の保存の間に一度「無い」になる）
+  const [draft, setDraft] = useState<EventDraft>(open);
+  // 開いた時の形（追加は「何も打っていない」か、編集はほかで直されたかを比べる）
+  const [original, setOriginal] = useState(draft);
+  // 何も直していない間にほかで直されたら、描画の中で保存済みの値へそろえる（古い下書きの保存で、後の直しを上書きしない）。無い予定は読まない（`open` は追加の初期値を返すため）
+  const stored = liveEventById(data.events, eventId) === null ? null : open();
+  const reloaded = reloadedDraft({ mode, editable, busy: flow.busy, original, draft, stored }, sameEventDraft);
+  if (reloaded !== null) {
+    setOriginal(reloaded);
+    setDraft((d) => applyReloadPatch(d, original, reloaded, sameEventDraft));
+  }
   const controls = eventFormControls({ mode, editable, busy: flow.busy, draft });
   // 契約が切れている間は、欄を文字だけにする（質問票 78-5）。下書きはこの部品が持つので、契約が戻れば同じ値のまま書ける
   const lapsed = useContractLapsed();
   const noContract = useNoContract();
   // 追加の途中で残した下書きは、前のデータが無い人（案内だけの権利）にも文字だけで見せる
   const plain = lapsed || (mode === 'create' && noContract);
-  // 開いた時の形（「何も打っていない」かを比べる）と、いちばん新しい下書き（描き直しを挟まずに入力が続いても、古い下書きと比べない）
-  const [blank] = useState(draft);
+  // いちばん新しい下書き（描き直しを挟まずに入力が続いても、古い下書きと比べない）
   const latest = useRef(draft);
-  const typed = () => { if (mode === 'create' && controls.fieldsEditable) onTyped(!sameEventDraft(latest.current, blank)); };
+  const typed = () => { if (mode === 'create' && controls.fieldsEditable) onTyped(!sameEventDraft(latest.current, original)); };
   // 時刻帯が「この端末」の既定のままの新しい予定は、保存の前に 1 回確かめる（H-X87）。開いた時に決め、欄か札で時刻帯を変えたら聞かない
   const [deviceZoneDefault] = useState(() => eventId === null && eventLastTz(data.events, tripId) === undefined);
   const zoneChosen = useRef(false);
@@ -354,7 +364,8 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
         </>
       )}
       {length !== null && <ThemedText style={pp.muted}>{length}</ThemedText>}
-      {places.length > 0 && (
+      {/* 結んだ場所がほかで消えて候補が 0 件になっても、「なし」を選べるように出す（勝手には外さない）。文字だけの形は、候補が無ければ出さない */}
+      {(places.length > 0 || (!plain && draft.placeId !== null)) && (
         <>
           <ThemedText style={pp.h2} accessibilityRole="header">{t(plain ? 'proplus.event.place.name' : 'proplus.event.place.heading')}</ThemedText>
           {plain ? (

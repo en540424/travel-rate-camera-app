@@ -58,6 +58,24 @@ export function resolveEditGate(kind: 'event' | 'place', i: EditGateInput): Edit
 export { pinOpenedTripId } from './opened-trip-core';
 
 /**
+ * 編集の画面（メモ・予定・リストの項目・場所・リマインダー）が開いたままで、保存済みの値がほかで変わった時の読み直し。
+ * **下書きが開いた時の値のまま**の時と、下書きが今の保存済みと同じ時だけ、その値を返す（直しかけは消さない）。返した値は `original` と `draft` の両方へ入れる。
+ * 保存・削除の途中・保存済みの値が読めない時・追加の画面・見るだけの時は null。`same` は下書きの型ごとの「同じか」
+ */
+export function reloadedDraft<D>(i: {
+  mode: 'create' | 'edit'; editable: boolean; busy: boolean; original: D | null; draft: D; stored: D | null;
+}, same: (a: D, b: D) => boolean): D | null {
+  if (i.mode !== 'edit' || !i.editable || i.busy || i.original === null || i.stored === null) return null;
+  if (same(i.stored, i.original)) return null;
+  return same(i.draft, i.original) || same(i.draft, i.stored) ? i.stored : null;
+}
+
+/** `reloadedDraft` の値を下書きへ入れる。その間に直していたら、下書きはそのまま */
+export function applyReloadPatch<D>(current: D, original: D | null, next: D, same: (a: D, b: D) => boolean): D {
+  return original !== null && same(current, original) ? next : current;
+}
+
+/**
  * このフォームの項目の旅行が、使用中の旅行と違う時の案内（他の旅行の予定・場所を id で直接開いた時。保存は、その項目自身の旅行に書く）。
  * 同じ旅行なら null。違えば案内（使用中の旅行が無い時も）。`trips`（終了した〈アーカイブ済み〉旅行も含む）に無ければ名前は null（消えた旅行）。
  * 項目が旅行を持たない（`formTripId` が null：旅行の無い場所）なら案内しない

@@ -25,6 +25,7 @@
 import { PROPLUS_LIMITS } from '@/config/proplus-limits';
 import type { MessageKey } from '@/i18n';
 
+import { applyReloadPatch as applyEditReloadPatch, reloadedDraft as reloadedEditDraft } from './edit-screen-common-core';
 import { NO_TRIP_MESSAGE_KEY } from './no-trip-guide-core';
 import type { OpenedTripGate } from './opened-trip-core';
 import type { ProPlusAccess } from './proplus-access-core';
@@ -361,22 +362,16 @@ export function canSubmitDraft(args: { editable: boolean; saving: boolean; draft
   return args.original === null || !sameDraft(args.draft, args.original);
 }
 
-/**
- * メモの編集の画面が開いたままで、保存済みの値がほかで変わった時（相談の画面から同じメモを直した・結んだ予定が消えた）の読み直し。
- * **下書きが開いた時の値のまま**の時と、下書きが今の保存済みと同じ時だけ、その値を返す（直しかけは消さない）。返した値は `original` と `draft` の両方へ入れる。
- * 保存・削除の途中・保存済みの値が読めない時・追加の画面・見るだけの時は null
- */
+/** メモの読み直し（決まりは `edit-screen-common-core.ts` の `reloadedDraft`。相談の画面から同じメモを直した・結んだ予定が消えた） */
 export function reloadedDraft(i: {
   mode: 'create' | 'edit'; editable: boolean; busy: boolean; original: NoteDraft | null; draft: NoteDraft; stored: NoteDraft | null;
 }): NoteDraft | null {
-  if (i.mode !== 'edit' || !i.editable || i.busy || i.original === null || i.stored === null) return null;
-  if (sameDraft(i.stored, i.original)) return null;
-  return sameDraft(i.draft, i.original) || sameDraft(i.draft, i.stored) ? i.stored : null;
+  return reloadedEditDraft(i, sameDraft);
 }
 
 /** `reloadedDraft` の値を下書きへ入れる。その間に直していたら、下書きはそのまま */
 export function applyReloadPatch(current: NoteDraft, original: NoteDraft | null, next: NoteDraft): NoteDraft {
-  return original !== null && sameDraft(current, original) ? next : current;
+  return applyEditReloadPatch(current, original, next, sameDraft);
 }
 
 export function sameDraft(a: NoteDraft, b: NoteDraft): boolean {

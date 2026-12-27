@@ -17,7 +17,7 @@
  */
 import type { MapPin } from '@/components/proplus/map-canvas.types';
 
-import { resolveEditGate, type EditWriteNotice } from './edit-screen-common-core';
+import { applyReloadPatch, resolveEditGate, type EditWriteNotice } from './edit-screen-common-core';
 import { findMapLinks, hasHttpMapLink, openableMapUrl, parseMapLink, type MapLinkApp } from './map-link-core';
 import type { OpenedTripGate } from './opened-trip-core';
 import { hasCoordinate, type CoordSource, type Place, type PlaceInput, type RecordPlaceLink } from './places-core';
@@ -150,6 +150,19 @@ export function openPlaceDraft(place: Place | null, picked: { lat: number; lng: 
 export function samePlaceDraft(a: PlaceDraft, b: PlaceDraft): boolean {
   return a.name === b.name && a.memo === b.memo && a.lat === b.lat && a.lng === b.lng
     && (a.linkText ?? '') === (b.linkText ?? '') && (a.linkPick ?? null) === (b.linkPick ?? null);
+}
+
+/**
+ * 読み直しの「同じか」。座標の種類も比べる（ほかで替わった種類を、保存で戻さない）。「リンクを消す」（`linkPick: null`）は、触っていない（欄なし）と別に数える。
+ * 欄を離れた印・貼り付けの知らせは数えない
+ */
+export function samePlaceSaved(a: PlaceDraft, b: PlaceDraft): boolean {
+  return samePlaceDraft(a, b) && a.coordSource === b.coordSource && a.linkPick === b.linkPick;
+}
+
+/** 読み直しを下書きへ入れる。欄を離れた印などは残して、保存済みの値だけを替える。その間に直していたら、下書きはそのまま */
+export function applyPlaceReloadPatch(current: PlaceDraft, original: PlaceDraft, next: PlaceDraft): PlaceDraft {
+  return applyReloadPatch(current, original, { ...current, ...next }, samePlaceSaved);
 }
 
 /** 下書きを変える（入力・地図・現在地は全部これを通る）。**触れない時は変えない**（見るだけで、どこかの部品から値が変わらないように） */

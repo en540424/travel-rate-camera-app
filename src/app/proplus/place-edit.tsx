@@ -40,16 +40,16 @@ import { useTripRecords } from '@/hooks/use-trip-records';
 import { useAppLanguage, useT } from '@/i18n';
 import { REGION_FORMAT } from '@/i18n/region-format';
 import { notAddedShown } from '@/lib/proplus/draft-notice-core';
-import { editOtherTripNotice, EDIT_WRITE_NOTICE_KEYS, type EditWriteNotice } from '@/lib/proplus/edit-screen-common-core';
+import { editOtherTripNotice, EDIT_WRITE_NOTICE_KEYS, reloadedDraft, type EditWriteNotice } from '@/lib/proplus/edit-screen-common-core';
 import {
   initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin, type OpenedTripBanner,
 } from '@/lib/proplus/opened-trip-core';
 import { buildRemovePlaceOp, buildSavePlaceOp, buildToggleLinkOp } from '@/lib/proplus/places-ops-core';
 import {
-  applyPlaceDraftPatch, blurredLinkPatch, chosenCoord, clearedLinkPatch, coordNoteKey, linkRecordOf, livePlaceById, manualCoordPatch, openPlaceDraft, parsePlaceEntryParams, pickedCoordPatch,
+  applyPlaceDraftPatch, applyPlaceReloadPatch, blurredLinkPatch, chosenCoord, clearedLinkPatch, coordNoteKey, linkRecordOf, livePlaceById, manualCoordPatch, openPlaceDraft, parsePlaceEntryParams, pickedCoordPatch,
   pastedLinkPatch, placeDraftPin, placeFormControls, placeLinkedHistoryIds, placeLinkView, placeOtherPins, resolvePlaceEdit, buildPlaceRecordsView,
   type PlaceDraft,
-  samePlaceDraft,
+  samePlaceDraft, samePlaceSaved,
 } from '@/lib/proplus/places-screen-core';
 import { placeForRecord } from '@/lib/proplus/places-core';
 import { placeEventsSection } from '@/lib/proplus/schedule-nav-core';
@@ -191,7 +191,17 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
   // 追加の途中で残した下書きは、前のデータが無い人（案内だけの権利）にも文字だけで見せる
   const plain = lapsed || (mode === 'create' && noContract);
   // 開いた時の形（地図で選んだ座標を含む）と、いちばん新しい下書き（描き直しを挟まずに入力が続いても、古い下書きと比べない）。現在地を待っている間は、届く座標があるので残す
-  const [blank] = useState(draft);
+  const [blank, setBlank] = useState(draft);
+  // 何も直していない間にほかで直されたら、描画の中で保存済みの値へそろえる（古い下書きの保存で、後の直しを上書きしない）
+  const livePlace = livePlaceById(data.places, placeId);
+  const stored = livePlace === null ? null : openPlaceDraft(livePlace, picked);
+  const reloaded = reloadedDraft({ mode, editable, busy: flow.busy, original: blank, draft, stored }, samePlaceSaved);
+  if (reloaded !== null) {
+    setBlank(reloaded);
+    setDraft((d) => applyPlaceReloadPatch(d, blank, reloaded));
+    // 地図の表示範囲は最初の1回しか効かないので、下書きの座標が動く時は作り直す
+    if (draft.lat !== reloaded.lat || draft.lng !== reloaded.lng) setMapEpoch((n) => n + 1);
+  }
   const latest = useRef(draft);
   // 待っている現在地の数（2 回押せる）
   const locating = useRef(0);
