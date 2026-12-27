@@ -29,6 +29,7 @@ import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useNoContract, useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { notAddedShown } from '@/lib/proplus/draft-notice-core';
+import { applyReloadPatch, reloadedDraft } from '@/lib/proplus/edit-screen-common-core';
 import { buildRemoveListOp, buildSaveListOp } from '@/lib/proplus/lists-ops-core';
 import {
   applyListDraftPatch, checkListDraft, EMPTY_LIST_DRAFT, listEditFallback, listFormControls, listOtherTripNotice, liveListAttachmentCount,
@@ -161,12 +162,20 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
   const { data, saveUnknown } = useProPlusData();
 
   // 開いた時の値（場所が消えて古い placeId が残っていれば、指定なしとして読む）。以後、項目の有無には依らない（削除の保存の間に一度「無い」になる）
-  const [original] = useState<ListDraft | null>(() => openListDraft(itemId, data.listItems, data.places));
+  const [original, setOriginal] = useState<ListDraft | null>(() => openListDraft(itemId, data.listItems, data.places));
   const [draft, setDraft] = useState<ListDraft>(() => original ?? EMPTY_LIST_DRAFT);
   // いちばん新しい下書き。描き直しを挟まずに入力が続いても、印は古い下書きと比べない
   const latest = useRef(draft);
-  // 見るだけの時に内容を文字で出すための行（開いた時の値）
-  const [summary] = useState(() => openListRow(itemId, data.listItems, data.places));
+  // 見るだけの時に内容を文字で出すための行（開いた時の値。読み直した時は入れ直す）
+  const [summary, setSummary] = useState(() => openListRow(itemId, data.listItems, data.places));
+
+  // 何も直していない間にほかで直されたら、描画の中で保存済みの値へそろえる（古い下書きの保存で、後の直しを上書きしない）
+  const reloaded = reloadedDraft({ mode, editable, busy: flow.busy, original, draft, stored: openListDraft(itemId, data.listItems, data.places) }, sameListDraft);
+  if (reloaded !== null) {
+    setOriginal(reloaded);
+    setSummary(openListRow(itemId, data.listItems, data.places));
+    setDraft((d) => applyReloadPatch(d, original, reloaded, sameListDraft));
+  }
 
   const check = checkListDraft(list, draft);
   const places = useMemo(() => placeChoices(data.places), [data.places]);

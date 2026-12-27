@@ -1075,7 +1075,7 @@ test('静的：編集の結線（保存・削除の入口は2つ・固定した�
   assert.equal(/通知|notification|設定/i.test(edit), false);
 });
 
-test('静的：発注者の追加の規則 1〜7 を、このリマインダーの画面が守っている', () => {
+test('静的：発注者の追加の規則 1〜7 を、このリマインダーの画面が守っている（規則3は、ほかで直された値の読み直しを足したので、setDraft は入力と読み直しの 2 か所）', () => {
   const list = code('src/app/proplus/reminders.tsx');
   const edit = code('src/app/proplus/reminders-edit.tsx');
   // 規則1：use-proplus・stores・use-apply-flow の import に `as` の別名を付けない。結果を別名で取り直して `.data.~.map` で並べない
@@ -1088,9 +1088,10 @@ test('静的：発注者の追加の規則 1〜7 を、このリマインダー�
   assert.equal(/router\./.test(edit.slice(edit.indexOf('function ReminderEditForm'))), false, 'ReminderEditForm');
   // 規則3：setDraft に別名を付けない・core を通さずに変えない
   const setDrafts = [...edit.matchAll(/\bsetDraft\b/g)];
-  assert.equal(setDrafts.length, 2, 'useState の分割代入と、applyReminderDraftPatch を通す1か所だけ');
+  assert.equal(setDrafts.length, 3, 'useState の分割代入と、applyReminderDraftPatch を通す1か所・読み直しの1か所だけ');
   assert.match(edit, /const \[draft, setDraft\] = useState/);
   assert.match(edit, /setDraft\(\(d\) => applyReminderDraftPatch\(d, patch, controls\.fieldsEditable\)\)/);
+  assert.match(edit, /setDraft\(\(d\) => applyReloadPatch\(d, original, reloaded, sameReminderDraft\)\)/);
   // 規則4：access・saveUnknown・deleteIncomplete・loadStatus は省略形だけ（`name: 式` を書かない）
   for (const src of [list, edit]) assert.equal(/\b(access|saveUnknown|deleteIncomplete|loadStatus)\s*:/.test(src), false);
   // 規則5：フォームへ渡す旅行は開いた時に固定した値だけ。activeTripId を直接渡さない

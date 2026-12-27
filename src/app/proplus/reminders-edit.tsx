@@ -33,6 +33,7 @@ import { useT } from '@/i18n';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import { notAddedShown } from '@/lib/proplus/draft-notice-core';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
+import { applyReloadPatch, reloadedDraft } from '@/lib/proplus/edit-screen-common-core';
 import {
   initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin, type OpenedTripBanner,
 } from '@/lib/proplus/opened-trip-core';
@@ -162,14 +163,22 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
   // 端末の今日・時刻帯（追加の下書きの初期値）。開いた時に1回だけ決める
   const [defaults] = useState<ReminderDefaults>(() => ({ todayYmd: localYmd(new Date()), deviceTz: deviceTimeZone() }));
   // 開いた時の値（編集：そのリマインダー。対象が消えていても、そのまま）。以後、リマインダーの有無には依らない（削除の保存の間に一度「無い」になる）
-  const [original] = useState<ReminderDraft | null>(() => openReminderDraft({ reminderId, state: data, defaults }));
+  const [original, setOriginal] = useState<ReminderDraft | null>(() => openReminderDraft({ reminderId, state: data, defaults }));
   const [draft, setDraft] = useState<ReminderDraft>(() => original ?? newReminderDraft({ state: data, tripId, defaults }));
   // 開いた時の形（追加で「何も打っていない」かを比べる）
   const [blank] = useState(draft);
   // いちばん新しい下書き。描き直しを挟まずに入力が続いても、印は古い下書きと比べない
   const latest = useRef(draft);
-  // 見るだけの時に内容を文字で出すための行（開いた時の値）
-  const [summary] = useState(() => openReminderRow({ reminderId, state: data, now }));
+  // 見るだけの時に内容を文字で出すための行（開いた時の値。読み直した時は入れ直す）
+  const [summary, setSummary] = useState(() => openReminderRow({ reminderId, state: data, now }));
+
+  // 何も直していない間にほかで直されたら、描画の中で保存済みの値へそろえる（古い下書きの保存で、後の直しを上書きしない）。開く時と同じ変換を通した物どうしで比べる
+  const reloaded = reloadedDraft({ mode, editable, busy: flow.busy, original, draft, stored: openReminderDraft({ reminderId, state: data, defaults }) }, sameReminderDraft);
+  if (reloaded !== null) {
+    setOriginal(reloaded);
+    setSummary(openReminderRow({ reminderId, state: data, now }));
+    setDraft((d) => applyReloadPatch(d, original, reloaded, sameReminderDraft));
+  }
 
   const check = checkReminderDraft(draft, { state: data, tripId });
   const allDayKey = allDayRelativeMessageKey({ allDayRelative: check.allDayRelative, mode });
