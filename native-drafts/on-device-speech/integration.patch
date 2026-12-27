@@ -391,7 +391,7 @@ index 643f9a72b1f787fdb0a8afad79ff1b354d95b32a..76cc31d3fb44ab5c948ef33833559bfe
    for (const code of ALL_LANGUAGES) {
      const asked = [];
 @@ -240,6 +262,7 @@ test('R-23 error の後に始め直さない：native のどのエラーでも s
-   // 翻訳タブの旧い層は、この4つ（language-not-supported・bad-grammar・client・unknown）でサーバーの認識へ落とす。この入口は落とさない
+   // 翻訳タブの旧い層は、この5つ（language-not-supported・bad-grammar・client・unknown・service-not-allowed）でサーバーの認識へ落とす。この入口は落とさない
    const codes = [
      ['language-not-supported', 'language_not_supported'],
 +    ['dictation-disabled', 'language_not_supported'],

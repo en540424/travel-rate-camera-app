@@ -113,6 +113,10 @@ export function normalizeRecognitionError(nativeCode: string): SpeechRecognition
  * on-deviceモデルがある保証はない。そのため「on-deviceで一度試し、モデルが無い類の失敗なら
  * serverへ落とす」という1回限りの再試行で実効的なon-device優先を成立させる。
  *
+ * `service-not-allowed` も入れる：端末内の資産が無い時（iOS の 102）はこのコードで届く。native（56.0.3）は音声入力が切
+ * （201）と同じコード・同じ文で返すので分けられない。201 と「認識器が使えない」は、再試行してもう一度失敗した時の文になる。
+ * 許可の失敗は `not-allowed` で届くので含まない。
+ *
  * 権限拒否・利用者による中断・無音は再試行しても結果が変わらないため対象外。
  */
 function shouldRetryWithServer(nativeCode: string): boolean {
@@ -120,7 +124,8 @@ function shouldRetryWithServer(nativeCode: string): boolean {
     nativeCode === 'language-not-supported' ||
     nativeCode === 'bad-grammar' ||
     nativeCode === 'client' ||
-    nativeCode === 'unknown'
+    nativeCode === 'unknown' ||
+    nativeCode === 'service-not-allowed'
   );
 }
 
@@ -248,6 +253,8 @@ type ActiveSession = {
   lastInterim: string;
   /** `end`到達時にserver認識で再試行するか */
   retryWithServer: boolean;
+  /** 利用者が停止を押した（この後は再試行しない。聞き取りを始め直さないため） */
+  stopRequested: boolean;
   /** 停止要求済み（`onEnd`の二重発火を防ぐ） */
   finished: boolean;
 };
@@ -390,6 +397,7 @@ export async function startRecognition(
     finalAccumulator: EMPTY_TRANSCRIPT_ACCUMULATOR,
     lastInterim: '',
     retryWithServer: false,
+    stopRequested: false,
     finished: false,
   };
   activeSession = session;
@@ -424,7 +432,7 @@ export async function startRecognition(
 
       // on-deviceで始めて「モデルが無い」類で落ちた場合のみ、server認識へ1回だけ落とす。
       // 結果を受け取った後は再試行しない（同じ発話を二重に取り込まないため）
-      if (session.onDevice && !session.receivedResult && shouldRetryWithServer(event.error)) {
+      if (session.onDevice && !session.receivedResult && !session.stopRequested && shouldRetryWithServer(event.error)) {
         session.retryWithServer = true;
         return; // `end`到達時に再start
       }
@@ -437,7 +445,7 @@ export async function startRecognition(
     speech.addListener('end', () => {
       if (!isCurrent()) return;
 
-      if (session.retryWithServer) {
+      if (session.retryWithServer && !session.stopRequested) {
         session.retryWithServer = false;
         session.onDevice = false;
         try {
@@ -470,6 +478,7 @@ export async function startRecognition(
 export async function stopRecognition(): Promise<void> {
   const session = activeSession;
   if (!session || session.finished) return;
+  session.stopRequested = true;
   const native = await loadNative();
   if (!native) {
     await finishSession(session);

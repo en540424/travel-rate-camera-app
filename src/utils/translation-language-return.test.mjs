@@ -383,33 +383,94 @@ test('許可が止められている時は「設定を開く」を出す', async
   ok(app.text().includes('translation.openSettings'));
 });
 
-/** 本物の `startRecognition` を、依存の代役（呼んだ設定と購読を持つ）で流し、端末内の認識を失敗させる */
-async function failOnDevice(nativeCode) {
-  const listeners = {};
+/**
+ * 本物の `speech-recognition-service.ts` を、依存の代役で流す。`starts` は `start` のたびの「端末内だけ」の指定、
+ * `send` は native のイベントを届けて、後始末（非同期）が済むまで待つ
+ */
+async function recognition({ preferOnDevice = true } = {}) {
+  const listeners = new Map();
   const starts = [];
   const errors = [];
+  const interims = [];
+  let ended = 0;
+  let stops = 0;
   const ExpoSpeechRecognitionModule = {
-    addListener: (name, handler) => { listeners[name] = handler; return { remove: () => {} }; },
+    addListener: (name, handler) => { listeners.set(name, handler); return { remove: () => { if (listeners.get(name) === handler) listeners.delete(name); } }; },
     start: (options) => { starts.push(options.requiresOnDeviceRecognition); },
     abort: () => {},
-    stop: () => {},
+    stop: () => { stops += 1; },
+    setAudioSessionActiveIOS: () => {},
   };
-  const { startRecognition } = load('lib/speech-recognition-service.ts', {
+  const service = load('lib/speech-recognition-service.ts', {
     'react-native': { Platform: { OS: 'ios' } },
     './speech-transcript-accumulator': { EMPTY_TRANSCRIPT_ACCUMULATOR: {} },
     'expo-speech-recognition': { ExpoSpeechRecognitionModule },
-    'expo-audio': { setIsAudioActiveAsync: async () => {}, setAudioModeAsync: async () => {} },
   });
-  const callbacks = { onError: (code) => errors.push(code), onInterim: () => {}, onFinal: () => {}, onEnd: () => {} };
-  equal(await startRecognition({ locale: 'th-TH', preferOnDevice: true }, callbacks), true);
-  listeners.error({ error: nativeCode });
-  listeners.end();
-  return { starts, errors };
+  const callbacks = { onError: (code) => errors.push(code), onInterim: (text) => interims.push(text), onFinal: () => {}, onEnd: () => { ended += 1; } };
+  equal(await service.startRecognition({ locale: 'th-TH', preferOnDevice }, callbacks), true);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+  return {
+    service, starts, errors, settle,
+    ended: () => ended,
+    stops: () => stops,
+    send: async (name, event) => { listeners.get(name)?.(event); await settle(); },
+    fail: async (error) => { listeners.get('error')?.({ error }); listeners.get('end')?.(); await settle(); },
+  };
 }
 
-test('`service-not-allowed` はサーバー認識で再試行しない。言語の部品が無い時は 1 回だけ再試行する', async () => {
-  deepEqual(await failOnDevice('language-not-supported'), { starts: [true, false], errors: [] });
-  deepEqual(await failOnDevice('service-not-allowed'), { starts: [true], errors: ['service_unavailable'] });
+// 前は再試行しなかった（許可の拒否と読んでいた）。許可の失敗は `not-allowed` で、`service-not-allowed` には
+// 端末内の資産が無い（102）が含まれ、native は音声入力が切（201）と同じ形で返すので分けられない
+test('`service-not-allowed` は、端末内の資産が無い時を含むので、サーバー認識で 1 回だけ再試行する。同じ失敗なら今の文', async () => {
+  const r = await recognition();
+  await r.fail('service-not-allowed');
+  deepEqual([r.starts, r.errors, r.ended()], [[true, false], [], 0]);
+  await r.fail('service-not-allowed');
+  deepEqual([r.starts, r.errors, r.ended()], [[true, false], ['service_unavailable'], 1]);
+});
+
+test('言語の部品が無い時の 1 回の再試行は変わらない', async () => {
+  const r = await recognition();
+  await r.fail('language-not-supported');
+  deepEqual([r.starts, r.errors, r.ended()], [[true, false], [], 0]);
+});
+
+test('再試行しない：許可の拒否・結果を受け取った後・初めからサーバー認識', async () => {
+  const denied = await recognition();
+  await denied.fail('not-allowed');
+  deepEqual([denied.starts, denied.errors, denied.ended()], [[true], ['permission_denied'], 1]);
+
+  const heard = await recognition();
+  await heard.send('result', { isFinal: false, results: [{ transcript: 'a' }] });
+  await heard.send('error', { error: 'service-not-allowed' });
+  deepEqual([heard.starts, heard.errors], [[true], ['service_unavailable']]);
+
+  const server = await recognition({ preferOnDevice: false });
+  await server.fail('service-not-allowed');
+  deepEqual([server.starts, server.errors, server.ended()], [[false], ['service_unavailable'], 1]);
+});
+
+test('利用者が止めた後は再試行しない（失敗が先でも、停止が先でも）', async () => {
+  // 失敗 → 停止 → end：静かに終わる
+  const early = await recognition();
+  await early.send('error', { error: 'service-not-allowed' });
+  await early.service.stopRecognition();
+  await early.send('end');
+  deepEqual([early.starts, early.errors, early.ended(), early.stops()], [[true], [], 1, 1]);
+
+  // 停止 → 遅れて届く失敗 → end：失敗は今の文で出す
+  const late = await recognition();
+  const stopping = late.service.stopRecognition();
+  await late.fail('service-not-allowed');
+  await stopping;
+  deepEqual([late.starts, late.errors, late.ended()], [[true], ['service_unavailable'], 1]);
+});
+
+test('画面を離れて破棄した後は、遅れて届く `end` で聞き取りを始めない', async () => {
+  const left = await recognition();
+  await left.send('error', { error: 'service-not-allowed' });
+  await left.service.abortRecognition();
+  await left.send('end');
+  deepEqual([left.starts, left.errors, left.ended()], [[true], [], 0]);
 });
 
 test('直に開かれて下に `(tabs)` が無い：選ぶと翻訳の画面が 1 枚で開き、言語が入る', async () => {

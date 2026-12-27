@@ -237,7 +237,7 @@ test('R-22 確認が false・確認できない・投げた・拒否・true 以�
 });
 
 test('R-23 error の後に始め直さない：native のどのエラーでも start は1回のまま・理由を渡す・aborted は失敗にしない・end で畳む', HANG_GUARD, async () => {
-  // 翻訳タブの旧い層は、この4つ（language-not-supported・bad-grammar・client・unknown）でサーバーの認識へ落とす。この入口は落とさない
+  // 翻訳タブの旧い層は、この5つ（language-not-supported・bad-grammar・client・unknown・service-not-allowed）でサーバーの認識へ落とす。この入口は落とさない
   const codes = [
     ['language-not-supported', 'language_not_supported'],
     ['bad-grammar', 'failed'],
