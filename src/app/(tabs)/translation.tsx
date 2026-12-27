@@ -313,9 +313,11 @@ export default function TranslationScreen() {
    */
   // 訳元の hint は計画の主な訳元（旅行なしは null）。訳先は表示言語から決めた物（表示 ja は常に ja）で、端末の一覧の先頭へ降りた言語では決めない
   const planTargetLanguage = translationScreen.target?.language ?? null;
+  // 訳先が決まるまで（現地の言語の選択・行く国の読み込み中）は言語も決めない（日本語の利用者の式へ落として、そのまま送らせない）
+  const { decided } = translationScreen;
   const initialLanguages = useMemo(
-    () => resolveTabInitialLanguages({ supported: supportedLanguages, plan: translationScreen.plan, targetLanguage: planTargetLanguage }),
-    [supportedLanguages, translationScreen.plan, planTargetLanguage],
+    () => (decided ? resolveTabInitialLanguages({ supported: supportedLanguages, plan: translationScreen.plan, targetLanguage: planTargetLanguage }) : null),
+    [decided, supportedLanguages, translationScreen.plan, planTargetLanguage],
   );
 
   const source = languageOverride?.source ?? initialLanguages?.source ?? null;
@@ -439,6 +441,19 @@ export default function TranslationScreen() {
     }
     setShowSlowHint(false);
   }
+
+  // 訳元・訳先の実効値が変わったら（旅行の切り替え・行く国の変更・現地の言語の選び直し）、前の条件の訳を消し、途中の結果も捨てる。
+  // 打った原文は残す
+  const languagePairKey = `${source}>${target}`;
+  const shownPairRef = useRef(languagePairKey);
+  useEffect(() => {
+    if (shownPairRef.current === languagePairKey) return;
+    shownPairRef.current = languagePairKey;
+    generationRef.current += 1;
+    stopSlowHintTimer();
+    setIsTranslating(false);
+    clearResult();
+  }, [languagePairKey]);
 
   // MARK: - 操作
 

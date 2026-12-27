@@ -61,6 +61,7 @@ test('多言語を出す iPhone：今の言語の名前（その言語の表記�
     const { log, text, r, t } = await section('system', lang);
     const name = createTranslator(DICTIONARIES, lang)(`language.name.${lang}`);
     deepEqual(log.rows.map((row) => row.label), [name, t('settings.language.openSystemSettings')], lang);
+    ok(text.includes(t('settings.language.missingHint')), lang);
     ok(text.includes(t('settings.language.title')) && text.includes(t('settings.language.followsSystem')), lang);
     equal(log.rows[0].onPress, undefined, '今の言語の行は押せない');
     await r.act(async () => { log.rows[1].onPress(); await tick(); });

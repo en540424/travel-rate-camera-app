@@ -100,7 +100,7 @@ const NEW_SMART_CAMERA = cut(INDEX, '  const smartCameraWiring = resolveSmartCam
 const NEW_START_MEMO = cut(INDEX, '  function startMemoTranslation(memoLines: string[]) {', '    });\n  }\n').replace('(memoLines: string[])', '(memoLines)');
 const NEW_LAYER_ITEM_SOURCE = cut(LAYER, '              sourceLanguage: lineSourceForNative(text, plan, supported),', '\n');
 const NEW_LAYER_LOOKUP = cut(LAYER, 'lookup(lineSourceForNative(original, plan, supported), original)', 'original)');
-const NEW_TAB_INITIAL = cut(TAB, '  const planTargetLanguage = translationScreen.target?.language ?? null;', '[supportedLanguages, translationScreen.plan, planTargetLanguage],\n  );');
+const NEW_TAB_INITIAL = cut(TAB, '  const planTargetLanguage = translationScreen.target?.language ?? null;', '[decided, supportedLanguages, translationScreen.plan, planTargetLanguage],\n  );');
 
 const run = (names, body, deps) => new Function('deps', `const { ${names.join(', ')} } = deps;\n${body}`)(deps);
 
@@ -338,7 +338,7 @@ function oldTabInitial({ tripCurrency, env, ready }) {
   );
 }
 
-test('翻訳タブ（表示 ja）：初期の訳元・訳先が、変更前の画面の式と同じ（旅行なし＋7通貨 × 端末の環境10 × 読み込み前後）。ja の無い一覧で降りた list[0] を訳先にして訳元を決めない', (t) => {
+test('翻訳タブ（表示 ja）：初期の訳元・訳先が（2026-12-27：訳先が決まるまでは決めない。表示 ja × 7通貨は待たないので同じ）、変更前の画面の式と同じ（旅行なし＋7通貨 × 端末の環境10 × 読み込み前後）。ja の無い一覧で降りた list[0] を訳先にして訳元を決めない', (t) => {
   let combos = 0;
   for (const tripCurrency of [null, ...SEVEN]) {
     for (const [envName, env] of ENVS) {
@@ -389,7 +389,7 @@ test('翻訳タブ（表示 ja 以外）：訳先は表示言語（端末の識�
 
 // ─── 4. 訳先が決まるまで・決まらない時・換算だけの形 ───────────────────────────────
 
-test('ja は読み込みを待たない（ready が偽でも決まっている）。ja 以外は ready まで決まらず、何も出さない・送らない', () => {
+test('ja は読み込みを待たない（ready が偽でも決まっている）。ja 以外は ready まで決まらず、訳を出さない・送らない（2026-12-27：換算だけは待つ間も出す）', () => {
   for (const [, env] of ENVS) {
     const ja0 = screenState('USD', 'ja', env, false);
     const ja1 = screenState('USD', 'ja', env, true);
@@ -403,7 +403,8 @@ test('ja は読み込みを待たない（ready が偽でも決まっている�
     equal(pending.screen.translate, false);
     equal(pending.screen.targetLanguage, null);
     const conversion = makeConversion('USD', 'JPY', 150);
-    equal(resolveSmartCameraWiring(pending.screen, conversion.kind, 'USD').mode, 'off');
+    const waiting = resolveSmartCameraWiring(pending.screen, conversion.kind, 'USD');
+    deepEqual([waiting.mode, waiting.plan, waiting.targetLanguage], ['convert', null, null]);
     deepEqual(memoTranslationRequests(['CHEESE'], pending.screen.translate ? pending.screen.plan : null, pending.screen.targetLanguage, pending.supported), []);
     // 読み込み後は決まる
     equal(screenState('USD', display, ENVS[3][1], true).screen.decided, true);

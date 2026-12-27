@@ -67,6 +67,7 @@
 | `AI_GATEWAY_URL` | 付録の `plansPlus`（`help.faq.plans.a`） | — | AI を開ける前の範囲（地図・予定）の文。AI も開ける時は AI を足す（案は未作成） |
 | `AI_GATEWAY_URL` | `aiTranslate.consent.body` | リアルタイム音声は準備中です。…通常の翻訳（翻訳タブ）は端末内で動き、送信しません。 | 音声の入口を隠した公開版でも「準備中」と出る。「送信しません」は、音声入力が Apple のサーバーで処理される事がある FAQ の文と食い違う（`src/lib/speech-recognition-service.ts:420-435`）。**同意の文なので、直すのは Human** |
 | `AI_CONVERSATION_READY` | `aiTranslate.consent.body` | 同上 | 音声の送り先を書く。**同意の文なので、直すのは Human** |
+| `AI_CONVERSATION_READY` | `aiTranslate.diff.ai` | 通信が必要で、回数の上限があります | 音声は残り時間の枠なので、回数と残り時間の両方に合う文へ直す（案は未作成） |
 | `SHOW_ITINERARY_IMPORT`・`SHOW_AI_ASSISTANT` | Pro+ の比較表と機能の一覧（`src/lib/proplus/proplus-purchase-core.ts`） | 旅程の読み取り・相談の行が無い | 行を足す（案は未作成） |
 | `FX_RELAY_URL` | `fx.state.fresh` | 最新です | 取得から 36 時間以内・レート日付が 5 日以内で出るので言い過ぎ。言い方を直す（案は未作成） |
 | `FX_RELAY_URL` | `pro.hero.body`・`pro.active.body` | 保存件数の上限と複数の旅行だけ | 為替を足すかは Human（漏れで、誤りではない） |

@@ -209,3 +209,29 @@ test('翻訳タブで手で選んだ訳元は、候補が後から決まって�
   ok(!/setLanguageOverride\(\s*null/.test(tab));
   ok(tab.includes('const source = languageOverride?.source ?? initialLanguages?.source ?? null;'));
 });
+
+test('旅行が 2 つ：それぞれの旅行の国から候補を出す（旅行の id を取り違えない）', async () => {
+  const regions = { 1: ['ES'], 2: ['IT'] };
+  for (const [tripId, want] of [[1, 'es'], [2, 'it']]) {
+    equal(chosenOf(await mount({ localActive: true, regionsActive: true, tripId, regions }).settle()), want, String(tripId));
+  }
+});
+
+test('スマートカメラ：訳先が決まるまでは換算だけ（訳は出さない・送らない）。換算が無ければ出さない', () => {
+  const screen = plan.resolveScreenTranslation({ local: 'EUR', display: 'en', decided: true, language: 'en', deviceId: 'en', fallbackFrom: null, localLanguage: { chosen: null, pending: true } });
+  for (const kind of ['show', 'no_rate']) {
+    deepEqual(plan.resolveSmartCameraWiring(screen, kind, 'EUR'), { mode: 'convert', plan: null, targetLanguage: null, unsupportedTarget: null, fallbackFrom: null, showConversion: true }, kind);
+  }
+  equal(plan.resolveSmartCameraWiring(screen, null, 'EUR').mode, 'off');
+});
+
+test('日本語 × 7 通貨：国と選択の読みが終わらなくても、初回の描画から決まっている（待たない・kv を読まない）', async () => {
+  for (const local of ['JPY', 'USD', 'EUR', 'KRW', 'THB', 'TWD', 'CNY']) {
+    const app = mount({ localActive: true, regionsActive: true, display: 'ja', local });
+    app.hold.regions = new Promise(() => {});
+    equal(app.first.screen.decided, true, local);
+    const state = await app.settle();
+    equal(state.screen.decided, true, local);
+    equal(app.calls.regions + app.calls.language, 0, local);
+  }
+});

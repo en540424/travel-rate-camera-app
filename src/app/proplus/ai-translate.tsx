@@ -8,7 +8,7 @@
  */
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Keyboard, Linking, Platform, ScrollView, View } from 'react-native';
+import { Alert, Keyboard, Linking, ScrollView, View } from 'react-native';
 
 import { openTab } from '@/components/navigation/open-tab';
 import { ConversationPanel } from '@/components/proplus/conversation-panel';
@@ -25,7 +25,8 @@ import { resolveTtsRate, resolveVoiceSelection } from '@/config/speech-locales';
 import { getLanguageDisplayName } from '@/config/translation-language-names';
 import { Announce } from '@/hooks/use-announce';
 import { useConversationSession } from '@/hooks/use-conversation-session';
-import { useProPlusAccess, useProPlusFeatures } from '@/hooks/use-proplus';
+import { useProPlusAccess, useProPlusFeatures, useRightsState } from '@/hooks/use-proplus';
+import { useTranslationTarget } from '@/hooks/use-translation-target';
 import { useAppLanguage, useT } from '@/i18n';
 import { hasAiConsent, saveAiConsent } from '@/lib/ai/ai-consent';
 import { buildConversationView, conversationQuotaLine, isConnectionLoss, isConversationLive, shouldEndConversationOnLanguageChange } from '@/lib/ai/ai-conversation-screen-core';
@@ -64,6 +65,9 @@ export default function AiTranslateRoute() {
 function AiTranslateScreen() {
   const t = useT();
   const access = useProPlusAccess();
+  const rights = useRightsState();
+  // 翻訳タブと同じ判定（`osSupported`。iOS 18 から・iOS 以外は偽）。読み込み前・読み取りの失敗は偽
+  const deviceTranslation = useTranslationTarget().environment?.osSupported === true;
   // 公開用の Build で音声が準備中の間は、音声の節と音声の残りを出さない（判定は Pro+ の機能一覧と同じ1か所）
   const { hasVoice } = useProPlusFeatures();
   const gateway = getAiGateway();
@@ -404,12 +408,15 @@ function AiTranslateScreen() {
       keyboardDismissMode="interactive">
       <AccessNotice access={access} />
       {offered && <ThemedText style={pp.muted}>{t('aiTranslate.intro')}</ThemedText>}
-      {/* 通常の翻訳との違い（PX-03）。通常の翻訳（翻訳タブ）は iOS にしか無い。行く道のボタンは、契約していない人の説明の画面にだけ出す */}
-      {offered && Platform.OS === 'ios' && (
+      {/* 通常の翻訳との違い（PX-03）。通常の翻訳の行とボタンは、端末の翻訳が使える時だけ。行く道のボタンは、契約していない事が確かめられた人にだけ
+          出す（確認中・確認の失敗は、上の `AccessNotice` と同じく道を出さない） */}
+      {offered && (
         <View>
-          <ThemedText style={pp.muted}>{t('aiTranslate.diff.device')}</ThemedText>
+          {deviceTranslation && <ThemedText style={pp.muted}>{t('aiTranslate.diff.device')}</ThemedText>}
           <ThemedText style={pp.muted}>{t('aiTranslate.diff.ai')}</ThemedText>
-          {access !== 'full' && <GhostButton title={t('aiTranslate.recovery.openTranslation')} tone="primary" onPress={() => openTab('/translation')} />}
+          {deviceTranslation && access !== 'full' && rights !== 'checking' && rights !== 'failed' && (
+            <GhostButton title={t('aiTranslate.recovery.openTranslation')} tone="primary" onPress={() => openTab('/translation')} />
+          )}
         </View>
       )}
       {gateway.kind === 'mock' && <Notice>{t('aiTranslate.dev.mock')}</Notice>}

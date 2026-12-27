@@ -142,7 +142,7 @@ test('index.tsx：メモ候補の翻訳は、画面の訳先（translationScreen
   ok(/setMemoCandidates\(null\)/.test(guard[0].thenStatement.getText()));
 });
 
-test('翻訳タブ：端末の環境は同じ入れ物（useScreenTranslation）から core の tabEnvironmentView で見る。初期の言語は core の resolveTabInitialLanguages（T01・T02）', () => {
+test('翻訳タブ：端末の環境は同じ入れ物（useScreenTranslation）から core の tabEnvironmentView で見る。初期の言語は core の resolveTabInitialLanguages（T01・T02。2026-12-27：訳先が決まるまでは決めない）', () => {
   for (const name of ['osSupported', 'supportedLanguages', 'translationScreen', 'environment', 'reloadSupportedLanguages', 'planTargetLanguage', 'initialLanguages']) {
     equal(declarationCount(TAB, name), 1, `${name} は1回だけ宣言する`);
   }
@@ -170,7 +170,10 @@ test('翻訳タブ：端末の環境は同じ入れ物（useScreenTranslation）
   equal(norm(variableInitializer(TAB, 'planTargetLanguage')), 'translationScreen.target?.language ?? null');
   const memo = variableInitializer(TAB, 'initialLanguages');
   ok(ts.isCallExpression(memo) && memo.expression.getText() === 'useMemo');
-  deepEqual(memo.arguments[1].elements.map(norm), ['supportedLanguages', 'translationScreen.plan', 'planTargetLanguage']);
+  deepEqual(memo.arguments[1].elements.map(norm), ['decided', 'supportedLanguages', 'translationScreen.plan', 'planTargetLanguage']);
+  // 訳先が決まるまでは言語を決めない（決まる前に日本語の利用者の式へ落ちて送らない）
+  equal(destructuredFrom(TAB, 'decided').init.getText(), 'translationScreen');
+  ok(/^\(?decided \? resolveTabInitialLanguages\(.*\) : null\)?$/s.test(memo.arguments[0].body.getText()));
   const inner = callsOf(memo, 'resolveTabInitialLanguages');
   equal(inner.length, 1);
   deepEqual(Object.fromEntries(objectArg(inner[0])), { supported: 'supportedLanguages', plan: 'translationScreen.plan', targetLanguage: 'planTargetLanguage' });

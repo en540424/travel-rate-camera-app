@@ -248,12 +248,12 @@ const cores = {
 const { CONVERSATION_IDLE } = await import('../lib/ai/ai-conversation-core.ts');
 
 /** AI翻訳の画面を描く（会話の節と文の判定は本物・端末と中継は偽物）。中継なしは 'unconfigured' */
-async function aiScreen(build, gateway, { access = 'full', os = 'ios' } = {}) {
+async function aiScreen(build, gateway, { access = 'full', device = true, rights = 'settled' } = {}) {
   const w = world(build, gateway);
   const ready = GATEWAYS[gateway].voice;
   const part = (name) => ({ [name]: ({ title, label, message, children }) => h(name.toLowerCase(), null, title ?? label ?? message ?? children ?? null) });
   const ui = { ...part('AccessNotice'), ...part('Chip'), ...part('Notice'), pp: {} };
-  const rn = { Platform: { OS: os }, Alert: { alert: () => {} }, Keyboard: { dismiss: () => {} }, ScrollView: host('scroll'), View: host('view'), Pressable: host('pressable'), Text: host('text'), StyleSheet: { create: (s) => s } };
+  const rn = { Alert: { alert: () => {} }, Keyboard: { dismiss: () => {} }, ScrollView: host('scroll'), View: host('view'), Pressable: host('pressable'), Text: host('text'), StyleSheet: { create: (s) => s } };
   const common = {
     'react-native': rn,
     '@/components/proplus/proplus-ui': ui,
@@ -281,7 +281,8 @@ async function aiScreen(build, gateway, { access = 'full', os = 'ios' } = {}) {
     '@/config/speech-locales': {},
     '@/config/translation-language-names': { getLanguageDisplayName: (l) => l },
     '@/hooks/use-conversation-session': { useConversationSession: () => ({ state: CONVERSATION_IDLE, availability: null, devSample: false, ready, returned: 0, end: () => {}, revoke: () => {} }) },
-    '@/hooks/use-proplus': { ...w.hook, useProPlusAccess: () => access },
+    '@/hooks/use-proplus': { ...w.hook, useProPlusAccess: () => access, useRightsState: () => rights },
+    '@/hooks/use-translation-target': { useTranslationTarget: () => ({ environment: { osSupported: device } }) },
     '@/i18n': { useT: () => w.t, useAppLanguage: () => 'ja' },
     '@/lib/ai/ai-consent': { hasAiConsent: async () => true, saveAiConsent: async () => true },
     '@/lib/ai/ai-gateway-client': { getAiGateway: () => relay },
@@ -441,18 +442,21 @@ test('プラン画面：確認中と取得の失敗を描く。プランの名�
   await plans.unmount();
 });
 
-test('AI翻訳の画面：通常の翻訳との違いを 2 行で出す（PX-03）。契約していない人には通常の翻訳を開くボタンも。iOS 以外・中継なしでは出さない', async () => {
-  const lines = ['aiTranslate.diff.device', 'aiTranslate.diff.ai'].map((key) => t(key));
+test('AI翻訳の画面：通常の翻訳との違いを出す（PX-03）。通常の翻訳の行とボタンは、端末の翻訳が使える時だけ。ボタンは契約が無いと確かめられた人にだけ', async () => {
+  const [device, ai] = ['aiTranslate.diff.device', 'aiTranslate.diff.ai'].map((key) => t(key));
+  const lines = [device, ai];
   const open = t('aiTranslate.recovery.openTranslation');
   for (const access of ['full', 'upsell', 'read_only']) {
-    const text = await aiScreen('public', 'text', { access });
-    for (const line of lines) ok(text.includes(line), `${access}: ${line}`);
-    equal(text.includes(open), access !== 'full', access);
+    for (const rights of ['settled', 'checking', 'failed']) {
+      const text = await aiScreen('public', 'text', { access, rights });
+      for (const line of lines) ok(text.includes(line), `${access}: ${line}`);
+      equal(text.includes(open), access !== 'full' && rights === 'settled', `${access}/${rights}`);
+    }
   }
-  for (const [gateway, os] of [['text', 'android'], ['text', 'web'], ['none', 'ios']]) {
-    const text = await aiScreen('public', gateway, { access: 'upsell', os });
-    for (const line of [...lines, open]) ok(!text.includes(line), `${gateway} ${os}`);
-  }
+  const old = await aiScreen('public', 'text', { access: 'upsell', device: false });
+  ok(old.includes(ai) && !old.includes(device) && !old.includes(open), '端末の翻訳が使えない端末');
+  const none = await aiScreen('public', 'none', { access: 'upsell' });
+  for (const line of [...lines, open]) ok(!none.includes(line), '中継なし');
   // 嘘を言わない：「通信なし」は文章の翻訳に限り、AI の訳を正しい・正確と言わず、回数の数を書かない
   ok(lines[0].includes('文章の翻訳は端末の中') && lines[0].includes('通信することがあります'));
   ok(lines[1].includes('回数の上限があります') && !/正し|正確|[0-9０-９]/.test(lines[1]));

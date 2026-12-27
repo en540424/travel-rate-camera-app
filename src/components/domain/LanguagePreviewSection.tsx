@@ -33,6 +33,7 @@ export function LanguagePreviewSection() {
           <SettingRow label={t('settings.language.openSystemSettings')} wrapLabel onPress={openSystemSettings} />
         </SettingSection>
         <ThemedText style={styles.caption}>{t('settings.language.followsSystem')}</ThemedText>
+        <ThemedText style={styles.caption}>{t('settings.language.missingHint')}</ThemedText>
       </View>
     );
   }
