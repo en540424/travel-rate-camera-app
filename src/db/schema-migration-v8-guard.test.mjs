@@ -374,9 +374,17 @@ test('HX-1-GUARD（feat/i18n-multicurrency へ入れる時に、守りとこの�
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const files = ['src', 'tools', 'scripts', 'modules'].flatMap((d) => listNonTestSources(join(root, d)));
   ok(files.length > 100, `走査したファイルが少なすぎる: ${files.length}`);
+  // 公開前の検査は、守りの名前を文字として探すだけ（使わない）。その 1 つの式だけを除いて見る
+  const CHECKER = 'scripts/release/release-lib.mjs';
+  const NAMES = '/HX-1-GUARD|ALLOW_V8|isV8Allowed|allowV8|v8-guard-core/.test(source.read(guard))';
+  equal(readFileSync(join(root, CHECKER), 'utf8').split(NAMES).length, 2, '公開前の検査の式が 1 つ');
+  const codeOf = (f) => {
+    const src = readFileSync(f, 'utf8');
+    return stripCode(relative(root, f).replace(/\\/g, '/') === CHECKER ? src.replace(NAMES, '') : src);
+  };
   const hits = (re) =>
     files
-      .filter((f) => re.test(stripCode(readFileSync(f, 'utf8'))))
+      .filter((f) => re.test(codeOf(f)))
       .map((f) => relative(root, f).replace(/\\/g, '/'))
       .sort();
   deepEqual(hits(/\bmigrateToV8\b/), ['src/db/schema.ts']);
