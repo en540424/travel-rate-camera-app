@@ -150,6 +150,21 @@ test('コードの側を変える・写しだけが違う・表に欠けや余�
   }
 });
 
+test('為替の中継の URL が入っているのに DB 版 8 の守り（HX-1-GUARD）が残っていれば止める。URL が空の間は見ない', () => {
+  const guard = 'src/components/db-provider.native.tsx';
+  const run = (url, body) => {
+    const root = committed((r) => {
+      if (url !== '') edit(r, 'src/config/fx.ts', "export const FX_RELAY_URL = '';", `export const FX_RELAY_URL = '${url}';`);
+      if (body !== null) put(r, guard, body);
+    });
+    return checkReleaseConfig({ root, git: fakeGit({}, root) }).problems.filter((p) => p.includes('HX-1'));
+  };
+  equal(run('', '// HX-1-GUARD: merge の時に外す\n').length, 0);
+  equal(run('https://relay.example/v1', '// HX-1-GUARD: merge の時に外す\n').length, 1);
+  equal(run('https://relay.example/v1', 'export const x = 1;\n').length, 0);
+  equal(run('https://relay.example/v1', null).length, 1, '読めない時は止める');
+});
+
 test('直書きの読み方：型の注釈・文字の中の //・コメントの宣言・2 回の宣言', () => {
   equal(readSetting("export const U: string | null = 'https://a.example/x'; // 注\n", 'U'), 'https://a.example/x');
   equal(readSetting('// export const F = true;\nexport const F = false;\n', 'F'), false);

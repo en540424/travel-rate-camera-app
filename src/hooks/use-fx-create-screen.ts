@@ -3,7 +3,7 @@
  *
  * - **取得の入口を出すのは `useFxActions().canShowFxUi()` が真・基準通貨が決まっている・国内でない時だけ**。偽の間は端末の状態を読まず・通信しない
  * - **通信は「参考レートを取得」を押した時の `useFx().refresh('create')` だけ**（同意・間隔はサービスの守り）。通貨や基準通貨を選んだだけでは通信せず、値も入れない
- * - 取得した値は今の（L・H）のもの。**組が変わったら消し**、取得の途中の結果も捨てる（世代の番号）。画面を離れた時・作成を押した時も、途中の結果を捨てる
+ * - 取得した値は今の（L・H）のもの。**組が変わったら消し**、取得の途中の結果も捨てる（世代の番号）。画面を離れた時も、途中の結果を捨てる（取得の途中は作成できない）
  * - 選んだ後に Pro が切れても、画面に出ている値は残す（新しい取得だけを止める）
  * - 同意は書かない（同意の画面の「同意する」だけが書く）。戻った時は `reloadStored()`（読み直すだけ。勝手に取得しない）
  */
@@ -12,8 +12,8 @@ import { Platform } from 'react-native';
 
 import type { CurrencyCode } from '@/constants/currencies';
 import { useFx } from '@/hooks/use-fx';
-import { useFxActions } from '@/hooks/use-fx-actions';
-import { acceptPicked, describePicked, isSamePair, pickedFromValue, takeForCreate, type FxCreateTake, type FxPicked } from '@/lib/fx/fx-create-screen-core';
+import { useFxScreenReads } from '@/hooks/use-fx-actions';
+import { acceptPicked, createRunObtained, describePicked, isSamePair, isUpToDate, pickedFromValue, takeForCreate, type FxCreateTake, type FxPicked } from '@/lib/fx/fx-create-screen-core';
 import {
   consentStateOf,
   describeCreateFlow,
@@ -23,7 +23,7 @@ import {
   readRefreshResult,
   type FxConsentState,
 } from '@/lib/fx/fx-screen-core';
-import { fetchStatusAfterRun, fxText, type FxText } from '@/lib/fx/fx-trip-screen-core';
+import { fxText, type FxText } from '@/lib/fx/fx-trip-screen-core';
 
 export type FxCreateScreen = {
   /** 「参考レートを取得」のボタン。出さない時は null */
@@ -32,8 +32,15 @@ export type FxCreateScreen = {
   consent: { reason: FxText; link: FxText } | null;
   /** 今の（L・H）の取得した値。無ければ null */
   picked: { useAuto: boolean; lines: FxText[]; useLabel: FxText; manualLabel: FxText } | null;
-  /** 取得の失敗・組が無い・古すぎる */
+  /** 取得の失敗・組が無い・古すぎる・選んだ値が古くなった */
   notice: FxText | null;
+  /** 読み上げる文（知らせ・取得できた値）。`sayToken` は起きた回ごとに替わる */
+  say: FxText | null;
+  sayToken: number;
+  /** 取得の途中（作成を押せない） */
+  busy: boolean;
+  /** `busy` の、描画を待たない版（同じ描画の押下を止める） */
+  isFetching: () => boolean;
   /** 「自動の値で作る」を選んでいる時のレート（丸めていない値）。手入力の時は null */
   autoRate: number | null;
   /** 「参考レートを取得」を押した（通信はここだけ） */
@@ -42,13 +49,13 @@ export type FxCreateScreen = {
   chooseManual: () => void;
   /** 作る直前の判断。`stop` の時は画面の値・文を直してから返す */
   take: () => FxCreateTake;
-  /** 取得の途中の結果を使わない（作成を押した時・画面を離れた時）。identity は変わらない */
+  /** 取得の途中の結果を使わない（画面を離れた時）。identity は変わらない */
   discardPending: () => void;
   /** 端末の状態（同意）を読み直す。読むだけ。identity は変わらない */
   reloadStored: () => Promise<void>;
 };
 
-type Result = { pair: string; picked: FxPicked | null; noticeKey: string | null };
+type Result = { pair: string; picked: FxPicked | null; notice: FxText | null; say: FxText | null; sayToken: number };
 
 export function useFxCreateScreen(input: {
   local: CurrencyCode;
@@ -57,7 +64,7 @@ export function useFxCreateScreen(input: {
   domestic: boolean;
 }): FxCreateScreen {
   const { local, home, domestic } = input;
-  const actions = useFxActions();
+  const actions = useFxScreenReads();
   const fx = useFx();
   const device = deviceOf(Platform.OS, __DEV__);
   const available = home !== null && !domestic;
@@ -65,10 +72,10 @@ export function useFxCreateScreen(input: {
   const pair = `${local}/${home ?? ''}`;
 
   const [stored, setStored] = useState<{ loaded: boolean; consent: FxConsentState }>({ loaded: false, consent: 'none' });
-  const [result, setResult] = useState<Result>({ pair, picked: null, noticeKey: null });
+  const [result, setResult] = useState<Result>({ pair, picked: null, notice: null, say: null, sayToken: 0 });
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  // 取得の世代：組の変化・画面を離れる・作成で進め、古い世代の結果は使わない
+  // 取得の世代：組の変化・画面を離れる・次の取得で進め、古い世代の結果は使わない
   const genRef = useRef(0);
   const aliveRef = useRef(true);
   const actionsRef = useRef(actions);
@@ -99,14 +106,33 @@ export function useFxCreateScreen(input: {
   }, [enabled, reloadStored]);
 
   // 組が変わったら、値を消して、途中の取得も捨てる（元の組へ戻しても、前の値は戻らない）
-  if (result.pair !== pair) setResult({ pair, picked: null, noticeKey: null });
-  useEffect(() => {
-    genRef.current += 1;
-  }, [pair]);
-
+  if (result.pair !== pair) {
+    setResult({ pair, picked: null, notice: null, say: null, sayToken: result.sayToken });
+    setBusy(false);
+  }
+  /** 途中の取得を捨てる。取得の途中の扱いも解く（もう一度押せる・作成を止めない） */
   const discardPending = useCallback(() => {
     genRef.current += 1;
-  }, []);
+    busyRef.current = false;
+    setBusy(false);
+  }, [setBusy]);
+  // 組の変化：表示（値と `busy`）は上の描画の時の置き直しが解く。ここは世代と ref だけ
+  useEffect(() => {
+    genRef.current += 1;
+    busyRef.current = false;
+  }, [pair]);
+  const isFetching = useCallback(() => busyRef.current, []);
+
+  /** 結果を置く。`say` を渡した時だけ読み上げる（選び直しだけでは読み直さない） */
+  function put(next: FxPicked | null, notice: FxText | null, say: FxText | null = null): void {
+    setResult((prev) => ({
+      pair,
+      picked: next,
+      notice,
+      say: say ?? (notice === null ? prev.say : null),
+      sayToken: say === null ? prev.sayToken : prev.sayToken + 1,
+    }));
+  }
 
   // 描画の時にも組を見る（effect が消すより前の描画で、前の組の値を使わない）
   const current = result.pair === pair && available ? result : null;
@@ -123,7 +149,8 @@ export function useFxCreateScreen(input: {
     genRef.current += 1;
     const gen = genRef.current;
     const stale = (): boolean => !aliveRef.current || gen !== genRef.current;
-    setResult({ pair, picked: null, noticeKey: null });
+    const pressedAt = Date.now();
+    setResult((prev) => ({ pair, picked: null, notice: null, say: null, sayToken: prev.sayToken }));
     try {
       const run = await fx.refresh('create');
       if (stale()) return;
@@ -136,47 +163,59 @@ export function useFxCreateScreen(input: {
       if (read.askConsent || consent !== 'present') return;
       const now = new Date();
       const value = view.snapshot === null ? null : pairValueForCreate(view.snapshot, local, home, now, { allowMock: actions.allowMock() });
-      // 失敗の直後（60秒以内）の押し直しは `skipped`／`not_due` になる。失敗が残っている間は、取り直せていない扱いにする（成功で 0 に戻る）
-      const failed =
-        fetchStatusAfterRun(run.status, view.snapshot !== null) === 'failed' || (run.status === 'skipped' && view.state.consecutiveFailures > 0);
+      const failed = !createRunObtained(run, { consecutiveFailures: view.state.consecutiveFailures, receivedAt: view.snapshot?.receivedAt ?? null }, pressedAt);
       const next = pickedFromValue(value, failed);
       const noticeKey = failed
         ? FX_KEYS.createFailed
         : value?.status === 'no_pair'
           ? FX_KEYS.createNoPair
-          : value?.status === 'unusable'
+          : // 値はあるのに出せない（取得日時が DB へ書けない形）も「使えない」
+            value !== null && next === null
             ? FX_KEYS.createUnusable
             : null;
-      setResult({ pair, picked: next, noticeKey });
+      const notice = noticeKey === null ? null : fxText(noticeKey);
+      put(next, notice, notice ?? (next === null ? null : describePicked(next, now)[0]));
     } catch {
-      if (!stale()) setResult({ pair, picked: null, noticeKey: FX_KEYS.createFailed });
+      const notice = fxText(FX_KEYS.createFailed);
+      if (!stale()) put(null, notice, notice);
     } finally {
-      busyRef.current = false;
-      if (aliveRef.current) setBusy(false);
+      // 捨てた取得は、`discardPending` が解いてある（後から押した取得の途中を消さない）
+      if (!stale()) {
+        busyRef.current = false;
+        setBusy(false);
+      }
     }
   }
 
   function chooseAuto(): void {
     if (picked === null) return;
     const next = acceptPicked(picked, new Date());
-    setResult({ pair, picked: next, noticeKey: next === null ? FX_KEYS.createUnusable : (current?.noticeKey ?? null) });
+    if (next === null) {
+      const notice = fxText(FX_KEYS.createUnusable);
+      put(null, notice, notice);
+      return;
+    }
+    // 7日超を承知で選んだ時は、作った後に確かめるまで使われない事を読み上げる
+    put(next, current?.notice?.key === FX_KEYS.createBecameOld ? null : (current?.notice ?? null), next.acceptedOld ? (describePicked(next, new Date()).find((l) => l.key === FX_KEYS.createOldUnused) ?? null) : null);
   }
 
   function chooseManual(): void {
     if (picked === null) return;
-    setResult({ pair, picked: { ...picked, useAuto: false }, noticeKey: current?.noticeKey ?? null });
+    put({ ...picked, useAuto: false }, current?.notice ?? null);
   }
 
   function take(): FxCreateTake {
     if (home === null) return { kind: 'manual' };
     const taken = takeForCreate(picked, local, home, new Date());
-    if (taken.kind === 'stop') setResult({ pair, picked: taken.next, noticeKey: taken.noticeKey });
+    if (taken.kind === 'stop') put(taken.next, taken.notice, taken.notice);
     return taken;
   }
 
   const lines = picked === null ? [] : describePicked(picked, new Date());
+  // 目安の中の新しい値が出ている間は、取り直しても同じ値なので、ボタンを出さない（ボタンと文を増やさない）
+  const upToDate = picked !== null && isUpToDate(picked, new Date());
   return {
-    fetchButton: shown ? { enabled: !busy && !needsConsent, label: fxText(busy ? FX_KEYS.createFetching : FX_KEYS.createFetch) } : null,
+    fetchButton: shown && !upToDate ? { enabled: !busy && !needsConsent, label: fxText(busy ? FX_KEYS.createFetching : FX_KEYS.createFetch) } : null,
     consent: needsConsent ? { reason: fxText(FX_KEYS.switchNeedsConsent), link: fxText(FX_KEYS.consentOpen) } : null,
     picked:
       picked === null
@@ -184,10 +223,14 @@ export function useFxCreateScreen(input: {
         : {
             useAuto: picked.useAuto,
             lines,
-            useLabel: fxText(FX_KEYS.createUseValue, { local: picked.value.local, rate: lines[0]?.params?.rate ?? picked.value.rate, home: picked.value.home, date: picked.value.date }),
+            useLabel: fxText(FX_KEYS.createUseValue),
             manualLabel: fxText(FX_KEYS.createEnterManually),
           },
-    notice: current !== null && current.noticeKey !== null ? fxText(current.noticeKey) : null,
+    notice: current?.notice ?? null,
+    say: current?.say ?? null,
+    sayToken: result.sayToken,
+    busy,
+    isFetching,
     autoRate: picked !== null && picked.useAuto ? picked.value.rate : null,
     requestRate,
     chooseAuto,

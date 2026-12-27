@@ -42,11 +42,14 @@ const NEW = readSrc('app/trip-create.tsx');
 const DAY = 86400e3;
 const ymd = (ms) => new Date(ms).toISOString().slice(0, 10);
 const RATES = (date, over = {}) => ({ USD: { rate: 1, date }, JPY: { rate: 150, date }, EUR: { rate: 0.9, date }, KRW: { rate: 1300, date }, ...over });
-const fresh = (over = {}) => snapshot({ rates: RATES(ymd(Date.now())), ...over });
+const fresh = (over = {}) => snapshot({ receivedAt: new Date(Date.now() - 600e3).toISOString(), rates: RATES(ymd(Date.now())), ...over });
 const aged = (days, over = {}) => {
   const at = new Date(Date.now() - days * DAY).toISOString();
   return snapshot({ fetchedAt: at, receivedAt: at, rates: RATES(ymd(Date.now() - days * DAY)), ...over });
 };
+/** 受け取ったのは最近で、値の日付だけが古い（間隔の内側の `not_due`＝今の値） */
+const oldRate = (days) => aged(days, { receivedAt: new Date(Date.now() - 600e3).toISOString() });
+const FETCHED = { status: 'fetched', tripUpdate: { kind: 'skipped', reason: 'no_active_trip', tripId: null } };
 const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
 const NOT_DUE = { status: 'skipped', reason: 'not_due' };
 
@@ -275,9 +278,10 @@ test('無料版の上限のシートで終了を確かめた後も、同じ自�
 });
 
 test('選んだ後に入口の門が閉じた（解約など）：出ている値は残して、その値で作る。新しい取得の入口は消える', async () => {
-  const a = await open();
+  const a = await open({ snapshot: aged(2), refreshResult: () => FETCHED });
   await a.open();
   await a.get();
+  ok(a.fetchButton(), '閉じる前は取り直せる');
   a.env.scn.sourceReady = false;
   a.env.rt.touch();
   await a.screen.settle();
@@ -350,19 +354,24 @@ for (const [name, change] of [
   });
 }
 
-test('取得の途中で作成を押した（手入力）：届いた値は使わない。上限のシートの後も手入力の値で作る', async () => {
+test('取得の途中は「作成」を押せず、押しても作らない（独立検品の低 1）。届いた後は作れる', async () => {
   const gate = deferred();
-  const a = await open({ limit: true, refreshResult: () => gate.promise });
+  const a = await open({ refreshResult: () => gate.promise });
   await a.open();
   await a.type('trip.form.rate.label', '155');
+  const before = a.createButton();
   a.fetchButton().props.onPress();
+  before.props.onPress(); // 同じ描画の「作成」
   await a.screen.settle();
-  await a.create();
+  equal(a.createButton().props.disabled, true);
+  a.createButton().props.onPress();
+  await a.screen.settle();
+  deepEqual(a.created, []);
   gate.resolve(NOT_DUE);
   await a.screen.settle();
-  equal(a.useButton(), undefined);
-  await a.endCurrent();
-  deepEqual(calls(a), [manual(155), ['end', '旅', 0, 'USD', 155, 'JPY', null]]);
+  equal(a.createButton().props.disabled, false);
+  await a.create();
+  deepEqual(calls(a), [AUTO]);
 });
 
 test('画面を閉じた後に届いた取得は、置き場も読み直さない', async () => {
@@ -391,7 +400,7 @@ test('基準通貨の読み込みの前・未選択では入口を出さず、�
 for (const [name, snap] of [
   ['目安から大きく外れる値', () => fresh({ rates: RATES(ymd(Date.now()), { JPY: { rate: 5000, date: ymd(Date.now()) } }) })],
   ['急変の印が付いた値', () => fresh({ suspect: ['JPY'] })],
-  ['8 日前の値', () => aged(8)],
+  ['8 日前の値', () => oldRate(8)],
 ]) {
   test(`${name}：見せるだけで選ばない。手入力が空なら作れず、「このレートを使う」を押してから自動の値で作る`, async () => {
     const a = await open({ snapshot: snap() });
@@ -421,7 +430,7 @@ test('目安から外れる値は、確認の文を出す。確認を押さず�
 });
 
 for (const [name, scn, key] of [
-  ['15 日前の値', { snapshot: aged(15) }, 'fx.create.unusable'],
+  ['15 日前の値', { snapshot: oldRate(15) }, 'fx.create.unusable'],
   ['組の無い値', { snapshot: fresh({ rates: { USD: { rate: 1, date: ymd(Date.now()) } } }) }, 'fx.create.noPair'],
   ['模擬の値（模擬を許さない Build）', { snapshot: fresh({ provider: 'mock', via: 'mock' }), allowMock: false }, 'fx.create.noPair'],
 ]) {
@@ -467,13 +476,14 @@ test('取得の失敗で保存済みの値がある：知らせて値は見せ�
   }
 });
 
-test('失敗の直後の押し直し（間隔の内側の not_due）でも、取り直せていない値は選ばず、失敗を知らせる。失敗が残っていない not_due は今までどおり選ぶ', async () => {
-  for (const [failures, selected] of [[1, false], [0, true]]) {
-    const a = await open({ snapshot: aged(3), stateOver: { consecutiveFailures: failures }, refreshResult: () => NOT_DUE });
+test('失敗の直後の押し直し（間隔の内側の not_due）でも、取り直せていない値は選ばず、失敗を知らせる。受け取って 1 時間以内の値の not_due は今までどおり選ぶ（独立検品の低 8：古い値の not_due は別の契機の実行と重なった物なので、取得できた扱いにしない）', async () => {
+  for (const [failures, snap, selected] of [[1, aged(3), false], [1, oldRate(3), false], [0, aged(3), false], [0, aged(2, { receivedAt: new Date(Date.now() - 600e3).toISOString() }), true]]) {
+    const a = await open({ snapshot: snap, stateOver: { consecutiveFailures: failures }, refreshResult: () => NOT_DUE });
     await a.get();
     equal(a.selected(), selected, `${failures}`);
     equal(a.has(a.t('fx.create.failed')), !selected, `${failures}`);
     equal(a.has(a.t('fx.switch.toAutoStale', { count: 3 })), !selected, `${failures}`);
+
     a.screen.unmount();
   }
 });
@@ -512,9 +522,9 @@ test('選んだ後、画面を開いたままで古くなった：作る直前�
   }
 });
 
-test('取り直しを押した時は、前の値と選択を消してから始める。失敗したら前の選択は戻らない', async () => {
+test('取り直しを押した時は、前の値と選択を消してから始める。失敗したら前の選択は戻らない（取り直しのボタンは、古くなった値の時だけ出る）', async () => {
   let gate = null;
-  const a = await open({ refreshResult: () => (gate === null ? NOT_DUE : gate.promise) });
+  const a = await open({ snapshot: aged(2), refreshResult: () => (gate === null ? FETCHED : gate.promise) });
   await a.open();
   await a.get();
   equal(a.selected(), true);
@@ -540,6 +550,213 @@ test('作成の保存の間は、取得を押せない（押しても通信し�
   equal(a.fetchButton().props.disabled, true);
   gate.resolve();
   await a.screen.settle();
+});
+
+/* ───────── 独立検品の直し（2026-12-27） ───────── */
+
+test('中-3：8〜14 日の値を承知で選んでいる間は「作った後にレート設定で確かめるまで使われない」を出す。新しい値・手入力では出さない', async () => {
+  const line = (a) => a.t('fx.create.oldUnused', { screen: a.t('settings.row.rateSetup'), button: a.t('fx.staleNotice.use') });
+  const old = await open({ snapshot: oldRate(8) });
+  await old.get();
+  ok(!old.has(line(old)), '選ぶ前');
+  await old.press(old.useButton());
+  ok(old.has(line(old)));
+  await old.press(old.manualButton());
+  ok(!old.has(line(old)));
+  const recent = await open();
+  await recent.get();
+  ok(!recent.has(line(recent)));
+});
+
+test('低 2：画面を開いたまま 7 日を超えて作成を止めた時は、理由の文を出して読み上げる', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-27T03:00:00Z') });
+  const a = await open();
+  await a.open();
+  await a.get();
+  const button = a.createButton();
+  t.mock.timers.setTime(Date.parse('2026-12-27T03:00:00Z') + 8 * DAY);
+  await a.press(button);
+  const text = a.t('fx.create.becameOld', { button: a.t('fx.create.useValue') });
+  ok(a.has(text));
+  ok((a.env.log.announced ?? []).includes(text));
+});
+
+test('低 3：取得は成功して保存だけ失敗した時は、前の値を選ばず、失敗を知らせる。応答が古くて保存しなかった時は失敗にしない', async () => {
+  for (const [run, selected] of [[{ ...FETCHED, snapshotSaved: false, snapshotOutdated: false }, false], [{ ...FETCHED, snapshotSaved: false, snapshotOutdated: true }, true], [{ ...FETCHED, snapshotSaved: true }, true]]) {
+    const a = await open({ refreshResult: () => run });
+    await a.get();
+    equal(a.selected(), selected, JSON.stringify(run));
+    equal(a.has(a.t('fx.create.failed')), !selected, JSON.stringify(run));
+    a.screen.unmount();
+  }
+});
+
+test('低 4：自動を選んでいる間の見出しは「（手入力）」でない。手入力に戻すと元の見出し。「このレートを使う」にレートの数字を重ねない。新しい値が取れた後は取り直しのボタンを出さない', async () => {
+  const a = await open();
+  await a.get();
+  ok(!a.has(a.t('trip.form.rate.label')));
+  ok(a.has(a.t('tripCreated.summary.rate')));
+  equal(a.useButton().label, a.t('fx.create.useValue'));
+  ok(!/\d/.test(a.useButton().label));
+  equal(a.fetchButton(), undefined);
+  await a.press(a.manualButton());
+  ok(a.has(a.t('trip.form.rate.label')));
+});
+
+test('低 5：取得できた時も値の文を読み上げる', async () => {
+  const a = await open();
+  await a.get();
+  ok((a.env.log.announced ?? []).includes(a.t('fx.switch.toAutoValue', { local: 'USD', rate: '150', home: 'JPY', date: ymd(Date.now()) })));
+});
+
+test('低 8：通信しないと決まった別の実行の結果（古い値のまま not_due・置き場が読めない）は、取得できた扱いにしない', async () => {
+  for (const run of [NOT_DUE, { status: 'skipped', reason: 'storage' }]) {
+    const a = await open({ snapshot: aged(2), refreshResult: () => run });
+    await a.get();
+    equal(a.selected(), false, run.reason);
+    ok(a.has(a.t('fx.create.failed')), run.reason);
+    ok(a.fetchButton(), 'もう一度押せる');
+    a.screen.unmount();
+  }
+});
+
+test('低 9：取得日時が Z でない形の値は「使えない」（選べるのに作成が必ず失敗する、を無くす）', async () => {
+  const at = new Date(Date.now() - 600e3).toISOString().replace('Z', '+00:00');
+  const a = await open({ snapshot: fresh({ fetchedAt: at }) });
+  await a.get();
+  equal(a.useButton(), undefined);
+  ok(a.has(a.t('fx.create.unusable')));
+});
+
+test('低 9：作る画面の形の判定は、DB へ書く時の判定（isStrictFetchedAt）より緩くない', async () => {
+  const { pickedFromValue } = await real('lib/fx/fx-create-screen-core.ts');
+  const { isStrictFetchedAt } = await real('db/queries/trip-auto-rate.ts');
+  for (const at of ['2026-12-27T01:02:03Z', '2026-12-27T01:02:03.456Z', '2026-12-27T01:02:03+00:00', '2026-12-27T01:02:03.4Z', '2026-12-27T01:02Z', '2026-02-30T01:02:03Z', '2026-12-27T24:00:00Z', '2026-12-27 01:02:03Z']) {
+    const picked = pickedFromValue({ status: 'ok', staleness: 'fresh', value: { rate: 1, local: 'USD', home: 'JPY', date: '2026-12-27', provider: 'ecb', fetchedAt: at } }, false);
+    equal(picked !== null, isStrictFetchedAt(at), at);
+  }
+});
+
+test('試験の穴：レートは丸めずに渡す（割り切れない組）', async () => {
+  const a = await open();
+  await a.open();
+  await a.chip('KRW');
+  await a.get();
+  await a.create();
+  equal(a.created[0][6].rate, 150 / 1300);
+});
+
+test('試験の穴：端末の状態の読みを待つ間に組が変わった値は使わない。読みが投げたら知らせる', async () => {
+  const a = await open();
+  const read = a.env.actions.readView;
+  const gate = deferred();
+  a.env.actions.readView = async () => { const view = await read(); await gate.promise; return view; };
+  a.fetchButton().props.onPress();
+  await a.screen.settle();
+  await a.chip('EUR');
+  await a.chip('USD'); // 組を戻しても、前の取得の値は出ない
+  gate.resolve();
+  await a.screen.settle();
+  equal(a.useButton(), undefined);
+
+  a.env.actions.readView = async () => { throw new Error('kv'); };
+  await a.get();
+  equal(a.useButton(), undefined);
+  ok(a.has(a.t('fx.create.failed')));
+});
+
+test('試験の穴：選ぶ前に 14 日を超えた値は、「このレートを使う」を押しても選ばない', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-27T03:00:00Z') });
+  const a = await open({ snapshot: fresh({ suspect: ['JPY'] }) });
+  await a.open();
+  await a.get();
+  const use = a.useButton();
+  t.mock.timers.setTime(Date.parse('2026-12-27T03:00:00Z') + 15 * DAY);
+  await a.press(use);
+  equal(a.useButton(), undefined);
+  ok(a.has(a.t('fx.create.unusable')));
+});
+
+test('試験の穴：自動を選んでいる時は、手入力の誤りを理由にしない（名前が空なら「未入力」の文）', async () => {
+  const a = await open();
+  await a.type('trip.form.rate.label', 'abc');
+  await a.get();
+  ok(a.has(a.t('tripCreate.footer.missing')));
+  ok(!a.has(a.t('form.checkInput')));
+});
+
+/* ───────── 中-1：旅行の読みを増やさない ───────── */
+
+/** 本物の `use-trips.native`・`use-fx-actions` で画面を動かし、旅行の一覧の SELECT の回数を数える（使用中の旅行が無い時） */
+async function countTripReads(screenText, fileName, scn) {
+  const KV = new Map();
+  const env = await makeEnv({ screen: 'trip-edit', trip: tripRow(), ...scn });
+  env.React.useReducer = (reducer, init) => {
+    const [value, set] = env.React.useState(init);
+    return [value, (action) => set((v) => reducer(v, action))];
+  };
+  let reads = 0;
+  // zustand と同じく、描画をまたいで同じ関数（替わると `use-trips` の読み込みの効果が描画のたびに走り、読みの回数が描画の回数になる）
+  const tripState = { activeTrip: null, setActiveTrip: () => {} };
+  const tripStore = () => tripState;
+  tripStore.getState = tripStore;
+  const ACORE = await real('lib/fx/fx-actions-core.ts');
+  const tripModules = {
+    react: env.React,
+    'expo-sqlite': { useSQLiteContext: () => env.db ??= {} },
+    '@/config/limits': await real('config/limits.ts'),
+    '@/db/queries/trips': { getActiveTrips: async () => { reads += 1; return []; }, hasAnyTripData: async () => { reads += 1; return true; } },
+    '@/db/queries/trip-auto-rate': {},
+    '@/db/queries/trip-write-flow': { createDbTripOps: () => ({}) },
+    '@/db/queries/trips-core': {},
+    '@/hooks/use-purchases': { useIsPro: () => scn.plan !== 'free' },
+    '@/lib/proplus/notification-signal': { requestNotificationSync: () => {} },
+    '@/lib/hard-delete/active-after-removal-core': {},
+    '@/stores/settings-store': { useSettingsStore: (select) => select({ selectedCurrency: 'USD' }) },
+    '@/stores/trip-store': { useTripStore: tripStore },
+    '@/utils/trip-recording-core': {},
+  };
+  const trips = loadModuleText(readSrc('hooks/use-trips.native.ts'), 'use-trips.native.ts', tripModules, env.React);
+  const deps = { storage: env.storage, now: () => new Date(), available: () => !scn.web, trips: {}, source: { id: 'relay', configured: () => scn.sourceReady === true } };
+  const actions = loadModuleText(readSrc('hooks/use-fx-actions.ts'), 'use-fx-actions.ts', {
+    react: env.React,
+    '@/hooks/use-fx-deps': { useFxDeps: () => deps },
+    '@/hooks/use-purchases': { useHasTier: (tier) => (tier === 'pro' ? scn.plan !== 'free' : scn.plan === 'pro_plus') },
+    '@/hooks/use-trips': trips,
+    '@/lib/fx/fx-actions-core': ACORE,
+    '@/stores/fx-store': env.modules['@/stores/fx-store'],
+  }, env.React);
+  const screen = await loadScreen(screenText, env, fileName, {
+    extraModules: {
+      '@/hooks/use-trips': trips,
+      '@/hooks/use-fx-actions': actions,
+      '@/stores/settings-store': tripModules['@/stores/settings-store'],
+      '@/lib/home-currency-default': { saveHomeCurrency: async () => true },
+      '@/lib/home-currency-default-core': HOME_CORE,
+      '@/lib/home-currency-default-load': loadModuleText(readSrc('lib/home-currency-default-load.ts'), 'load.ts', {
+        '@/i18n/device-currency': { deviceCurrencyCode: () => 'JPY' },
+        '@/lib/home-currency-default': { readStoredHomeCurrency: async () => KV.get('home') ?? null },
+        '@/lib/home-currency-default-core': HOME_CORE,
+      }, env.React),
+      '@/utils/trip-create-core': CREATE_CORE,
+      '@/components/number-input-error': NUMBER_ERROR,
+    },
+  });
+  screen.render();
+  await screen.settle();
+  screen.unmount();
+  return reads;
+}
+
+test('中-1：使用中の旅行が無い時の旅行の読みは、作成の画面も編集の画面も、前の版より増えない', async () => {
+  const oldEdit = execFileSync('git', ['show', '397e00ce:src/app/trip-edit.tsx'], { encoding: 'utf8' }).replace(/\r\n/g, '\n');
+  for (const scn of [{ plan: 'free' }, { plan: 'pro', sourceReady: false }, { plan: 'pro', sourceReady: true, consent: 'present' }]) {
+    for (const [name, before, after] of [['trip-create.tsx', OLD, NEW], ['trip-edit.tsx', oldEdit, readSrc('app/trip-edit.tsx')]]) {
+      const was = await countTripReads(before, name, scn);
+      equal(was, 2, '作成＝一覧と「旅行があるか」・編集＝一覧 2 回（画面と為替の hook）');
+      equal(await countTripReads(after, name, scn), was, `${name} ${JSON.stringify(scn)}`);
+    }
+  }
 });
 
 /* ───────── DB まで（INV-03・12・21） ───────── */

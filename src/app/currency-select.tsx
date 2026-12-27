@@ -36,7 +36,7 @@ export default function CurrencySelectScreen() {
   // home が無い時は 'JPY'。通常のモード（設定の「通貨選択」＝旅行の外で使う現地通貨の選択）もこれで、保存した既定の基準通貨には追従しない
   // （旅行の外の換算先は常に円〈index.tsx〉なので、「（国内）」は円に付ける。今の利用者は今までと同じ）
   // purpose=home：基準通貨を選ぶ画面（N10・設定の「基準通貨」から）。見出しと説明を出す
-  const params = useLocalSearchParams<{ mode?: string; current?: string; home?: string; purpose?: string }>();
+  const params = useLocalSearchParams<{ mode?: string; current?: string; home?: string; purpose?: string; scope?: string }>();
   const pickMode = params.mode === 'pick';
   const homePurpose = pickMode && params.purpose === 'home';
   const homeParam: CurrencyCode | null = isCurrencyCode(params.home) ? params.home : null;
@@ -105,7 +105,7 @@ export default function CurrencySelectScreen() {
   return (
     <View style={styles.screen}>
       {homePurpose && <Stack.Screen options={{ title: t('homeCurrency.picker.title') }} />}
-      {homePurpose && <ThemedText style={styles.homeHint}>{t('homeCurrency.picker.hint')}</ThemedText>}
+      {homePurpose && <ThemedText style={styles.homeHint}>{t(params.scope === 'trip' ? 'homeCurrency.picker.hint.trip' : 'homeCurrency.picker.hint')}</ThemedText>}
       <View style={styles.searchWrap}>
         <TextInput
           style={styles.search}

@@ -38,6 +38,7 @@ import {
   type FxConfirmView,
   type FxConsentState,
   type FxCreateFetchStatus,
+  type FxCreateValue,
   type FxLocalChangeView,
   type FxMixedBanner,
   type FxSnapshotInfo,
@@ -127,6 +128,11 @@ export type FxTripScreen = {
    * 入口が出せない間は何もしない。投げない。identity は変わらない（画面の `useFocusEffect` に渡せる）
    */
   reloadStored: () => Promise<void>;
+  /**
+   * 基準通貨の変更（trip-edit）：新しい組（旅行の今の L・`home`）の値を、保存してある値から作る。**読むだけ・通信しない**。
+   * 入口が出せない・読めない時は null。使ってよい値かは呼び手が決める。投げない
+   */
+  storedValueForHome: (home: CurrencyCode) => Promise<FxCreateValue | null>;
 };
 
 const NONE: FxScreenNotice = { notice: null, failure: false };
@@ -232,6 +238,16 @@ export function useFxTripScreen(input: {
       // 読めなくても今の表示のまま
     }
   }, []);
+
+  async function storedValueForHome(home: CurrencyCode): Promise<FxCreateValue | null> {
+    if (!enabled || trip === null) return null;
+    try {
+      const view = await actions.readView();
+      return pairValueForCreate(view.snapshot, trip.base_currency, home, new Date(), { allowMock: actions.allowMock() });
+    } catch {
+      return null;
+    }
+  }
 
   const loaded = enabled && stored.loaded;
   const mixedRow = trip !== null && isMixedRow(trip, manualRate);
@@ -435,5 +451,6 @@ export function useFxTripScreen(input: {
     refetch,
     refreshStored,
     reloadStored,
+    storedValueForHome,
   };
 }

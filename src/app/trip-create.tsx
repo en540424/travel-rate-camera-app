@@ -118,7 +118,7 @@ export default function TripCreateScreen() {
   // Pro の「参考レートを取得」（GX-14・§4-4）。入口を出せない間（無料・出所が無い Build・Web の本番・国内・基準通貨が未決定）は、今の画面と同じ
   const fxc = useFxCreateScreen({ local: currency, home: homeLoad.loaded ? home : null, domestic: isDomesticNew });
   const fxLine = useFxLine();
-  useAnnounce(fxc.notice === null ? null : fxLine(fxc.notice));
+  useAnnounce(fxc.say === null ? null : fxLine(fxc.say), { token: fxc.sayToken });
   // 同意の画面などから戻った時は読み直すだけ（勝手に取得しない）。画面を離れる時は、途中の取得の結果を捨てる
   const { reloadStored, discardPending } = fxc;
   const firstFocus = useRef(true);
@@ -218,7 +218,7 @@ export default function TripCreateScreen() {
    */
   async function handleCreate(endCurrent = false, rateConfirmed = false) {
     if (creatingRef.current) return; // 連打：2回目以降は何もしない
-    fxc.discardPending(); // 作成を押した後に届いた取得の結果は使わない
+    if (fxc.isFetching()) return; // 参考レートの取得の途中は作らない
     const nm = name.trim();
     if (!nm) return;
     const cur = currency;
@@ -379,7 +379,8 @@ export default function TripCreateScreen() {
         {/* 為替レート＋換算プレビュー */}
         {home != null && !isDomesticNew && (
           <View style={styles.field}>
-            <ThemedText style={styles.label}>{t('trip.form.rate.label')}</ThemedText>
+            {/* 自動の値を選んでいる間は「（手入力）」の見出しにしない */}
+            <ThemedText style={styles.label}>{t(autoInput === null ? 'trip.form.rate.label' : 'tripCreated.summary.rate')}</ThemedText>
             {autoInput === null && (
               <View style={styles.rateRow}>
                 <ThemedText style={styles.ratePrefix}>1 {currency} =</ThemedText>
@@ -507,7 +508,7 @@ export default function TripCreateScreen() {
         <Pressable
           onPress={() => { void handleCreate(); }}
           accessibilityRole="button"
-          disabled={!canCreate || isCreating}
+          disabled={!canCreate || isCreating || fxc.busy}
           style={({ pressed }) => [
             styles.createBtn,
             (!canCreate || isCreating) && styles.createBtnDisabled,

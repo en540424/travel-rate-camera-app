@@ -333,7 +333,7 @@ test('配線：3画面とも計算・保存に isDomesticTrip と tripHomeCurren
   }
 });
 
-test('旧い国内判定の置き換え：レート設定・旅行の編集は基準通貨と比べ、円基準の予備のレート表（saveRate）は基準通貨が円の時だけ書く', () => {
+test('旧い国内判定の置き換え：レート設定・旅行の編集は基準通貨と比べ、円基準の予備のレート表（saveRate）は基準通貨が円の時だけ書く（旅行の編集は GX-06 の C2 の画面で、選び直した基準通貨があればそれと比べる・2026-12-27）', () => {
   const PINS = {
     '../app/rate-setup.tsx': [
       'const isJpy = isDomesticTrip(activeTrip);',
@@ -341,13 +341,16 @@ test('旧い国内判定の置き換え：レート設定・旅行の編集は�
       "if (homeCurrency === 'JPY') await saveRate(currency, rateNum);",
     ],
     '../app/trip-edit.tsx': [
-      'const homeCurrency = tripHomeCurrency(trip);',
+      'const savedHome = tripHomeCurrency(trip);',
+      'const homeCurrency = homeChange.picked ?? savedHome;',
       'const isJpy = currency === homeCurrency;',
-      'const r = cur === homeCurrency ? 0 : rateParse.ok ? rateParse.value : 0;',
+      'const r = cur === homeCurrency || autoKeep ? 0 : rateParse.ok ? rateParse.value : 0;',
       // W-10b・PX-05：自動の旅行（旅行の行で決める）はこの条件を通さない。手動の旅行（`autoTrip` が偽）は今までと同じ
-      'if (!autoTrip && cur !== homeCurrency && r <= 0) return;',
+      'if ((!autoTrip || homeChanged) && !autoKeep && cur !== homeCurrency && r <= 0) return;',
       // PX-05：自動の旅行でレートの欄を出している時は、空のまま（レートに触らない）か読める値
-      'const canSave = canSaveTripEdit({ auto: autoTrip && !autoInput, name, budgetOk, domestic: isJpy, rateOk: validRate || (autoInput && autoRateUntouched) });',
+      // 基準通貨を変えない時の条件は今までと同じ
+      ': canSaveTripEdit({ auto: autoTrip && !autoInput, name, budgetOk, domestic: isJpy, rateOk: validRate || (autoInput && autoRateUntouched) });',
+      '? !currencyChanged && !autoPending && canSaveTripEdit({ auto: autoKeep, name, budgetOk: budgetOk && !budgetMissing, domestic: isJpy, rateOk: validRate })',
       "if ((!autoTrip || manualEntry) && homeCurrency === 'JPY' && cur !== homeCurrency && r > 0) await saveRate(cur, r);",
     ],
   };

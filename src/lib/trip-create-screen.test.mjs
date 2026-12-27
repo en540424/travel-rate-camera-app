@@ -40,9 +40,9 @@ test('国内の判定は isDomesticNewTrip を通る（currency === JPY・cur ==
   ok(!/currency === home/.test(src) && !/cur === home/.test(src), '判定を画面に直書きしている');
 });
 
-test('作成のボタンを押せる条件は canCreateTrip を通り、基準通貨・読み込み済みを渡す。ボタンは canCreate で止める', () => {
+test('作成のボタンを押せる条件は canCreateTrip を通り、基準通貨・読み込み済みを渡す。ボタンは canCreate で止める（独立検品の低 1：参考レートの取得の途中も止める）', () => {
   ok(/const canCreate = canCreateTrip\(\{ loaded: homeLoad\.loaded, home, name, domestic: isDomesticNew, rateNum, budgetOk \}\);/.test(src));
-  ok(/disabled=\{!canCreate \|\| isCreating\}/.test(src));
+  ok(/disabled=\{!canCreate \|\| isCreating \|\| fxc\.busy\}/.test(src));
   // 押した後の関数も、基準通貨が無い・読み込み前なら何もしない（二重の備え）
   ok(/if \(!homeLoad\.loaded \|\| home == null\) return;/.test(src));
   // canCreate を直書きの式に戻さない

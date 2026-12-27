@@ -408,6 +408,17 @@ export function scopeFingerprint(scope) {
   return createHash('sha256').update([scope.version, ...values, `allowedExtensions=${canon(scope.allowedExtensions)}`, rules].join('\n')).digest('hex').slice(0, 16);
 }
 
+/** 為替の中継の URL を入れるのは、DB 版 8 の守り（`HX-1-GUARD`）を外してから（t05 の段 3）。URL が空の間は見ない */
+function fxGuardProblem(source) {
+  const guard = 'src/components/db-provider.native.tsx';
+  try {
+    if (!readSetting(source.read('src/config/fx.ts'), 'FX_RELAY_URL')) return null;
+    return source.read(guard).includes('HX-1-GUARD') ? `FX_RELAY_URL が空でないのに、${guard} に HX-1-GUARD の守りが残っています（先に外す）` : null;
+  } catch {
+    return `FX_RELAY_URL の前提（${guard} の HX-1-GUARD）が確かめられません`;
+  }
+}
+
 /** 公開の中身の検査（作業フォルダーにも、Build の commit にも同じ物を通す） */
 function checkRelease(source) {
   const { problems, scope } = compareSource(source);
@@ -420,6 +431,8 @@ function checkRelease(source) {
   }
   const production = productionProblem(source);
   if (production) problems.push(production);
+  const fxGuard = fxGuardProblem(source);
+  if (fxGuard) problems.push(fxGuard);
   if (scope && SETTINGS.every(([name]) => Object.hasOwn(scope.settings, name))) {
     const a = scope.humanApproval;
     const print = scopeFingerprint(scope);

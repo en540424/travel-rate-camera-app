@@ -498,4 +498,6 @@ export const FX_TRIP_SCREEN_KEYS: readonly string[] = [
   FX_KEYS.createFetching,
   FX_KEYS.createUseValue,
   FX_KEYS.createEnterManually,
+  FX_KEYS.createBecameOld,
+  FX_KEYS.createOldUnused,
 ];

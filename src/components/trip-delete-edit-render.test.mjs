@@ -107,6 +107,8 @@ async function mount({ trips = [A(), B()], id = 2, moves = true, deletedBefore =
     '@/components/number-input-error': { NumberInputError: () => null },
     '@/hooks/use-purchases': { useIsPro: () => true },
     '@/hooks/use-fx-trip-screen': { useFxTripScreen: () => ({ editPlan: { auto: false, summary: null, toRateSetup: null }, refreshStored() {} }) },
+    // 基準通貨の行は出さない（削除の試験には関わらない）
+    '@/hooks/use-trip-home-change': { useTripHomeChange: () => ({ visible: false, picked: null, autoPending: false, autoLines: null, budgetRequired: false }) },
     '@/stores/deleted-trips-store': store,
     '@/theme/tokens': { color: {}, radius: {}, spacing: {}, typography: { bodyLg: {} }, shadow: { cta: {}, raised: {}, card: {} } },
   };
