@@ -3,11 +3,12 @@
  * OS の確認の窓は、利用者がボタンを押した時だけ出す
  */
 import { useEffect, useState } from 'react';
-import { AppState, Linking } from 'react-native';
+import { AppState } from 'react-native';
 
 import { Notice } from '@/components/proplus/proplus-ui';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { useT } from '@/i18n';
+import { openAppSettings } from '@/lib/open-app-settings';
 import { notificationBridge } from '@/lib/proplus/notification-bridge';
 import type { NotificationPermission, NotificationScheduler } from '@/lib/proplus/notification-scheduler';
 
@@ -46,7 +47,7 @@ function Asking({ bridge, onPermission }: Props & { bridge: NotificationSchedule
   if (permission === null || permission === 'granted') return null;
   const denied = permission === 'denied';
   const press = () => {
-    if (denied) void Linking.openSettings();
+    if (denied) void openAppSettings();
     else void bridge.requestPermission().then((p) => setPermission(p));
   };
   return (

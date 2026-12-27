@@ -8,7 +8,7 @@
  */
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Keyboard, Linking, ScrollView, View } from 'react-native';
+import { Alert, Keyboard, ScrollView, View } from 'react-native';
 
 import { openTab } from '@/components/navigation/open-tab';
 import { ConversationPanel } from '@/components/proplus/conversation-panel';
@@ -39,6 +39,7 @@ import {
   countChars, DEFAULT_TEXT_MAX_CHARS, describeAiError, languagePair, mergeQuota,
   keepIdempotencyKey, shouldRecheckService, shouldRetryText, speechForResult, textAvailability, textRetryDelayMs, speechVoiceCode, UNKNOWN_QUOTA, validateTextRequest, type AiDirection, type AiErrorCode, type AiPair, type AiQuota, type AiRegionStatus,
 } from '@/lib/ai/ai-translation-core';
+import { openAppSettings } from '@/lib/open-app-settings';
 import { openExternalUrl } from '@/lib/proplus/device-services';
 import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
 import { newLocalId } from '@/lib/proplus/proplus-store-core';
@@ -523,7 +524,7 @@ function AiTranslateScreen() {
         onDoneTalking={conversation.doneTalking}
         onStopSpeech={conversation.stopSpeech}
         onRecovery={(kind) => {
-          if (kind === 'settings') void Linking.openSettings();
+          if (kind === 'settings') void openAppSettings();
           else if (kind === 'translation') openTab('/translation');
           else if (kind === 'restore') router.push('/purchase-restore');
           // 「もう一度」は始めるのと同じ（同じ門。始められない時はボタンを出さない）

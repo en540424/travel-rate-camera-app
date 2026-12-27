@@ -264,6 +264,7 @@ async function aiScreen(build, gateway, { access = 'full', device = true, rights
     '@/components/ui/SecondaryButton': part('SecondaryButton'),
     '@/components/ui/SectionCard': { SectionCard: host('card') },
     '@/hooks/use-announce': { Announce: () => null },
+    '@/lib/open-app-settings': { openAppSettings: async () => {} },
   };
   const panel = load('components/proplus/conversation-panel.tsx', { ...common, '@/theme/tokens': { button: new Proxy({}, { get: () => ({}) }), spacing: {}, typography: {}, color: {}, radius: {} } });
   const relay = {

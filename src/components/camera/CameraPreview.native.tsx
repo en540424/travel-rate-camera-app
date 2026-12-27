@@ -2,7 +2,7 @@
 // expo-camera を使用。金額入力は画面下のカードで行う。
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Platform, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, TouchableOpacity, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
 import { ThemedText } from '@/components/themed-text';
@@ -13,6 +13,7 @@ import type { CurrencyCode } from '@/constants/currencies';
 import { getOcrLanguagesForCurrency } from '@/config/ocr-languages';
 import { useT } from '@/i18n';
 import { color } from '@/theme/tokens';
+import { openAppSettings } from '@/lib/open-app-settings';
 import type { LocalLanguageChoice } from '@/lib/trip-local-language-core';
 import type { TranslationPlan } from '@/lib/translation-plan-core';
 import type { ShownConversion } from '@/utils/conversion-display-core';
@@ -156,7 +157,7 @@ export function CameraPreview({
         </ThemedText>
         <Announce message={t('camera.permission.required')} hold={!active} />
         {alreadyDenied ? (
-          <TouchableOpacity style={styles.permissionBtn} onPress={() => Linking.openSettings()} accessibilityRole="button">
+          <TouchableOpacity style={styles.permissionBtn} onPress={() => void openAppSettings()} accessibilityRole="button">
             <ThemedText style={styles.permissionBtnText}>{t('camera.permission.openSettings')}</ThemedText>
           </TouchableOpacity>
         ) : (

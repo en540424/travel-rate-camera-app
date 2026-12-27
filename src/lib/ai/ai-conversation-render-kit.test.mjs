@@ -24,7 +24,7 @@ const STUBS = {
   '@/hooks/use-translation-target': `export const useTranslationTarget = () => ({ environment: { osSupported: true } });`,
   '@/hooks/use-proplus': `import React from ${JSON.stringify(REACT)}; export const useRightsState = () => 'settled'; export const useProPlusAccess = () => React.useSyncExternalStore((f) => { ${G}.accessSubs.add(f); return () => ${G}.accessSubs.delete(f); }, () => ${G}.access); export const useProPlusFeatures = () => ({ hasVoice: true, features: [{ key: 'aiText' }] });`,
   '@/hooks/use-announce': "export const Announce = Object.assign(() => null, { displayName: 'Announce' });",
-  '@/i18n': `export const useT = () => ${G}.t; export const useAppLanguage = () => 'ja';`,
+  '@/i18n': `export const useT = () => ${G}.t; export const getT = () => ${G}.t; export const useAppLanguage = () => 'ja';`,
   '@/lib/ai/ai-consent': `export const hasAiConsent = async () => ${G}.consent; export const saveAiConsent = async () => true;`,
   '@/lib/ai/ai-gateway-client': `export const getAiGateway = () => ${G}.gateway;`,
   '@/lib/proplus/device-services': 'export const openExternalUrl = async () => {};',

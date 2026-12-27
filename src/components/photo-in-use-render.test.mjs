@@ -220,7 +220,11 @@ function screenStubs(w, ui) {
     'expo-sqlite': { useSQLiteContext: () => w.db },
     'react-native': rn,
     '@/lib/camera-denied-alert': load('lib/camera-denied-alert.ts', {
-      'react-native': { Alert: rn.Alert, Linking: { openSettings: async () => void (world.settings = (world.settings ?? 0) + 1) } },
+      'react-native': { Alert: rn.Alert },
+      '@/lib/open-app-settings': load('lib/open-app-settings.ts', {
+        'react-native': { Alert: rn.Alert, Linking: { openSettings: async () => void (world.settings = (world.settings ?? 0) + 1) } },
+        '@/i18n': { getT: () => (key) => key },
+      }),
     }),
     '@/components/domain': { CategorySelector: nothing },
     '@/components/domain/PhotoChangeSheet': {

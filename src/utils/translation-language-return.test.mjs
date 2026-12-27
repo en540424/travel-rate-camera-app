@@ -84,6 +84,7 @@ function translationScreen({ text, aiEntry = empty } = {}) {
       TextInput: (props) => ((world.input = props), h('v', null, props.value)),
     },
     'react-native-safe-area-context': require('react-native-safe-area-context'),
+    '@/lib/open-app-settings': { openAppSettings: async () => {} },
     '@/components/themed-text': { ThemedText: Host },
     '@/components/live-text/LiveTextScanner': { isLiveTextPlatformSupported: true },
     '@/components/live-text/LiveTranslationCamera': {
