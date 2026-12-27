@@ -37,6 +37,7 @@ async function scan({ photo = { uri: 'file:///p.jpg' }, takeFails = false, visio
       },
       useCameraPermissions: () => [{ granted: true }, () => {}],
     },
+    '@/lib/open-app-settings': { openAppSettings: async () => {} },
     'react-native': {
       ActivityIndicator: nothing,
       Linking: {},

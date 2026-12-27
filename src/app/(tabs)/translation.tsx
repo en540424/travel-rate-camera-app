@@ -34,7 +34,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -48,6 +48,7 @@ import { EmptyState, ErrorMessage, GhostButton, PrimaryButton, SectionCard, Toas
 import { VoiceSelectSheet } from '@/components/domain/VoiceSelectSheet';
 import { AiTranslateEntry } from '@/components/domain/AiTranslateEntry';
 import { Announce } from '@/hooks/use-announce';
+import { openAppSettings } from '@/lib/open-app-settings';
 import { canRetryPhotoTranslation } from '@/lib/photo-translation-core';
 import {
   resolveSpeechLocale,
@@ -585,7 +586,7 @@ export default function TranslationScreen() {
           t('translation.alert.cameraDenied.body'),
           permission.canAskAgain
             ? [{ text: t('common.ok') }]
-            : [{ text: t('home.alert.cameraDenied.later'), style: 'cancel' }, { text: t('home.alert.cameraDenied.openSettings'), onPress: () => { void Linking.openSettings(); } }],
+            : [{ text: t('home.alert.cameraDenied.later'), style: 'cancel' }, { text: t('home.alert.cameraDenied.openSettings'), onPress: () => { void openAppSettings(); } }],
         );
         return;
       }
@@ -695,7 +696,7 @@ export default function TranslationScreen() {
   }
 
   function handleOpenSettings() {
-    void Linking.openSettings();
+    void openAppSettings();
   }
 
   // MARK: - 読み上げ（TTS）

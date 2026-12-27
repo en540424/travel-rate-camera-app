@@ -262,8 +262,10 @@ test('通知を押した時：外の道 trip/reminders と同じ守り。公開�
 
 // ─── 許可の案内 ───────────────────────────────────────────────────────────────────────
 
-async function notice({ permission = 'undetermined', present = true, after = 'granted' } = {}) {
+async function notice({ permission = 'undetermined', present = true, after = 'granted', fails = false } = {}) {
   const calls = { read: 0, request: 0, settings: 0 };
+  const alerts = [];
+  const Linking = { openSettings: async () => { calls.settings++; if (fails) throw new Error('x'); } };
   const appListeners = new Set();
   const state = { permission };
   const buttons = [];
@@ -274,8 +276,11 @@ async function notice({ permission = 'undetermined', present = true, after = 'gr
   const { NotificationPermissionNotice } = load('components/proplus/notification-permission-notice.tsx', {
     'react-native': {
       AppState: { addEventListener: (_n, cb) => { appListeners.add(cb); return { remove: () => appListeners.delete(cb) }; } },
-      Linking: { openSettings: async () => void calls.settings++ },
     },
+    '@/lib/open-app-settings': load('lib/open-app-settings.ts', {
+      'react-native': { Alert: { alert: (...args) => alerts.push(args) }, Linking },
+      '@/i18n': { getT: () => (k) => k },
+    }),
     '@/components/proplus/proplus-ui': { Notice: host('notice') },
     '@/components/ui/PrimaryButton': { PrimaryButton: (p) => (buttons.push(p), h('button', null, p.title)) },
     '@/i18n': { useT: () => (k) => k },
@@ -283,7 +288,7 @@ async function notice({ permission = 'undetermined', present = true, after = 'gr
   });
   const seen = [];
   const view = await render(h(NotificationPermissionNotice, { onPermission: (p) => seen.push(p) }));
-  return { view, calls, state, appListeners, seen, press: () => view.act(() => buttons.at(-1).onPress()) };
+  return { view, calls, alerts, state, appListeners, seen, press: () => view.act(() => buttons.at(-1).onPress()) };
 }
 
 test('許可の案内：部品が無ければ何も描かず、口を1回も呼ばない', async () => {
@@ -311,6 +316,14 @@ test('断られている：設定を開くボタン（許可は求めない）�
   w.state.permission = 'granted';
   await w.view.act(() => w.appListeners.forEach((l) => l('active')));
   assert.equal(w.view.text(), '');
+  assert.deepEqual(w.alerts, []);
+});
+
+test('断られている：設定が開けない時は、黙らず 1 回知らせる', async () => {
+  const w = await notice({ permission: 'denied', fails: true });
+  await w.press();
+  assert.equal(w.calls.settings, 1);
+  assert.deepEqual(w.alerts.map(([title]) => title), ['plan.alert.openFailed.title']);
 });
 
 test('画面の条件：鳴る側の状態で、リマインダーが1つ以上の時だけ案内を出す。旅行の終了・再開は合図を出す', () => {

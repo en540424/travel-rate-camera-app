@@ -34,12 +34,13 @@ test('表示言語の出し方：本番の今は出さない。多言語を出�
 async function section(mode, lang, { fails = false } = {}) {
   const log = { opened: 0, alerts: [], rows: [] };
   const t = createTranslator(DICTIONARIES, lang);
+  const Alert = { alert: (...args) => log.alerts.push(args) };
+  const Linking = { openSettings: () => { log.opened += 1; return fails ? Promise.reject(new Error('x')) : Promise.resolve(); } };
   const { LanguagePreviewSection } = load('components/domain/LanguagePreviewSection.tsx', {
     'react-native': {
       Platform: { OS: 'ios' }, View: host('view'), StyleSheet: { create: (s) => s },
-      Alert: { alert: (...args) => log.alerts.push(args) },
-      Linking: { openSettings: () => { log.opened += 1; return fails ? Promise.reject(new Error('x')) : Promise.resolve(); } },
     },
+    '@/lib/open-app-settings': load('lib/open-app-settings.ts', { 'react-native': { Alert, Linking }, '@/i18n': { getT: () => t } }),
     '@/components/themed-text': { ThemedText: host('text') },
     '@/components/ui': {
       SettingRow: (props) => { log.rows.push(props); return h('row', null, props.label, props.value ?? ''); },
@@ -47,7 +48,7 @@ async function section(mode, lang, { fails = false } = {}) {
     },
     '@/theme/tokens': { color: {} },
     '@/i18n': {
-      APP_LANGUAGES, languageSettingMode: () => mode, useT: () => t, getT: () => t, useAppLanguage: () => lang,
+      APP_LANGUAGES, languageSettingMode: () => mode, useT: () => t, useAppLanguage: () => lang,
       getTranslatorFor: (l) => createTranslator(DICTIONARIES, l), useI18nStore: { getState: () => ({ setLanguage: () => {} }) },
     },
   });

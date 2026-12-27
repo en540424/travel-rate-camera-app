@@ -37,7 +37,6 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Linking,
   Pressable,
   StyleSheet,
   View,
@@ -76,6 +75,7 @@ import {
   type Size,
   linesInEvidenceOrder,
 } from '@/lib/live-text-core';
+import { openAppSettings } from '@/lib/open-app-settings';
 import { useT } from '@/i18n';
 import { color, radius, shadow } from '@/theme/tokens';
 import { extractConfidentPriceCandidates } from '@/utils/extract-prices';
@@ -431,7 +431,7 @@ export function LiveTranslationCamera({
         <ThemedText style={styles.permissionText}>{t('liveTranslation.permission.required')}</ThemedText>
         <Announce message={t('liveTranslation.permission.required')} />
         {alreadyDenied ? (
-          <Pressable style={styles.permissionBtn} onPress={() => void Linking.openSettings()} accessibilityRole="button">
+          <Pressable style={styles.permissionBtn} onPress={() => void openAppSettings()} accessibilityRole="button">
             <ThemedText style={styles.permissionBtnText}>{t('camera.permission.openSettings')}</ThemedText>
           </Pressable>
         ) : (
