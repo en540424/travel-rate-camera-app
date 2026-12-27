@@ -25,37 +25,37 @@ test('値：長辺 2048・JPEG 0.9・細長い画像の下限 640・画素数の
 });
 
 const jpeg = (size) => ({ format: 'jpeg', size });
+const wh = (width, height) => ({ width, height });
 const png = (size) => ({ format: 'png', size });
-const W = { width: 2048 };
-const H = { height: 2048 };
+// 合わせない辺は、比を保って整数に丸める（1290×2796 → 944.99… でなく 945）
 
 for (const [name, ext, bytes, width, height, want] of [
-  ['JPEG・大きい・横', 'jpg', 100, 4032, 3024, jpeg(W)],
-  ['JPEG・大きい・縦', 'jpeg', 100, 3024, 4032, jpeg(H)],
-  ['JPEG・大きい・正方形', 'jpg', null, 3000, 3000, jpeg(W)],
+  ['JPEG・大きい・横', 'jpg', 100, 4032, 3024, jpeg(wh(2048, 1536))],
+  ['JPEG・大きい・縦', 'jpeg', 100, 3024, 4032, jpeg(wh(1536, 2048))],
+  ['JPEG・大きい・正方形', 'jpg', null, 3000, 3000, jpeg(wh(2048, 2048))],
   ['JPEG・ちょうど 2048・上限の中はそのまま', 'jpg', 100, 2048, 1000, null],
-  ['JPEG・2049 は縮める', 'jpg', 100, 2049, 1000, jpeg(W)],
+  ['JPEG・2049 は縮める', 'jpg', 100, 2049, 1000, jpeg(wh(2048, 1000))],
   ['JPEG・小さい・ちょうど 10MB はそのまま', 'jpg', 10 * MIB, 800, 600, null],
   ['JPEG・小さいが 10MB を超える：大きさは変えずに作り直す', 'jpg', 10 * MIB + 1, 800, 600, jpeg(null)],
   ['JPEG・小さい・大きさが分からないはそのまま', 'jpg', null, 800, 600, null],
   ['HEIC・小さくても JPEG', 'heic', 100, 800, 600, jpeg(null)],
-  ['HEIF・大きい', 'heif', 100, 4032, 3024, jpeg(W)],
+  ['HEIF・大きい', 'heif', 100, 4032, 3024, jpeg(wh(2048, 1536))],
   ['PNG・小さいはそのまま（10MB を超えても）', 'png', 11 * MIB, 2048, 2048, null],
-  ['PNG・大きいは PNG のまま縮める', 'png', 100, 1290, 2796, png(H)],
+  ['PNG・大きいは PNG のまま縮める', 'png', 100, 1290, 2796, png(wh(945, 2048))],
   ['GIF はそのまま', 'gif', 11 * MIB, 4000, 4000, null],
   ['WebP はそのまま', 'webp', 100, 4000, 4000, null],
-  ['拡張子は大文字でも同じ', 'JPG', 100, 4032, 3024, jpeg(W)],
-  ['画素数が上限ちょうどは縮める', 'jpg', 100, 8000, 8000, jpeg(W)],
+  ['拡張子は大文字でも同じ', 'JPG', 100, 4032, 3024, jpeg(wh(2048, 1536))],
+  ['画素数が上限ちょうどは縮める', 'jpg', 100, 8000, 8000, jpeg(wh(2048, 2048))],
   ['画素数が上限を超える物は開かない', 'jpg', 100, 8001, 8000, null],
-  ['細長い：短い辺が 640 ちょうどは縮める', 'jpg', 100, 1280, 4096, jpeg(H)],
+  ['細長い：短い辺が 640 ちょうどは縮める', 'jpg', 100, 1280, 4096, jpeg(wh(640, 2048))],
   ['細長い：640 未満になる物は、上限の中ならそのまま', 'png', 100, 1279, 4096, null],
-  ['細長い：上限を超える時は縮める', 'jpg', 11 * MIB, 1000, 12000, jpeg(H)],
+  ['細長い：上限を超える時は縮める', 'jpg', 11 * MIB, 1000, 12000, jpeg(wh(171, 2048))],
 ]) {
   test(`形と大きさ：${name}`, () => assert.deepEqual(S.planImageShrink(ext, bytes, { width, height }), want));
 }
 
 /** 偽の部品。`width`・`height` は向きを直した後の寸法 */
-function fakePort({ width = 4032, height = 3024, failAt = null, ...rest } = {}) {
+function fakePort({ width = 4032, height = 3024, failAt = null, sizes = {}, releaseThrows = false, ...rest } = {}) {
   const log = { opened: [], renders: [], saved: [], released: [], discarded: [] };
   const fail = (at) => { if (failAt === at) throw new Error(at); };
   const port = {
@@ -67,17 +67,21 @@ function fakePort({ width = 4032, height = 3024, failAt = null, ...rest } = {}) 
           fail(size ? 'resize' : 'render');
           log.renders.push(size ?? null);
           const id = log.renders.length;
-          const scale = size ? ('width' in size ? size.width / width : size.height / height) : 1;
           return {
-            width: Math.round(width * scale), height: Math.round(height * scale),
+            width: size?.width ?? width, height: size?.height ?? height,
             async save(format, compress) { fail('save'); log.saved.push([id, format, compress]); return `${CACHE}ImageManipulator/out.${format}`; },
-            release: () => log.released.push(id),
+            release: () => { log.released.push(id); if (releaseThrows) throw new Error('release'); },
           };
         },
-        release: () => log.released.push('context'),
+        release: () => { log.released.push('context'); if (releaseThrows) throw new Error('release'); },
       };
     },
     async discard(uri) { log.discarded.push(uri); },
+    async size(uri) {
+      fail('size');
+      const found = Object.entries(sizes).find(([part]) => uri.includes(part));
+      return found ? found[1] : null;
+    },
     ...rest,
   };
   return { port, log };
@@ -88,7 +92,7 @@ const source = (over = {}) => ({ uri: 'file:///cache/ImagePicker/a.heic', ext: '
 test('手順：合わせる辺は、部品の申告でなく向きを直した後の寸法で決める。作った物は JPEG の名前と形になる。全部放す', async () => {
   const { port, log } = fakePort();
   const out = await S.shrinkImage(port, source());
-  assert.deepEqual(log.renders, [null, { width: 2048 }]);
+  assert.deepEqual(log.renders, [null, { width: 2048, height: 1536 }]);
   assert.deepEqual(log.saved, [[2, 'jpeg', 0.9]]);
   assert.deepEqual([out.sourceUri, out.ext, out.mime], [`${CACHE}ImageManipulator/out.jpeg`, 'jpg', 'image/jpeg']);
   assert.deepEqual(log.released, [1, 2, 'context']);
@@ -124,6 +128,73 @@ for (const [failAt, released] of [['open', []], ['render', ['context']], ['resiz
     assert.deepEqual(log.released, released);
   });
 }
+
+const OUT = 'ImageManipulator/';
+const LIMIT = 10 * MIB;
+for (const [name, ext, sizes, kept] of [
+  ['写しが上限ちょうど（HEIC）', 'heic', { [OUT]: LIMIT }, true],
+  ['写しが上限を超える（HEIC。元は上限の中）', 'heic', { [OUT]: LIMIT + 1, '.heic': 100 }, false],
+  ['写しが上限を超える（JPEG。元も超える）', 'jpg', { [OUT]: LIMIT + 1, '.jpg': LIMIT + 2 }, false],
+  ['HEIC → JPEG は、元より大きくなっても写し', 'heic', { [OUT]: 200, '.heic': 100 }, true],
+  ['JPEG が元より大きくなったら元', 'jpg', { [OUT]: 101, '.jpg': 100 }, false],
+  ['JPEG が元と同じ大きさは写し', 'jpg', { [OUT]: 100, '.jpg': 100 }, true],
+  ['PNG が元より大きくなったら元', 'png', { [OUT]: 101, '.png': 100 }, false],
+  ['元が上限を超える時は、写しが上限の中なら写し', 'jpg', { [OUT]: LIMIT, '.jpg': LIMIT + 1 }, true],
+  ['元の大きさが分からなければ写し', 'jpg', { [OUT]: 101 }, true],
+  ['写しの大きさが分からなければ写し', 'jpg', { '.jpg': 1 }, true],
+]) {
+  test(`写しか元か：${name}`, async () => {
+    const { port, log } = fakePort({ sizes });
+    const out = await S.shrinkImage(port, source({ uri: `file:///cache/ImagePicker/a.${ext}`, ext }));
+    assert.equal(out !== null, kept);
+    assert.equal(log.discarded.length, kept ? 0 : 1);
+  });
+}
+
+test('大きさを測る所が投げても、写しを使う', async () => {
+  const { port } = fakePort({ failAt: 'size' });
+  assert.notEqual(await S.shrinkImage(port, source()), null);
+});
+
+test('放す所が投げても、写しを返し、全部放そうとする。失敗した時も null で終わる', async () => {
+  const good = fakePort({ releaseThrows: true });
+  const out = await S.shrinkImage(good.port, source());
+  assert.equal(out.ext, 'jpg');
+  assert.deepEqual(good.log.released, [1, 2, 'context']);
+  const bad = fakePort({ releaseThrows: true, failAt: 'save' });
+  assert.equal(await S.shrinkImage(bad.port, source()), null);
+});
+
+test('GIF・WebP は、寸法が分からなくても開かない', async () => {
+  for (const ext of ['gif', 'webp']) {
+    const { port, log } = fakePort();
+    assert.equal(await S.shrinkImage(port, source({ ext, width: undefined, height: undefined })), null);
+    assert.deepEqual(log.opened, []);
+  }
+});
+
+test('合わせない辺は整数に丸め、1 未満にしない', () => {
+  assert.deepEqual(S.planImageShrink('jpg', 100, { width: 4000, height: 3001 }).size, { width: 2048, height: 1537 });
+  assert.deepEqual(S.planImageShrink('jpg', 11 * MIB, { width: 100000, height: 1 }).size, { width: 2048, height: 1 });
+});
+
+test('消してよい元の写しは `<cache>ImagePicker/<1 つの名前>` だけ。`removePickedImageCopy` はほかを消さず、投げない', async () => {
+  const removed = [];
+  let broken = false;
+  const share = load('lib/proplus/attachment-share.ts', {
+    './attachments-file-core': F,
+    'expo-file-system/legacy': { cacheDirectory: CACHE, deleteAsync: async (uri, o) => { removed.push([uri, o]); if (broken) throw new Error('EIO'); } },
+  });
+  for (const uri of [`${CACHE}ImageManipulator/a.jpg`, `${CACHE}ImagePicker/`, `${CACHE}ImagePicker/..`, `${CACHE}ImagePicker/a/b.jpg`, `${CACHE}Camera/a.jpg`, 'file:///doc/proplus/attachments/a.jpg', 'content://media/1']) {
+    assert.equal(F.pickedImageCopyPath(CACHE, uri), null, uri);
+    await share.removePickedImageCopy(uri);
+  }
+  assert.deepEqual(removed, []);
+  await share.removePickedImageCopy(`${CACHE}ImagePicker/a.jpg`);
+  broken = true;
+  await share.removePickedImageCopy(`${CACHE}ImagePicker/b.jpg`);
+  assert.deepEqual(removed, [[`${CACHE}ImagePicker/a.jpg`, { idempotent: true }], [`${CACHE}ImagePicker/b.jpg`, { idempotent: true }]]);
+});
 
 test('消してよい写しは `<cache>ImageManipulator/<1 つの名前>` だけ', () => {
   assert.equal(F.imageCopyPath(CACHE, `${CACHE}ImageManipulator/a.jpg`), `${CACHE}ImageManipulator/a.jpg`);
@@ -164,8 +235,12 @@ test('部品へ渡す引数と返り値。消すのは自分の写しだけ（�
     'react-native': { Platform: { OS: 'ios' } },
     './attachments-file-core': F,
     'expo-image-manipulator': { ImageManipulator: { manipulate: (uri) => { calls.push(['open', uri]); return context; } }, SaveFormat: { JPEG: 'jpeg', PNG: 'png' } },
-    'expo-file-system/legacy': { cacheDirectory: CACHE, deleteAsync: async (uri, o) => { calls.push(['delete', uri, o]); if (broken) throw new Error('EIO'); } },
+    'expo-file-system/legacy': {
+      cacheDirectory: CACHE, deleteAsync: async (uri, o) => { calls.push(['delete', uri, o]); if (broken) throw new Error('EIO'); },
+      getInfoAsync: async (uri) => (uri.endsWith('none') ? { exists: false } : uri.endsWith('nosize') ? { exists: true } : { exists: true, size: 5 }),
+    },
   }).imageShrinkBridge();
+  assert.deepEqual([await port.size('file:///a'), await port.size('file:///none'), await port.size('file:///nosize')], [5, null, null]);
   const opened = port.open('file:///in');
   const first = await opened.render();
   const second = await opened.render({ width: 2048 });

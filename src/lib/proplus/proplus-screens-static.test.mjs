@@ -1169,7 +1169,7 @@ test('W-17：画像は保存の前に 1 回だけ小さくする（選ぶ時は 
   assert.match(code, /return \{ mediaTypes: \['images'\], quality: imageShrinkBridge\(\) === null \? 0\.8 : 1, allowsEditing: false \};/);
   assert.equal(code.split('launchCameraAsync(').length - 1, 1);
   assert.match(code, /pickFromCamera\(\{\s*request: \(\) => requestCameraPermissionsAsync\(\),\s*launch: \(\) => launchCameraAsync\(cameraOptions\(\)\),/);
-  assert.match(code, /runImageAdd\(\{ pick, add: addAttachmentFile, shrink \}, req, t\)/);
+  assert.match(code, /runImageAdd\(\{ pick, add: addAttachmentFile, shrink, settled \}, req, t\)/);
   assert.ok(FROZEN_HOOK_PATHS.includes(ATT_FILE_HOOK) && FROZEN_HOOK_PATHS.includes(ATT_SHARE_HOOK) && FROZEN_HOOK_PATHS.includes(ATT_IMAGE_HOOK) && FROZEN_HOOK_PATHS.includes(ATT_OPEN_HOOK) && FROZEN_HOOK_PATHS.includes('src/hooks/attachment-file-uri.ts'), '新しい hook は本文を固定する');
   assert.deepEqual(Object.keys(FROZEN_HOOK_BODIES).sort(), [...FROZEN_HOOK_PATHS].sort());
 });

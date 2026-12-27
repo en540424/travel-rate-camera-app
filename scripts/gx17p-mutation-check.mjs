@@ -33,7 +33,7 @@ const TESTS = ['src/i18n/permission-strings.test.mjs', 'src/i18n/permission-stri
 
 const longMic = `Uses the microphone ${'so that what you say can be translated, '.repeat(6)}ok.`;
 const enCamera = 'Uses the camera to scan price tags and menus, convert prices into your own currency, translate text, and take photos of products and trip attachments.';
-const esCamera = 'Usa la cámara para escanear etiquetas de precio y menús, convertir los precios a tu moneda, traducir textos y fotografiar productos o archivos adjuntos del viaje.';
+const esCamera = 'Usa la cámara para leer etiquetas de precio y menús, convertir a tu moneda, traducir textos, fotografiar productos y hacer fotos como adjuntos del viaje.';
 const thMic = 'ใช้ไมโครโฟนสำหรับป้อนด้วยเสียง เพื่อแปลสิ่งที่คุณพูด';
 const hansMic = '使用麦克风进行语音输入，以便翻译您所说的内容。';
 const hantMic = '使用麥克風進行語音輸入，以便翻譯您所說的內容。';
@@ -70,7 +70,7 @@ const MUTANTS = [
   { id: 'P-23 ③ id に二重引用符', op: 'edit', file: L('id'), find: 'memindai label harga', replace: 'memindai \\"label harga\\"' },
   // ⑦ 長さ・1文
   { id: 'P-24 ⑦ en の文が長すぎる', op: 'edit', file: L('en'), find: 'Uses the microphone for voice input, so that what you say can be translated.', replace: longMic },
-  { id: 'P-25 ⑦ fr の文が2文', op: 'edit', file: L('fr'), find: 'pièces jointes d’un voyage."', replace: 'pièces jointes d’un voyage. Autre phrase."' },
+  { id: 'P-25 ⑦ fr の文が2文', op: 'edit', file: L('fr'), find: 'pièce jointe d’un voyage."', replace: 'pièce jointe d’un voyage. Autre phrase."' },
   // ⑧ 用語表・⑨ 取り違え
   { id: 'P-26 ⑧ de の「Preisschild」を別の語へ', op: 'edit', file: L('de'), find: 'Scannen von Preisschildern', replace: 'Scannen von Etiketten' },
   { id: 'P-27 ⑨ es のカメラの文が en と同じ', op: 'edit', file: L('es'), find: esCamera, replace: enCamera },

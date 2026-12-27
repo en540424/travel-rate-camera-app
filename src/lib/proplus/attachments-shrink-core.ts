@@ -13,11 +13,12 @@
  *
  * ほかに、そのままにする時：画素数が `imageShrinkMaxInputPixels` を超える（開くと落ち得る）／とても細長くて、縮めると短い辺が読めない細さになり、上限の中。
  * 部品が失敗した時もそのまま（今までどおり、上限を超えれば断る）。
+ * 作った写しが 1 枚の上限を超えた時と、形を変えない（JPEG→JPEG・PNG→PNG）のに上限の中の元より大きくなった時も、写しを消して元を使う。
  */
 import { PROPLUS_LIMITS } from '@/config/proplus-limits';
 
 export type ShrinkFormat = 'jpeg' | 'png';
-export type ShrinkSize = { width: number } | { height: number };
+export type ShrinkSize = { width: number; height: number };
 
 export type RenderedImage = {
   width: number;
@@ -28,10 +29,12 @@ export type RenderedImage = {
 };
 
 export type ImageShrinkPort = {
-  /** 画像を開く。`render` は向きを直した後の画像で、`size` を渡すとその辺に合わせて小さくする */
+  /** 画像を開く。`render` は向きを直した後の画像で、`size` を渡すとその大きさ（整数）に小さくする */
   open(uri: string): { render(size?: ShrinkSize): Promise<RenderedImage>; release(): void };
   /** 部品が作った写しだけを消す（ほかの URI は何もしない）。投げない */
   discard(uri: string): Promise<void>;
+  /** ファイルの大きさ（バイト）。分からなければ null */
+  size(uri: string): Promise<number | null>;
 };
 
 export type ShrinkSource = {
@@ -53,10 +56,22 @@ function dimensions(width: unknown, height: unknown): Dimensions | null {
   return typeof width === 'number' && typeof height === 'number' && width > 0 && height > 0 ? { width, height } : null;
 }
 
+/** 小さくする対象の形。GIF・WebP などは null（寸法に依らず、そのまま） */
+function sourceFormat(ext: string): 'jpeg' | 'heic' | 'png' | null {
+  const e = ext.toLowerCase();
+  return e === 'jpg' || e === 'jpeg' ? 'jpeg' : e === 'heic' || e === 'heif' ? 'heic' : e === 'png' ? 'png' : null;
+}
+
+/** 比を保って、長辺を目安に合わせた整数の大きさ（片辺だけを渡すと、部品が端数の大きさで描いて端に線が出得る） */
+function targetSize({ width, height }: Dimensions): ShrinkSize {
+  const edge = PROPLUS_LIMITS.imageShrinkMaxEdge;
+  const other = (short: number, long: number) => Math.max(1, Math.round((short * edge) / long));
+  return width >= height ? { width: edge, height: other(height, width) } : { width: other(width, height), height: edge };
+}
+
 /** 作り直すなら形と大きさ、そのままなら null */
 export function planImageShrink(ext: string, byteSize: number | null, dim: Dimensions): ShrinkPlan | null {
-  const e = ext.toLowerCase();
-  const source = e === 'jpg' || e === 'jpeg' ? 'jpeg' : e === 'heic' || e === 'heif' ? 'heic' : e === 'png' ? 'png' : null;
+  const source = sourceFormat(ext);
   if (source === null) return null;
   if (dim.width * dim.height > PROPLUS_LIMITS.imageShrinkMaxInputPixels) return null;
   const long = Math.max(dim.width, dim.height);
@@ -65,12 +80,32 @@ export function planImageShrink(ext: string, byteSize: number | null, dim: Dimen
   const large = long > PROPLUS_LIMITS.imageShrinkMaxEdge;
   if (large && !over && (short * PROPLUS_LIMITS.imageShrinkMaxEdge) / long < PROPLUS_LIMITS.imageShrinkMinShortEdge) return null;
   if (!large && (source === 'png' || (source === 'jpeg' && !over))) return null;
-  const size: ShrinkSize | null = !large ? null : dim.width >= dim.height ? { width: PROPLUS_LIMITS.imageShrinkMaxEdge } : { height: PROPLUS_LIMITS.imageShrinkMaxEdge };
-  return { format: source === 'png' ? 'png' : 'jpeg', size };
+  return { format: source === 'png' ? 'png' : 'jpeg', size: large ? targetSize(dim) : null };
 }
 
-/** 作り直した写しを返す。そのまま使う時（要らない・できない・失敗した）は null。投げない */
+/** 後始末：投げても、結果と続きの手順は変えない */
+function releaseQuietly(target: { release(): void }): void {
+  try {
+    target.release();
+  } catch {
+    // 放せなくても、写しを使う・消すは続ける
+  }
+}
+
+/** 写しより元を使うか（大きさが分からない時は写しを使う） */
+async function preferSource(port: ImageShrinkPort, source: ShrinkSource, copy: string, format: ShrinkFormat): Promise<boolean> {
+  const sizeOf = (uri: string) => port.size(uri).catch(() => null);
+  const made = await sizeOf(copy);
+  if (made === null) return false;
+  if (made > PROPLUS_LIMITS.imageMaxBytes) return true;
+  if (sourceFormat(source.ext) !== format) return false; // HEIC → JPEG は、大きくなっても写し
+  const original = await sizeOf(source.uri);
+  return original !== null && original <= PROPLUS_LIMITS.imageMaxBytes && made > original;
+}
+
+/** 作り直した写しを返す。そのまま使う時（要らない・できない・失敗した・写しの方が悪い）は null。投げない */
 export async function shrinkImage(port: ImageShrinkPort, source: ShrinkSource): Promise<ShrunkImage | null> {
+  if (sourceFormat(source.ext) === null) return null;
   // 申告の寸法で、開かずに済むか分かる時は開かない（向きが入れ替わっていても、長辺・短辺・画素数は同じ）
   const reported = dimensions(source.width, source.height);
   if (reported !== null && planImageShrink(source.ext, source.byteSize, reported) === null) return null;
@@ -89,12 +124,16 @@ export async function shrinkImage(port: ImageShrinkPort, source: ShrinkSource): 
       rendered.push(result);
     }
     const uri = await result.save(plan.format, PROPLUS_LIMITS.imageShrinkCompress);
+    if (await preferSource(port, source, uri, plan.format)) {
+      await port.discard(uri);
+      return null;
+    }
     const jpeg = plan.format === 'jpeg';
     return { sourceUri: uri, ext: jpeg ? 'jpg' : 'png', mime: jpeg ? 'image/jpeg' : 'image/png', discard: () => port.discard(uri) };
   } catch {
     return null;
   } finally {
-    for (const image of rendered) image.release();
-    opened?.release();
+    for (const image of rendered) releaseQuietly(image);
+    if (opened !== null) releaseQuietly(opened);
   }
 }

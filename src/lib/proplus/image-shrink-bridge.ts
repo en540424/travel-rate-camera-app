@@ -41,6 +41,10 @@ export function imageShrinkBridge(): ImageShrinkPort | null {
           release: () => context.release(),
         };
       },
+      async size(uri) {
+        const info = await fs.getInfoAsync(uri);
+        return info.exists && typeof info.size === 'number' ? info.size : null;
+      },
       async discard(uri) {
         const copy = imageCopyPath(fs.cacheDirectory, uri);
         if (copy === null) return;

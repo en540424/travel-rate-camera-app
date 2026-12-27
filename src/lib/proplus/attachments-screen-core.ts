@@ -18,12 +18,12 @@
 import { PROPLUS_LIMITS } from '@/config/proplus-limits';
 import type { MessageKey, Params } from '@/i18n';
 
-import { countOwnerAttachments, findOwnerRow, ownerListParams, type AttachmentTarget, type ItemOwner, type OwnerRowsState } from './attachment-owner-core';
+import { attachmentOwnerKey, countOwnerAttachments, findOwnerRow, ownerListParams, type AttachmentTarget, type ItemOwner, type OwnerRowsState } from './attachment-owner-core';
 import { NO_TRIP_MESSAGE_KEY } from './no-trip-guide-core';
 import type { ShrinkSource, ShrunkImage } from './attachments-shrink-core';
 import type { OpenedTripGate } from './opened-trip-core';
 import type { ProPlusAccess } from './proplus-access-core';
-import { checkAttachmentLimits, httpsUrlHost, isHttpsUrl, isValidAttachmentRelPath, normalizeHttpsUrl } from './proplus-attachments-core';
+import { checkAttachmentLimits, httpsUrlHost, isHttpsUrl, isValidAttachmentRelPath, normalizeHttpsUrl, tripAttachmentBytes } from './proplus-attachments-core';
 import type { AddAttachmentRequest, AttachmentResult } from './proplus-engine-core';
 import { canApplyProPlusOp, proPlusCapability } from './proplus-permissions-core';
 import {
@@ -612,7 +612,23 @@ export type ImageAddDeps = {
   add: (request: AddAttachmentRequest) => Promise<AttachmentResult>;
   /** 写真を小さくする（部品が在る時だけ渡す）。そのまま使う時は null。投げない（`shrinkImage`） */
   shrink?: (source: ShrinkSource) => Promise<ShrunkImage | null>;
+  /** 追加を試みた後に 1 回。`sourceUri` は選んだ・撮った元の写し、`added` は足せたか。投げない */
+  settled?: (picked: PickImageResult, sourceUri: string, added: boolean) => void | Promise<void>;
 };
+
+/** 撮ったのに足せなかった 1 枚（画面に居る間だけ持つ）。`key` は撮った時の旅行と持ち主 */
+export type KeptShot = { picked: PickImageResult; key: string };
+
+export function keptShotKey(tripId: number, owner: AttachmentOwner): string {
+  return `${tripId}:${attachmentOwnerKey(owner)}`;
+}
+
+/** 旅行の合計の残りが少なく、撮っても入らないかもしれない時の文（カメラを開かない）。そうでなければ null。写真を選ぶ方には使わない */
+export function cameraSpaceMessage(attachments: readonly Attachment[], tripId: number, t: Translate): string | null {
+  const free = PROPLUS_LIMITS.attachmentsPerTripMaxBytes - tripAttachmentBytes(attachments, tripId);
+  if (free >= PROPLUS_LIMITS.cameraMinFreeBytes) return null;
+  return attachmentIssueMessage({ code: 'attachment.tripTotalTooLarge', params: { maxBytes: PROPLUS_LIMITS.attachmentsPerTripMaxBytes } }, t);
+}
 
 /** カメラの道具（`ImagePicker` の許可と撮影・断られた時の案内） */
 export type CameraPickDeps = {
@@ -652,6 +668,8 @@ export async function runImageAdd(deps: ImageAddDeps, args: { tripId: number; ow
   if (plan.kind === 'canceled') return { ok: true, stay: true };
   if (plan.kind === 'invalid') return { ok: false, errors: [t(plan.messageKey)] };
   let request = plan.request;
+  // 選んだ・撮った元の写し（小さくすると `request` は作った写しに替わる）
+  const original = request.kind === 'url' ? '' : request.sourceUri;
   let shrunk: ShrunkImage | null = null;
   if (deps.shrink && request.kind === 'image') {
     const asset = picked.assets?.[0];
@@ -663,11 +681,13 @@ export async function runImageAdd(deps: ImageAddDeps, args: { tripId: number; ow
   try {
     result = await deps.add(request);
   } catch {
+    await deps.settled?.(picked, original, false);
     return { ok: false, errors: [t('proplus.error.saveFailed')] };
   } finally {
     // 写しは、保存できてもできなくても消す（`discard` は投げない）
     await shrunk?.discard();
   }
+  await deps.settled?.(picked, original, result.ok);
   if (result.ok) return { ok: true };
   const lines = result.issues && result.issues.length > 0 ? result.issues.map((i) => attachmentIssueMessage(i, t)) : result.errors;
   return { ok: false, errors: lines };

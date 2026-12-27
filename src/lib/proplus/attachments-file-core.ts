@@ -64,6 +64,11 @@ export function imageCopyPath(cacheRoot: unknown, uri: unknown): string | null {
   return directCopyPath(cacheRoot, IMAGE_COPY_DIR, uri);
 }
 
+/** 写真を選ぶ・撮る部品が作った写し（`<cache>ImagePicker/<1 つの名前>`）ならその URI、それ以外は null（消さない） */
+export function pickedImageCopyPath(cacheRoot: unknown, uri: unknown): string | null {
+  return directCopyPath(cacheRoot, 'ImagePicker', uri);
+}
+
 function directCopyPath(cacheRoot: unknown, dir: string, uri: unknown): string | null {
   if (!isCacheRoot(cacheRoot)) return null;
   const base = `${cacheRoot}${dir}/`;

@@ -138,5 +138,5 @@ Apple のチーム ID は書かなくてよい見込み：plugin は「無い」
 - 写真を小さくする部品 `expo-image-manipulator` 56.0.15（全部の profile。許可・plugin・Info.plist の変更は無い）。前の開発用アプリで新しい JS を動かすと、部品は読まず、写真はそのまま保存する
 - 「写真へ追加」の許可の文 `NSPhotoLibraryAddUsageDescription`（`app.json` の `ios.infoPlist`＝全部の profile。13 言語の文は `locales/ios/`）。アプリが許可を求める所は増えない：共有の窓で「画像を保存」を選んだ時に、iOS が使う
 - `CFBundleAllowMixedLocalizations: true`（`app.config.js` が `locales` を足す時だけ。今の公開用の設定は変わらない）
-- 実機で確かめる（未確認）：大きい写真を付けて開き、小さい字と QR コードが読める／48MP の写真で落ちない／添付の詳細の共有の窓で「画像を保存」を押して落ちず、確認の文が出る
+- 実機で確かめる（未確認）：大きい写真を付けて開き、小さい字と QR コードが読める／48MP の写真で落ちない／「ファイルを追加」で画像を付けて、詳細の共有 →「画像を保存」を押して落ちず、確認の文が出る
 

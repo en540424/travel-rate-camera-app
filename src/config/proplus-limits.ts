@@ -27,6 +27,8 @@ export const PROPLUS_LIMITS = {
   imageShrinkMaxInputPixels: 64_000_000,
   /** 旅行ごとの添付の合計（生きている添付の byteSize の和） */
   attachmentsPerTripMaxBytes: 100 * MIB,
+  /** 旅行の合計の残りがこれ未満なら、カメラを開かない（撮った後に断られると、その写真はどこにも残らない） */
+  cameraMinFreeBytes: 3 * MIB,
   /** メモの本文 */
   noteBodyMax: 5000,
   /** 文字の上限（予定の EVENT_TITLE_MAX = 80 に揃える） */

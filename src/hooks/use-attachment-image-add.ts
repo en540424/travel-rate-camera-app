@@ -6,6 +6,8 @@
  * （直す時は `node src/lib/proplus/hook-freeze.mjs` の出力を見て期待値も直す）。
  *
  * 撮って追加（`capture`）も同じ流れで、`pick` だけが違う（`pickFromCamera`：許可 → 撮る）。撮った写真は「写真」アプリへ保存しない（部品は `cache` に置くだけ）。
+ * 撮ったのに足せなかった 1 枚は、この画面に居る間だけ持ち、撮らずにもう一度追加できる（`retry`）。画面が前面でなくなる・別の写真を足せた・撮り直しで足せなかった時は入れ替わる（もう一度が失敗した時は、持ったまま）。
+ * 足せた後は、その 1 つの写し（`cache/ImagePicker`）を消す。
  *
  * 画像は、`quality: 1`・編集なし・1枚で選び、保存の前に 1 回だけ小さくする（`shrinkImage`。部品が無い時はそのまま）。iOS の写真の選択は PHPicker で、写真へのアクセスの許可を求めない見込み（実機では未確認＝TEST_CHECKLIST #149 確認⑧）。
  * ただし Info.plist には写真の文（`NSPhotoLibraryUsageDescription`）が要る（App Store の静的な確認）ので、`app.json` の `photosPermission` と
@@ -20,7 +22,8 @@ import { Platform } from 'react-native';
 import { useTripReader } from '@/hooks/use-trip-reader';
 import { useT } from '@/i18n';
 import { showCameraDeniedAlert } from '@/lib/camera-denied-alert';
-import { pickFromCamera, runImageAdd, type PickImageResult } from '@/lib/proplus/attachments-screen-core';
+import { removePickedImageCopy } from '@/lib/proplus/attachment-share';
+import { keptShotKey, pickFromCamera, runImageAdd, type KeptShot, type PickImageResult } from '@/lib/proplus/attachments-screen-core';
 import { shrinkImage } from '@/lib/proplus/attachments-shrink-core';
 import { imageShrinkBridge } from '@/lib/proplus/image-shrink-bridge';
 import type { AttachmentOwner } from '@/lib/proplus/proplus-v2-core';
@@ -51,7 +54,8 @@ export function useAttachmentImageAdd(args: { fallback?: Href } = {}) {
     fallback.current = args.fallback ?? '/proplus/attachments';
   });
   const [busy, setBusy] = useState(false);
-  const [capturing, setCapturing] = useState(false);
+  const [source, setSource] = useState<'library' | 'camera' | 'kept'>('library');
+  const [shot, setShot] = useState<KeptShot | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [, setDeleting] = useState(false);
   const fallbackError = t('proplus.error.saveFailed');
@@ -78,22 +82,33 @@ export function useAttachmentImageAdd(args: { fallback?: Href } = {}) {
     resumeDeferredLeave(tools());
   }, [tools]));
 
-  /** 選ぶ・撮るで同じ流れ（違うのは `pick` だけ）。`camera` は回る印を出すボタン（門を通った時だけ変わる） */
-  const run = useCallback((req: { tripId: number; owner: AttachmentOwner; title: string }, pick: () => Promise<PickImageResult>, camera: boolean): void => {
+  // 前面でなくなったら、持っている 1 枚は捨てる
+  useFocusEffect(useCallback(() => () => setShot(null), []));
+
+  /** 選ぶ・撮る・撮った写真をもう一度、で同じ流れ（違うのは `pick` だけ）。`from` は回る印を出すボタン（門を通った時だけ変わる） */
+  const run = useCallback((req: { tripId: number; owner: AttachmentOwner; title: string }, pick: () => Promise<PickImageResult>, from: 'library' | 'camera' | 'kept'): void => {
     void runApplyFlow(buildApplyFlowDeps(
       tools(),
       () => {
-        setCapturing(camera);
+        setSource(from);
         const bridge = imageShrinkBridge();
         const shrink = bridge === null ? undefined : (source: Parameters<typeof shrinkImage>[1]) => shrinkImage(bridge, source);
-        return runImageAdd({ pick, add: addAttachmentFile, shrink }, req, t);
+        const settled = async (picked: PickImageResult, sourceUri: string, added: boolean) => {
+          if (added) {
+            setShot(null);
+            await removePickedImageCopy(sourceUri);
+          } else if (from === 'camera' && navigation.isFocused()) {
+            setShot({ picked, key: keptShotKey(req.tripId, req.owner) });
+          }
+        };
+        return runImageAdd({ pick, add: addAttachmentFile, shrink, settled }, req, t);
       },
       { leaveOnSuccess: true, requireTripId: req.tripId },
     ));
-  }, [addAttachmentFile, tools, t]);
+  }, [addAttachmentFile, navigation, tools, t]);
 
   const add = useCallback((req: { tripId: number; owner: AttachmentOwner; title: string }): void => {
-    run(req, () => launchImageLibraryAsync(PICKER_OPTIONS), false);
+    run(req, () => launchImageLibraryAsync(PICKER_OPTIONS), 'library');
   }, [run]);
 
   const capture = useCallback((req: { tripId: number; owner: AttachmentOwner; title: string }): void => {
@@ -101,8 +116,13 @@ export function useAttachmentImageAdd(args: { fallback?: Href } = {}) {
       request: () => requestCameraPermissionsAsync(),
       launch: () => launchCameraAsync(cameraOptions()),
       onDenied: (canAskAgain) => showCameraDeniedAlert(t, canAskAgain),
-    }), true);
+    }), 'camera');
   }, [run, t]);
 
-  return { busy, capturing, errors, add, capture };
+  const retry = useCallback((req: { tripId: number; owner: AttachmentOwner; title: string }): void => {
+    if (shot === null || shot.key !== keptShotKey(req.tripId, req.owner)) return;
+    run(req, () => Promise.resolve(shot.picked), 'kept');
+  }, [run, shot]);
+
+  return { busy, capturing: source === 'camera', retrying: source === 'kept', keptKey: shot?.key ?? null, errors, add, capture, retry };
 }

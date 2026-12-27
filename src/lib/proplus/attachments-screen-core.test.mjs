@@ -623,3 +623,33 @@ test('撮った結果は、寸法を渡し、申告の大きさは渡さない',
   assert.deepEqual(picked, { canceled: false, assets: [{ uri: 'file:///c/a.jpg', mimeType: 'image/jpeg', fileName: 'a.jpg', width: 30, height: 40 }] });
 });
 
+test('runImageAdd の後始末の知らせ：追加を試みた時だけ 1 回。元の写しの URI と、足せたか。足せた・断られた・投げた', async () => {
+  const asset = { uri: 'file:///cache/ImagePicker/a.jpg', mimeType: 'image/jpeg' };
+  for (const [name, add, want] of [
+    ['足せた', async () => ({ ok: true, value: {} }), [[asset.uri, true]]],
+    ['断られた', async () => ({ ok: false, errors: ['x'] }), [[asset.uri, false]]],
+    ['投げた', async () => { throw new Error('x'); }, [[asset.uri, false]]],
+  ]) {
+    const seen = [];
+    await S.runImageAdd({
+      pick: async () => ({ canceled: false, assets: [asset] }), add,
+      shrink: async () => ({ sourceUri: 'file:///cache/ImageManipulator/s.jpg', ext: 'jpg', mime: 'image/jpeg', discard: async () => {} }),
+      settled: (_picked, uri, added) => { seen.push([uri, added]); },
+    }, { tripId: 1, owner: { type: 'trip' }, title: 'T' }, tJa);
+    assert.deepEqual(seen, want, name);
+  }
+  const none = [];
+  await S.runImageAdd({ pick: async () => ({ canceled: true, assets: null }), add: async () => ({ ok: true }), settled: () => { none.push(1); } }, { tripId: 1, owner: { type: 'trip' }, title: 'T' }, tJa);
+  assert.deepEqual(none, []);
+});
+
+test('撮る前の残りの確かめ：旅行の合計の残りが 3MB 未満なら合計の上限の文。ちょうど 3MB は撮れる。ほかの旅行・削除済みは数えない', () => {
+  assert.equal(Limits.cameraMinFreeBytes, 3 * MIB);
+  const total = Limits.attachmentsPerTripMaxBytes;
+  const used = (bytes, over) => S.cameraSpaceMessage([file('a', bytes, over)], 1, tJa);
+  assert.equal(used(total - 3 * MIB), null);
+  assert.equal(used(total - 3 * MIB + 1), tJa('proplus.attachments.error.tripTotalTooLarge', { maxMb: 100 }));
+  assert.equal(used(total, { tripId: 2 }), null);
+  assert.equal(used(total, { deletedAt: T0 }), null);
+});
+

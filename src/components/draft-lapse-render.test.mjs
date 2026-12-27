@@ -99,6 +99,7 @@ async function screen(file, params, s = {}) {
   const applyFlow = await loadReal('hooks/use-apply-flow.ts', flowStubs);
   const imageAdd = await loadReal('hooks/use-attachment-image-add.ts', {
     '@/lib/proplus/image-shrink-bridge': { imageShrinkBridge: () => null },
+    '@/lib/proplus/attachment-share': { removePickedImageCopy: async () => {} },
     ...flowStubs,
     'react-native': rn,
     '@/lib/camera-denied-alert': { showCameraDeniedAlert() {} },
