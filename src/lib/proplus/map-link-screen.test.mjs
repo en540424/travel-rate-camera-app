@@ -324,6 +324,7 @@ function openForm(path, { data, params, access = 'full' }) {
     '@/components/proplus/map-canvas': names('MapCanvas'),
     '@/components/proplus/map-link-paste-button': names('MapLinkPasteButton'),
     '@/components/proplus/attachment-entry': names('AttachmentEntry'),
+    '@/components/proplus/trip-links': names('NoteEventLink', 'EventNotes'),
     '@/lib/proplus/attachment-owner-core': AttachmentOwner,
     '@/components/proplus/no-trip-guide': names('NoTripGuide'),
     '@/components/proplus/proplus-ui': { ProPlusError: ProPlusErrorStub, ...names('AccessNotice', 'Chip', 'Notice', 'Row'), pp: {} },

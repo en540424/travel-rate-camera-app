@@ -55,6 +55,7 @@ import {
 import { attachmentRowPart } from '@/lib/proplus/attachment-owner-core';
 import { buildScheduleDayFlow, dayFlowNow, dayFlowTrip, type DayFlowItem } from '@/lib/proplus/schedule-day-flow-core';
 import { internalHref } from '@/lib/proplus/screen-flow-core';
+import { eventNoteRowPart } from '@/lib/proplus/trip-links-core';
 import { eventKindLabel, eventZoneNote, groupEventsByDay, timeZoneNote, type TripEvent } from '@/lib/proplus/trip-events-core';
 import { useTripStore } from '@/stores/trip-store';
 import { spacing } from '@/theme/tokens';
@@ -190,7 +191,9 @@ export default function ScheduleScreen() {
   const eventRow = (e: TripEvent, time: string, isTarget: boolean, overlapped: boolean) => {
     const title = t('proplus.event.rowTitle', { time, title: e.title ?? '' });
     const mark = attachmentRowPart(data.attachments, { type: 'event', id: e.id });
-    const sub = joinSubParts([eventKindLabel(e.kind, t), placeName(e.placeId), overlapped ? t('proplus.schedule.overlapRow') : null, mark ? t(mark.key, mark.params) : null, eventZoneNote(e, tz, t)], t);
+    const noteMark = eventNoteRowPart(data.notes, e);
+    // メモの件数は最後（2 行で切れる時に、時刻帯の注意を押し出さない）
+    const sub = joinSubParts([eventKindLabel(e.kind, t), placeName(e.placeId), overlapped ? t('proplus.schedule.overlapRow') : null, mark ? t(mark.key, mark.params) : null, eventZoneNote(e, tz, t), noteMark ? t(noteMark.key, noteMark.params) : null], t);
     const mapHref = gate.open && shownTripId !== null ? routeMapHref(e.placeId, data.places, route, shownTripId) : null;
     // 短いメモと「地図で開く」（外の地図。リンクのある場所だけ）。右の「地図で見る」の条件は別
     const { note, linkPlace } = scheduleRowExtras({ open: gate.open, placeId: e.placeId, memo: e.memo, places: data.places });

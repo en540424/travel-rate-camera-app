@@ -489,6 +489,19 @@ async function drawEdit(file, o = {}, old = NOW_OLD) {
     '@/theme/tokens': MAP_OVERRIDES['@/theme/tokens'],
     '@/utils/format': MAP_OVERRIDES['@/utils/format'],
   };
+  // PP-04：メモと予定の移動の部品は本物を描く（比べる時に、足した文だけを外す）
+  stubs['@/components/proplus/trip-links'] = load('components/proplus/trip-links.tsx', {
+    'expo-router': { router: { push() {} }, useLocalSearchParams: () => ({}) },
+    '@/components/proplus/proplus-ui': { pp: {}, Row: ({ title }) => h('row', null, title) },
+    '@/components/themed-text': { ThemedText: host('text') },
+    '@/components/ui/GhostButton': { GhostButton: button },
+    '@/components/ui/SectionCard': { SectionCard: host('card') },
+    '@/hooks/use-proplus': { useProPlusAccess: () => s.access },
+    '@/i18n': { useT: () => t },
+    '@/lib/proplus/screen-flow-core': await import('../lib/proplus/screen-flow-core.ts'),
+    '@/lib/proplus/trip-links-core': await import('../lib/proplus/trip-links-core.ts'),
+    '@/stores/proplus-store': { useProPlusStore: (pick) => pick({ data, saveUnknown: s.saveUnknown ?? false }) },
+  });
   const Screen = (await loadScreen(`app/proplus/${file}.tsx`, stubs, old)).default;
   const r = await render(h(Screen));
   const text = r.text();
@@ -540,6 +553,12 @@ for (const [file, count] of [['event-edit', 9], ['notes-edit', 2], ['place-edit'
           const hint = `|${t('proplus.event.tz.hint')}`;
           equal(now.text.split(hint).length, 2, '足した 1 行は 1 か所');
           now.text = now.text.replace(hint, '');
+        }
+        // PP-04：契約中だけ、メモの編集に「この予定を開く」、予定の編集に結び付いたメモの見出しと 1 行が足る。その分だけを外してから比べる
+        const added = { 'notes-edit': `|${t('proplus.links.openEvent')}`, 'event-edit': `|${t('proplus.event.notes.heading', { count: 1 })}|${NOTE.title}` }[file];
+        if (added !== undefined && access === 'full') {
+          equal(now.text.split(added).length, 2, '足した分は 1 か所');
+          now.text = now.text.replace(added, '');
         }
         deepEqual(snapshot(now), snapshot(await drawEdit(file, { access, coordSource }, true)), `${access} ${coordSource}`);
       }

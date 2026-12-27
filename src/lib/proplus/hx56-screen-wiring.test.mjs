@@ -45,6 +45,7 @@ export default function Expanded() { const el = ${component}(); return el.type(e
   state.requireOverrides = {
     'react-native': { ...names('ScrollView', 'View', 'Switch'), Alert: { alert: () => {} } },
     '@/components/proplus/attachment-entry': names('AttachmentEntry'),
+    '@/components/proplus/trip-links': names('NoteEventLink', 'EventNotes'),
     '@/lib/proplus/attachment-owner-core': AttachmentOwner,
     '@/components/proplus/proplus-ui': { ProPlusError: ProPlusErrorStub, ...names('AccessNotice', 'Chip', 'Notice'), pp: {}, joinSubParts: (p) => p.filter(Boolean).join('・') },
     '@/components/proplus/map-link-paste-button': names('MapLinkPasteButton'),

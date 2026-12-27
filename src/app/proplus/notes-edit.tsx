@@ -17,6 +17,7 @@ import { AssistEntry } from '@/components/proplus/assist-entry';
 import { AttachmentEntry } from '@/components/proplus/attachment-entry';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Chip, joinSubParts, Notice, pp, ProPlusError } from '@/components/proplus/proplus-ui';
+import { NoteEventLink } from '@/components/proplus/trip-links';
 import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
 import { GhostButton } from '@/components/ui/GhostButton';
@@ -36,7 +37,7 @@ import {
   type NoteActions, type NoteDraft, type NotesWriteNotice,
 } from '@/lib/proplus/notes-screen-core';
 import {
-  initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin, type OpenedTripBanner,
+  initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin, type OpenedTripBanner, type RouteTripId,
 } from '@/lib/proplus/opened-trip-core';
 import { useTripStore } from '@/stores/trip-store';
 import { spacing } from '@/theme/tokens';
@@ -128,6 +129,7 @@ export default function NoteEditScreen() {
           actions={state.actions}
           notice={state.notice}
           banner={opened.banner}
+          route={route}
           flow={flow}
           onTyped={(dirty) => setTypedPin(dirty ? settledPin : null)}
         />
@@ -146,12 +148,14 @@ type FormProps = {
   notice: NotesWriteNotice | null;
   /** 経路で開いた旅行の案内（追加の時だけ出す。編集は、そのメモ自身の旅行の案内〈`otherTripNotice`〉） */
   banner: OpenedTripBanner;
+  /** 経路の旅行の指定（相手の画面へ引き継ぐ） */
+  route: RouteTripId;
   flow: ApplyFlow;
   /** 欄・札で値を入れた */
   onTyped: (dirty: boolean) => void;
 };
 
-function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, notice, banner, flow, onTyped }: FormProps) {
+function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, notice, banner, route, flow, onTyped }: FormProps) {
   const t = useT();
   const access = useProPlusAccess();
   const { data, saveUnknown } = useProPlusData();
@@ -306,6 +310,7 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
                 ))}
               </View>
             )}
+            <NoteEventLink noteId={noteId} eventId={selectedEvent} linkTripId={tripId} route={route} locked={flow.busy} />
           </>
         )}
         {/* 保存・削除に失敗した時は、入力を残したまま理由を出す（この部品は削除の保存の間も畳まれない） */}

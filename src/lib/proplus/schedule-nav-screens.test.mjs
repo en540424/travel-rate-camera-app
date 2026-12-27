@@ -34,8 +34,8 @@ const OLD_SUB = "joinSubParts([eventKindLabel(e.kind, t), placeName(e.placeId), 
 // 副の文の並びは、重なりの印を時刻帯の補足より前にした（行の副の文は 2 行で切れる。E3 の検品の中）。補足が無い予定の文は変更前と同じ。始まりの日の行が渡す値は下で固定する。時刻帯の補足は `eventZoneNote`（終わりの時刻帯が違う予定だけ文が変わる。それ以外は `timeZoneNote` と同じ文＝hx56-schedule.test.mjs）
 // 題の欠けた保存の行でも `{title}` の記号を出さない（空の題）
 const NEW_TITLE = "t('proplus.event.rowTitle', { time, title: e.title ?? '' })";
-// PP-07 U3 で、重なりの印の後に添付の印（0 件は無し）を足した
-const NEW_SUB = "joinSubParts([eventKindLabel(e.kind, t), placeName(e.placeId), overlapped ? t('proplus.schedule.overlapRow') : null, mark ? t(mark.key, mark.params) : null, eventZoneNote(e, tz, t)], t)";
+// PP-07 U3 で、重なりの印の後に添付の印（0 件は無し）を足した。PP-04 で、最後にメモの件数（0 件は無し）を足した
+const NEW_SUB = "joinSubParts([eventKindLabel(e.kind, t), placeName(e.placeId), overlapped ? t('proplus.schedule.overlapRow') : null, mark ? t(mark.key, mark.params) : null, eventZoneNote(e, tz, t), noteMark ? t(noteMark.key, noteMark.params) : null], t)";
 const START_DAY_ROW = "return eventRow(e, formatEventTimeLocal(e, t, REGION_FORMAT.clock, language), isTarget, overlapIds.has(e.id));";
 const OLD_PLACE_NAME = "(id: string | null) => (id ? data.places.find((p) => p.id === id && p.deletedAt === null)?.name ?? null : null)";
 const OLD_DAYS = "useMemo(() => (activeTrip ? groupEventsByDay(data.events, activeTrip.id) : []), [data.events, activeTrip])";
@@ -50,7 +50,7 @@ function initializerOf(sf, varName) {
   return found;
 }
 
-test('「すべて」の行：始まりの日の行へ渡す時刻の文・重なりの印と、行を押した時の行き先の式は変更前（8360130）と同じ。並びは groupEventsByDay の結果のまま', () => {
+test('「すべて」の行：始まりの日の行へ渡す時刻の文・重なりの印と、行を押した時の行き先の式は変更前（8360130）と同じ（PP-04 の仕様で、副の文の最後にメモの件数だけ足した）。並びは groupEventsByDay の結果のまま', () => {
   const text = screen('schedule');
   const sf = parse(text, 'schedule.tsx');
   assert.equal(squash(initializerOf(sf, 'title')), squash(NEW_TITLE));

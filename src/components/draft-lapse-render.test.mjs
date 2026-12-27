@@ -120,6 +120,7 @@ async function screen(file, params, s = {}) {
     'react-native': rn,
     '@/components/themed-text': { ThemedText: host('text') },
     '@/components/proplus/attachment-entry': { AttachmentEntry: nothing },
+    '@/components/proplus/trip-links': { NoteEventLink: nothing, EventNotes: nothing },
     '@/components/proplus/assist-entry': { AssistEntry: nothing },
     '@/components/proplus/no-trip-guide': { NoTripGuide: () => h('text', null, 'NO-TRIP') },
     '@/components/proplus/proplus-ui': await loadReal('components/proplus/proplus-ui.tsx', {

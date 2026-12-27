@@ -91,6 +91,7 @@ function common(world) {
     'expo-router': { router: { push: (x) => world.pushes.push(x), navigate() {} }, useLocalSearchParams: () => world.params },
     '@/components/proplus/assist-entry': world.stubEntry ? { AssistEntry: () => null } : entry(world),
     '@/components/proplus/attachment-entry': { AttachmentEntry: () => null },
+    '@/components/proplus/trip-links': { NoteEventLink: () => null, EventNotes: () => null },
     '@/components/proplus/no-trip-guide': { NoTripGuide: () => null },
     '@/components/proplus/proplus-ui': {
       pp: {}, ProPlusError: ({ children }) => h('text', null, ...[children].flat()), ProPlusAnnounce: () => null, AccessNotice: () => null, Notice: host('notice'), Chip: ({ label, onPress }) => { world.chips.set(label, onPress); return h('chip', null, label); }, Row: ({ title }) => h('row', null, title),

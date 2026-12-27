@@ -82,6 +82,7 @@ async function open(kind, w) {
     'expo-router': { router: { push: (x) => w.pushes.push(x), navigate() {} }, useLocalSearchParams: () => w.params },
     'react-native': { Alert: { alert: (title, body, buttons) => w.alerts.push({ title, body, buttons }) }, ScrollView: host('scroll'), View: host('view'), Switch: () => null },
     '@/components/proplus/attachment-entry': entryOf(w),
+    '@/components/proplus/trip-links': { NoteEventLink: () => null, EventNotes: () => null },
     '@/components/proplus/assist-entry': { AssistEntry: () => null },
     '@/components/proplus/no-trip-guide': { NoTripGuide: () => null },
     '@/components/proplus/proplus-ui': { pp: {}, ProPlusError: ({ children }) => h('text', null, ...[children].flat()), AccessNotice: () => null, Notice: host('notice'), Chip: ({ label }) => h('chip', null, label), joinSubParts: (parts) => parts.filter(Boolean).join(' · ') },
