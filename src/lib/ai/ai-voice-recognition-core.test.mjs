@@ -9,7 +9,7 @@
  *   - この入口と core が `openVoice`・`voice-audio`・中継の音声の口・通信・翻訳タブの認識（サーバーへ落とす道）を import しない
  *   - 確認が返らない時は、時間切れで始めない（R-16。偽の時計）
  *   - 依存 `expo-speech-recognition` の前提（56.0.3・端末内に未対応の locale は黙ってサーバーの認識になる Swift の1か所・`abort` が `end` を後から送る）が変わったら落ちる（R-15。A2 の見直しの合図）
- * 範囲：**実機の端末内の認識・locale ごとの確認（A2・native）は検証していない**（今の依存 56.0.3 に locale ごとの確認が無いので、今の Build では入口は始めない）。
+ * 範囲：**実機の端末内の認識は検証していない**。自作の native（`modules/on-device-speech`）の作りは `on-device-speech.test.mjs` が見る。
  * 入口を実際に動かす試験は `ai-voice-recognition.test.mjs`（偽の native）。
  * R-15 は `node_modules` の中身を読むので、変異検査（`px04a-mutation-check.mjs`）の対象にならない（依存を書き換えられない）。
  */
@@ -192,6 +192,7 @@ test('R-9 認識中のエラーの正規化：native のコード → 画面向�
     'not-allowed': 'permission_denied',
     'service-not-allowed': 'service_unavailable',
     'language-not-supported': 'language_not_supported',
+    'dictation-disabled': 'language_not_supported',
     'no-speech': 'no_speech',
     'speech-timeout': 'no_speech',
     'audio-capture': 'audio_capture',
@@ -235,7 +236,7 @@ function namesOf(sourceFile) {
   return { identifiers, strings };
 }
 
-const BANNED_IMPORT = /voice-audio|use-voice-session|speech-recognition-service|ai-gateway|voice-protocol|voice-pcm|ai-consent|ai-auth|react-native-audio-api|expo-speech$|speech-synthesis/;
+const BANNED_IMPORT = /expo-speech-recognition|voice-audio|use-voice-session|speech-recognition-service|ai-gateway|voice-protocol|voice-pcm|ai-consent|ai-auth|react-native-audio-api|expo-speech$|speech-synthesis/;
 /** 入口・core のどちらにも出てはいけない名前（サーバーへ落とす道・PCM の音声の口・通信・端末の既定 locale の確認・音声の保存） */
 const BANNED_IDENTIFIERS = [
   'openVoice', 'fetch', 'WebSocket', 'XMLHttpRequest',
@@ -244,12 +245,12 @@ const BANNED_IDENTIFIERS = [
   'recordingOptions', 'audioSource', 'androidRecognitionServicePackage', 'iosCategory',
 ];
 
-test('R-10 import の固定：core は会話の locale の表だけ・入口は react-native・認識の累積・core だけ＋動的に expo-speech-recognition だけ（音声の口・通信・翻訳タブの認識を持ち込まない）', () => {
+test('R-10 import の固定：core は会話の locale の表だけ・入口は react-native・認識の累積・core だけ＋動的に modules/on-device-speech だけ（依存の認識・音声の口・通信・翻訳タブの認識を持ち込まない）', () => {
   const core = importsOf(CORE);
   assert.deepEqual(core, { static: ['@/config/speech-locales'], dynamic: [], required: [] });
   const entry = importsOf(ENTRY);
   assert.deepEqual(entry.static.slice().sort(), ['../speech-transcript-accumulator', './ai-voice-recognition-core', 'react-native']);
-  assert.deepEqual(entry.dynamic.slice().sort(), ['expo-speech-recognition', 'type:expo-speech-recognition']);
+  assert.deepEqual(entry.dynamic.slice().sort(), ['../../../modules/on-device-speech', 'type:../../../modules/on-device-speech']);
   assert.deepEqual(entry.required, []);
   for (const specifier of [...core.static, ...entry.static, ...entry.dynamic]) assert.doesNotMatch(specifier, BANNED_IMPORT, specifier);
 });
@@ -319,11 +320,14 @@ test('R-13 start は入口に1か所だけ：ゲートの options をそのま�
   assert.equal(findAll(runner, (n) => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'runStrictRecognitionStart').length, 0);
 });
 
-test('R-14 A2 の差し込み口：今は null の字面＝確認できない（今の Build では入口は始めない）。入口が確認の代わりに使う物が無い', () => {
+test('R-14 A2 の差し込み口：native の canRecognizeOnDevice の答えだけ（native が無ければ投げる＝確認できない）。入口が確認の代わりに使う物が無い', () => {
   const decls = findAll(ENTRY, (n) => ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === 'onDeviceLocaleProbe');
   assert.equal(decls.length, 1);
-  // A2（locale を受ける自作の native）を入れる時は、ここと変異（px04a-mutation-check.mjs）を一緒に見直す
-  assert.equal(decls[0].initializer?.kind, ts.SyntaxKind.NullKeyword);
+  assert.equal(decls[0].initializer?.getText(), 'probeOnDeviceLocale');
+  const probe = findAll(ENTRY, (n) => ts.isFunctionDeclaration(n) && n.name?.text === 'probeOnDeviceLocale');
+  assert.equal(probe.length, 1);
+  assert.deepEqual(findAll(probe[0], (n) => ts.isReturnStatement(n)).map((n) => n.getText()), ['return native.canRecognizeOnDevice(locale);']);
+  assert.equal(findAll(probe[0], (n) => ts.isIfStatement(n) && n.expression.getText() === '!native' && ts.isThrowStatement(n.thenStatement)).length, 1);
   // ゲートへ渡す確認は、この差し込み口だけ（入口の中で probe を別に作らない）
   const probeUses = findAll(ENTRY, (n) => ts.isPropertyAssignment(n) && n.name.getText() === 'probe');
   assert.ok(probeUses.length >= 1);

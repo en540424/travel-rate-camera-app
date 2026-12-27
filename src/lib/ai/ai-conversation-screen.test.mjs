@@ -186,7 +186,7 @@ test('S-6 上限の文は「使い切った」と書かない（原価の上限�
   assert.equal(view(ended({ reason: 'error', code: 'not_entitled' })).recovery.kind, 'restore');
   assert.equal(view(ended({ reason: 'error', code: 'provider_error' })).recovery.kind, 'retry');
   assert.equal(view(ended({ reason: 'unavailable', issue: 'mic_denied' })).recovery.kind, 'settings');
-  assert.ok(view(ended({ reason: 'unavailable', issue: 'mic_denied' })).error.includes('マイク'));
+  assert.equal(view(ended({ reason: 'unavailable', issue: 'mic_denied' })).error, 'マイクと音声認識の使用が許可されていません。設定から許可してください。');
   const off = view(ended({ reason: 'unavailable', issue: 'speech_unavailable' }));
   // 「設定を開く」はこの app の設定で、音声入力の切り替えは無い：端末の翻訳の側を出す
   assert.equal(off.recovery.kind, 'translation');

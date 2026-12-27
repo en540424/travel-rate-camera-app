@@ -3,7 +3,7 @@
 **まだ何も流していない。** Swift は一度もコンパイルしていない。組み立てる事と Apple への登録は、えんさんの返事（質問票 70）を待つ。
 ここの命令は書いてあるだけで、流すのは Human（⚠ の行は、Claude Code は打たない）。
 
-- 作る物：いつものアプリの隣に並ぶ「DEV旅レート」（`com.estep.travelratecamera.dev`・profile `development-isolated`）。中にウィジェット 3 種類・Apple Watch アプリ・文字盤が入る
+- 作る物：いつものアプリの隣に並ぶ「DEV旅レート」（`com.estep.travelratecamera.dev`・profile `development-isolated`）。中にウィジェット 3 種類・Apple Watch アプリ・文字盤が入る（ほかに、全部の profile に入る部品：§9 の通知・§10 の端末の中だけの音声認識）
 - ウィジェット・Watch については、公開用・いつものアプリ・ほかの profile は変わらない（印 `TABIRATE_APPLE_COMPANION` の無い組み立てには、部品も設定も入らない。通知の部品は §9 のとおり全部に入る）
 - 見た目は仮（質問票 22 が未決）。値は `apple-shared/Look/TabirateLook.swift` の 1 つのファイルに集めてあり、決まったらそこだけを直す
 
@@ -40,9 +40,9 @@ Apple のチーム ID は書かなくてよい見込み：plugin は「無い」
 
 1. Human：GitHub の Billing の画面で、①この repo が公開のまま（公開なら標準のランナーは無料）②課金の上限（spending limit）が 0、を確かめる。**確かめるまで動かさない**
 2. Human：このファイルを既定の branch に入れる（手で押す形は、既定の branch に在る時だけ画面に出る）
-3. Human：Actions → `apple-companion-compile` → Run workflow。branch は `feat/aw-native` の中身が入った物。1 回目は `full_app` を切る
+3. Human：Actions → `apple-companion-compile` → Run workflow。branch は `feat/aw-native` の中身と、§10 の部品を入れた commit の両方が入った物（§10 の commit が無いと、`full_app` が通ってもその部品は確かめていない）。1 回目は `full_app` を切る
 4. 見る物：①共通の論理の試験 ②ウィジェット・文字盤・Watch の 3 つが「通った」。落ちたら、画面に出る `error:` の行を Claude Code に渡す → 直す → もう一度
-5. 3 つとも通ったら、`full_app` を入れてもう 1 回（橋渡しの部品 `modules/apple-companion` は、ここで初めてコンパイルされる）
+5. 3 つとも通ったら、`full_app` を入れてもう 1 回（橋渡しの部品 `modules/apple-companion` と、§10 の `modules/on-device-speech` は、ここで初めてコンパイルされる。**1 回目の ② が通っても、この 2 つの確かめにはならない**）
 
 見込み：1 回目は誤りが出る。2〜5 回。ここが通るまで §3 へ進まない（EAS の回数を使わないため）。署名と Apple の登録は、この検査では分からない。
 
@@ -132,3 +132,17 @@ Apple のチーム ID は書かなくてよい見込み：plugin は「無い」
 - 確かめていない：組み立て・署名・実機での予約と表示と許可と押した時の画面の移り方。
 - **プッシュ通知の鍵は作らない**：`eas.json` に `cli.promptToConfigurePushNotifications: false` を足した。Expo の文書では、`expo-notifications` が依存に在ると、iOS の署名を用意する時に、プッシュ通知の鍵を作るかを聞かれる。`false` で聞かれない。それでも聞かれたら、作らずに止める。この欄は公開の承認の指紋にも `check:release` の検査にも入らない（`scripts/release/release-lib.mjs`）
 - 提出の後に Apple から「プッシュ通知の印が無い」（ITMS-90078）の知らせが来ても、`aps-environment` を足さない（端末の中の通知だけのため。知らせが来るかは未確認）
+
+## 10. 端末の中だけの音声認識の部品（PX-04 A2・2026-12-27）
+
+- `modules/on-device-speech`（pod の名前 `TabirateOnDeviceSpeech`・使う framework は Speech と AVFoundation・下限 iOS 16.4）。会話の翻訳だけが使う。詳しくは、その `README.md`
+- **次の組み立てから、全部の profile に入る**（`production` も。`modules/` は自動で拾われ、印では分けられない）。公開の形の画面は変わらない（`AI_CONVERSATION_READY = false`）。部品の無い前の開発用アプリで新しい JS を動かしても、今と同じ「確認できない」になる見込み
+- 会話を公開する条件の実機の確かめ（決定 76）は、この部品が入った組み立てが要る。手順は README の「実機の確認」
+- 許可の文・依存・entitlements・Apple の登録は増えない（マイクと音声認識の文は前から在る）
+- privacy manifest は足さない：Apple の「理由の要る API」（ファイルの日時・起動からの時間・空き容量・使っているキーボード・UserDefaults）を、この部品の Swift は使っていない（文字で確かめた）
+- `scripts/release/`・`scripts/build-prep/` の道具は、手元の部品の一覧を持っていない（この部品を数える所は無い）。許可の API を使ってよいファイルは `scripts/i18n/permission-uses-core.mjs` の `NATIVE_PERMISSION_FILES` が見る（`npm test`）
+- **Mac の検査**：§2 の 5（`full_app`）だけがこの部品をコンパイルする
+- **組み立てがこの部品で落ちた時**（`error:` の行が `modules/on-device-speech/` の時）：直せなければ、**取り込みの merge の commit を 1 つだけ戻す**：`git log --merges --oneline --grep="feat/a2-module" -1` で番号を見て、`git revert -m 1 <番号>`（フォルダー・入口・試験・文書が一緒に戻り、会話は前の「確認できない」に戻る。翻訳タブ・DB は関係しない）。そのために、`feat/a2-module` にほかの変更を混ぜない
+- 検品の記録：`StartError` の値を消すような、組めない Swift でも試験は通る。**試験の合格は、コンパイルの保証にならない**
+- 確かめた：`expo-modules-autolinking search --platform apple` がこのフォルダーを拾う。Swift は読み直しと文字の検査だけ
+- 確かめていない：Swift のコンパイル・署名・実機の動き
