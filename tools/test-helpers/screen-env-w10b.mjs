@@ -148,6 +148,7 @@ export async function makeEnv(rawScn) {
   const alert = (title, message, buttons) => { log.alerts.push({ title, message, buttons: (buttons ?? []).map((b) => b.text) }); state.lastAlert = { title, message, buttons: buttons ?? [] }; };
   const router = {
     back: () => log.router.push('back'),
+    canGoBack: () => scn.canGoBack !== false,
     push: (x) => log.router.push(['push', x]),
     replace: (x) => log.router.push(['replace', x]),
   };

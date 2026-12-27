@@ -603,3 +603,50 @@ test('低-5：使用中の自動の旅行は、基準通貨を書いた後に前
     equal(a.env.state.pendingSurge, active ? null : pending, `${active}`);
   }
 });
+
+test('低-A：保存の後、戻る先が無い開き方（直リンク・再読み込み）では旅行の一覧へ移る。戻る先があれば戻る', async () => {
+  for (const [canGoBack, moved] of [[true, ['back']], [false, [['replace', '/trip']]]]) {
+    const a = await open({ canGoBack });
+    await a.save();
+    deepEqual(a.log.router, moved, `${canGoBack}`);
+  }
+});
+
+test('低-B：別の旅行の確認待ちは捨てない', async () => {
+  const trip = autoTripRow();
+  const value = { rate: 150, local: 'USD', home: 'JPY', date: ymd(Date.now()), provider: 'frankfurter', fetchedAt: new Date().toISOString() };
+  const pending = { kind: 'confirm', tripId: trip.id + 1, value, reason: 'surge', previousRate: null };
+  const a = await open({ ...FX_ON, trip, snapshot: fresh(), pending });
+  await a.pickHome('EUR');
+  await a.type('trip.form.budget.label', '400');
+  await a.save();
+  equal(a.log.changeHome.length, 1);
+  equal(a.env.state.pendingSurge, pending);
+});
+
+test('低-B：基準通貨の書き込みが投げた道でも、前の組の確認待ちを捨てて組み直す', async () => {
+  const trip = autoTripRow();
+  const value = { rate: 150, local: 'USD', home: 'JPY', date: ymd(Date.now()), provider: 'frankfurter', fetchedAt: new Date().toISOString() };
+  const a = await open({ ...FX_ON, trip, snapshot: fresh(), pending: { kind: 'confirm', tripId: trip.id, value, reason: 'surge', previousRate: null }, changeHomeThrows: 'after' });
+  await a.pickHome('EUR');
+  await a.type('trip.form.budget.label', '400');
+  const before = a.log.refresh.filter((x) => x === 'stored').length;
+  await a.save();
+  equal(a.env.state.pendingSurge, null);
+  equal(a.log.refresh.filter((x) => x === 'stored').length - before, 1);
+});
+
+test('低-B：保存してある値を読んでいる途中は、「手入力してください」を出さず、読み上げない', async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const a = await open({ ...FX_ON, trip: autoTripRow(), snapshot: fresh() });
+  const read = a.env.actions.readView;
+  a.env.actions.readView = async () => { const view = await read(); await gate; return view; };
+  await a.pickHome('EUR');
+  const line = a.t('tripEdit.home.manualNeeded');
+  ok(!a.has(line));
+  ok(!(a.env.log.announced ?? []).includes(line));
+  release();
+  await a.screen.settle();
+  ok(!a.has(line));
+});

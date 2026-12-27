@@ -114,7 +114,7 @@ const M = [
   ['T12 手動の取得の失敗を value として扱う', TCORE, [["  if (status === 'failed' || status === 'error') return 'failed';\n", '']]],
   ['T13 値が1つも無くても value として扱う', TCORE, [["  return hasSnapshot ? 'value' : 'failed';", "  return 'value';"]]],
   ['T14 自動でない旅行にも出所の行を出す', TCORE, [["  if (view.kind !== 'auto') return { view, lines: [], showStaleUse: false, showSwitchToManual: false };\n", '']]],
-  ["T15 出所の行の古さの日数を渡さない", TCORE, [["    lines.push(count !== null ? fxText(key, { count }) : fxText(key));","    lines.push(fxText(key));"]]],
+  ["T15 出所の行の古さの日数を渡さない", TCORE, [["    lines.push(count !== null ? fxText(key, { count }) : fxText(FX_KEYS.noticeFutureFetched));","    lines.push(fxText(key));"]]],
   ['T16 入口が出せない間も自動の旅行として扱う（編集）', TCORE, [['  const auto = input.enabled && isAutoTrip(input.trip);', '  const auto = isAutoTrip(input.trip);']]],
   ['T17 「レートの設定へ」を使用中でない旅行にも出す', TCORE, [['    toRateSetup: input.isActive ? fxText(FX_KEYS.editToRateSetup) : null,', '    toRateSetup: fxText(FX_KEYS.editToRateSetup),']]],
   ['T18 自動の値の1行の通貨を取り違える', TCORE, [['describeEditSummary({ local: input.trip.base_currency, home, mixed })', 'describeEditSummary({ local: home, home, mixed })']]],

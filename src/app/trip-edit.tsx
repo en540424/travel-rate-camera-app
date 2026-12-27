@@ -454,7 +454,9 @@ export default function TripEditScreen() {
         // 使用中の旅行が変わった：保存済みの値で組み直す（通信しない。入口を出せない間は何もしない）
         void fxs.refreshStored();
       }
-      router.back();
+      // 戻る先が無い開き方（直リンク・Web の再読み込み）では、旅行の一覧へ移る
+      if (router.canGoBack()) router.back();
+      else router.replace('/trip');
       left = true;
     } catch (err) {
       console.warn('[trip-edit save error]', err);
