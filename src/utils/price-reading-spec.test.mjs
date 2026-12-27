@@ -885,6 +885,9 @@ test('8-1：角・毫・仙・半、1 リットルあたり、大きさの 1 文
   // ラベルだけが頼りの数は、`$` の読み違いの形と、区切りの無い形を確かにしない
   confidentOf('CAD', 'US $17.99 CAN 23.99', ['23.99']);
   for (const text of ['US $17.99 CAN 823.99', 'US $17.99 CAN 523.99', 'US $17.99 CAN 2399']) confidentOf('CAD', text, []);
+  // ラベルが後ろに付く書き方でも同じ（変異 GX19-99 の生き残り）
+  confidentOf('AUD', '17.99 CAD 23.99 AUS', ['23.99']);
+  for (const text of ['17.99 CAD 24 AUS', '17.99 CAD 129 AUS', '17.99 CAD 2399 AUS']) confidentOf('AUD', text, []);
 });
 
 test('8-1：印の無い行は量や % があっても残りを候補に出す・自分の書き方・倍の語の翻訳', () => {
