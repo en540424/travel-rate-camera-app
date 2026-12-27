@@ -726,7 +726,7 @@ test('構造：translation-plan-core.ts は画面・hook・サービスを impor
   equal((code.match(/resolveSourceLanguageForText\(/g) ?? []).length, 1);
 });
 
-test('translation-plan-core を呼ぶのは、つないだファイルだけ（U3 の入れ物・hook と U4 の配線。許可リストを広げない）', () => {
+test('translation-plan-core を呼ぶのは、つないだファイルだけ（U3 の入れ物・hook と U4 の配線。許可リストを広げない。2026-12-27：国・地域からの候補の core〈通貨の表を見る〉を足した）', () => {
   const users = [];
   for (const file of walk(SRC)) {
     if (/\.(test|fixture)\.mjs$/.test(file) || file.endsWith('translation-plan-core.ts')) continue;
@@ -746,6 +746,7 @@ test('translation-plan-core を呼ぶのは、つないだファイルだけ（U
     'lib/supported-languages-store.ts',
     'lib/translation-notice-core.ts',
     'lib/trip-local-language-core.ts',
+    'lib/trip-region-language-core.ts',
   ]);
 });
 

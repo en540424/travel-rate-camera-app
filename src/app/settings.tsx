@@ -113,7 +113,7 @@ export default function SettingsScreen() {
           <SettingRow label={t('settings.row.help')} onPress={() => router.push('/help')} />
         </SettingSection>
 
-        {/* 表示言語（開発のプレビューと多言語を有効にした後の Web だけ。本番の iPhone では出さない・GX-02） */}
+        {/* 表示言語（GX-02）：多言語を出す iPhone は「iOS の設定を開く」、開発と Web はアプリ内の切り替え。多言語を出さない間の本番は何も出さない */}
         <LanguagePreviewSection />
 
         {/* アプリ情報 */}

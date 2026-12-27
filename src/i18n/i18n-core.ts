@@ -227,3 +227,12 @@ export function createTranslator(dicts: Dictionaries, language: AppLanguage, key
   if (!keyAlias) return (key, params) => translate(dicts, language, key, params);
   return (key, params) => translate(dicts, language, Object.hasOwn(keyAlias, key) ? keyAlias[key] : key, params);
 }
+
+/**
+ * 設定の「表示言語」の区画の形（GX-02）。`switch`＝アプリの中で切り替える（開発・Web）。`system`＝今の言語と「iOS の設定を開く」（多言語を出す iPhone）。
+ * `none`＝出さない（多言語を出していない・Android。iOS の案内を他の OS に出さない）
+ */
+export function decideLanguageSetting(input: { devPreview: boolean; multilingualUi: boolean; isWeb: boolean; isIos: boolean }): 'switch' | 'system' | 'none' {
+  if (canSwitchLanguageInApp(input)) return 'switch';
+  return input.multilingualUi && input.isIos ? 'system' : 'none';
+}

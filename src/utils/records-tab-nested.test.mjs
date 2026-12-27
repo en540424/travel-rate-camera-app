@@ -273,9 +273,9 @@ const TARGETS = [
   ['AI 翻訳の「翻訳を開く」', 'ai-translate', '/translation', '(tabs)/translation'],
 ];
 
-test('U9a：AI 翻訳の「翻訳を開く」は 2 か所とも `openTab`（`router` で下タブの翻訳へ行く所は無い）', () => {
+test('U9a：AI 翻訳の「翻訳を開く」は 3 か所とも `openTab`（2026-12-27 PX-03：通常の翻訳との違いの説明の下に 1 つ足した）（`router` で下タブの翻訳へ行く所は無い）', () => {
   const screen = source('app/proplus/ai-translate.tsx');
-  equal(screen.split("openTab('/translation')").length - 1, 2);
+  equal(screen.split("openTab('/translation')").length - 1, 3);
   equal(/router\.\w+\(\s*'\/translation'/.test(screen), false);
 });
 

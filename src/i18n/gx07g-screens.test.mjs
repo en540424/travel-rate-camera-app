@@ -179,10 +179,11 @@ test('データ管理：CSV の中身（見出し・状態・カテゴリー名�
 
 // ─── ヘルプ・アプリについて・通貨選択 ──────────────────────────────────────────
 
-test('ヘルプ：6ステップと5つの質問のキーが並び、ja は従来の文（FREE_LIMITS の数は補間）', () => {
+test('ヘルプ：6ステップと5つの質問のキー（＋多言語を出す iPhone だけの言葉の質問を末尾に足した・2026-12-27 GX-02）が並び、ja は従来の文（FREE_LIMITS の数は補間）', () => {
   const help = src('../app/help.tsx');
   deepEqual([...help.matchAll(/title: 'help\.step(\d)\.title', body: 'help\.step(\d)\.body'/g)].map((m) => [m[1], m[2]]), [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5'], ['6', '6']]);
-  deepEqual([...help.matchAll(/q: 'help\.faq\.(\w+)\.q', a: 'help\.faq\.(\w+)\.a'/g)].map((m) => [m[1], m[2]]), [['status', 'status'], ['rate', 'rate'], ['data', 'data'], ['plans', 'plans'], ['network', 'network']]);
+  deepEqual([...help.matchAll(/q: 'help\.faq\.(\w+)\.q', a: 'help\.faq\.(\w+)\.a'/g)].map((m) => [m[1], m[2]]), [['status', 'status'], ['rate', 'rate'], ['data', 'data'], ['plans', 'plans'], ['network', 'network'], ['language', 'language']]);
+  ok(help.includes("SHOW_MULTILINGUAL_UI && Platform.OS === 'ios'"));
   ok(help.includes('FREE_LIMITS.saves') && help.includes('FREE_LIMITS.trips'));
   deepEqual([1, 2, 3, 4, 5, 6].map((n) => ja(`help.step${n}.title`)), ['カメラで撮る', '自分の通貨で確認', '候補か購入済みで保存', '履歴で見返す', 'カレンダーで確認', '分析で把握']);
   deepEqual([1, 2, 3, 4, 5, 6].map((n) => ja(`help.step${n}.body`)), [
@@ -627,6 +628,7 @@ test('CSV の共有の題：データ管理の CSV の共有（trip-csv-export�
 
 /** ja で「設定」と言うキーの全部（UX-02 U7a の時点）。増えた時は、場所（下タブ・歯車・iPhone の設定）が合っているかを見てから足す */
 const JA_SAYS_SETTINGS = [
+  'help.faq.language.a',
   'converter.editLink.rate', 'converter.editLink.trip', 'converter.rateUnset', 'converter.result.needRate',
   'settings.language.followsSystem', 'settings.language.openSystemSettings', 'rateSetup.domesticNote', 'tripCreated.rateHintWarn',
   'home.alert.cameraDenied.body', 'home.alert.cameraDenied.openSettings', 'home.noTrip.chip', 'home.saveSettings.title',

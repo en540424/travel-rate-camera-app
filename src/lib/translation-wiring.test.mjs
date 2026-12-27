@@ -628,7 +628,7 @@ test('配線の構造：memo-translation-flow は組を順に送る（for の中
   const hook = strip(read('../hooks/use-screen-translation.ts'));
   ok(/\[local, display, decided, language, deviceId, fallbackFrom, chosen, pending\],/.test(hook), 'screen の依存は文字列・真偽だけ（U8：選んだ言語の文字列と、読み込み中の真偽を足した）');
   ok(/\[screen, supported, environment, reloadSupportedLanguages, localLanguage, chooseLocalLanguage\]/.test(hook));
-  ok(/\[screen\.plan, tripId\]/.test(hook), '選択の行の依存は計画と旅行の id');
+  ok(/\[screen\.plan, tripId, fromRegions\]/.test(hook), '選択の行の依存は計画と旅行の id と、国・地域からの候補の印（2026-12-27 GX-09）');
   ok(/\[tripId\]\);/.test(hook), '選ぶ関数の依存は旅行の id だけ');
   equal(count(hook, /\buseTranslationTarget\(\)/g), 1);
   equal(count(hook, /\bresolveScreenTranslation\(/g), 1);

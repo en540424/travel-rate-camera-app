@@ -47,13 +47,14 @@ test('アプリ内の言語の切り替え：開発のプレビューか、多�
   for (const [input, want] of cases) equal(C.canSwitchLanguageInApp(input), want, JSON.stringify(input));
 });
 
-test('画面の配線：Web だけマウントの後に端末の言語へ・設定の表示言語は条件つき・各言語の名前はその言語で', () => {
+test('画面の配線：Web だけマウントの後に端末の言語へ・設定の表示言語は条件つき（2026-12-27：多言語を出す iPhone は iOS の設定を開く行になったので、形は languageSettingMode で分ける）・各言語の名前はその言語で', () => {
   const layout = readFileSync('src/app/_layout.tsx', 'utf8');
   ok(/useEffect\(\(\) => \{\s*if \(Platform\.OS === 'web'\) applyDeviceLanguage\(\);\s*\}, \[\]\);/.test(layout), 'Web でマウントの後に1回だけ呼ぶ');
   const index = readFileSync('src/i18n/index.ts', 'utf8');
   ok(/export function applyDeviceLanguage\(\): void \{\s*if \(!MULTILINGUAL\) return;/.test(index), '多言語が無効なら何もしない');
+  ok(/return decideLanguageSetting\(\{ devPreview: DEV_MULTILINGUAL_PREVIEW, multilingualUi: SHOW_MULTILINGUAL_UI, isWeb: isWebRuntime\(\), isIos \}\);/.test(index), '区画の形は、開発のプレビュー・多言語の公開・Web・iOS の本物の値で決める');
   const section = readFileSync('src/components/domain/LanguagePreviewSection.tsx', 'utf8');
-  ok(/if \(!canSwitchLanguageInApp\(\)\) return null;/.test(section), '条件を満たさなければ出さない');
+  ok(/const mode = languageSettingMode\(Platform\.OS === 'ios'\);\s*if \(mode === 'none'\) return null;/.test(section), '条件を満たさなければ出さない');
   ok(readFileSync('src/app/settings.tsx', 'utf8').includes('<LanguagePreviewSection />'));
   // 各言語の名前（その言語の辞書の自分の名前）が揃っていて、別の言語の文字で書かれていない（13言語）
   const endonyms = Object.fromEntries(C.APP_LANGUAGES.map((l) => [l, DICTIONARIES[l][`language.name.${l}`]]));

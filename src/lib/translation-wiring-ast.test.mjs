@@ -196,7 +196,8 @@ test('hook：screen の依存は文字列・真偽だけ。読み直しの関数
   const deps = memos.map((call) => call.arguments[1].elements.map(norm));
   deepEqual(deps, [
     ['local', 'display', 'decided', 'language', 'deviceId', 'fallbackFrom', 'chosen', 'pending'],
-    ['screen.plan', 'tripId'],
+    // 2026-12-27 GX-09：行に「国・地域から」の印を付けるので、印の真偽を足した
+    ['screen.plan', 'tripId', 'fromRegions'],
     ['screen', 'supported', 'environment', 'reloadSupportedLanguages', 'localLanguage', 'chooseLocalLanguage'],
   ]);
   equal(callsOf(HOOK, 'useReloadSupportedLanguages').length, 1);

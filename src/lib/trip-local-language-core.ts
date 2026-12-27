@@ -180,6 +180,8 @@ export type LocalLanguageChoice = {
   chosen: TranslationLanguage | null;
   /** 「現地の言語を選ぶ」の案内（`offersLocalLanguageChoice`）か。偽でも未選択なら選べる */
   guidance: boolean;
+  /** 行く国・地域からの候補を出している（利用者の選択ではない・保存していない）。`trip-region-language-core.ts` が付ける */
+  fromRegions?: true;
 };
 
 /** 画面に出す選択の行。出さない時は null（legacy・旅行なし・現地の言語が1つ・フラグが偽） */

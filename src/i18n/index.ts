@@ -19,9 +19,9 @@ import { nativePreferredTags } from './device-locales';
 import { DICTIONARIES, type MessageKey } from './dict/index';
 import {
   type AppLanguage,
-  canSwitchLanguageInApp as decideInAppSwitch,
   collectPreferredTags,
   createTranslator,
+  decideLanguageSetting,
   decideInitialLanguage,
   formatLocaleOf,
   type Params,
@@ -61,9 +61,9 @@ function initialLanguage(): AppLanguage {
   return decideInitialLanguage({ multilingual: MULTILINGUAL, isWeb: isWebRuntime(), preferredTags: deviceTags() });
 }
 
-/** アプリ内の言語の切り替え（設定の「表示言語」）を出すか。開発のプレビューと、多言語を有効にした後の Web だけ（H-GX02） */
-export function canSwitchLanguageInApp(): boolean {
-  return decideInAppSwitch({ devPreview: DEV_MULTILINGUAL_PREVIEW, multilingualUi: SHOW_MULTILINGUAL_UI, isWeb: isWebRuntime() });
+/** 設定の「表示言語」の区画の形（`decideLanguageSetting`）。OS は呼ぶ側が渡す */
+export function languageSettingMode(isIos: boolean): 'switch' | 'system' | 'none' {
+  return decideLanguageSetting({ devPreview: DEV_MULTILINGUAL_PREVIEW, multilingualUi: SHOW_MULTILINGUAL_UI, isWeb: isWebRuntime(), isIos });
 }
 
 interface I18nStore {

@@ -8,7 +8,7 @@
  */
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Keyboard, Linking, ScrollView, View } from 'react-native';
+import { Alert, Keyboard, Linking, Platform, ScrollView, View } from 'react-native';
 
 import { openTab } from '@/components/navigation/open-tab';
 import { ConversationPanel } from '@/components/proplus/conversation-panel';
@@ -404,6 +404,14 @@ function AiTranslateScreen() {
       keyboardDismissMode="interactive">
       <AccessNotice access={access} />
       {offered && <ThemedText style={pp.muted}>{t('aiTranslate.intro')}</ThemedText>}
+      {/* 通常の翻訳との違い（PX-03）。通常の翻訳（翻訳タブ）は iOS にしか無い。行く道のボタンは、契約していない人の説明の画面にだけ出す */}
+      {offered && Platform.OS === 'ios' && (
+        <View>
+          <ThemedText style={pp.muted}>{t('aiTranslate.diff.device')}</ThemedText>
+          <ThemedText style={pp.muted}>{t('aiTranslate.diff.ai')}</ThemedText>
+          {access !== 'full' && <GhostButton title={t('aiTranslate.recovery.openTranslation')} tone="primary" onPress={() => openTab('/translation')} />}
+        </View>
+      )}
       {gateway.kind === 'mock' && <Notice>{t('aiTranslate.dev.mock')}</Notice>}
       {gateway.kind === 'unconfigured' && <Notice>{t('aiTranslation.error.unconfigured')}</Notice>}
       {quotaLine && <ThemedText style={pp.muted}>{quotaLine}</ThemedText>}

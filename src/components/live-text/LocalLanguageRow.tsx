@@ -1,6 +1,6 @@
 /**
  * 「現地の言語」の選択の行（GX-09 U8・設計書 §4-5）。多言語の通貨（表の言語が2つ以上）の旅行で、翻訳タブ（旅行の表示の隣）と
- * スマートカメラの層（層の案内の下）に出す。未選択は「現地の言語を選ぶ」・選択済みは「現地の言語：○○」。押すと選べる言語の一覧
+ * スマートカメラの層（層の案内の下）に出す。未選択は「現地の言語を選ぶ」・選択済みは「現地の言語：○○」（行く国・地域からの候補は印を足す）。押すと選べる言語の一覧
  * （その旅行の現地の言語の表）を出す。出すかどうか・選べる言語は core（`trip-local-language-core.ts`）が決める。ここは描いて、選んだコードを返すだけ。
  * 保存するのは言語のコードだけ（翻訳の内容は扱わない）。
  */
@@ -23,7 +23,7 @@ export function LocalLanguageRow({ choice, onChoose, variant }: LocalLanguageRow
   const t = useT();
   const label =
     choice.chosen != null
-      ? t('translation.localLanguage.current', { language: getLanguageDisplayName(choice.chosen, t) })
+      ? t(choice.fromRegions ? 'translation.localLanguage.fromRegion' : 'translation.localLanguage.current', { language: getLanguageDisplayName(choice.chosen, t) })
       : t('translation.localLanguage.choose');
   function open() {
     Alert.alert(t('translation.localLanguage.title'), undefined, [
@@ -43,7 +43,7 @@ export function LocalLanguageRow({ choice, onChoose, variant }: LocalLanguageRow
       hitSlop={camera ? undefined : { top: 7, bottom: 7 }}
       accessibilityRole="button"
       accessibilityLabel={label}>
-      <ThemedText style={camera ? styles.cameraText : styles.tabText} numberOfLines={1}>
+      <ThemedText style={camera ? styles.cameraText : styles.tabText} numberOfLines={choice.fromRegions ? 2 : 1}>
         {label}
       </ThemedText>
     </Pressable>

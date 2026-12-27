@@ -483,9 +483,9 @@ test('画面の置き場所：スマートカメラの層（層の案内の下�
   equal(declarationCount(INDEX, 'chooseLocalLanguage'), 1);
 });
 
-test('選択の行（LocalLanguageRow）：文言は辞書の3つのキー。押すと選べる言語（core の choices）の一覧を出し、選んだコードだけを返す。選択中に印を付ける。取り消しは共通の「キャンセル」', () => {
+test('選択の行（LocalLanguageRow）：文言は辞書の3つのキー（＋国・地域からの候補の印のキー・2026-12-27 GX-09）。押すと選べる言語（core の choices）の一覧を出し、選んだコードだけを返す。選択中に印を付ける。取り消しは共通の「キャンセル」', () => {
   const code = read('../components/live-text/LocalLanguageRow.tsx');
-  for (const key of ['translation.localLanguage.choose', 'translation.localLanguage.current', 'translation.localLanguage.title', 'common.cancel']) {
+  for (const key of ['translation.localLanguage.choose', 'translation.localLanguage.current', 'translation.localLanguage.fromRegion', 'translation.localLanguage.title', 'common.cancel']) {
     equal(code.split(key).length - 1, 1, key);
   }
   equal(callsOf(ROW, 'getLanguageDisplayName').length, 2, '選択中の名前・一覧の各行の名前（表示言語の名前）');
