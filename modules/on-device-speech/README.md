@@ -73,7 +73,7 @@
 
 ## 戻し方
 
-部品を入れた commit を `git revert` する（フォルダーと入口が一緒に戻る。組み立てが落ちた時も同じ）。DB・保存・翻訳タブには触っていない。急ぐ時は `AI_CONVERSATION_READY = false` のままなら公開のアプリで会話は始まらない。
+`design/build-prep-2026-12.md` §10 のとおり、取り込みの merge の commit を 1 つだけ `git revert -m 1` する（フォルダーと入口が一緒に戻る。組み立てが落ちた時も同じ）。DB・保存・翻訳タブには触っていない。急ぐ時は `AI_CONVERSATION_READY = false` のままなら公開のアプリで会話は始まらない。
 
 ## 失敗の番号（Apple の表：`speech/sfspeechrecognitiontask/error`）
 

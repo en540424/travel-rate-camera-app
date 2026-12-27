@@ -42,19 +42,6 @@ const flat = (text) => text.replace(/\s+/g, ' ').trim();
 
 /** 行のコメントを除く（囲むコメントは、下の検査で在ること自体を断る） */
 const code = (text) => text.split('\n').map((l) => l.replace(/(^|\s)\/\/.*$/, '')).filter((l) => l.trim() !== '').join('\n');
-/** `marker` から始まる関数の本体（波かっこの対応で切る） */
-function body(text, marker) {
-  assert.equal(count(text, marker), 1, `${marker} は1回だけ`);
-  const open = text.indexOf('{', text.indexOf(marker) + marker.length);
-  let depth = 0;
-  for (let i = open; i < text.length; i += 1) {
-    if (text[i] === '{') depth += 1;
-    if (text[i] === '}') depth -= 1;
-    if (depth === 0) return text.slice(open + 1, i);
-  }
-  return assert.fail(`${marker} の終わりが無い`);
-}
-
 const RECOGNIZER = 'TabirateOnDeviceRecognizer.swift';
 const ENGINE = 'TabirateOnDeviceSpeechEngine.swift';
 const MODULE = 'TabirateOnDeviceSpeechModule.swift';
@@ -139,44 +126,75 @@ public class TabirateOnDeviceSpeechModule: Module {
   }
 }`;
 
-/** 始める・止める・後片付け・失敗の名前。本体の形 */
-const ENGINE_BODIES = {
-  '  init()': `
+/**
+ * 始める・止める・後片付け・失敗の名前。ファイルまるごとの形（関数の外の宣言＝欄の初めの値・足した欄も固定する）。
+ * Apple の表：102 資産が無い・201 Siri か音声入力が切・1110 声が無い・1700 許可が無い。1101・1107 は処理との接続で、通信ではない
+ */
+const ENGINE_CODE = `
+import AVFoundation
+import Foundation
+import Speech
+final class TabirateOnDeviceSpeechEngine {
+  private final class Run {
+    let id: Int
+    let recognizer: SFSpeechRecognizer
+    let request: SFSpeechAudioBufferRecognitionRequest
+    var task: SFSpeechRecognitionTask?
+    var audioEngine: AVAudioEngine?
+    var engineObserver: NSObjectProtocol?
+    var interruptionObserver: NSObjectProtocol?
+    var stopping = false
+    var reattachments = 0
+    init(id: Int, recognizer: SFSpeechRecognizer, request: SFSpeechAudioBufferRecognitionRequest) {
+      self.id = id
+      self.recognizer = recognizer
+      self.request = request
+    }
+  }
+  private enum StartError: Error {
+    case notOnDevice
+    case noInput
+  }
+  private static let maxReattachments = 5
+  let queue = DispatchQueue(label: "TabirateOnDeviceSpeech")
+  var onEvent: (([String: Any]) -> Void)?
+  private let callbackQueue = OperationQueue()
+  private var run: Run?
+  private var holdsAudioSession = false
+  init() {
     callbackQueue.maxConcurrentOperationCount = 1
-    callbackQueue.underlyingQueue = queue`,
-  'func start(id: Int, locale: String)': 'queue.async { self.begin(id: id, locale: locale) }',
-  // マイクを止めてから「もう音声は来ない」の印を付け、確定を待つ
-  'func stop(id: Int)': `
+    callbackQueue.underlyingQueue = queue
+  }
+  func start(id: Int, locale: String) {
+    queue.async { self.begin(id: id, locale: locale) }
+  }
+  func stop(id: Int) {
     queue.async {
       guard let run = self.run, run.id == id, !run.stopping else { return }
       run.stopping = true
       self.detachAudio(run)
       run.request.endAudio()
       run.task?.finish()
-    }`,
-  // 番号が違っても、動いている物は必ず止める
-  'func abort(id: Int)': `
+    }
+  }
+  func abort(id: Int) {
     queue.async {
       let running = self.run
       if let running { self.close(running) }
       if running?.id != id { self.send(id, "end") }
-    }`,
-  'func releaseAudioSession()': 'queue.async { if self.run == nil { self.deactivateAudioSession() } }',
-  'private func send(': `
-    var event = body
-    event["session"] = id
-    event["type"] = type
-    onEvent?(event)`,
-  'private static func looksFinal(': `
-    guard #available(iOS 18.0, *) else { return false }
-    return (result.speechRecognitionMetadata?.speechDuration ?? 0) > 0`,
-  'private func activateAudioSession() throws': `
-    let audioSession = AVAudioSession.sharedInstance()
-    try audioSession.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetooth])
-    try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
-    holdsAudioSession = true`,
-  'func interrupt()': 'queue.async { if let run = self.run { self.fail(run, "interrupted") } }',
-  'private func begin(id: Int, locale: String)': `
+    }
+  }
+  func interrupt() {
+    queue.async {
+      if let run = self.run { self.fail(run, "interrupted") }
+    }
+  }
+  func releaseAudioSession() {
+    queue.async {
+      if self.run == nil { self.deactivateAudioSession() }
+    }
+  }
+  private func begin(id: Int, locale: String) {
     if let old = self.run { close(old) }
     guard Self.isMicrophoneGranted else { return refuse(id, "not-allowed") }
     guard let recognizer = TabirateOnDeviceRecognizer.make(for: locale) else { return refuse(id, "language-not-supported") }
@@ -195,13 +213,18 @@ const ENGINE_BODIES = {
       try attachAudio(run)
     } catch {
       fail(run, Self.code(for: error), Self.detail(of: error))
-    }`,
-  'private func refuse(': 'send(id, "error", ["error": code]) send(id, "end")',
-  'private func fail(': `
+    }
+  }
+  private func refuse(_ id: Int, _ code: String) {
+    send(id, "error", ["error": code])
+    send(id, "end")
+  }
+  private func fail(_ run: Run, _ code: String, _ detail: String = "") {
     guard self.run === run else { return }
     send(run.id, "error", ["error": code, "detail": detail])
-    close(run)`,
-  'private func close(': `
+    close(run)
+  }
+  private func close(_ run: Run) {
     guard self.run === run else { return }
     self.run = nil
     detachAudio(run)
@@ -209,9 +232,15 @@ const ENGINE_BODIES = {
     run.interruptionObserver = nil
     run.task?.cancel()
     deactivateAudioSession()
-    send(run.id, "end")`,
-  // 結果のたびに、端末内かをもう一度見る。final で閉じる
-  'private func handle(': `
+    send(run.id, "end")
+  }
+  private func send(_ id: Int, _ type: String, _ body: [String: Any] = [:]) {
+    var event = body
+    event["session"] = id
+    event["type"] = type
+    onEvent?(event)
+  }
+  private func handle(_ result: SFSpeechRecognitionResult?, _ error: Error?, of run: Run) {
     guard self.run === run else { return }
     guard TabirateOnDeviceRecognizer.staysOnDevice(run.recognizer, run.request) else {
       return fail(run, "language-not-supported")
@@ -223,9 +252,13 @@ const ENGINE_BODIES = {
       }
       if result.isFinal { return close(run) }
     }
-    if let error { fail(run, Self.code(for: error), Self.detail(of: error)) }`,
-  // 形式が 0 だと installTap は例外で落ちる。音声は要求へ渡すだけ
-  'private func attachAudio(': `
+    if let error { fail(run, Self.code(for: error), Self.detail(of: error)) }
+  }
+  private static func looksFinal(_ result: SFSpeechRecognitionResult) -> Bool {
+    guard #available(iOS 18.0, *) else { return false }
+    return (result.speechRecognitionMetadata?.speechDuration ?? 0) > 0
+  }
+  private func attachAudio(_ run: Run) throws {
     guard TabirateOnDeviceRecognizer.staysOnDevice(run.recognizer, run.request) else { throw StartError.notOnDevice }
     let audioEngine = AVAudioEngine()
     let input = audioEngine.inputNode
@@ -238,16 +271,17 @@ const ENGINE_BODIES = {
     run.audioEngine = audioEngine
     observeConfigurationChange(run, audioEngine)
     audioEngine.prepare()
-    try audioEngine.start()`,
-  'private func detachAudio(': `
+    try audioEngine.start()
+  }
+  private func detachAudio(_ run: Run) {
     if let observer = run.engineObserver { NotificationCenter.default.removeObserver(observer) }
     run.engineObserver = nil
     guard let audioEngine = run.audioEngine else { return }
     run.audioEngine = nil
     audioEngine.inputNode.removeTap(onBus: 0)
-    audioEngine.stop()`,
-  // 知らせの中では engine を捨てず、queue へ移す。回数に上限がある
-  'private func observeConfigurationChange(': `
+    audioEngine.stop()
+  }
+  private func observeConfigurationChange(_ run: Run, _ audioEngine: AVAudioEngine) {
     run.engineObserver = NotificationCenter.default.addObserver(
       forName: .AVAudioEngineConfigurationChange, object: audioEngine, queue: nil
     ) { [weak self, weak run, weak audioEngine] _ in
@@ -262,8 +296,9 @@ const ENGINE_BODIES = {
           self.fail(run, Self.code(for: error), Self.detail(of: error))
         }
       }
-    }`,
-  'private func observeInterruption(': `
+    }
+  }
+  private func observeInterruption(_ run: Run) {
     run.interruptionObserver = NotificationCenter.default.addObserver(
       forName: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance(), queue: nil
     ) { [weak self, weak run] notification in
@@ -273,23 +308,30 @@ const ENGINE_BODIES = {
         guard let self, let run else { return }
         self.fail(run, "interrupted")
       }
-    }`,
-  'private func deactivateAudioSession()': `
+    }
+  }
+  private func activateAudioSession() throws {
+    let audioSession = AVAudioSession.sharedInstance()
+    try audioSession.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetooth])
+    try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
+    holdsAudioSession = true
+  }
+  private func deactivateAudioSession() {
     guard holdsAudioSession else { return }
     do {
       try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
       holdsAudioSession = false
     } catch {
       return
-    }`,
-  // 未決定は「許可あり」にしない
-  'private static var isMicrophoneGranted: Bool': `
+    }
+  }
+  private static var isMicrophoneGranted: Bool {
     if #available(iOS 17.0, *) {
       return AVAudioApplication.shared.recordPermission == .granted
     }
-    return AVAudioSession.sharedInstance().recordPermission == .granted`,
-  // Apple の表：102 資産が無い・201 Siri か音声入力が切・1110 声が無い・1700 許可が無い。1101・1107 は処理との接続で、通信ではない
-  'private static func code(for error: Error) -> String': `
+    return AVAudioSession.sharedInstance().recordPermission == .granted
+  }
+  private static func code(for error: Error) -> String {
     if let startError = error as? StartError {
       return startError == .notOnDevice ? "language-not-supported" : "audio-capture"
     }
@@ -301,10 +343,13 @@ const ENGINE_BODIES = {
     case ("kAFAssistantErrorDomain", 1700): return "not-allowed"
     case (NSURLErrorDomain, _): return "network"
     default: return "recognition-failed"
-    }`,
-  // 番号だけ。説明の文（話した中身が入りうる）は出さない
-  'private static func detail(of error: Error) -> String': 'let nsError = error as NSError return "\\(nsError.domain) \\(nsError.code)"',
-};
+    }
+  }
+  private static func detail(of error: Error) -> String {
+    let nsError = error as NSError
+    return "\\(nsError.domain) \\(nsError.code)"
+  }
+}`;
 
 /** 検査。引数はファイル名 → Swift の文（コメントつき） */
 const SWIFT_CHECKS = {
@@ -325,11 +370,7 @@ const SWIFT_CHECKS = {
     assert.doesNotMatch(others, /SFSpeechRecognizer\s*\(|SFSpeech\w*Request\s*\(|recognitionTask\s*\(/);
   },
   '始める・止める・後片付け・失敗の名前は、この形だけ'(s) {
-    const engine = code(s[ENGINE]);
-    for (const [marker, expected] of Object.entries(ENGINE_BODIES)) assert.equal(flat(body(engine, marker)), flat(expected), marker);
-    assert.match(engine, /private static let maxReattachments = [1-9]\n/);
-    // 状態は、この直列の queue の上だけで触る（並列にすると、止める・始めるが重なる）
-    assert.deepEqual(engine.split('\n').filter((l) => l.includes('DispatchQueue')).map((l) => l.trim()), ['let queue = DispatchQueue(label: "TabirateOnDeviceSpeech")']);
+    assert.equal(flat(code(s[ENGINE])), flat(ENGINE_CODE));
   },
   '始め直さない・マイクと音声の渡し先は1つずつ'(s) {
     const all = code(Object.values(s).join('\n'));
@@ -403,6 +444,10 @@ const SWIFT_BREAKS = [
   [6, '通知をつながない', MODULE, '        self?.sendEvent(speechEvent, body)\n', ''],
   [3, 'end を送らない send', ENGINE, '    onEvent?(event)\n', '    if type != "end" { onEvent?(event) }\n'],
   [3, '動いている間も音声セッションを放す', ENGINE, '      if self.run == nil { self.deactivateAudioSession() }\n', '      self.deactivateAudioSession()\n'],
+  [3, '音声セッションを持っている印の初めの値を true にする', ENGINE, 'private var holdsAudioSession = false', 'private var holdsAudioSession = true'],
+  [3, '止めている印の初めの値を true にする（stop が効かない）', ENGINE, 'var stopping = false', 'var stopping = true'],
+  [3, '欄の初期化で音声セッションを有効にする', ENGINE, '  private var run: Run?\n', '  private var run: Run?\n  private let warmUp: Void? = try? AVAudioSession.sharedInstance().setActive(true)\n'],
+  [3, '使わない欄を足す', ENGINE, '  private var run: Run?\n', '  private var run: Run?\n  private var lastTranscript = ""\n'],
   [6, '背面へ回っても止めない', MODULE, '    OnAppEntersBackground {\n      self.speech.interrupt()\n    }\n', '    OnAppEntersBackground {\n    }\n'],
 ];
 
@@ -458,11 +503,10 @@ test('設定：module の名前が合っている', () => {
 
 test('失敗の名前：Swift が送る名前を、入口が画面の種類へ読める', async () => {
   const { normalizeStrictRecognitionError } = await import('./ai-voice-recognition-core.ts');
-  const sent = [...new Set([...Object.values(ENGINE_BODIES).join('\n').matchAll(/"([a-z]+(?:-[a-z]+)+|interrupted|network)"/g)].map((m) => m[1]))].sort();
+  const sent = [...new Set([...ENGINE_CODE.matchAll(/"([a-z]+(?:-[a-z]+)+|interrupted|network)"/g)].map((m) => m[1]))].sort();
   assert.deepEqual(Object.fromEntries(sent.map((c) => [c, normalizeStrictRecognitionError(c)])), {
     'audio-capture': 'audio_capture',
-    // Build に入れる差分（`integration.patch`）が `language_not_supported` にする。入れる前の入口はまだ知らない
-    'dictation-disabled': HOME.href.includes('/modules/') ? 'language_not_supported' : 'failed',
+    'dictation-disabled': 'language_not_supported',
     interrupted: 'interrupted',
     'language-not-supported': 'language_not_supported',
     network: 'network',

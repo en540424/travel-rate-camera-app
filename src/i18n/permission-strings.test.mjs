@@ -41,6 +41,7 @@ import {
   CONCEPTS,
   insideIosBelow17Block,
   NATIVE_PERMISSION_APIS,
+  NATIVE_PERMISSION_FILES,
   PERMISSION_USES,
   PHOTO_PERMISSION_REQUEST_APIS,
   REMINDER_APIS,
@@ -506,6 +507,28 @@ test('(B)⑩ 自作のネイティブ（modules/）：権限の API の名前を
   deepEqual(isNative(native('// PHPhotoLibrary CLLocationManager\nfunc f() {}\n')), []);
   deepEqual(isNative(native('func f() { _ = PHPhotoLibrary.shared() }\n', 'src/native/ZzNew.swift')), []);
   deepEqual(isNative(native('export const f = () => CLLocationManager;\n', 'modules/live-text/src/ZzNew.ts')), []);
+});
+
+test('(B)⑩ 自作の端末内の認識（modules/on-device-speech）：使うファイルにはマイクと音声認識の行が要る。許可の API を使ってよいファイルと名前の表を固定する', () => {
+  deepEqual(NATIVE_PERMISSION_FILES, {
+    'modules/on-device-speech/ios/TabirateOnDeviceRecognizer.swift': ['SFSpeechRecognizer'],
+    'modules/on-device-speech/ios/TabirateOnDeviceSpeechEngine.swift': ['SFSpeechRecognizer', 'AVAudioSession'],
+  });
+  const missing = (p, file) => p.filter((x) => x.code === '⑩' && x.message.startsWith(`${file} が マイク・音声認識（modules/on-device-speech） を使う`)).map((x) => x.key).sort();
+  const both = ['NSMicrophoneUsageDescription', 'NSSpeechRecognitionUsageDescription'];
+  // 入口の 2 行を用途の表から消すと、入口が指摘される
+  const entry = 'src/lib/ai/ai-voice-recognition.ts';
+  deepEqual(missing(usesCheck({ uses: PERMISSION_USES.filter((u) => u.file !== entry) }), entry), both);
+  // 別のファイルが直に使う（相対の道・`@/` の別名・型だけの import・require）
+  const file = 'src/hooks/use-zz-speech.ts';
+  for (const code of [
+    "import { OnDeviceSpeech } from '../../modules/on-device-speech';",
+    "export const f = () => import('@/../modules/on-device-speech');",
+    "export type N = typeof import('@/../modules/on-device-speech/index');",
+    "const m = require('../../modules/on-device-speech/src/TabirateOnDeviceSpeechModule');",
+  ]) {
+    deepEqual(missing(withSources((s) => { s[file] = code; }), file), both, code);
+  }
 });
 
 test('(B)⑩ 用途の語の検査の分かれ道：CONCEPTS に無い用途・言語の目印が無い／空・文が無い（①②③で報告済み）の扱い', () => {

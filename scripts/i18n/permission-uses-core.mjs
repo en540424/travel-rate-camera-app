@@ -127,6 +127,8 @@ export const API_RULES = [
   { label: '写真ライブラリ（expo-image-picker）', keys: [PHOTO], names: ['launchImageLibraryAsync', 'requestMediaLibraryPermissionsAsync', 'getMediaLibraryPermissionsAsync', 'useMediaLibraryPermissions'], modules: [] },
   { label: 'マイク（react-native-audio-api）', keys: [MIC], names: [], modules: ['react-native-audio-api'] },
   { label: 'マイク・音声認識（expo-speech-recognition）', keys: [MIC, SPEECH], names: [], modules: ['expo-speech-recognition'] },
+  // 自作の端末内の認識。相対の道（`../../../modules/…`）も、`@/` の別名で `src/` の外へ出る書き方（`@/../modules/…`）も当てる
+  { label: 'マイク・音声認識（modules/on-device-speech）', keys: [MIC, SPEECH], names: [], modules: ['(?:[\\w@.-]*/)*modules/on-device-speech'] },
   { label: '位置情報（expo-location）', keys: [LOCATION], names: [], modules: ['expo-location'] },
   { label: 'カレンダー（expo-calendar）', keys: [CAL_WRITE_ONLY, CAL], names: [], modules: ['expo-calendar'] },
 ];

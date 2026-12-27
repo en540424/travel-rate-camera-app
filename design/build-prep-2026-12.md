@@ -142,6 +142,7 @@ Apple のチーム ID は書かなくてよい見込み：plugin は「無い」
 - privacy manifest は足さない：Apple の「理由の要る API」（ファイルの日時・起動からの時間・空き容量・使っているキーボード・UserDefaults）を、この部品の Swift は使っていない（文字で確かめた）
 - `scripts/release/`・`scripts/build-prep/` の道具は、手元の部品の一覧を持っていない（この部品を数える所は無い）。許可の API を使ってよいファイルは `scripts/i18n/permission-uses-core.mjs` の `NATIVE_PERMISSION_FILES` が見る（`npm test`）
 - **Mac の検査**：§2 の 5（`full_app`）だけがこの部品をコンパイルする
-- **組み立てがこの部品で落ちた時**（`error:` の行が `modules/on-device-speech/` の時）：直せなければ、**部品を入れた commit だけを `git revert`** する（フォルダー・入口・試験・文書が一緒に戻り、会話は前の「確認できない」に戻る。翻訳タブ・DB は関係しない）。そのために、この commit にほかの変更を混ぜない
+- **組み立てがこの部品で落ちた時**（`error:` の行が `modules/on-device-speech/` の時）：直せなければ、**取り込みの merge の commit を 1 つだけ戻す**：`git log --merges --oneline --grep="feat/a2-module" -1` で番号を見て、`git revert -m 1 <番号>`（フォルダー・入口・試験・文書が一緒に戻り、会話は前の「確認できない」に戻る。翻訳タブ・DB は関係しない）。そのために、`feat/a2-module` にほかの変更を混ぜない
+- 検品の記録：`StartError` の値を消すような、組めない Swift でも試験は通る。**試験の合格は、コンパイルの保証にならない**
 - 確かめた：`expo-modules-autolinking search --platform apple` がこのフォルダーを拾う。Swift は読み直しと文字の検査だけ
 - 確かめていない：Swift のコンパイル・署名・実機の動き
