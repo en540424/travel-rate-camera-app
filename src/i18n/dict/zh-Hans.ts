@@ -2000,7 +2000,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'proplus.attachments.field.url.placeholder': 'https://example.com/',
   'proplus.attachments.image.defaultTitle': '照片',
   'proplus.attachments.image.pick': '选择照片并添加',
-  'proplus.attachments.image.hint': '所选照片会原样保存，不会压缩（每张最大 {maxMb} MB）。',
+  'proplus.attachments.image.hint': '大照片会缩小后保存（每张最多 {maxMb}MB）。',
   'proplus.attachments.image.camera': '用相机拍照并添加',
   'proplus.attachments.image.cameraNote': '在这里拍摄的照片不会保存到“照片”App。',
   'proplus.attachments.delete.title': '要删除这个附件吗？',

@@ -2003,7 +2003,7 @@ export const ja = {
   'proplus.attachments.field.url.placeholder': 'https://example.com/',
   'proplus.attachments.image.defaultTitle': '写真',
   'proplus.attachments.image.pick': '写真を選んで追加',
-  'proplus.attachments.image.hint': '選んだ写真は縮めずにそのまま保存します（1枚{maxMb}MBまで）。',
+  'proplus.attachments.image.hint': '大きい写真は小さくして保存します（1枚{maxMb}MBまで）。',
   'proplus.attachments.image.camera': 'カメラで撮って追加',
   'proplus.attachments.image.cameraNote': '撮った写真は「写真」アプリには残りません。',
   'proplus.attachments.delete.title': 'この添付を削除しますか？',

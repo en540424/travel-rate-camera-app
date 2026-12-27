@@ -132,3 +132,11 @@ Apple のチーム ID は書かなくてよい見込み：plugin は「無い」
 - 確かめていない：組み立て・署名・実機での予約と表示と許可と押した時の画面の移り方。
 - **プッシュ通知の鍵は作らない**：`eas.json` に `cli.promptToConfigurePushNotifications: false` を足した。Expo の文書では、`expo-notifications` が依存に在ると、iOS の署名を用意する時に、プッシュ通知の鍵を作るかを聞かれる。`false` で聞かれない。それでも聞かれたら、作らずに止める。この欄は公開の承認の指紋にも `check:release` の検査にも入らない（`scripts/release/release-lib.mjs`）
 - 提出の後に Apple から「プッシュ通知の印が無い」（ITMS-90078）の知らせが来ても、`aps-environment` を足さない（端末の中の通知だけのため。知らせが来るかは未確認）
+
+## 10. 次の組み立てから入る物（2026-12-27・添付の写真）
+
+- 写真を小さくする部品 `expo-image-manipulator` 56.0.15（全部の profile。許可・plugin・Info.plist の変更は無い）。前の開発用アプリで新しい JS を動かすと、部品は読まず、写真はそのまま保存する
+- 「写真へ追加」の許可の文 `NSPhotoLibraryAddUsageDescription`（`app.json` の `ios.infoPlist`＝全部の profile。13 言語の文は `locales/ios/`）。アプリが許可を求める所は増えない：共有の窓で「画像を保存」を選んだ時に、iOS が使う
+- `CFBundleAllowMixedLocalizations: true`（`app.config.js` が `locales` を足す時だけ。今の公開用の設定は変わらない）
+- 実機で確かめる（未確認）：大きい写真を付けて開き、小さい字と QR コードが読める／48MP の写真で落ちない／添付の詳細の共有の窓で「画像を保存」を押して落ちず、確認の文が出る
+

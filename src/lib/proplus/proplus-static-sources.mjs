@@ -994,6 +994,9 @@ export const SEARCH_IMPORT_ALLOW = {
     'expo-image-picker': ['launchCameraAsync', 'launchImageLibraryAsync', 'requestCameraPermissionsAsync', 'ImagePickerOptions'],
     'react-native': ['Platform'],
     '@/lib/camera-denied-alert': ['showCameraDeniedAlert'],
+    // 写真を保存の前に小さくする（端末の中だけ。部品は bridge が条件の揃った時にだけ読む）
+    '@/lib/proplus/attachments-shrink-core': ['shrinkImage'],
+    '@/lib/proplus/image-shrink-bridge': ['imageShrinkBridge'],
     'expo-router': ['router', 'useFocusEffect', 'useNavigation', 'Href'],
     react: ['useCallback', 'useEffect', 'useRef', 'useState'],
     '@/hooks/use-trip-reader': ['useTripReader'],

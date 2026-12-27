@@ -2000,7 +2000,7 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.attachments.field.url.placeholder': 'https://example.com/',
   'proplus.attachments.image.defaultTitle': 'Foto',
   'proplus.attachments.image.pick': 'Pilih foto dan tambahkan',
-  'proplus.attachments.image.hint': 'Foto yang dipilih disimpan apa adanya tanpa diperkecil (maksimal {maxMb} MB per foto).',
+  'proplus.attachments.image.hint': 'Foto berukuran besar diperkecil sebelum disimpan (maksimal {maxMb} MB per foto).',
   'proplus.attachments.image.camera': 'Ambil foto lalu tambahkan',
   'proplus.attachments.image.cameraNote': 'Foto yang diambil di sini tidak disimpan ke aplikasi Foto.',
   'proplus.attachments.delete.title': 'Hapus lampiran ini?',

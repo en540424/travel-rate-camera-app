@@ -2000,7 +2000,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplus.attachments.field.url.placeholder': 'https://example.com/',
   'proplus.attachments.image.defaultTitle': '照片',
   'proplus.attachments.image.pick': '選擇照片並新增',
-  'proplus.attachments.image.hint': '所選照片會直接儲存，不會縮小（每張最大 {maxMb} MB）。',
+  'proplus.attachments.image.hint': '大張照片會縮小後儲存（每張最多 {maxMb}MB）。',
   'proplus.attachments.image.camera': '拍照並新增',
   'proplus.attachments.image.cameraNote': '在這裡拍攝的照片不會儲存到「照片」App。',
   'proplus.attachments.delete.title': '要刪除這個附件嗎？',

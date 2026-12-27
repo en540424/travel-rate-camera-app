@@ -2003,7 +2003,7 @@ export const it: Record<MessageKey, DictValue> = {
   'proplus.attachments.field.url.placeholder': 'https://example.com/',
   'proplus.attachments.image.defaultTitle': 'Foto',
   'proplus.attachments.image.pick': 'Scegli una foto e aggiungila',
-  'proplus.attachments.image.hint': 'La foto scelta viene salvata così com’è, senza ridimensionarla (fino a {maxMb} MB per foto).',
+  'proplus.attachments.image.hint': 'Le foto grandi vengono ridotte prima di salvarle (fino a {maxMb} MB ciascuna).',
   'proplus.attachments.image.camera': 'Scatta una foto e aggiungila',
   'proplus.attachments.image.cameraNote': 'Le foto scattate qui non vengono salvate nell’app Foto.',
   'proplus.attachments.delete.title': 'Eliminare questo allegato?',

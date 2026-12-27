@@ -7,7 +7,7 @@
  *
  * 撮って追加（`capture`）も同じ流れで、`pick` だけが違う（`pickFromCamera`：許可 → 撮る）。撮った写真は「写真」アプリへ保存しない（部品は `cache` に置くだけ）。
  *
- * 画像は**縮めずそのまま**（`quality: 1`・編集なし・1枚）選ぶ。iOS の写真の選択は PHPicker で、写真へのアクセスの許可を求めない見込み（実機では未確認＝TEST_CHECKLIST #149 確認⑧）。
+ * 画像は、`quality: 1`・編集なし・1枚で選び、保存の前に 1 回だけ小さくする（`shrinkImage`。部品が無い時はそのまま）。iOS の写真の選択は PHPicker で、写真へのアクセスの許可を求めない見込み（実機では未確認＝TEST_CHECKLIST #149 確認⑧）。
  * ただし Info.plist には写真の文（`NSPhotoLibraryUsageDescription`）が要る（App Store の静的な確認）ので、`app.json` の `photosPermission` と
  * `locales/ios/*.json` の写真の文は、この用途（旅行の添付）も言う（GX-17p 中②。`scripts/i18n/permission-uses-core.mjs` の用途の表が、この hook の行を固定している）。
  * 選んだ画像のファイル名・URI・中身をログへ出さない。
@@ -21,14 +21,18 @@ import { useTripReader } from '@/hooks/use-trip-reader';
 import { useT } from '@/i18n';
 import { showCameraDeniedAlert } from '@/lib/camera-denied-alert';
 import { pickFromCamera, runImageAdd, type PickImageResult } from '@/lib/proplus/attachments-screen-core';
+import { shrinkImage } from '@/lib/proplus/attachments-shrink-core';
+import { imageShrinkBridge } from '@/lib/proplus/image-shrink-bridge';
 import type { AttachmentOwner } from '@/lib/proplus/proplus-v2-core';
 import { buildApplyFlowDeps, createBusyGate, createLeaveDeferral, resumeDeferredLeave, runApplyFlow, type FlowTools } from '@/lib/proplus/screen-flow-core';
 import { useProPlusStore } from '@/stores/proplus-store';
 
-/** 縮めない・編集しない・1枚（`quality` を下げると画像を作り直す＝縮めることになる） */
+/** 編集しない・1枚。`quality` は 1（ここで作り直さず、小さくするのは保存の前の 1 回だけ） */
 const PICKER_OPTIONS: ImagePickerOptions = { mediaTypes: ['images'], allowsMultipleSelection: false, allowsEditing: false, quality: 1 };
-/** 撮った写真は元のファイルが無く作り直しになる。1 だと 10MB を超えて断られやすいので、ほかの撮影と同じ 0.8（大きさは縮めない） */
-const CAMERA_OPTIONS: ImagePickerOptions = { mediaTypes: ['images'], quality: 0.8, allowsEditing: false };
+/** 後で小さくできる時は 1（二重に圧縮しない）。できない時は、1 だと 10MB を超えて断られやすいので、ほかの撮影と同じ 0.8 */
+function cameraOptions(): ImagePickerOptions {
+  return { mediaTypes: ['images'], quality: imageShrinkBridge() === null ? 0.8 : 1, allowsEditing: false };
+}
 
 /** 撮って追加する入口を出すか。Web は画像を保存できないので出さない */
 export function cameraAddAvailable(): boolean {
@@ -80,7 +84,9 @@ export function useAttachmentImageAdd(args: { fallback?: Href } = {}) {
       tools(),
       () => {
         setCapturing(camera);
-        return runImageAdd({ pick, add: addAttachmentFile }, req, t);
+        const bridge = imageShrinkBridge();
+        const shrink = bridge === null ? undefined : (source: Parameters<typeof shrinkImage>[1]) => shrinkImage(bridge, source);
+        return runImageAdd({ pick, add: addAttachmentFile, shrink }, req, t);
       },
       { leaveOnSuccess: true, requireTripId: req.tripId },
     ));
@@ -93,7 +99,7 @@ export function useAttachmentImageAdd(args: { fallback?: Href } = {}) {
   const capture = useCallback((req: { tripId: number; owner: AttachmentOwner; title: string }): void => {
     run(req, () => pickFromCamera({
       request: () => requestCameraPermissionsAsync(),
-      launch: () => launchCameraAsync(CAMERA_OPTIONS),
+      launch: () => launchCameraAsync(cameraOptions()),
       onDenied: (canAskAgain) => showCameraDeniedAlert(t, canAskAgain),
     }), true);
   }, [run, t]);

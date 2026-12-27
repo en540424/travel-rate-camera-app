@@ -2000,7 +2000,7 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.attachments.field.url.placeholder': 'https://example.com/',
   'proplus.attachments.image.defaultTitle': 'รูปภาพ',
   'proplus.attachments.image.pick': 'เลือกรูปภาพเพื่อเพิ่ม',
-  'proplus.attachments.image.hint': 'รูปภาพที่เลือกจะบันทึกตามเดิมโดยไม่ย่อ (สูงสุด {maxMb} MB ต่อรูป)',
+  'proplus.attachments.image.hint': 'รูปภาพขนาดใหญ่จะถูกย่อก่อนบันทึก (ไม่เกินรูปละ {maxMb}MB)',
   'proplus.attachments.image.camera': 'ถ่ายรูปด้วยกล้องแล้วเพิ่ม',
   'proplus.attachments.image.cameraNote': 'รูปที่ถ่ายที่นี่จะไม่ถูกเก็บในแอปรูปภาพ',
   'proplus.attachments.delete.title': 'ลบไฟล์แนบนี้ไหม?',

@@ -2002,7 +2002,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.attachments.field.url.placeholder': 'https://example.com/',
   'proplus.attachments.image.defaultTitle': 'Ảnh',
   'proplus.attachments.image.pick': 'Chọn ảnh để thêm',
-  'proplus.attachments.image.hint': 'Ảnh đã chọn được lưu nguyên vẹn, không thu nhỏ (tối đa {maxMb} MB mỗi ảnh).',
+  'proplus.attachments.image.hint': 'Ảnh lớn được thu nhỏ trước khi lưu (tối đa {maxMb} MB mỗi ảnh).',
   'proplus.attachments.image.camera': 'Chụp ảnh bằng camera rồi thêm',
   'proplus.attachments.image.cameraNote': 'Ảnh chụp tại đây không được lưu vào ứng dụng Ảnh.',
   'proplus.attachments.delete.title': 'Xóa tệp đính kèm này?',

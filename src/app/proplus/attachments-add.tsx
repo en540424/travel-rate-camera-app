@@ -1,5 +1,5 @@
 /**
- * 添付の追加（PP-07・W-17）。`mode=image`：題名を決めて写真を選ぶ（選んだ画像は**縮めずそのまま**保存。上限を超える画像は断る）か、その場で撮る（Web には出さない）。`mode=url`：題名と https の URL を入れて足す。
+ * 添付の追加（PP-07・W-17）。`mode=image`：題名を決めて写真を選ぶ（大きい写真は保存の前に小さくする。小さくできない時はそのまま。上限を超える画像は断る）か、その場で撮る（Web には出さない）。`mode=url`：題名と https の URL を入れて足す。
  * 状態・入力の検査・上限の判断・部品の出し分けは `lib/proplus/attachments-screen-core.ts`、URL の保存の入力は `attachments-ops-core.ts`、画像の追加は
  * `hooks/use-attachment-image-add.ts`（画像を選ぶ → ファイルを置く → 行を足して保存。置く・消す手順は engine の `addAttachmentFile`）、PDF・ファイル（`mode=file`。部品がある時だけ）は
  * `hooks/use-attachment-document-add.ts`（選ぶ → 題名はファイル名が入る → 追加。`cache` の写しは追加の後・断った後・画面を離れた後に消す）、結果から「戻る・残って理由を出す」と

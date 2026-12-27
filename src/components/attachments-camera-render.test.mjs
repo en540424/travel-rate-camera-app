@@ -20,6 +20,7 @@ const C = await import('../lib/proplus/proplus-storage-core.ts');
 const { EMPTY_PROPLUS_STATE_V2 } = await import('../lib/proplus/proplus-v2-core.ts');
 const { createFakeEnv } = await import('../lib/proplus/proplus-fake-io.mjs');
 const openedCore = await import('../lib/proplus/opened-trip-core.ts');
+const { imageCopyPath } = await import('../lib/proplus/attachments-file-core.ts');
 const t = createTranslator(DICTIONARIES, 'ja');
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -53,7 +54,7 @@ const hold = () => { let open; const promise = new Promise((r) => { open = r; })
 /** 画面を 1 枚描く。`d` を後から変えると、端末の返事が変わる */
 async function screen(init = {}, params = { mode: 'image' }, os = 'ios') {
   const env = createFakeEnv();
-  env.put(L.v2.main, JSON.stringify({ ...EMPTY_PROPLUS_STATE_V2, events: [EVENT] }));
+  env.put(L.v2.main, JSON.stringify({ ...EMPTY_PROPLUS_STATE_V2, events: [EVENT], attachments: init.seed ?? [] }));
   env.put(PICKED, 'LIBDATA');
   let ids = 0;
   const engine = E.createProPlusEngine({
@@ -64,9 +65,36 @@ async function screen(init = {}, params = { mode: 'image' }, os = 'ios') {
   engine.setAccess('full');
   const d = {
     permission: { granted: true, canAskAgain: true }, permissionError: false, shotText: 'JPEGDATA', reportedSize: undefined,
-    canceled: false, launchError: false, cameraHold: null, focused: true, ...init,
+    canceled: false, launchError: false, cameraHold: null, focused: true,
+    /** 小さくする部品：null は無い環境。`{ text, fail, hold }`。開いた画像は `width`×`height` */
+    shrink: null, libAsset: {}, ...init,
   };
-  const log = { asked: 0, launched: [], library: 0, denied: [], backs: 0 };
+  const log = { asked: 0, launched: [], library: 0, denied: [], backs: 0, opened: [], saved: [], discarded: [] };
+  const port = {
+    open(uri) {
+      log.opened.push(uri);
+      return {
+        async render() {
+          if (d.shrink.hold) await d.shrink.hold;
+          if (d.shrink.fail) throw new Error('shrink');
+          return {
+            width: 4032, height: 3024, release() {},
+            async save(format, compress) {
+              const out = `file:///cache/ImageManipulator/s${log.saved.push([format, compress])}.${format === 'png' ? 'png' : 'jpg'}`;
+              env.put(out, d.shrink.text ?? 'SMALL');
+              return out;
+            },
+          };
+        },
+        release() {},
+      };
+    },
+    async discard(uri) {
+      log.discarded.push(uri);
+      const copy = imageCopyPath('file:///cache/', uri);
+      if (copy !== null) env.files.delete(copy);
+    },
+  };
   const picker = {
     requestCameraPermissionsAsync: async () => {
       log.asked += 1;
@@ -81,7 +109,7 @@ async function screen(init = {}, params = { mode: 'image' }, os = 'ios') {
       env.put(SHOT, d.shotText);
       return { canceled: false, assets: [{ uri: SHOT, mimeType: 'image/jpeg', fileName: 'shot.jpg', fileSize: d.reportedSize ?? d.shotText.length }] };
     },
-    launchImageLibraryAsync: async () => { log.library += 1; return { canceled: false, assets: [{ uri: PICKED, mimeType: 'image/png', fileSize: 7 }] }; },
+    launchImageLibraryAsync: async () => { log.library += 1; return { canceled: false, assets: [{ uri: PICKED, mimeType: 'image/png', fileSize: 7, ...d.libAsset }] }; },
   };
   const buttons = new Map();
   const button = ({ title, onPress, disabled, loading }) => { buttons.set(title, { onPress, disabled: disabled === true, loading: loading === true }); return h('button', null, title); };
@@ -101,6 +129,7 @@ async function screen(init = {}, params = { mode: 'image' }, os = 'ios') {
     ...hookStubs,
     'expo-image-picker': picker,
     '@/lib/camera-denied-alert': { showCameraDeniedAlert: (_t, canAskAgain) => log.denied.push(canAskAgain) },
+    '@/lib/proplus/image-shrink-bridge': { imageShrinkBridge: () => (d.shrink === null ? null : port) },
   });
   const state = () => engine.getState();
   const Screen = (await loadReal(`app/proplus/attachments-add.tsx`, {
@@ -126,12 +155,13 @@ async function screen(init = {}, params = { mode: 'image' }, os = 'ios') {
     words: () => r.text(),
     rows: () => state().data.attachments.filter((a) => a.deletedAt === null),
     placed: () => [...env.files.keys()].filter((k) => k.startsWith(L.attachmentsDir)),
+    copies: () => [...env.files.keys()].filter((k) => k.startsWith('file:///cache/ImageManipulator/')),
     tap: (title) => r.act(async () => { buttons.get(title).onPress(); await flush(); }),
     act: (fn) => r.act(async () => { await fn(); await flush(); }),
   };
 }
 
-test('撮る：許可を聞く → 撮る（縮めず 0.8・編集なし・画像だけ）→ 添付が 1 件増えて戻る。写真を選ぶ窓は開かない', async () => {
+test('撮る：許可を聞く → 撮る（部品が無い環境：0.8・編集なし・画像だけ。小さくせずに保存）→ 添付が 1 件増えて戻る。写真を選ぶ窓は開かない', async () => {
   const v = await screen();
   ok(v.words().includes(NOTE_LINE));
   await v.tap(TAKE);
@@ -252,3 +282,83 @@ test('撮っている間に画面が前面でなくなったら、保存はし�
   await v.act(() => { camera.open(); });
   deepEqual([v.rows().length, v.log.backs], [1, 0]);
 });
+
+// ─── 保存の前に小さくする（PP-07） ──────────────────────────────────────────────
+
+const onlyRow = (v) => v.rows().map((a) => [a.mime, a.byteSize, a.relPath.split('.').pop()]);
+
+test('部品が在る：撮る時は 1（圧縮は保存の前の 1 回だけ 0.9）。小さくした写しを保存し、写しは消す。元の写真は残る', async () => {
+  const v = await screen({ shrink: {} });
+  await v.tap(TAKE);
+  deepEqual(v.log.launched, [{ mediaTypes: ['images'], allowsEditing: false, quality: 1 }]);
+  deepEqual([v.log.opened, v.log.saved], [[SHOT], [['jpeg', 0.9]]]);
+  deepEqual(onlyRow(v), [['image/jpeg', 5, 'jpg']]);
+  deepEqual([v.copies(), v.log.discarded.length, v.env.files.has(SHOT), v.log.backs], [[], 1, true, 1]);
+});
+
+test('選ぶ：HEIC は JPEG の名前と形で保存する。40MB と申告された写真も、縮んで入れば保存する', async () => {
+  const v = await screen({ shrink: {}, libAsset: { mimeType: 'image/heic', fileSize: 40 * MIB, width: 3024, height: 4032 } });
+  await v.tap(PICK);
+  deepEqual(onlyRow(v), [['image/jpeg', 5, 'jpg']]);
+  deepEqual(v.copies(), []);
+});
+
+test('部品が無い時・小さくするのに失敗した時：元のまま保存する。10MB を超える物は今までどおり断る', async () => {
+  for (const shrink of [null, { fail: true }]) {
+    const ok1 = await screen({ shrink });
+    await ok1.tap(PICK);
+    deepEqual(onlyRow(ok1), [['image/png', 7, 'png']]);
+    const big = await screen({ shrink, libAsset: { fileSize: 40 * MIB } });
+    await big.tap(PICK);
+    deepEqual([big.rows().length, big.placed().length, big.log.backs], [0, 0, 0]);
+    ok(big.words().includes(t('proplus.attachments.error.fileTooLarge', { maxMb: 10 })), big.words());
+  }
+});
+
+test('小さくしても 10MB を超える時は断り、置いた物も写しも残さない', async () => {
+  const v = await screen({ shrink: { text: 'x'.repeat(10 * MIB + 1) } });
+  await v.tap(TAKE);
+  deepEqual([v.rows().length, v.placed().length, v.copies().length, v.log.backs], [0, 0, 0, 0]);
+  ok(v.words().includes(t('proplus.attachments.error.fileTooLarge', { maxMb: 10 })), v.words());
+});
+
+test('保存が失敗しても写しを消す', async () => {
+  const v = await screen({ shrink: {} });
+  v.engine.addAttachmentFile = async () => { throw new Error('x'); };
+  await v.tap(TAKE);
+  deepEqual([v.copies(), v.log.discarded.length, v.log.backs], [[], 1, 0]);
+  ok(v.words().includes(t('proplus.error.saveFailed')), v.words());
+});
+
+for (const [name, lose, want] of [
+  ['契約が切れた', async (v) => v.engine.setAccess('read_only'), [0, 0]],
+  ['旅行が消えた', async (v) => { deepEqual(await v.engine.purgeTrip(1, async () => ({ kind: 'ok', records: [] })), { status: 'done' }); }, [0, 0]],
+  ['画面が前面でなくなった', async (v) => { v.d.focused = false; }, [1, 0]],
+]) {
+  test(`小さくしている間に${name}：engine の守りはそのまま効き、写しは残さない。二重の押下も効かない`, async () => {
+    const wait = hold();
+    const v = await screen({ shrink: { hold: wait.promise } });
+    await v.tap(TAKE);
+    await v.tap(TAKE);
+    await v.act(() => lose(v));
+    await v.act(() => { wait.open(); });
+    deepEqual([v.rows().length, v.log.backs], want);
+    deepEqual([v.copies().length, v.placed().length, v.log.launched.length], [0, want[0], 1]);
+  });
+}
+
+const row = (n, over = {}) => ({ id: `a${n}`, tripId: 1, owner: { type: 'trip' }, kind: 'image', title: `添付${n}`, relPath: `attachments/a${n}.jpg`, mime: 'image/jpeg', byteSize: 1, createdAt: AT, updatedAt: AT, deletedAt: null, ...over });
+
+for (const [name, seed, message] of [
+  ['5 個に達している', [1, 2, 3, 4, 5].map((n) => row(n)), () => t('proplus.attachments.limit.count', { max: 5 })],
+  ['旅行の合計の上限に達している', [row(1, { owner: { type: 'event', id: 'e1' }, byteSize: 100 * MIB })], () => t('proplus.attachments.limit.total', { maxMb: 100 })],
+]) {
+  test(`${name}：カメラも写真の窓も開かず、許可も聞かない。上限の文を出す`, async () => {
+    const v = await screen({ seed, shrink: {} });
+    ok(v.words().includes(message()), v.words());
+    deepEqual([v.buttons.get(TAKE).disabled, v.buttons.get(PICK).disabled], [true, true]);
+    await v.tap(TAKE);
+    await v.tap(PICK);
+    deepEqual([v.log.asked, v.log.launched.length, v.log.library], [0, 0, 0]);
+  });
+}

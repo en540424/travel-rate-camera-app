@@ -2000,7 +2000,7 @@ export const de: Record<MessageKey, DictValue> = {
   'proplus.attachments.field.url.placeholder': 'https://example.com/',
   'proplus.attachments.image.defaultTitle': 'Foto',
   'proplus.attachments.image.pick': 'Foto auswählen und hinzufügen',
-  'proplus.attachments.image.hint': 'Das ausgewählte Foto wird unverändert gespeichert, ohne Verkleinerung (bis zu {maxMb} MB pro Foto).',
+  'proplus.attachments.image.hint': 'Große Fotos werden vor dem Speichern verkleinert (bis zu {maxMb} MB pro Foto).',
   'proplus.attachments.image.camera': 'Foto aufnehmen und hinzufügen',
   'proplus.attachments.image.cameraNote': 'Hier aufgenommene Fotos werden nicht in der Fotos-App gespeichert.',
   'proplus.attachments.delete.title': 'Diesen Anhang löschen?',

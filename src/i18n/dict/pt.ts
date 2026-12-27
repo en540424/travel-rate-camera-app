@@ -2000,7 +2000,7 @@ export const pt: Record<MessageKey, DictValue> = {
   'proplus.attachments.field.url.placeholder': 'https://example.com/',
   'proplus.attachments.image.defaultTitle': 'Foto',
   'proplus.attachments.image.pick': 'Escolher uma foto e adicioná-la',
-  'proplus.attachments.image.hint': 'A foto escolhida é salva como está, sem ser reduzida (até {maxMb} MB por foto).',
+  'proplus.attachments.image.hint': 'Fotos grandes são reduzidas antes de salvar (até {maxMb} MB cada).',
   'proplus.attachments.image.camera': 'Tirar uma foto e adicionar',
   'proplus.attachments.image.cameraNote': 'As fotos tiradas aqui não são salvas no app Fotos.',
   'proplus.attachments.delete.title': 'Apagar este anexo?',

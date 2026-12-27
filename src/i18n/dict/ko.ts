@@ -2000,7 +2000,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.attachments.field.url.placeholder': 'https://example.com/',
   'proplus.attachments.image.defaultTitle': '사진',
   'proplus.attachments.image.pick': '사진을 선택해 추가',
-  'proplus.attachments.image.hint': '선택한 사진은 줄이지 않고 그대로 저장합니다(1장당 최대 {maxMb}MB).',
+  'proplus.attachments.image.hint': '큰 사진은 줄여서 저장합니다(1장당 {maxMb}MB까지).',
   'proplus.attachments.image.camera': '카메라로 찍어서 추가',
   'proplus.attachments.image.cameraNote': '여기에서 찍은 사진은 ‘사진’ 앱에 남지 않습니다.',
   'proplus.attachments.delete.title': '이 첨부 파일을 삭제하시겠습니까?',
