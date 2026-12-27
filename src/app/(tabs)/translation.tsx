@@ -449,6 +449,12 @@ export default function TranslationScreen() {
 
   function handleSwap() {
     if (source == null || target == null) return;
+    // 言語の選択と同じく、前の言語の聞き取りを止める（許可の確認を待っている分も始めない）
+    micRequestRef.current += 1;
+    setIsListening(false);
+    setInterimText('');
+    setSpeechError((current) => (current?.kind === 'recognition' ? null : current));
+    void abortRecognition();
     // 明示操作なので、以後は旅行設定由来の初期値へ戻さない（両方を同時に確定させる）
     setLanguageOverride(swapLanguages({ source, target }));
     // 入れ替え後の訳文は古い条件の結果なので破棄する
