@@ -507,6 +507,7 @@ export const id: Record<MessageKey, DictValue> = {
   'tripEdit.home.hasRecords': 'Mata uang dasar perjalanan yang sudah punya catatan tidak bisa diubah.',
   'tripEdit.home.unknownRecords': 'Catatan tidak dapat diperiksa, jadi mata uang dasar tidak bisa diubah sekarang.',
   'tripEdit.home.reenter': 'Masukkan ulang kurs dan anggaran dalam mata uang dasar yang baru.',
+  'tripEdit.home.reenterBudget': 'Masukkan kembali anggaran dalam mata uang dasar yang baru.',
   'tripEdit.home.previousBudget': 'Anggaran sebelumnya {amount} ({previous}). Masukkan jumlahnya dalam {home} (0 jika tanpa anggaran).',
   'tripEdit.home.oneAtATime': 'Ubah mata uang lokal atau mata uang dasar satu per satu.',
   'tripEdit.home.manualNeeded': 'Kurs tersimpan tidak bisa dipakai, masukkan kurs secara manual (perjalanan ini akan memakai kurs manual).',

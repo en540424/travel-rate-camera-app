@@ -510,6 +510,7 @@ export const it: Record<MessageKey, DictValue> = {
   'tripEdit.home.hasRecords': 'Non puoi cambiare la valuta di base di un viaggio con registrazioni.',
   'tripEdit.home.unknownRecords': 'Non è stato possibile controllare le registrazioni: ora la valuta di base non può essere cambiata.',
   'tripEdit.home.reenter': 'Inserisci di nuovo tasso e budget nella nuova valuta di base.',
+  'tripEdit.home.reenterBudget': 'Inserisci di nuovo il budget nella nuova valuta di base.',
   'tripEdit.home.previousBudget': 'Il budget precedente era {amount} ({previous}). Inserisci l’importo in {home} (0 se non c’è budget).',
   'tripEdit.home.oneAtATime': 'Cambia la valuta locale o la valuta di base, una alla volta.',
   'tripEdit.home.manualNeeded': 'Non si può usare un tasso salvato: inseriscilo manualmente (questo viaggio userà un tasso manuale).',

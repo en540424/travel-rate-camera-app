@@ -14,6 +14,7 @@ import { getRateInputExampleForHome, isCurrencyCode } from '@/constants/currenci
 import { popularCurrencyCodes, pushRecentCurrency, requestCurrencyPick, tryBeginPick } from '@/lib/currency-picker-core';
 import { getRecentCurrencies } from '@/lib/currency-recent';
 import { useAllHistory } from '@/hooks/use-all-history';
+import { useAnnounce } from '@/hooks/use-announce';
 import { useFxTripScreen } from '@/hooks/use-fx-trip-screen';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useRates } from '@/hooks/use-rates';
@@ -155,8 +156,10 @@ export default function TripEditScreen() {
     },
     storedValueForHome: fxs.storedValueForHome,
   });
-  // 基準通貨を変える保存の 2 度押しを止める
-  const savingHomeRef = useRef(false);
+  // 保存の 2 度押しを止める（基準通貨を書いて欄を確定した後の押下で、旅行の保存と「戻る」が 2 回にならない）
+  const savingRef = useRef(false);
+  // 自動の値が使えず手入力の欄に替わった事（保存の直前に使えなくなった時を含む）を読み上げる
+  useAnnounce(homeChange.manualNeeded ? t('tripEdit.home.manualNeeded') : null);
 
   if (!trip || (isDeleted && !tripDelete.leaving)) {
     return (
@@ -277,6 +280,11 @@ export default function TripEditScreen() {
     }
   }
 
+  /** 使用中の自動の旅行の基準通貨を書いた後：前の組の確認待ちを捨て、保存済みの値で組み直す（通信しない） */
+  async function refreshAfterHomeWrite(): Promise<void> {
+    if (autoTrip && activeTrip?.id === id) await fxs.refreshAfterPairChange();
+  }
+
   /**
    * 基準通貨・レート・予算を 1 文で書く（名前・期間より先。断られたら何も書かない）。書けたら true。
    * 書けた後は、欄の数字をそのまま保存済みの値として扱う
@@ -293,6 +301,13 @@ export default function TripEditScreen() {
       // 選んだ通貨と欄は残す（前の単位の数字へ戻さない。もう一度保存しても同じ値の 1 文になる）
       console.warn('[trip-edit home currency error]', err);
       await reloadTrip();
+      // 書けた後に投げた形では、使用中の旅行の store が前の行のまま。空の更新は何も書かずに行を読み直して store へ入れる
+      try {
+        await editTrip(id, {});
+        await refreshAfterHomeWrite();
+      } catch (readErr) {
+        console.warn('[trip-edit store reload error]', readErr);
+      }
       Alert.alert(t('tripEdit.home.unconfirmed'), undefined, [{ text: t('common.ok') }]);
       return false;
     }
@@ -306,6 +321,7 @@ export default function TripEditScreen() {
     setInitialBudget(budget);
     initialRateTextRef.current = rate;
     if (await reloadTrip()) homeChange.commit();
+    await refreshAfterHomeWrite();
     return true;
   }
 
@@ -373,10 +389,10 @@ export default function TripEditScreen() {
 
     // 保存失敗時に何も表示されない箇所があったため try/catch + Alert を追加（P0-08）。
     // 予備のレート表（saveRate）は、旅行の保存が通った後にだけ書く（基準通貨が円の時だけ：GX-06）。
-    if (homeChanged) {
-      if (savingHomeRef.current) return;
-      savingHomeRef.current = true;
-    }
+    if (savingRef.current) return;
+    savingRef.current = true;
+    // 画面を離れた（`router.back()`）後は、押せるようにしない
+    let left = false;
     // 基準通貨を書いた後に失敗した時は、「保存できませんでした」と言い切らない
     let homeWritten = false;
     try {
@@ -439,6 +455,7 @@ export default function TripEditScreen() {
         void fxs.refreshStored();
       }
       router.back();
+      left = true;
     } catch (err) {
       console.warn('[trip-edit save error]', err);
       if (homeWritten) Alert.alert(t('tripEdit.home.partial'), undefined, [{ text: t('common.ok') }]);
@@ -449,7 +466,7 @@ export default function TripEditScreen() {
           [{ text: t('common.ok') }],
         );
     } finally {
-      if (homeChanged) savingHomeRef.current = false;
+      if (!left) savingRef.current = false;
     }
   }
 
@@ -567,18 +584,19 @@ export default function TripEditScreen() {
             </View>
             {records === 'has' && <ThemedText style={styles.dateHint}>{t('tripEdit.home.hasRecords')}</ThemedText>}
             {records === 'unknown' && <ThemedText style={styles.dateHint}>{t('tripEdit.home.unknownRecords')}</ThemedText>}
-            {homeChanged && <ThemedText style={styles.dateHint}>{t('tripEdit.home.reenter')}</ThemedText>}
-            {homeChanged && trip.budget_jpy > 0 && (
+            {/* レートを聞かない時（自動のまま・国内になる）は、予算だけを言う */}
+            {homeChanged && <ThemedText style={styles.dateHint}>{t(isJpy || autoKeep ? 'tripEdit.home.reenterBudget' : 'tripEdit.home.reenter')}</ThemedText>}
+            {homeChanged && savedHome !== homeCurrency && trip.budget_jpy > 0 && (
               <ThemedText style={styles.dateHint}>
                 {t('tripEdit.home.previousBudget', { amount: `${homeSymbol(savedHome)}${formatNumberForInput(trip.budget_jpy, decimalSeparator)}`, previous: savedHome, home: homeCurrency })}
               </ThemedText>
             )}
             {homeChanged && currencyChanged && <ThemedText style={styles.dateHint}>{t('tripEdit.home.oneAtATime')}</ThemedText>}
-            {homeChanged && autoTrip && !isJpy && !autoKeep && !autoPending && <ThemedText style={styles.dateHint}>{t('tripEdit.home.manualNeeded')}</ThemedText>}
+            {homeChange.manualNeeded && <ThemedText style={styles.dateHint}>{t('tripEdit.home.manualNeeded')}</ThemedText>}
           </View>
         )}
 
-        {autoKeep && (
+        {autoKeep && !currencyChanged && (
           <View style={styles.field}>
             <ThemedText style={styles.label}>{t('tripCreated.summary.rate')}</ThemedText>
             {homeChange.autoLines?.map((line) => (

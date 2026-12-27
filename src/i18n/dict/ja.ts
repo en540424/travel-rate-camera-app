@@ -510,6 +510,7 @@ export const ja = {
   'tripEdit.home.hasRecords': '記録がある旅行では、基準通貨は変えられません。',
   'tripEdit.home.unknownRecords': '記録の件数を確かめられないため、今は基準通貨を変えられません。',
   'tripEdit.home.reenter': 'レートと予算は、新しい基準通貨で入れ直してください。',
+  'tripEdit.home.reenterBudget': '予算は新しい基準通貨で入れ直してください。',
   'tripEdit.home.previousBudget': '前の予算は {amount}（{previous}）です。{home} での額を入れてください（予算なしは 0）。',
   'tripEdit.home.oneAtATime': '現地通貨と基準通貨は、どちらか 1 つずつ変えてください。',
   'tripEdit.home.manualNeeded': '保存してあるレートからは作れないため、手で入力してください（この旅行は手入力になります）。',

@@ -507,6 +507,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'tripEdit.home.hasRecords': '已有記錄的旅行無法變更基準幣別。',
   'tripEdit.home.unknownRecords': '無法確認記錄數量，現在不能變更基準幣別。',
   'tripEdit.home.reenter': '請用新的基準幣別重新輸入匯率和預算。',
+  'tripEdit.home.reenterBudget': '請以新的基準幣別重新輸入預算。',
   'tripEdit.home.previousBudget': '之前的預算為 {amount}（{previous}）。請輸入 {home} 金額（不設預算請填 0）。',
   'tripEdit.home.oneAtATime': '當地幣別和基準幣別請一次只改一個。',
   'tripEdit.home.manualNeeded': '無法用已儲存的匯率產生，請手動輸入（此旅行將使用手動匯率）。',

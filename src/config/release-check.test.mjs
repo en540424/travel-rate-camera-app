@@ -163,6 +163,8 @@ test('為替の中継の URL が入っているのに DB 版 8 の守り（HX-1-
   equal(run('https://relay.example/v1', '// HX-1-GUARD: merge の時に外す\n').length, 1);
   equal(run('https://relay.example/v1', 'export const x = 1;\n').length, 0);
   equal(run('https://relay.example/v1', null).length, 1, '読めない時は止める');
+  // 印の注釈を消しても、守りの実体が残っていれば止める
+  for (const body of ['const ALLOW_V8: boolean = false;\n', "import { isV8Allowed } from '@/db/v8-guard-core';\n", 'await migrateDatabase(db, { allowV8: open });\n']) equal(run('https://relay.example/v1', body).length, 1, body);
 });
 
 test('直書きの読み方：型の注釈・文字の中の //・コメントの宣言・2 回の宣言', () => {

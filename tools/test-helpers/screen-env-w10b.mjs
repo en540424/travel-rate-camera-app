@@ -143,7 +143,7 @@ export async function makeEnv(rawScn) {
 
   const focusRefs = new Set();
   const useFxStore = (selector) => selector(state);
-  useFxStore.getState = () => ({ confirmStale: (id, at) => log.confirmStale.push([id, at]), clearPendingSurge: () => { state.pendingSurge = null; } });
+  useFxStore.getState = () => ({ pendingSurge: state.pendingSurge, confirmStale: (id, at) => log.confirmStale.push([id, at]), clearPendingSurge: () => { state.pendingSurge = null; } });
 
   const alert = (title, message, buttons) => { log.alerts.push({ title, message, buttons: (buttons ?? []).map((b) => b.text) }); state.lastAlert = { title, message, buttons: buttons ?? [] }; };
   const router = {

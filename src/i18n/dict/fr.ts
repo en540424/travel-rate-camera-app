@@ -507,6 +507,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'tripEdit.home.hasRecords': 'Impossible de changer la devise de référence d\'un voyage qui contient des enregistrements.',
   'tripEdit.home.unknownRecords': 'Les enregistrements n\'ont pas pu être vérifiés : la devise de référence ne peut pas être changée pour le moment.',
   'tripEdit.home.reenter': 'Saisissez à nouveau le taux et le budget dans la nouvelle devise de référence.',
+  'tripEdit.home.reenterBudget': 'Saisissez à nouveau le budget dans la nouvelle devise de référence.',
   'tripEdit.home.previousBudget': 'L\'ancien budget était de {amount} ({previous}). Saisissez le montant en {home} (0 pour aucun budget).',
   'tripEdit.home.oneAtATime': 'Changez la devise locale ou la devise de référence, une à la fois.',
   'tripEdit.home.manualNeeded': 'Aucun taux enregistré n\'est utilisable : saisissez-le manuellement (ce voyage utilisera un taux manuel).',

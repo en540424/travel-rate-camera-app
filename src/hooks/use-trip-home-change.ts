@@ -127,6 +127,8 @@ export function useTripHomeChange(input: {
     autoLines: auto.status === 'value' ? (describePicked(auto.picked, new Date()) as FxText[]) : null,
     /** 前の単位の予算があった：新しい単位の額を入れるまで保存させない */
     budgetRequired: picked !== null && ((trip?.budget_jpy ?? 0) > 0 || budgetTyped),
+    /** 自動の旅行で、新しい組の値が使えない（手入力を求めている） */
+    manualNeeded: picked !== null && autoTrip && auto.status === 'none' && currency !== picked,
     pick,
     revert,
     commit,

@@ -510,6 +510,7 @@ export const en: Record<MessageKey, DictValue> = {
   'tripEdit.home.hasRecords': 'You can\'t change the home currency of a trip that has records.',
   'tripEdit.home.unknownRecords': 'The home currency can\'t be changed now because the records couldn\'t be checked.',
   'tripEdit.home.reenter': 'Enter the rate and budget again in the new home currency.',
+  'tripEdit.home.reenterBudget': 'Enter the budget again in the new home currency.',
   'tripEdit.home.previousBudget': 'The previous budget was {amount} ({previous}). Enter the amount in {home} (0 for no budget).',
   'tripEdit.home.oneAtATime': 'Change either the local currency or the home currency, one at a time.',
   'tripEdit.home.manualNeeded': 'A saved rate can\'t be used, so enter the rate manually (this trip will use a manual rate).',

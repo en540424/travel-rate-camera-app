@@ -685,6 +685,50 @@ test('試験の穴：自動を選んでいる時は、手入力の誤りを理�
   ok(!a.has(a.t('form.checkInput')));
 });
 
+test('取得の途中で画面を離れて戻り、捨てた取得が終わった後も、作成できる', async () => {
+  const gate = deferred();
+  const a = await open({ refreshResult: () => gate.promise });
+  await a.open();
+  await a.type('trip.form.rate.label', '155');
+  a.fetchButton().props.onPress();
+  await a.screen.settle();
+  await a.screen.refocus();
+  gate.resolve(NOT_DUE);
+  await a.screen.settle();
+  await a.create();
+  deepEqual(calls(a), [manual(155)]);
+});
+
+test('捨てた取得が後から終わっても、押し直した取得の途中の扱いは解けない（作成できない）', async () => {
+  const gates = [deferred(), deferred()];
+  let n = 0;
+  const a = await open({ refreshResult: () => gates[n++].promise });
+  await a.open();
+  await a.type('trip.form.rate.label', '155');
+  a.fetchButton().props.onPress();
+  await a.screen.settle();
+  await a.screen.refocus();
+  a.fetchButton().props.onPress();
+  await a.screen.settle();
+  gates[0].resolve(NOT_DUE);
+  await a.screen.settle();
+  equal(a.createButton().props.disabled, true);
+  await a.create();
+  deepEqual(a.created, []);
+  gates[1].resolve(NOT_DUE);
+  await a.screen.settle();
+});
+
+test('`not_due` でない `skipped` は、今の値が保存してあっても取得できた扱いにしない', async () => {
+  for (const reason of ['storage', 'tier', 'trigger']) {
+    const a = await open({ refreshResult: () => ({ status: 'skipped', reason }) });
+    await a.get();
+    equal(a.selected(), false, reason);
+    ok(a.has(a.t('fx.create.failed')), reason);
+    a.screen.unmount();
+  }
+});
+
 /* ───────── 中-1：旅行の読みを増やさない ───────── */
 
 /** 本物の `use-trips.native`・`use-fx-actions` で画面を動かし、旅行の一覧の SELECT の回数を数える（使用中の旅行が無い時） */

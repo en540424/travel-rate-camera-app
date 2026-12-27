@@ -507,6 +507,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'tripEdit.home.hasRecords': '已有记录的旅行无法更改本国货币。',
   'tripEdit.home.unknownRecords': '无法确认记录数量，现在不能更改本国货币。',
   'tripEdit.home.reenter': '请用新的本国货币重新输入汇率和预算。',
+  'tripEdit.home.reenterBudget': '请用新的本国货币重新输入预算。',
   'tripEdit.home.previousBudget': '之前的预算为 {amount}（{previous}）。请输入 {home} 金额（不设预算请填 0）。',
   'tripEdit.home.oneAtATime': '当地货币和本国货币请一次只改一个。',
   'tripEdit.home.manualNeeded': '无法用已保存的汇率生成，请手动输入（此旅行将使用手动汇率）。',

@@ -507,6 +507,7 @@ export const th: Record<MessageKey, DictValue> = {
   'tripEdit.home.hasRecords': 'ทริปที่มีรายการบันทึกแล้วเปลี่ยนสกุลเงินหลักไม่ได้',
   'tripEdit.home.unknownRecords': 'ตรวจสอบรายการบันทึกไม่ได้ ตอนนี้จึงเปลี่ยนสกุลเงินหลักไม่ได้',
   'tripEdit.home.reenter': 'กรุณาป้อนอัตราแลกเปลี่ยนและงบประมาณใหม่ด้วยสกุลเงินหลักใหม่',
+  'tripEdit.home.reenterBudget': 'กรอกงบประมาณใหม่เป็นสกุลเงินหลักใหม่',
   'tripEdit.home.previousBudget': 'งบประมาณเดิมคือ {amount} ({previous}) กรุณาป้อนจำนวนเงินเป็น {home} (หากไม่มีงบให้ใส่ 0)',
   'tripEdit.home.oneAtATime': 'กรุณาเปลี่ยนสกุลเงินท้องถิ่นหรือสกุลเงินหลักทีละอย่าง',
   'tripEdit.home.manualNeeded': 'ใช้อัตราที่บันทึกไว้ไม่ได้ กรุณาป้อนอัตราเอง (ทริปนี้จะใช้อัตราที่ป้อนเอง)',

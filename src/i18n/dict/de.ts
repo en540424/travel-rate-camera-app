@@ -507,6 +507,7 @@ export const de: Record<MessageKey, DictValue> = {
   'tripEdit.home.hasRecords': 'Bei einer Reise mit Einträgen kann die Heimatwährung nicht geändert werden.',
   'tripEdit.home.unknownRecords': 'Die Einträge konnten nicht geprüft werden. Die Heimatwährung kann jetzt nicht geändert werden.',
   'tripEdit.home.reenter': 'Gib Kurs und Budget in der neuen Heimatwährung neu ein.',
+  'tripEdit.home.reenterBudget': 'Gib das Budget in der neuen Heimatwährung erneut ein.',
   'tripEdit.home.previousBudget': 'Das bisherige Budget war {amount} ({previous}). Gib den Betrag in {home} ein (0 für kein Budget).',
   'tripEdit.home.oneAtATime': 'Ändere die Ortswährung und die Heimatwährung nacheinander, nicht gleichzeitig.',
   'tripEdit.home.manualNeeded': 'Aus gespeicherten Kursen nicht möglich. Gib den Kurs manuell ein (diese Reise nutzt dann einen manuellen Kurs).',

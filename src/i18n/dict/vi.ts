@@ -509,6 +509,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'tripEdit.home.hasRecords': 'Không thể đổi tiền tệ cơ sở của chuyến đi đã có bản ghi.',
   'tripEdit.home.unknownRecords': 'Không kiểm tra được các bản ghi nên hiện chưa thể đổi tiền tệ cơ sở.',
   'tripEdit.home.reenter': 'Hãy nhập lại tỷ giá và ngân sách theo tiền tệ cơ sở mới.',
+  'tripEdit.home.reenterBudget': 'Hãy nhập lại ngân sách bằng tiền tệ cơ sở mới.',
   'tripEdit.home.previousBudget': 'Ngân sách trước đó là {amount} ({previous}). Hãy nhập số tiền bằng {home} (0 nếu không có ngân sách).',
   'tripEdit.home.oneAtATime': 'Hãy đổi tiền địa phương hoặc tiền tệ cơ sở, mỗi lần một thứ.',
   'tripEdit.home.manualNeeded': 'Không dùng được tỷ giá đã lưu, hãy tự nhập tỷ giá (chuyến đi này sẽ dùng tỷ giá thủ công).',

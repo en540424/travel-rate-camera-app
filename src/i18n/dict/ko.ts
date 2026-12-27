@@ -507,6 +507,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'tripEdit.home.hasRecords': '기록이 있는 여행은 기준 통화를 바꿀 수 없습니다.',
   'tripEdit.home.unknownRecords': '기록을 확인할 수 없어 지금은 기준 통화를 바꿀 수 없습니다.',
   'tripEdit.home.reenter': '환율과 예산을 새 기준 통화로 다시 입력해 주세요.',
+  'tripEdit.home.reenterBudget': '예산을 새 기준 통화로 다시 입력해 주세요.',
   'tripEdit.home.previousBudget': '이전 예산은 {amount}({previous})였습니다. {home} 금액을 입력해 주세요(예산이 없으면 0).',
   'tripEdit.home.oneAtATime': '현지 통화와 기준 통화는 한 번에 하나씩 바꿔 주세요.',
   'tripEdit.home.manualNeeded': '저장된 환율로는 만들 수 없으니 직접 입력해 주세요(이 여행은 직접 입력 환율이 됩니다).',

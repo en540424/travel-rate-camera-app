@@ -413,7 +413,8 @@ function fxGuardProblem(source) {
   const guard = 'src/components/db-provider.native.tsx';
   try {
     if (!readSetting(source.read('src/config/fx.ts'), 'FX_RELAY_URL')) return null;
-    return source.read(guard).includes('HX-1-GUARD') ? `FX_RELAY_URL が空でないのに、${guard} に HX-1-GUARD の守りが残っています（先に外す）` : null;
+    // 注釈の印だけを消しても通らないように、守りの実体（版 8 を開くかの判定と、その引き渡し）も見る
+    return /HX-1-GUARD|ALLOW_V8|isV8Allowed|allowV8|v8-guard-core/.test(source.read(guard)) ? `FX_RELAY_URL が空でないのに、${guard} に HX-1-GUARD の守りが残っています（先に外す）` : null;
   } catch {
     return `FX_RELAY_URL の前提（${guard} の HX-1-GUARD）が確かめられません`;
   }

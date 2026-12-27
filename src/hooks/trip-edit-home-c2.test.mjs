@@ -32,14 +32,18 @@ const totals = (candidateCount, purchasedCount) => ({ candidateCount, candidateT
 const FX_ON = { plan: 'pro', sourceReady: true, consent: 'present' };
 
 async function open(opts = {}) {
-  const { text = NEW, ...scn } = opts;
+  const { text = NEW, modules: overrides = {}, ...scn } = opts;
   const env = await makeEnv({ screen: 'trip-edit', trip: tripRow(), ...scn });
   // この単位の偽物（旅行の行の読み直し・件数・基準通貨の書き込み）は、共用の道具でなくここで差し替える
-  Object.assign(env.log, { changeHome: [], writes: [], reloads: 0 });
+  Object.assign(env.log, { changeHome: [], writes: [], reloads: 0, storeReads: [] });
   const world = { row: env.scn.trip, written: null };
   const trips = {
     ...env.tripOps,
-    editTrip: async (...args) => { env.log.writes.push('editTrip'); if (scn.editThrows) throw new Error('edit failed'); return env.tripOps.editTrip(...args); },
+    editTrip: async (...args) => {
+      // 空の更新は行の読み直しだけ（本物が何も書かない事は、下の DB の試験で固定する）
+      if (Object.keys(args[1]).length === 0) { env.log.storeReads.push(args[0]); return { ok: true }; }
+      env.log.writes.push('editTrip'); await scn.editGate; if (scn.editThrows) throw new Error('edit failed'); return env.tripOps.editTrip(...args);
+    },
     switchTrip: async (...args) => { env.log.writes.push('switchTrip'); return env.tripOps.switchTrip(...args); },
     changeTripHomeCurrency: async (id, input) => {
       env.log.changeHome.push({ id, input });
@@ -54,6 +58,7 @@ async function open(opts = {}) {
   };
   const screen = await loadScreen(text, env, 'trip-edit.tsx', {
     extraModules: {
+      ...overrides,
       '@/hooks/use-trips': { useTrips: () => ({ activeTrip: env.state.activeTrip, ...trips }) },
       '@/hooks/use-all-history': {
         useAllHistory: () => ({
@@ -413,4 +418,188 @@ test('INV-03・12・21：画面が渡した引数を本物の C2 に流す。記
   const before = await row(id);
   deepEqual(await ops.changeTripHomeCurrency(id, { target_currency: 'KRW', manual_rate: 1300, budget_jpy: 1 }), { changed: false, reason: 'has_records' });
   deepEqual(await row(id), before);
+
+  // 中-2：空の更新は何も書かず（全部の列が同じ。`updated_at` も）、行を読んで store へ入れる
+  await db.runAsync("UPDATE trips SET updated_at = '2000-01-01 00:00:00' WHERE id = ?", id);
+  const untouched = await row(id);
+  stored.length = 0;
+  deepEqual(await ops.editTrip(id, {}), { ok: true });
+  deepEqual(await row(id), untouched);
+  deepEqual(stored.map((x) => [x.id, x.target_currency]), [[id, 'EUR']]);
+});
+
+/* ───────── 独立検品の直し ───────── */
+
+test('2 回選び直してから元へ戻すと、開いた時の数字に戻る（途中の空の欄を写しにしない）', async () => {
+  const a = await open({ totals: totals(0, 0) });
+  const opened = [a.rate().value, a.budget().value];
+  await a.pickHome('EUR');
+  await a.type('trip.form.budget.label', '400');
+  await a.pickHome('KRW');
+  await a.pickHome('JPY');
+  deepEqual([a.rate().value, a.budget().value], opened);
+});
+
+test('手動の旅行は、保存してある値が使えても自動にしない', async () => {
+  const a = await open({ ...FX_ON, snapshot: fresh() });
+  await a.pickHome('EUR');
+  ok(a.rate(), 'レートの欄が出る');
+  equal(a.rate().value, '');
+  ok(!a.has(a.t('tripEdit.home.manualNeeded')));
+  await a.type('trip.form.rate.label', '0.8');
+  await a.type('trip.form.budget.label', '400');
+  await a.save();
+  deepEqual(a.log.changeHome[0].input, { target_currency: 'EUR', manual_rate: 0.8, budget_jpy: 400, autoRate: null });
+});
+
+test('基準通貨を書けた後に現地通貨を変えても、前の基準通貨の下書きは出ない', async () => {
+  const a = await open({ editThrows: true });
+  await a.chip('EUR');
+  await a.type('trip.form.rate.label', '162'); // 円の単位の下書き
+  await a.chip('USD');
+  await a.pickHome('GBP');
+  await a.type('trip.form.rate.label', '0.8');
+  await a.type('trip.form.budget.label', '400');
+  await a.save();
+  equal(a.log.changeHome.length, 1);
+  await a.chip('EUR');
+  equal(a.rate().value, '');
+});
+
+test('予算の記号とレートの単位は、選んだ基準通貨', async () => {
+  const a = await open();
+  await a.pickHome('EUR');
+  const texts = a.screen.ui().texts;
+  ok(texts.includes('sym:EUR'), texts.join('/'));
+  ok(!texts.includes('sym:JPY') && !texts.includes(a.t('trip.form.rate.suffix.jpy')));
+});
+
+test('選び直した後に届いた、前の基準通貨の値は使わない', async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const a = await open({ ...FX_ON, trip: autoTripRow(), snapshot: fresh() });
+  const read = a.env.actions.readView;
+  a.env.actions.readView = async () => { const view = await read(); await gate; return view; };
+  await a.pickHome('EUR');
+  a.env.actions.readView = async () => ({ ...(await read()), snapshot: null });
+  await a.pickHome('KRW');
+  release();
+  await a.screen.settle();
+  ok(a.has(a.t('tripEdit.home.manualNeeded')));
+  ok(a.rate(), '手入力の欄のまま');
+  await a.type('trip.form.rate.label', '1300');
+  await a.type('trip.form.budget.label', '400');
+  await a.save();
+  equal(a.log.changeHome[0].input.autoRate, null);
+});
+
+test('基準通貨を変えた時は、開いた時と同じ文字のレートでも桁違いを確かめる', async () => {
+  const flags = await real('config/feature-flags.ts');
+  const a = await open({ modules: { '@/config/feature-flags': { ...flags, SHOW_MULTILINGUAL_UI: true } } });
+  const openedRate = a.rate().value;
+  await a.pickHome('EUR');
+  await a.type('trip.form.rate.label', openedRate);
+  await a.type('trip.form.budget.label', '400');
+  await a.save();
+  deepEqual(a.alertTitles(), [a.t('rateCheck.title')]);
+  deepEqual(a.log.writes, []);
+});
+
+test('基準通貨を書けた後は、旅行の行を読み直す', async () => {
+  const a = await open({ editThrows: true });
+  await toEur(a);
+  const before = a.log.reloads;
+  await a.save();
+  equal(a.log.reloads, before + 1);
+});
+
+test('中-2：基準通貨の書き込みが投げた時は、使用中の旅行の store を読み直す（空の更新）。投げない道では呼ばない', async () => {
+  const thrown = await open({ changeHomeThrows: 'after' });
+  await toEur(thrown);
+  await thrown.save();
+  deepEqual(thrown.log.storeReads, [thrown.env.scn.trip.id]);
+  const good = await open();
+  await toEur(good);
+  await good.save();
+  deepEqual(good.log.storeReads, []);
+});
+
+test('低-1：書けて欄を確定した後、旅行の保存の途中の押下は何もしない（保存と「戻る」は 1 回）', async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const a = await open({ editGate: gate });
+  await toEur(a);
+  a.saveButton().props.onPress();
+  await a.screen.settle();
+  await a.save();
+  release();
+  await a.screen.settle();
+  equal(a.log.writes.filter((w) => w === 'editTrip').length, 1);
+  equal(a.log.router.filter((r) => r === 'back').length, 1);
+  await a.save();
+  equal(a.log.router.filter((r) => r === 'back').length, 1, '戻った後も');
+});
+
+test('低-1：保存が失敗した後は、もう一度押せる（基準通貨を変えない保存も同じ）', async () => {
+  for (const change of [true, false]) {
+    const a = await open({ editThrows: true });
+    if (change) await toEur(a);
+    await a.save();
+    await a.save();
+    equal(a.log.writes.filter((w) => w === 'editTrip').length, 2, `${change}`);
+  }
+});
+
+test('低-2：保存の直前に値が使えなくなって手入力に替わる時は、1 行を出して読み上げる', async (t) => {
+  const a = await open({ ...FX_ON, trip: autoTripRow(), snapshot: fresh() });
+  await a.pickHome('EUR');
+  await a.type('trip.form.budget.label', '400');
+  const line = a.t('tripEdit.home.manualNeeded');
+  ok(!(a.env.log.announced ?? []).includes(line));
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 8 * DAY });
+  await a.save();
+  ok(a.has(line));
+  ok(a.env.log.announced.includes(line));
+});
+
+test('低-4：レートを聞かない時は予算だけの文。前の予算の文は、通貨が同じになったら出さない。現地通貨も変えている間は値の説明を出さない', async () => {
+  const auto = await open({ ...FX_ON, trip: autoTripRow(), snapshot: fresh() });
+  await auto.pickHome('EUR');
+  ok(auto.has(auto.t('tripEdit.home.reenterBudget')));
+  ok(!auto.has(auto.t('tripEdit.home.reenter')));
+  ok(auto.has(auto.t('tripCreated.summary.rate')));
+  await auto.chip('KRW');
+  ok(!auto.has(auto.t('tripCreated.summary.rate')), '値の説明を出さない');
+
+  const domestic = await open();
+  await domestic.pickHome('USD');
+  ok(domestic.has(domestic.t('tripEdit.home.reenterBudget')));
+
+  const manual = await open();
+  await manual.pickHome('EUR');
+  ok(manual.has(manual.t('tripEdit.home.reenter')));
+  ok(!manual.has(manual.t('tripEdit.home.reenterBudget')));
+
+  // 書けた後に読み直しで投げた形：旅行の行は EUR・選んだ通貨も EUR
+  const written = await open({ changeHomeThrows: 'after' });
+  await toEur(written);
+  const previous = () => written.screen.ui().texts.some((x) => x.includes('JPY') && x.includes('EUR') && x.includes('60'));
+  ok(previous());
+  await written.save();
+  ok(!written.has(written.t('tripEdit.home.previousBudget', { amount: 'sym:EUR400', previous: 'EUR', home: 'EUR' })));
+});
+
+test('低-5：使用中の自動の旅行は、基準通貨を書いた後に前の組の確認待ちを捨てて、保存済みの値で組み直す。使用中でない旅行は触らない', async () => {
+  for (const active of [true, false]) {
+    const trip = autoTripRow({ is_active: active ? 1 : 0 }); // 使用中の印が立つ旅行は、保存で切り替わる
+    const value = { rate: 150, local: 'USD', home: 'JPY', date: ymd(Date.now()), provider: 'frankfurter', fetchedAt: new Date().toISOString() };
+    const pending = { kind: 'confirm', tripId: trip.id, value, reason: 'surge', previousRate: null };
+    const a = await open({ ...FX_ON, trip, snapshot: fresh(), pending, activeTripId: active ? trip.id : trip.id + 1, activeTripRow: active ? trip : tripRow({ id: trip.id + 1 }) });
+    await a.pickHome('EUR');
+    await a.type('trip.form.budget.label', '400');
+    const before = a.log.refresh.filter((x) => x === 'stored').length;
+    await a.save();
+    equal(a.log.refresh.filter((x) => x === 'stored').length - before, active ? 1 : 0, `${active}`);
+    equal(a.env.state.pendingSurge, active ? null : pending, `${active}`);
+  }
 });
