@@ -158,7 +158,7 @@ function callerFieldSets() {
     const src = readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
     for (const m of src.matchAll(/\b(editTrip|updateTrip)\(\s*(?:db,\s*)?([^,()]+),\s*\{([^{}]*)\}/g)) {
       const keys = [...m[3].matchAll(/(?:^|,)\s*([A-Za-z_]+)\s*(?::|,|$)/g)].map((k) => k[1]);
-      found.push({ file: file.replace(root, ''), fn: m[1], keys });
+      found.push({ file: file.replace(root, ''), fn: m[1], keys, empty: m[3].trim() === '' });
     }
     const buildCalls = [...src.matchAll(/\beditTrip\(\s*id,\s*buildTripEditFields\(/g)].length;
     for (let i = 0; i < buildCalls; i += 1) {
@@ -177,8 +177,10 @@ test('許可リスト：既存の呼び出し元（trip-create・trip-edit・rat
   ok([...files].some((f) => f.endsWith('build-fixture-db.mjs')), 'build-fixture-db.mjs の呼び出しを見つけられない');
   const allowed = new Set(TC.UPDATABLE_TRIP_COLUMNS);
   const used = new Set();
-  for (const { file, fn, keys } of sets) {
-    ok(keys.length > 0, `${file} ${fn}: 列を読み取れない`);
+  // 空の更新（何も書かずに行を読み直す）は、基準通貨の変更が書いた後に投げた時の 1 か所だけ
+  deepEqual(sets.filter((s) => s.empty).map((s) => `${s.file.replace(/\\/g, '/')} ${s.fn}`), ['app/trip-edit.tsx editTrip']);
+  for (const { file, fn, keys, empty } of sets) {
+    ok(keys.length > 0 || empty, `${file} ${fn}: 列を読み取れない`);
     for (const k of keys) {
       used.add(k);
       ok(allowed.has(k), `${file} の ${fn} が許可リストに無い列 ${k} を渡している`);
