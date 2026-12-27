@@ -857,6 +857,21 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/lib/proplus/screen-flow-core': ['createTapGate'],
     '@/stores/proplus-store': ['useProPlusStore'],
   },
+  // PP-04：メモと予定の相互の移動（相手の画面を開くだけ）
+  'src/components/proplus/trip-links.tsx': {
+    'expo-router': ['router', 'useLocalSearchParams'],
+    react: ['useRef'],
+    '@/components/proplus/proplus-ui': ['pp', 'Row'],
+    '@/components/themed-text': ['ThemedText'],
+    '@/components/ui/GhostButton': ['GhostButton'],
+    '@/components/ui/SectionCard': ['SectionCard'],
+    '@/hooks/use-proplus': ['useProPlusAccess'],
+    '@/i18n': ['useT'],
+    '@/lib/proplus/opened-trip-core': ['RouteTripId'],
+    '@/lib/proplus/screen-flow-core': ['createTapGate'],
+    '@/lib/proplus/trip-links-core': ['arrivedByLink', 'eventNoteRows', 'noteEventLink', 'noteOpenParams'],
+    '@/stores/proplus-store': ['useProPlusStore'],
+  },
   'src/app/proplus/search.tsx': {
     'expo-router': ['router'],
     react: ['useRef', 'useState'],
@@ -1031,6 +1046,8 @@ export const SEARCH_IMPORT_ALLOW = {
   },
   // 予定・場所の編集（単位3）：画面と、端末の機能へ出る2つの hook（`EDIT_ALLOW_PATHS`）
   'src/app/proplus/event-edit.tsx': {
+    // PP-04：メモと予定の相互の移動
+    '@/components/proplus/trip-links': ['EventNotes'],
     '@/lib/proplus/draft-notice-core': ['notAddedShown'],
     '@/lib/proplus/attachment-owner-core': ['eventDeleteMessage'],
     '@/components/proplus/attachment-entry': ['AttachmentEntry'],
@@ -1053,7 +1070,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/lib/proplus/edit-screen-common-core': ['editOtherTripNotice', 'EDIT_WRITE_NOTICE_KEYS', 'EditWriteNotice'],
     '@/lib/proplus/events-ops-core': ['buildRemoveEventOp', 'buildSaveEventOp'],
     '@/lib/proplus/events-screen-core': ['applyEventDraftPatch', 'calendarAlertFor', 'duplicateParams', 'eventCalendarRequest', 'eventDuplicate', 'eventFormControls', 'eventFormTrip', 'eventFormTripRoute', 'eventLastTz', 'eventLengthLine', 'eventNeedsZoneCheck', 'eventPlaceChoices', 'eventPreviousZones', 'eventSaveWarnings', 'eventTripRange', 'eventZoneCheckAlert', 'GOOGLE_CALENDAR_FAILED_KEY', 'liveEventById', 'openEventDraft', 'resolveEventEdit', 'showEndZone', 'todayLocalDate', 'zoneCandidates', 'EventDraft', 'sameEventDraft'],
-    '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner', 'OpenedTripLoad'],
+    '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner', 'OpenedTripLoad', 'RouteTripId'],
     '@/lib/proplus/schedule-nav-core': ['openableLinkPlace', 'placeMapHref'],
     '@/lib/proplus/screen-flow-core': ['createTapGate', 'internalHref'],
     '@/lib/proplus/trip-events-core': ['EVENT_KIND_KEYS', 'EVENT_KINDS'],
@@ -1250,6 +1267,8 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/stores/trip-store': ['useTripStore'],
   },
   'src/app/proplus/notes-edit.tsx': {
+    // PP-04：メモと予定の相互の移動
+    '@/components/proplus/trip-links': ['NoteEventLink'],
     '@/lib/proplus/draft-notice-core': ['notAddedShown'],
     '@/components/proplus/attachment-entry': ['AttachmentEntry'],
     'expo-router': ['useLocalSearchParams'],
@@ -1274,7 +1293,7 @@ export const SEARCH_IMPORT_ALLOW = {
       'applyDraftPatch', 'checkDraft', 'EMPTY_NOTE_DRAFT', 'eventChoices', 'liveAttachmentCount', 'noteFormControls', 'openNoteDraft', 'otherTripNotice',
       'resolveNoteEdit', 'selectedEventChoice', 'WRITE_NOTICE_KEYS', 'NoteActions', 'NoteDraft', 'NotesWriteNotice',
     ],
-    '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner'],
+    '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner', 'RouteTripId'],
     '@/stores/trip-store': ['useTripStore'],
     '@/theme/tokens': ['spacing'],
   },
@@ -1379,6 +1398,7 @@ export const SEARCH_IMPORT_ALLOW = {
   },
   // H-X25 5-B B3b：予定の画面（日の並び・時計・予定 ↔ 地図の導線。端末の時刻帯を読むだけ）
   'src/app/proplus/schedule.tsx': {
+    '@/lib/proplus/trip-links-core': ['eventNoteRowPart'],
     '@/lib/proplus/attachment-owner-core': ['attachmentRowPart'],
     'expo-router': ['router', 'useFocusEffect', 'useLocalSearchParams'],
     react: ['useCallback', 'useEffect', 'useMemo', 'useRef', 'useState'],

@@ -103,6 +103,7 @@ async function open({ events = [], params = {}, access = 'full' } = {}) {
     'expo-router': { router: { push() {}, navigate() {} }, useLocalSearchParams: () => params },
     'react-native': { Alert: { alert: (title, body, buttons) => w.alerts.push({ title, body, buttons }) }, ScrollView: host('scroll'), View: host('view'), Switch: () => null },
     '@/components/proplus/attachment-entry': { AttachmentEntry: () => null },
+    '@/components/proplus/trip-links': { NoteEventLink: () => null, EventNotes: () => null },
     '@/components/proplus/no-trip-guide': { NoTripGuide: () => null },
     '@/components/proplus/proplus-ui': {
       pp: {}, ProPlusError: () => null, AccessNotice: () => null, Notice: host('notice'), joinSubParts: (parts) => parts.filter(Boolean).join(' · '),

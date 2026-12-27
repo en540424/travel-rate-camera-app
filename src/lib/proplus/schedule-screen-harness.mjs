@@ -32,6 +32,7 @@ const real = {
   // H-X25 5-B B3b：経路の引数 `tripId` で旅行を開く（本物の核）と、地図の画面が使う座標の文字（本物）
   opened: await import('./opened-trip-core.ts'),
   attachmentOwner: await import('./attachment-owner-core.ts'),
+  tripLinks: await import('./trip-links-core.ts'),
   proplusNav: await import('./proplus-nav-core.ts'),
   mapLink: await import('./map-link-core.ts'),
   // PP-02 の日ごとの流れ（本物の核）
@@ -222,6 +223,7 @@ export function mountScreen(source, state) {
     },
     '@/lib/proplus/opened-trip-core': real.opened,
     '@/lib/proplus/attachment-owner-core': real.attachmentOwner,
+    '@/lib/proplus/trip-links-core': real.tripLinks,
     '@/lib/proplus/proplus-nav-core': real.proplusNav,
     // PP-09-B：地図のリンク。開く hook は、渡された場所を `mapLinkOpens` に記録するだけの偽物（開ける値の決めは本物の core）
     '@/lib/proplus/map-link-core': real.mapLink,

@@ -463,6 +463,7 @@ async function drawEdit(file, o = {}, old = NOW_OLD) {
     },
     '@/components/themed-text': { ThemedText: host('text') },
     '@/components/proplus/attachment-entry': { AttachmentEntry: nothing },
+    '@/components/proplus/trip-links': { NoteEventLink: nothing, EventNotes: nothing },
     '@/components/proplus/assist-entry': { AssistEntry: nothing },
     '@/components/proplus/no-trip-guide': { NoTripGuide: nothing },
     '@/components/proplus/map-canvas': { MapCanvas: nothing },

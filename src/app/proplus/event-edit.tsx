@@ -22,6 +22,7 @@ import { Alert, ScrollView, Switch, View } from 'react-native';
 import { AttachmentEntry } from '@/components/proplus/attachment-entry';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Chip, joinSubParts, Notice, pp, ProPlusError } from '@/components/proplus/proplus-ui';
+import { EventNotes } from '@/components/proplus/trip-links';
 import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
 import { GhostButton } from '@/components/ui/GhostButton';
@@ -48,7 +49,7 @@ import {
   sameEventDraft,
 } from '@/lib/proplus/events-screen-core';
 import {
-  initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin, type OpenedTripBanner, type OpenedTripLoad,
+  initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin, type OpenedTripBanner, type OpenedTripLoad, type RouteTripId,
 } from '@/lib/proplus/opened-trip-core';
 import { openableLinkPlace, placeMapHref } from '@/lib/proplus/schedule-nav-core';
 import { createTapGate, internalHref } from '@/lib/proplus/screen-flow-core';
@@ -141,6 +142,7 @@ export default function EventEditScreen() {
           notice={state.notice}
           banner={opened.banner}
           openedLoad={loadedTrip}
+          route={route}
           flow={flow}
           onTyped={(dirty) => setTypedPin(dirty ? settledPin : null)}
         />
@@ -161,12 +163,14 @@ type FormProps = {
   banner: OpenedTripBanner;
   /** 経路で開いた旅行の行の読み込み（フォームの旅行の行を作るのに使う。追加の時は、親が読み終えてから（gate が ready）フォームを出す） */
   openedLoad: OpenedTripLoad;
+  /** 経路の旅行の指定（相手の画面へ引き継ぐ） */
+  route: RouteTripId;
   flow: ApplyFlow;
   /** 欄・札で値を入れた */
   onTyped: (dirty: boolean) => void;
 };
 
-function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editable, notice, banner, openedLoad, flow, onTyped }: FormProps) {
+function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editable, notice, banner, openedLoad, route, flow, onTyped }: FormProps) {
   const t = useT();
   const access = useProPlusAccess();
   const { data, saveUnknown } = useProPlusData();
@@ -372,6 +376,7 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
       <ProPlusError quiet={notice !== null} token={flow.errors}>{flow.errors}</ProPlusError>
       {controls.showSave && <PrimaryButton title={t(controls.saveLabel)} onPress={confirmSave} loading={flow.busy} disabled={!controls.saveEnabled} />}
       <AttachmentEntry ownerType="event" ownerId={eventId} locked={flow.busy} />
+      <EventNotes eventId={eventId} linkTripId={tripId} route={route} locked={flow.busy} />
       {controls.showCalendar && (
         <>
           <SecondaryButton title={t('proplus.event.calendar.addDevice')} onPress={addToCalendar} />
