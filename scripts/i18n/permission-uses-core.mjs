@@ -65,6 +65,7 @@ export const PERMISSION_USES = [
   { key: CAMERA, use: '商品の写真を撮る（記録の編集）', file: 'src/app/(tabs)/(records)/history/item-edit.tsx', needle: 'launchCameraAsync', concept: 'product-photo' },
   { key: CAMERA, use: '商品の写真を撮る（終了した旅行への記録の追加）', file: 'src/app/trip-record-add.tsx', needle: 'launchCameraAsync', concept: 'product-photo' },
   { key: CAMERA, use: '写真の文章を翻訳（撮影）', file: 'src/app/(tabs)/translation.tsx', needle: 'launchCameraAsync', concept: 'translate' },
+  { key: CAMERA, use: 'Pro+ の旅行の添付の写真を撮る', file: 'src/hooks/use-attachment-image-add.ts', needle: 'launchCameraAsync', concept: 'attachment' },
   { key: PHOTO, use: '写真を記録に付ける（ホーム：写真ライブラリから選ぶ）', file: 'src/app/(tabs)/index.tsx', needle: 'launchImageLibraryAsync', concept: 'record-photo' },
   { key: PHOTO, use: '記録の写真を選び直す（記録の編集）', file: 'src/app/(tabs)/(records)/history/item-edit.tsx', needle: 'launchImageLibraryAsync', concept: 'record-photo' },
   { key: PHOTO, use: '終了した旅行への記録の追加：写真を付ける（写真ライブラリから選ぶ）', file: 'src/app/trip-record-add.tsx', needle: 'launchImageLibraryAsync', concept: 'record-photo' },

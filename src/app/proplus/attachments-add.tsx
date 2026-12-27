@@ -1,5 +1,5 @@
 /**
- * 添付の追加（PP-07・W-17）。`mode=image`：題名を決めて写真を選ぶ（選んだ画像は**縮めずそのまま**保存。上限を超える画像は断る）。`mode=url`：題名と https の URL を入れて足す。
+ * 添付の追加（PP-07・W-17）。`mode=image`：題名を決めて写真を選ぶ（選んだ画像は**縮めずそのまま**保存。上限を超える画像は断る）か、その場で撮る（Web には出さない）。`mode=url`：題名と https の URL を入れて足す。
  * 状態・入力の検査・上限の判断・部品の出し分けは `lib/proplus/attachments-screen-core.ts`、URL の保存の入力は `attachments-ops-core.ts`、画像の追加は
  * `hooks/use-attachment-image-add.ts`（画像を選ぶ → ファイルを置く → 行を足して保存。置く・消す手順は engine の `addAttachmentFile`）、PDF・ファイル（`mode=file`。部品がある時だけ）は
  * `hooks/use-attachment-document-add.ts`（選ぶ → 題名はファイル名が入る → 追加。`cache` の写しは追加の後・断った後・画面を離れた後に消す）、結果から「戻る・残って理由を出す」と
@@ -26,7 +26,7 @@ import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { useApplyFlow, type ApplyFlow } from '@/hooks/use-apply-flow';
 import { documentAddAvailable, useAttachmentDocumentAdd } from '@/hooks/use-attachment-document-add';
-import { useAttachmentImageAdd } from '@/hooks/use-attachment-image-add';
+import { cameraAddAvailable, useAttachmentImageAdd } from '@/hooks/use-attachment-image-add';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useNoContract, useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
@@ -198,6 +198,11 @@ function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd, edi
     imageAdd.add({ tripId, owner, title: draft.title });
   }
 
+  function shoot() {
+    if (!controls.saveEnabled) return;
+    imageAdd.capture({ tripId, owner, title: draft.title });
+  }
+
   function pickFile() {
     if (controls.pickEnabled !== true) return;
     documentAdd.pick((file) => {
@@ -222,6 +227,7 @@ function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd, edi
     });
   }
 
+  const camera = addMode === 'image' && cameraAddAvailable();
   const withName = (name: string, rest: string) => (name === '' ? rest : t('proplus.ui.listJoin', { a: name, b: rest }));
   const counter = (remaining: number) => (remaining >= 0 ? t('proplus.notes.counter.left', { count: remaining }) : t('proplus.notes.counter.over', { count: -remaining }));
 
@@ -268,6 +274,7 @@ function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd, edi
           />
         )}
         {editable && addMode === 'image' && <ThemedText style={pp.muted}>{t('proplus.attachments.image.hint', { maxMb: limit.imageMaxMb })}</ThemedText>}
+        {editable && camera && <ThemedText style={pp.muted}>{t('proplus.attachments.image.cameraNote')}</ThemedText>}
         {editable && addMode === 'file' && <ThemedText style={pp.muted}>{t('proplus.attachments.file.hint', { maxMb: attachmentFileMaxMb() })}</ThemedText>}
         {/* 選んだ物：元のファイル名（長い時は折り返す。読み上げにも入る）・種類・大きさ */}
         {picked !== null && (
@@ -292,9 +299,12 @@ function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd, edi
           <PrimaryButton
             title={t(controls.saveLabel)}
             onPress={controls.showUrlField ? save : pick}
-            loading={flow.busy || imageAdd.busy}
+            loading={flow.busy || (imageAdd.busy && !imageAdd.capturing)}
             disabled={!controls.saveEnabled}
           />
+        )}
+        {editable && camera && (
+          <PrimaryButton title={t('proplus.attachments.image.camera')} onPress={shoot} loading={imageAdd.busy && imageAdd.capturing} disabled={!controls.saveEnabled} />
         )}
       </ScrollView>
       <KeyboardDoneBar id={KEYBOARD_BAR_ID} />

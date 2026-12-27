@@ -611,6 +611,27 @@ export type ImageAddDeps = {
   add: (request: AddAttachmentRequest) => Promise<AttachmentResult>;
 };
 
+/** カメラの道具（`ImagePicker` の許可と撮影・断られた時の案内） */
+export type CameraPickDeps = {
+  request: () => Promise<{ granted: boolean; canAskAgain: boolean }>;
+  launch: () => Promise<PickImageResult>;
+  onDenied: (canAskAgain: boolean) => void;
+};
+
+/**
+ * 撮って追加する時の `runImageAdd` の `pick`。許可を断られたら案内だけ出して「取り消し」と同じ形を返す（失敗の文を重ねない）。
+ * 撮った結果の `fileSize` は渡さない：Android の部品は圧縮する前の元の大きさを返すので、上限は置いたファイルを engine が測って見る
+ */
+export async function pickFromCamera(deps: CameraPickDeps): Promise<PickImageResult> {
+  const permission = await deps.request();
+  if (!permission.granted) {
+    deps.onDenied(permission.canAskAgain);
+    return { canceled: true, assets: null };
+  }
+  const shot = await deps.launch();
+  return { canceled: shot.canceled, assets: shot.assets?.map((a) => ({ uri: a.uri, mimeType: a.mimeType, fileName: a.fileName })) };
+}
+
 /**
  * 画像の追加の一連：題名を確かめる（通らなければ選ばない）→ 選ぶ → 依頼を作る → 追加（上限の判定・置く・行を足して保存は engine）。
  * 失敗の理由は、core の `issues` があればそれを辞書の文にして返す。選ぶのを取り消したら `{ ok: true, stay: true }`（画面に残る・何も保存しない）

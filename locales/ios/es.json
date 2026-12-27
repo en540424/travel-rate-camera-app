@@ -1,7 +1,7 @@
 {
   "ios": {
     "CFBundleDisplayName": "Travel Rate Camera",
-    "NSCameraUsageDescription": "Usa la cámara para escanear etiquetas de precio y menús, convertir los precios a tu moneda, traducir textos y fotografiar productos.",
+    "NSCameraUsageDescription": "Usa la cámara para escanear etiquetas de precio y menús, convertir los precios a tu moneda, traducir textos y fotografiar productos o archivos adjuntos del viaje.",
     "NSPhotoLibraryUsageDescription": "Usa imágenes que eliges de tu fototeca para agregarlas como fotos de registros o como archivos adjuntos del viaje, y para traducir el texto de las fotos.",
     "NSMicrophoneUsageDescription": "Usa el micrófono para la entrada de voz, de modo que lo que dices pueda traducirse.",
     "NSSpeechRecognitionUsageDescription": "Usa el reconocimiento de voz para convertir lo que dices en texto y traducirlo.",

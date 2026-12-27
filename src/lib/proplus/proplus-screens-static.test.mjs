@@ -1163,7 +1163,11 @@ test('単位3：予定・場所の編集の画面・hook は import の許可リ
 test('W-17：画像は縮めない（quality: 1・編集なし・1枚・画像だけ）。写真の許可を求めない（requestMediaLibraryPermissionsAsync を呼ばない）', () => {
   const code = codeOf(ATT_IMAGE_HOOK);
   assert.match(code, /mediaTypes: \['images'\], allowsMultipleSelection: false, allowsEditing: false, quality: 1/);
-  assert.equal(/requestMediaLibraryPermissionsAsync|requestCameraPermissionsAsync|launchCameraAsync|expo-image-manipulator|expo-document-picker/.test(code), false);
+  assert.equal(/requestMediaLibraryPermissionsAsync|expo-image-manipulator|expo-document-picker/.test(code), false);
+  // PP-07 のカメラ：撮った写真だけ 0.8（大きさは縮めない・編集なし・画像だけ）。撮る前に許可を聞き、撮る道は `pickFromCamera` の 1 つ
+  assert.match(code, /const CAMERA_OPTIONS: ImagePickerOptions = \{ mediaTypes: \['images'\], quality: 0\.8, allowsEditing: false \};/);
+  assert.equal(code.split('launchCameraAsync(').length - 1, 1);
+  assert.match(code, /pickFromCamera\(\{\s*request: \(\) => requestCameraPermissionsAsync\(\),\s*launch: \(\) => launchCameraAsync\(CAMERA_OPTIONS\),/);
   assert.ok(FROZEN_HOOK_PATHS.includes(ATT_FILE_HOOK) && FROZEN_HOOK_PATHS.includes(ATT_SHARE_HOOK) && FROZEN_HOOK_PATHS.includes(ATT_IMAGE_HOOK) && FROZEN_HOOK_PATHS.includes(ATT_OPEN_HOOK) && FROZEN_HOOK_PATHS.includes('src/hooks/attachment-file-uri.ts'), '新しい hook は本文を固定する');
   assert.deepEqual(Object.keys(FROZEN_HOOK_BODIES).sort(), [...FROZEN_HOOK_PATHS].sort());
 });

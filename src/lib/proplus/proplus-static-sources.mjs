@@ -295,7 +295,7 @@ export function proplusScreenViolations(code) {
   // PP-07：持ち主つきの添付。持ち主は経路の引数から決めて状態の決めへ渡し、保存に使うのは状態の決めが返した `owner` だけ（旅行の直書きで落とさない）
   for (const m of body.matchAll(/\btype\s*:\s*(['"`])trip\1/g)) add('attachOwner', body.slice(Math.max(0, m.index - 30), m.index + 20));
   for (const m of body.matchAll(/\bowner=\{([^}]*)\}/g)) if (m[1].trim() !== 'state.owner') add('attachOwner', m[0]);
-  for (const m of body.matchAll(/\b(?:buildSaveUrlOp|imageAdd\.add|documentAdd\.add)\s*\(/g)) {
+  for (const m of body.matchAll(/\b(?:buildSaveUrlOp|imageAdd\.add|imageAdd\.capture|documentAdd\.add)\s*\(/g)) {
     const inner = balancedInner(body, m.index + m[0].length - 1) ?? '';
     if (!/[{,]\s*owner\s*[,}]/.test(inner)) add('attachOwner', m[0] + inner);
   }
@@ -946,7 +946,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/components/ui/KeyboardDoneBar': ['KeyboardDoneBar'],
     '@/components/ui/PrimaryButton': ['PrimaryButton'],
     '@/hooks/use-apply-flow': ['useApplyFlow', 'ApplyFlow'],
-    '@/hooks/use-attachment-image-add': ['useAttachmentImageAdd'],
+    '@/hooks/use-attachment-image-add': ['cameraAddAvailable', 'useAttachmentImageAdd'],
     '@/hooks/use-opened-trip': ['useOpenedTrip'],
     '@/hooks/use-proplus': ['useNoContract', 'useProPlusAccess', 'useProPlusData'],
     '@/i18n': ['useT'],
@@ -990,12 +990,15 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/utils/format': ['formatDisplayNumberText'],
   },
   'src/hooks/use-attachment-image-add.ts': {
-    'expo-image-picker': ['launchImageLibraryAsync', 'ImagePickerOptions'],
+    // PP-07 のカメラ：撮る・許可を聞く（撮った写真は `cache` に置くだけで、外へは出ない）。`Platform` は Web で撮る入口を隠すため
+    'expo-image-picker': ['launchCameraAsync', 'launchImageLibraryAsync', 'requestCameraPermissionsAsync', 'ImagePickerOptions'],
+    'react-native': ['Platform'],
+    '@/lib/camera-denied-alert': ['showCameraDeniedAlert'],
     'expo-router': ['router', 'useFocusEffect', 'useNavigation', 'Href'],
     react: ['useCallback', 'useEffect', 'useRef', 'useState'],
     '@/hooks/use-trip-reader': ['useTripReader'],
     '@/i18n': ['useT'],
-    '@/lib/proplus/attachments-screen-core': ['runImageAdd'],
+    '@/lib/proplus/attachments-screen-core': ['pickFromCamera', 'runImageAdd', 'PickImageResult'],
     '@/lib/proplus/proplus-v2-core': ['AttachmentOwner'],
     '@/lib/proplus/screen-flow-core': ['buildApplyFlowDeps', 'createBusyGate', 'createLeaveDeferral', 'resumeDeferredLeave', 'runApplyFlow', 'FlowTools'],
     '@/stores/proplus-store': ['useProPlusStore'],

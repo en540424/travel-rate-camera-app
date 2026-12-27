@@ -123,7 +123,7 @@ export default {
       'proplus.event.delete.body': '「追加済みの予定は」＝Jika sudah ditambahkan（主語の省略）',
     },
     '写真': {
-      'home.alert.cameraDenied.body': '「商品写真を撮影する」＝memotret produk（写真を撮る動作は potret。foto を重ねない）',
+      'home.alert.cameraDenied.body': '「写真を撮るには」＝Untuk memotret（写真を撮る動作は potret。foto を重ねない）',
       'home.product.purpose': '同上（商品写真を撮ったあと＝Setelah memotret produk）',
       'home.photo.take': '「商品写真を撮る」＝Potret produk（ボタンの短い表記）',
       'translation.alert.cameraDenied.body': '「写真を撮って翻訳する」＝memotret dan menerjemahkan（同上）',

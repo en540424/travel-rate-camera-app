@@ -1,7 +1,7 @@
 {
   "ios": {
     "CFBundleDisplayName": "Travel Rate Camera",
-    "NSCameraUsageDescription": "Dùng camera để quét nhãn giá và thực đơn, quy đổi giá sang tiền tệ của bạn, dịch văn bản và chụp ảnh sản phẩm.",
+    "NSCameraUsageDescription": "Dùng camera để quét nhãn giá và thực đơn, quy đổi giá sang tiền tệ của bạn, dịch văn bản và chụp ảnh sản phẩm hoặc tệp đính kèm của chuyến đi.",
     "NSPhotoLibraryUsageDescription": "Dùng ảnh bạn chọn trong thư viện ảnh để thêm làm ảnh của bản ghi hoặc tệp đính kèm của chuyến đi, đồng thời dịch văn bản trong ảnh.",
     "NSMicrophoneUsageDescription": "Dùng micrô để nhập bằng giọng nói, giúp dịch những gì bạn nói.",
     "NSSpeechRecognitionUsageDescription": "Dùng nhận dạng giọng nói để chuyển lời bạn nói thành văn bản rồi dịch.",
