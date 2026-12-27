@@ -1780,7 +1780,7 @@ export const ja = {
   'proplus.notes.field.event': '結びつける予定',
   'proplus.notes.event.none': '予定に結びつけない',
   'proplus.links.openEvent': 'この予定を開く',
-  'proplus.links.openEvent.a11y': '予定「{title}」を開く',
+  'proplus.links.openEvent.a11y': 'この予定を開く：{title}',
   'proplus.event.notes.heading': { other: 'この予定のメモ（{count}件）' },
   'proplus.event.notes.rowMark': { other: 'メモ{count}件' },
   'proplus.notes.counter.left': { other: '残り{count}文字' },

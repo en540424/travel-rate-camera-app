@@ -2,7 +2,7 @@
  * PP-04：旅のメモと予定の、相互の移動の決め（純粋関数。React・expo に依らない。`node --test` で検証）。保存の形は変えない（`TripNote.eventId` を読むだけ）。
  *
  * - 移り方は `push` だけ（元の編集の画面は下に残り、打ちかけは消えない）
- * - 移った先には印（`linked`）を付け、そこから相手へは移れなくする。行き来しても画面は 2 枚まで（戻るは 1 段）・同じ物の編集の画面が 2 枚重ならない
+ * - 移った先には印（`linked`）を付け、そこから相手へは移れなくする。直接の行き来では画面は 2 枚まで（戻るは 1 段）・同じ物の編集の画面が 2 枚重ならない（地図などの回り道では、この限りでない）
  * - 経路の旅行の指定（`tripId`）は引き継ぐ
  */
 import { buildNoteRows, linkedEvent, type NoteRow } from './notes-screen-core';
@@ -27,11 +27,15 @@ function openParams(id: string, route: RouteTripId): LinkParams {
 export const eventOpenParams = openParams;
 export const noteOpenParams = openParams;
 
-/** メモの編集の「予定を開く」。予定の側から来た時・結び付いた先が無い時（消えた・別の旅行・結び付けなし）は null */
+/**
+ * メモの編集の「予定を開く」。予定の側から来た時・結び付いた先が無い時（消えた・別の旅行・結び付けなし）は null。
+ * 追加の画面（`noteId` が null）も null：上の画面で保存の結果が分からなくなると、下の追加のフォームは畳まれて書きかけが消える。保存してから開く
+ */
 export function noteEventLink(i: {
+  noteId: string | null;
   linked: boolean; eventId: string | null; events: readonly TripEvent[]; tripId: number; route: RouteTripId;
 }): { title: string; params: LinkParams } | null {
-  if (i.linked) return null;
+  if (i.noteId === null || i.linked) return null;
   const event = linkedEvent(i.eventId, i.events, i.tripId);
   return event === null ? null : { title: event.title ?? '', params: eventOpenParams(event.id, i.route) };
 }

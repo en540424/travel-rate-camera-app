@@ -19,7 +19,9 @@ import { createTapGate } from '@/lib/proplus/screen-flow-core';
 import { arrivedByLink, eventNoteRows, noteEventLink, noteOpenParams } from '@/lib/proplus/trip-links-core';
 import { useProPlusStore } from '@/stores/proplus-store';
 
-export function NoteEventLink({ eventId, linkTripId, route, locked }: {
+export function NoteEventLink({ noteId, eventId, linkTripId, route, locked }: {
+  /** まだ保存していないメモは null（出さない） */
+  noteId: string | null;
   /** 今えらんでいる予定 */
   eventId: string | null;
   /** このメモの旅行（別の旅行の予定は開かない） */
@@ -33,7 +35,7 @@ export function NoteEventLink({ eventId, linkTripId, route, locked }: {
   const saveUnknown = useProPlusStore((s) => s.saveUnknown);
   const tapGate = useRef(createTapGate(Date.now));
   const linked = arrivedByLink(useLocalSearchParams<{ linked?: string | string[] }>().linked);
-  const link = noteEventLink({ linked, eventId, events, tripId: linkTripId, route });
+  const link = noteEventLink({ noteId, linked, eventId, events, tripId: linkTripId, route });
   if (link === null) return null;
   const open = () => {
     if (!tapGate.current.tap()) return;
@@ -42,7 +44,8 @@ export function NoteEventLink({ eventId, linkTripId, route, locked }: {
   return (
     <GhostButton
       title={t('proplus.links.openEvent')}
-      accessibilityLabel={t('proplus.links.openEvent.a11y', { title: link.title })}
+      // 題の無い予定（壊れた保存）は、見える文のまま読む
+      accessibilityLabel={link.title.trim() === '' ? undefined : t('proplus.links.openEvent.a11y', { title: link.title })}
       tone="primary"
       disabled={locked || saveUnknown}
       onPress={open}

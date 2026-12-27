@@ -310,7 +310,7 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
                 ))}
               </View>
             )}
-            <NoteEventLink eventId={selectedEvent} linkTripId={tripId} route={route} locked={flow.busy} />
+            <NoteEventLink noteId={noteId} eventId={selectedEvent} linkTripId={tripId} route={route} locked={flow.busy} />
           </>
         )}
         {/* 保存・削除に失敗した時は、入力を残したまま理由を出す（この部品は削除の保存の間も畳まれない） */}

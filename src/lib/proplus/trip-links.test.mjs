@@ -44,7 +44,7 @@ const HEADING = (n) => t('proplus.event.notes.heading', { count: n });
 const NONE = { kind: 'none' };
 
 const newWorld = (o = {}) => ({
-  pushes: [], moves: [], inputs: new Map(), values: new Map(), ghost: new Map(), rows: [], access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false,
+  roles: new Map(), pushes: [], moves: [], inputs: new Map(), values: new Map(), ghost: new Map(), rows: [], access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false,
   busy: false, params: {}, data: DATA, ...o,
 });
 const storeOf = (w) => ({ data: w.data, loadStatus: w.loadStatus, deleteIncomplete: w.deleteIncomplete, saveUnknown: w.saveUnknown });
@@ -52,7 +52,7 @@ const storeOf = (w) => ({ data: w.data, loadStatus: w.loadStatus, deleteIncomple
 const linksOf = (w) => load('components/proplus/trip-links.tsx', {
   'expo-router': { router: { push: (x) => w.pushes.push(x) }, useLocalSearchParams: () => w.params },
   '@/components/proplus/proplus-ui': { pp: {}, Row: (p) => { w.rows.push(p); return h('row', null, `${p.title}/${p.sub}`); } },
-  '@/components/themed-text': { ThemedText: host('text') },
+  '@/components/themed-text': { ThemedText: (p) => { if (p.accessibilityRole !== undefined) w.roles.set([p.children].flat().join(''), p.accessibilityRole); return h('text', null, ...[p.children].flat()); } },
   '@/components/ui/GhostButton': { GhostButton: (p) => { w.ghost.set(p.title, p); return h('button', null, p.title); } },
   '@/components/ui/SectionCard': { SectionCard: host('card') },
   '@/hooks/use-proplus': { useProPlusAccess: () => w.access },
@@ -148,6 +148,67 @@ test('メモの編集：予定の側から来た時は「予定を開く」を�
   }
 });
 
+test('メモの追加の画面では、予定を選んでも出さない（保存してから開ける。上の画面の失敗で書きかけが消えるのを防ぐ）', async () => {
+  const w = newWorld({ params: {} });
+  const o = await open('note', w);
+  await o.app.act(() => w.inputs.get(SCREENS.note.titleLabel)('打ちかけ'));
+  await o.app.act(() => w.chips.get([...w.chips.keys()].find((k) => k.includes('予定e1')))());
+  assert.equal(w.ghost.has(OPEN), false, o.app.text());
+  assert.equal(Links.noteEventLink({ noteId: null, linked: false, eventId: 'e1', events: DATA.events, tripId: 7, route: NONE }), null);
+  await o.app.unmount();
+});
+
+test('メモの編集：使用中と違う旅行のメモは、そのメモの旅行の予定を開く', async () => {
+  const w = newWorld({ params: { id: 'n9', tripId: '9' } });
+  const o = await open('note', w);
+  await o.app.act(() => w.ghost.get(OPEN).onPress());
+  assert.deepEqual(w.pushes, [{ pathname: '/proplus/event-edit', params: { id: 'e9', linked: '1', tripId: '9' } }]);
+  await o.app.unmount();
+});
+
+test('読み上げの名前：13 言語とも見える文がそのまま入る。題の無い予定は、見える文のまま読む', async () => {
+  for (const [lang, dict] of Object.entries(DICTIONARIES)) assert.ok(dict['proplus.links.openEvent.a11y'].includes(dict['proplus.links.openEvent']), lang);
+  const w = newWorld({ params: { id: 'n1' }, data: { ...DATA, events: [ev('e1', 7, { title: ' ' }), ev('e2', 7)] } });
+  const o = await open('note', w);
+  assert.equal(w.ghost.get(OPEN).accessibilityLabel, undefined);
+  await o.app.unmount();
+});
+
+test('押せないメモの行は、読み上げで「ボタン」にならない（本物の行の部品）', async () => {
+  const roles = async (params) => {
+    const found = [];
+    const nothing = () => null;
+    const { Row } = load('components/proplus/proplus-ui.tsx', {
+      'expo-router': { router: {}, useIsFocused: () => true },
+      'react-native': { Pressable: (p) => { found.push(p.accessibilityRole); return h('pressable', null); }, StyleSheet: { create: (x) => x }, View: host('view') },
+      '@/components/themed-text': { ThemedText: host('text') },
+      '@/components/ui/SecondaryButton': { SecondaryButton: nothing },
+      '@/hooks/use-announce': { useAnnounce() {}, useAnnounceTogether() {} },
+      '@/hooks/use-proplus': { useRetryRights: nothing, useRightsSettled: nothing, useRightsState: nothing },
+      '@/i18n': { useT: () => t },
+      '@/theme/tokens': REAL['@/theme/tokens'],
+    });
+    const w = newWorld({ params });
+    const { EventNotes } = load('components/proplus/trip-links.tsx', {
+      'expo-router': { router: { push() {} }, useLocalSearchParams: () => w.params },
+      '@/components/proplus/proplus-ui': { pp: {}, Row },
+      '@/components/themed-text': { ThemedText: host('text') },
+      '@/components/ui/GhostButton': { GhostButton: nothing },
+      '@/components/ui/SectionCard': { SectionCard: host('card') },
+      '@/hooks/use-proplus': { useProPlusAccess: () => 'full' },
+      '@/i18n': { useT: () => t },
+      '@/lib/proplus/screen-flow-core': REAL['@/lib/proplus/screen-flow-core'],
+      '@/lib/proplus/trip-links-core': Links,
+      '@/stores/proplus-store': { useProPlusStore: (sel) => sel(storeOf(w)) },
+    });
+    const app = await render(h(EventNotes, { eventId: 'e1', linkTripId: 7, route: NONE, locked: false }));
+    await app.unmount();
+    return [...new Set(found)];
+  };
+  assert.deepEqual(await roles({ id: 'e1' }), ['button']);
+  assert.deepEqual(await roles({ id: 'e1', linked: '1' }), [undefined]);
+});
+
 test('メモの編集：見るだけの人にも出す。保存・削除の途中と、保存の結果が分からない間は押せない', async () => {
   for (const [over, disabled] of [[{ access: 'read_only' }, false], [{ busy: true }, true], [{ saveUnknown: true }, true]]) {
     const w = newWorld({ params: { id: 'n1' }, ...over });
@@ -183,6 +244,7 @@ test('予定の編集：結び付いたメモを一覧の順で、題と本文�
   const o = await open('event', w);
   assert.deepEqual(w.rows.map((r) => [r.title, r.sub]), [['メモn2', '一行目'], ['メモn1', '本文n1']]);
   assert.ok(o.app.text().includes(HEADING(2)), o.app.text());
+  assert.equal(w.roles.get(HEADING(2)), 'header', '見出しは読み上げでも見出し');
   await o.app.act(() => w.inputs.get(SCREENS.event.titleLabel)('直しかけの予定'));
   const row = w.rows.at(-1);
   await o.app.act(() => { row.onPress(); row.onPress(); });

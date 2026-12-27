@@ -1780,7 +1780,7 @@ export const es: Record<MessageKey, DictValue> = {
   'proplus.notes.field.event': 'Evento vinculado',
   'proplus.notes.event.none': 'Sin vincular a un evento',
   'proplus.links.openEvent': 'Abrir evento',
-  'proplus.links.openEvent.a11y': 'Abrir el evento «{title}»',
+  'proplus.links.openEvent.a11y': 'Abrir evento: {title}',
   'proplus.event.notes.heading': { one: 'Nota de este evento ({count})', other: 'Notas de este evento ({count})' },
   'proplus.event.notes.rowMark': { one: '{count} nota', other: '{count} notas' },
   'proplus.notes.counter.left': { one: 'Queda {count} carácter', other: 'Quedan {count} caracteres' },

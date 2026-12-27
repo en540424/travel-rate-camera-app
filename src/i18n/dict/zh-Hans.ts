@@ -1778,7 +1778,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'proplus.notes.event.none': '不关联日程',
   'proplus.links.openEvent': '打开日程',
   'proplus.links.openEvent.a11y': '打开日程“{title}”',
-  'proplus.event.notes.heading': { other: '这个日程的备注（{count}）' },
+  'proplus.event.notes.heading': { other: '这个日程的备注（{count} 条）' },
   'proplus.event.notes.rowMark': { other: '{count}条备注' },
   'proplus.notes.counter.left': { other: '还可输入 {count} 个字' },
   'proplus.notes.counter.over': { other: '超出 {count} 个字' },

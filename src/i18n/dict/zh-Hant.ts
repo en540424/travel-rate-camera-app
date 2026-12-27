@@ -1778,7 +1778,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplus.notes.event.none': '不連結行程',
   'proplus.links.openEvent': '開啟行程',
   'proplus.links.openEvent.a11y': '開啟行程「{title}」',
-  'proplus.event.notes.heading': { other: '這個行程的備註（{count}）' },
+  'proplus.event.notes.heading': { other: '此行程的備註（{count} 則）' },
   'proplus.event.notes.rowMark': { other: '{count} 則備註' },
   'proplus.notes.counter.left': { other: '還可輸入 {count} 個字' },
   'proplus.notes.counter.over': { other: '超出 {count} 個字' },

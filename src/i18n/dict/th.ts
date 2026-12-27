@@ -1778,7 +1778,7 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.notes.event.none': 'ไม่เชื่อมกับกำหนดการ',
   'proplus.links.openEvent': 'เปิดกำหนดการ',
   'proplus.links.openEvent.a11y': 'เปิดกำหนดการ “{title}”',
-  'proplus.event.notes.heading': { other: 'โน้ตของกำหนดการนี้ ({count})' },
+  'proplus.event.notes.heading': { other: 'โน้ตของกำหนดการนี้ ({count} รายการ)' },
   'proplus.event.notes.rowMark': { other: 'โน้ต {count} รายการ' },
   'proplus.notes.counter.left': { other: 'เหลืออีก {count} ตัวอักษร' },
   'proplus.notes.counter.over': { other: 'เกิน {count} ตัวอักษร' },
