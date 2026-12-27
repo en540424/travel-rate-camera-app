@@ -86,7 +86,7 @@ export const it: Record<MessageKey, DictValue> = {
   'devPlan.purchaseNote': 'Le schermate di acquisto e i dettagli dell’abbonamento mostrano ancora il tuo abbonamento reale.',
   'devPlan.unavailable': 'Il cambio di piano (per test) non è disponibile in questa build (solo con il Bundle ID DEV; questa build: {id}).',
   'settings.language.followsSystem': 'Puoi cambiare la lingua di questa app nelle Impostazioni di iPhone.',
-  'settings.language.missingHint': 'Se Lingua non compare, consulta l’Aiuto.',
+  'settings.language.missingHint': 'Se Lingua non compare, consulta Guida e istruzioni.',
   'settings.language.openSystemSettings': 'Apri Impostazioni',
   'count.records': { one: '{count} registrazione', other: '{count} registrazioni' },
   'csv.header.convertedAmount': 'Importo convertito',

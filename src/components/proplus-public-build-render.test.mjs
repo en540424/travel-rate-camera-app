@@ -282,7 +282,7 @@ async function aiScreen(build, gateway, { access = 'full', device = true, rights
     '@/config/translation-language-names': { getLanguageDisplayName: (l) => l },
     '@/hooks/use-conversation-session': { useConversationSession: () => ({ state: CONVERSATION_IDLE, availability: null, devSample: false, ready, returned: 0, end: () => {}, revoke: () => {} }) },
     '@/hooks/use-proplus': { ...w.hook, useProPlusAccess: () => access, useRightsState: () => rights },
-    '@/hooks/use-translation-target': { useTranslationTarget: () => ({ environment: { osSupported: device } }) },
+    '@/hooks/use-translation-target': { useTranslationTarget: () => ({ environment: device === null ? null : { osSupported: device } }) },
     '@/i18n': { useT: () => w.t, useAppLanguage: () => 'ja' },
     '@/lib/ai/ai-consent': { hasAiConsent: async () => true, saveAiConsent: async () => true },
     '@/lib/ai/ai-gateway-client': { getAiGateway: () => relay },
@@ -455,6 +455,8 @@ test('AI翻訳の画面：通常の翻訳との違いを出す（PX-03）。通�
   }
   const old = await aiScreen('public', 'text', { access: 'upsell', device: false });
   ok(old.includes(ai) && !old.includes(device) && !old.includes(open), '端末の翻訳が使えない端末');
+  const unread = await aiScreen('public', 'text', { access: 'upsell', device: null });
+  ok(unread.includes(ai) && !unread.includes(device) && !unread.includes(open), '端末の環境を読む前');
   const none = await aiScreen('public', 'none', { access: 'upsell' });
   for (const line of [...lines, open]) ok(!none.includes(line), '中継なし');
   // 嘘を言わない：「通信なし」は文章の翻訳に限り、AI の訳を正しい・正確と言わず、回数の数を書かない

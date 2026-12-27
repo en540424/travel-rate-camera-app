@@ -148,7 +148,7 @@ function translationScreen({ text, aiEntry = empty } = {}) {
       startRecognition: async (params, callbacks) => (world.speech.sessions.push({ locale: params.locale, callbacks }), true),
       stopRecognition: async () => {},
     },
-    '@/lib/speech-synthesis-service': { getSpeechSynthesisEnvironment: async () => ({ voices: [] }), speakText: async () => 'started', stopSpeaking: async () => {} },
+    '@/lib/speech-synthesis-service': { getSpeechSynthesisEnvironment: async () => ({ voices: world.voices ?? [] }), speakText: async (_request, callbacks) => (callbacks.onStart(), 'started'), stopSpeaking: async () => { world.stops = (world.stops ?? 0) + 1; } },
     '@/lib/text-translation-core': textCore,
     '@/lib/text-translation-service': {
       translateFreeText: ({ text, sourceLanguage, targetLanguage, generation }) => {
@@ -886,4 +886,47 @@ test('待つ間の印だけが変わった時も、初期の言語を決め直�
   ok(codes().every((text) => !/\|(en|ja)$/.test(text)), codes().join(' / '));
   await becomes(state(true));
   deepEqual(languages(), ['en', 'ja']);
+});
+
+test('訳先だけが変わった時も、前の訳を消す', async () => {
+  world.core = planCore;
+  selectable.languages = SUPPORTED;
+  world.screen = screenOf('en', 'es');
+  await start();
+  await type('hola');
+  await translate();
+  ok(app.text().includes('訳(es>en):hola'));
+  await becomes(screenOf('fr', 'es'));
+  deepEqual(languages(), ['es', 'fr']);
+  ok(!app.text().includes('訳('), '前の訳先の訳が残っている');
+});
+
+test('言語の組が変わった時の読み上げの停止は、この画面が読み上げ中の時だけ（ほかの画面の読み上げは止めない）', async () => {
+  world.core = planCore;
+  selectable.languages = SUPPORTED;
+  world.voices = [{ identifier: 'v', language: 'en-US', name: 'v', quality: 'Default' }];
+  world.screen = screenOf('en', 'es');
+  await start();
+  await type('hola');
+  await translate();
+  const before = world.stops ?? 0;
+  await becomes(screenOf('en', 'it'));
+  equal(world.stops ?? 0, before, '読み上げていないのに止めた');
+
+  await translate();
+  // 訳の開始の後片付けの停止は数えない
+  await app.act(() => device.pressables.findLast((p) => p.accessibilityLabel === 'translation.speak.startLabel').onPress());
+  const speaking = world.stops;
+  await becomes(screenOf('en', 'fr'));
+  equal(world.stops, speaking + 1, '読み上げ中なのに止めていない');
+});
+
+test('写真が無い間は、訳先を待つ状態になっても回転を出さない', async () => {
+  world.core = planCore;
+  selectable.languages = SUPPORTED;
+  world.screen = screenOf('en', 'es');
+  await start();
+  await tap('translation.mode.photo');
+  await becomes(screenOf('en', undefined));
+  equal(world.photo.state.phase, 'idle');
 });

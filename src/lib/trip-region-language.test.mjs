@@ -223,10 +223,12 @@ test('スマートカメラ：訳先が決まるまでは換算だけ（訳は�
     deepEqual(plan.resolveSmartCameraWiring(screen, kind, 'EUR'), { mode: 'convert', plan: null, targetLanguage: null, unsupportedTarget: null, fallbackFrom: null, showConversion: true }, kind);
   }
   equal(plan.resolveSmartCameraWiring(screen, null, 'EUR').mode, 'off');
+  // 値札を読めない通貨（CHF）では、旅行の換算があっても出さない
+  for (const kind of ['show', 'no_rate']) equal(plan.resolveSmartCameraWiring(screen, kind, 'CHF').mode, 'off', kind);
 });
 
 test('日本語 × 7 通貨：国と選択の読みが終わらなくても、初回の描画から決まっている（待たない・kv を読まない）', async () => {
-  for (const local of ['JPY', 'USD', 'EUR', 'KRW', 'THB', 'TWD', 'CNY']) {
+  for (const local of ['USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY']) {
     const app = mount({ localActive: true, regionsActive: true, display: 'ja', local });
     app.hold.regions = new Promise(() => {});
     equal(app.first.screen.decided, true, local);

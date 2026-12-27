@@ -423,7 +423,8 @@ export default function TranslationScreen() {
     };
   }, []);
 
-  function clearResult() {
+  /** `stopVoice` が偽の時は読み上げを止めない（読み上げは 1 つを画面どうしで使うので、この画面が読んでいない時は、ほかの画面の分） */
+  function clearResult(stopVoice = true) {
     setResultText(null);
     setResolvedSourceLanguage(null);
     setErrorCode(null);
@@ -431,7 +432,7 @@ export default function TranslationScreen() {
     // 読み上げ対象の訳文が消えるので、鳴っていれば止める（冪等）
     setIsSpeaking(false);
     setSpeakFailed(false);
-    void stopSpeaking();
+    if (stopVoice) void stopSpeaking();
   }
 
   function stopSlowHintTimer() {
@@ -452,8 +453,8 @@ export default function TranslationScreen() {
     generationRef.current += 1;
     stopSlowHintTimer();
     setIsTranslating(false);
-    clearResult();
-  }, [languagePairKey]);
+    clearResult(isSpeaking);
+  }, [languagePairKey, isSpeaking]);
 
   // MARK: - 操作
 
