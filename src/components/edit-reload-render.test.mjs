@@ -30,6 +30,7 @@ const STAMP = { createdAt: AT, updatedAt: AT, deletedAt: null };
 const PLACE = { id: 'p1', name: '駅前の店', lat: 35, lng: 139, coordSource: 'manual', applePlaceId: null, memo: '場所のメモ', tripId: 1, ...STAMP };
 const EVENT = { id: 'e1', tripId: 1, kind: 'sightseeing', title: '予定の名前', startsLocal: '2026-12-28T10:00', endsLocal: null, tz: 'Asia/Tokyo', allDay: false, placeId: null, memo: '予定のメモ書き', ...STAMP };
 const ITEM = { id: 'i1', listKind: 'packing', tripId: 1, title: '充電器', quantity: 1, category: null, phase: null, placeId: null, checked: false, checkChangedAt: null, memo: '白', sortKey: 1, ...STAMP };
+const SHOPPING = { ...ITEM, id: 'i2', listKind: 'shopping', title: 'お土産', placeId: 'p1', sortKey: 2 };
 const REMINDER = { id: 'r1', tripId: 1, target: { type: 'none' }, title: '薬を飲む', trigger: { kind: 'absolute', atLocal: '2026-12-29T08:30', tz: 'Asia/Seoul' }, enabled: true, doneAt: null, ...STAMP };
 
 async function loadReal(path, stubs) {
@@ -46,7 +47,7 @@ async function loadReal(path, stubs) {
 async function makeEngine() {
   const env = createFakeEnv();
   env.ctl.nowMs = Date.parse('2026-12-26T00:00:00.000Z');
-  env.put(L.v2.main, JSON.stringify({ ...EMPTY_PROPLUS_STATE_V2, places: [PLACE], events: [EVENT], listItems: [ITEM], reminders: [REMINDER], links: [] }));
+  env.put(L.v2.main, JSON.stringify({ ...EMPTY_PROPLUS_STATE_V2, places: [PLACE], events: [EVENT], listItems: [ITEM, SHOPPING], reminders: [REMINDER], links: [] }));
   let n = 0;
   const engine = E.createProPlusEngine({
     io: env.io, kv: env.kv, layout: L, attachmentsEnabled: true, now: () => new Date(env.ctl.nowMs), newId: () => `new-${++n}`, getT: () => t,
@@ -111,7 +112,7 @@ async function screen(file, params) {
     '@/components/proplus/attachment-entry': { AttachmentEntry: nothing },
     '@/components/proplus/trip-links': { EventNotes: nothing },
     '@/components/proplus/map-canvas': { MapCanvas },
-    '@/components/proplus/map-link-paste-button': { MapLinkPasteButton: nothing },
+    '@/components/proplus/map-link-paste-button': { MapLinkPasteButton: ({ onPaste }) => { s.paste = onPaste; return null; } },
     '@/components/proplus/no-trip-guide': { NoTripGuide: nothing },
     '@/components/proplus/proplus-ui': await loadReal('components/proplus/proplus-ui.tsx', {
       'expo-router': expoRouter,
@@ -350,10 +351,16 @@ test('場所：座標の直しは読み直して、地図を作り直す。座�
   await v.elsewhere('places', 'p1', { lat: 36.5, lng: 140.25 });
   equal(v.map.mounts, 2);
   deepEqual([v.map.focus.lat, v.map.focus.lng], [36.5, 140.25]);
+  // 緯度だけ・経度だけが動いても作り直す
+  await v.elsewhere('places', 'p1', { lat: 37.5 });
+  equal(v.map.mounts, 3, '緯度だけ');
+  await v.elsewhere('places', 'p1', { lng: 141.5 });
+  equal(v.map.mounts, 4, '経度だけ');
+  deepEqual([v.map.focus.lat, v.map.focus.lng], [37.5, 141.5]);
   await v.elsewhere('places', 'p1', { coordSource: 'device_gps' });
   await v.press(SAVE);
   const row = v.row('places', 'p1');
-  deepEqual([row.lat, row.lng, row.coordSource], [36.5, 140.25, 'device_gps']);
+  deepEqual([row.lat, row.lng, row.coordSource], [37.5, 141.5, 'device_gps']);
   await v.r.unmount();
 });
 
@@ -415,3 +422,69 @@ for (const c of CASES.filter((x) => x.needsChange)) {
     await v.r.unmount();
   });
 }
+
+test('買い物の項目：ほかで直された後にメモを直して保存しても、買う場所は残る', async () => {
+  const v = await screen('lists-edit', { id: 'i2' });
+  await v.elsewhere('listItems', 'i2', { title: 'ほかで直した題' });
+  equal(v.value(L_LIST.title), 'ほかで直した題');
+  equal(v.chips.get('駅前の店').selected, true);
+  await v.type(L_LIST.memo, '自分のメモ');
+  await v.press(SAVE);
+  const row = v.row('listItems', 'i2');
+  deepEqual([row.title, row.memo, row.placeId], ['ほかで直した題', '自分のメモ', 'p1']);
+  await v.r.unmount();
+});
+
+test('場所：読み直しても、貼り付けの知らせ（下書きの値でない印）は残る', async () => {
+  const v = await screen('place-edit', { id: 'p1' });
+  await v.elsewhere('places', 'p1', { mapUrl: 'https://maps.apple.com/?q=a' });
+  await v.r.act(() => v.s.paste('リンクの無い文'));
+  ok(v.words().includes(t('proplus.mapLink.pasteKept')), v.words().join('|'));
+  await v.elsewhere('places', 'p1', { memo: 'ほかで直したメモ' });
+  equal(v.value(L_PLACE.memo), 'ほかで直したメモ');
+  ok(v.words().includes(t('proplus.mapLink.pasteKept')), v.words().join('|'));
+  await v.r.unmount();
+});
+
+const NONE = t('proplus.event.place.none');
+const HEADING = t('proplus.event.place.heading');
+const OTHER = { ...PLACE, id: 'p2', name: '別の店' };
+/** 場所 p1 を結んだ予定の編集を開き、メモを直しかけにしてから、ほかで p1 を消す */
+async function lostPlace({ another }) {
+  const v = await screen('event-edit', { id: 'e1' });
+  if (another) await v.engine.apply((state) => ({ ok: true, state: { ...state, places: [...state.places, OTHER] }, value: null }));
+  await v.elsewhere('events', 'e1', { placeId: 'p1' });
+  await v.type(L_EVENT.memo, '自分のメモ');
+  await v.elsewhere('places', 'p1', { deletedAt: AT });
+  return v;
+}
+
+for (const [another, pick, expected] of [[false, NONE, null], [true, NONE, null], [true, '別の店', 'p2']]) {
+  test(`予定：結んだ場所がほかで消えても（ほかの場所 ${another ? '在り' : '無し'}）、「${pick}」を選べば保存できる。黙って外さない`, async () => {
+    const v = await lostPlace({ another });
+    ok(v.words().includes(HEADING), v.words().join('|'));
+    equal(v.chips.get(NONE)?.selected, false, '人が選ぶ前に「なし」になっている');
+    await v.press(SAVE);
+    equal(v.row('events', 'e1').memo, '予定のメモ書き', '消えた場所を指したまま保存できた');
+    await v.r.act(() => v.chips.get(pick).press());
+    await v.press(SAVE);
+    const row = v.row('events', 'e1');
+    deepEqual([row.placeId, row.memo], [expected, '自分のメモ']);
+    await v.r.unmount();
+  });
+}
+
+test('予定：場所が 0 件で結びつけも無い時は、場所の見出しも札も出さない', async () => {
+  const v = await screen('event-edit', { id: 'e1' });
+  await v.elsewhere('places', 'p1', { deletedAt: AT });
+  ok(!v.words().includes(HEADING), v.words().join('|'));
+  equal(v.chips.has(NONE), false);
+  await v.r.unmount();
+});
+
+test('予定：見るだけの形は今のまま（場所が 0 件なら、消えた場所を指していても何も出さない）', async () => {
+  const v = await lostPlace({ another: false });
+  await v.set({ access: 'read_only' });
+  ok(!v.words().includes(t('proplus.event.place.name')) && !v.words().includes(NONE), v.words().join('|'));
+  await v.r.unmount();
+});

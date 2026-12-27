@@ -364,7 +364,8 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
         </>
       )}
       {length !== null && <ThemedText style={pp.muted}>{length}</ThemedText>}
-      {places.length > 0 && (
+      {/* 結んだ場所がほかで消えて候補が 0 件になっても、「なし」を選べるように出す（勝手には外さない）。文字だけの形は、候補が無ければ出さない */}
+      {(places.length > 0 || (!plain && draft.placeId !== null)) && (
         <>
           <ThemedText style={pp.h2} accessibilityRole="header">{t(plain ? 'proplus.event.place.name' : 'proplus.event.place.heading')}</ThemedText>
           {plain ? (
