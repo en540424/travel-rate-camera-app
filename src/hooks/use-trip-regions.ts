@@ -19,3 +19,17 @@ export function useTripRegions(tripId: number | null | undefined, enabled: boole
   const loaded = enabled && (snapshot.status === 'ready' || snapshot.status === 'broken');
   return { loaded, failed: enabled && snapshot.status === 'failed', pending: enabled && snapshot.status === 'idle', codes: regionsOf(loaded ? snapshot.map : new Map(), tripId) };
 }
+
+/**
+ * 現地の言語の候補に使う読み（GX-09）。一度読めた物は、後の読み直しが失敗しても持ち続ける（訳元が途中で替わらない）。
+ * `pending` は最初の読みが終わるまで（時間切れ・失敗は終わり＝候補なし）
+ */
+export function useKeptTripRegions(tripId: number | null | undefined, enabled: boolean): { pending: boolean; codes: readonly RegionCode[] } {
+  const snapshot = useSyncExternalStore(tripRegionsStore.subscribe, tripRegionsStore.getSnapshot, tripRegionsStore.getSnapshot);
+  useFocusEffect(
+    useCallback(() => {
+      if (enabled) void tripRegionsStore.load();
+    }, [enabled]),
+  );
+  return { pending: enabled && snapshot.status === 'idle', codes: regionsOf(snapshot.map, tripId) };
+}

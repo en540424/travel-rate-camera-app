@@ -317,9 +317,16 @@ export function usePhotoTranslation({
   // 翻訳元・翻訳先を変えたら、同じ写真で翻訳し直す（翻訳元が変わった時はOCRからやり直す）
   useEffect(() => {
     const uri = currentUriRef.current;
-    if (uri == null || sourceLanguage == null || targetLanguage == null) return;
+    if (uri == null) return;
+    if (sourceLanguage == null || targetLanguage == null) {
+      // 訳先が決まるまで：前の言語の訳を下げ、途中の結果は捨てる（決まった時に、この effect が訳し直す）
+      generationRef.current += 1;
+      clearTimers();
+      setState({ phase: 'recognizing', uri });
+      return;
+    }
     void run(uri, sourceLanguage, targetLanguage);
-  }, [run, sourceLanguage, targetLanguage]);
+  }, [clearTimers, run, sourceLanguage, targetLanguage]);
 
   // 画面が破棄される時は一時ファイルを消す
   useEffect(() => {

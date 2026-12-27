@@ -726,7 +726,7 @@ test('構造：translation-plan-core.ts は画面・hook・サービスを impor
   equal((code.match(/resolveSourceLanguageForText\(/g) ?? []).length, 1);
 });
 
-test('translation-plan-core を呼ぶのは、つないだファイルだけ（U3 の入れ物・hook と U4 の配線。許可リストを広げない）', () => {
+test('translation-plan-core を呼ぶのは、つないだファイルだけ（U3 の入れ物・hook と U4 の配線。許可リストを広げない。2026-12-27：国・地域からの候補の core〈通貨の表を見る〉を足した）', () => {
   const users = [];
   for (const file of walk(SRC)) {
     if (/\.(test|fixture)\.mjs$/.test(file) || file.endsWith('translation-plan-core.ts')) continue;
@@ -746,6 +746,7 @@ test('translation-plan-core を呼ぶのは、つないだファイルだけ（U
     'lib/supported-languages-store.ts',
     'lib/translation-notice-core.ts',
     'lib/trip-local-language-core.ts',
+    'lib/trip-region-language-core.ts',
   ]);
 });
 
@@ -955,7 +956,7 @@ test('入れ物のファイルの構造：import は core だけ（react・画�
   equal(/\bsetTimeout\b|\bsetInterval\b|\bfetch\b/.test(code), false);
 });
 
-test('U3 の hook と入れ物を呼ぶのは、つないだファイルだけ（hook は use-screen-translation だけ・入れ物は hook だけ）', () => {
+test('U3 の hook と入れ物を呼ぶのは、つないだファイルだけ（hook は use-screen-translation だけ・入れ物は hook だけ。2026-12-27 PX-03：AI 翻訳の画面が、通常の翻訳が使えるかだけを読む）', () => {
   const rel = (file) => file.slice(SRC.length).replace(/\\/g, '/');
   const hookUsers = [];
   const storeUsers = [];
@@ -966,7 +967,7 @@ test('U3 の hook と入れ物を呼ぶのは、つないだファイルだけ�
     if (!file.endsWith('supported-languages-store.ts') && !file.endsWith('translation-plan-core.ts') && text.includes('supported-languages-store')) storeUsers.push(rel(file));
   }
   // 言語選択の画面の hook（use-supported-language-list）は、同じ入れ物を使うため入れ物だけを取り出す
-  deepEqual(hookUsers.sort(), ['hooks/use-screen-translation.ts', 'hooks/use-supported-language-list.ts']);
+  deepEqual(hookUsers.sort(), ['app/proplus/ai-translate.tsx', 'hooks/use-screen-translation.ts', 'hooks/use-supported-language-list.ts']);
   deepEqual(storeUsers, ['hooks/use-translation-target.ts']);
 });
 

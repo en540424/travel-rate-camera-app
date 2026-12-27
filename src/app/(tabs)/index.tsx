@@ -1003,7 +1003,7 @@ export default function CameraScreen() {
   }
 
   // スマートカメラ（iOSのみ）。翻訳の訳先・訳元・要否は `translationScreen`（`translation-plan-core.ts`）で決める（メモ候補の翻訳と同じ計画）。
-  // 出す形は `resolveSmartCameraWiring`：翻訳と換算・翻訳だけ・換算だけ。訳先が決まるまで（ja 以外で読み込み中）は出さない。
+  // 出す形は `resolveSmartCameraWiring`：翻訳と換算・翻訳だけ・換算だけ。訳先が決まるまで（読み込み中）は換算だけ。
   // 換算の行は `planConversionDisplay` の1か所で決める（旅行の基準通貨で出す。国内・基準通貨が読めない旅行は出さない）。
   // 渡すレートは保存と同じ `rate`、基準通貨は生の `target_currency`（正規化した `homeCurrency` ではない。読めない値を出さないため）
   const smartCameraConversion = shownConversion(

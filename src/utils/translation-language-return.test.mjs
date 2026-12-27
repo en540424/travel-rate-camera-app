@@ -43,6 +43,7 @@ const sceneService = {
   translateSceneTexts: async ({ texts, sourceLanguage, targetLanguage }) => {
     const attached = world.host > 0;
     world.scene.push({ pair: `${sourceLanguage}>${targetLanguage}`, attached });
+    if (world.holdScene) await new Promise((resolve) => (world.releaseScene = resolve));
     if (world.sceneError) return { status: 'failed', translations: new Map(), errorCode: world.sceneError };
     if (!attached) return { status: 'failed', translations: new Map(), errorCode: 'host_unavailable' };
     return { status: 'done', translations: new Map(texts.map((text) => [text, `${targetLanguage}:${text}`])) };
@@ -127,9 +128,16 @@ function translationScreen({ text, aiEntry = empty } = {}) {
     '@/config/speech-locales': speechLocales,
     '@/config/translation-language-names': languageNames,
     '@/hooks/use-photo-translation': usePhotoTranslation,
-    '@/hooks/use-screen-translation': { useScreenTranslation: () => world.screen ?? SCREEN },
+    // `world.rerender` は、訳先の状態が後から決まった形を作るための口
+    '@/hooks/use-screen-translation': {
+      useScreenTranslation: () => {
+        const [, force] = React.useState(0);
+        world.rerender = () => force((n) => n + 1);
+        return world.screen ?? SCREEN;
+      },
+    },
     '@/lib/translation-notice-core': { noticeText: () => '', tabFallbackNotice: () => null },
-    '@/lib/translation-plan-core': { resolveTabInitialLanguages: () => INITIAL, tabEnvironmentView: (environment) => environment },
+    '@/lib/translation-plan-core': { resolveTabInitialLanguages: (input) => (world.core ? world.core.resolveTabInitialLanguages(input) : INITIAL), tabEnvironmentView: (environment) => environment },
     '@/utils/conversion-display-core': { planConversionDisplay: () => null, shownConversion: () => null },
     '@/lib/photo-zoom-core': { openPhotoViewerUri: () => null, shouldReopenPhotoViewer: () => false },
     '@/hooks/use-trips': { useTrips: () => ({ activeTrip: null }) },
@@ -140,7 +148,7 @@ function translationScreen({ text, aiEntry = empty } = {}) {
       startRecognition: async (params, callbacks) => (world.speech.sessions.push({ locale: params.locale, callbacks }), true),
       stopRecognition: async () => {},
     },
-    '@/lib/speech-synthesis-service': { getSpeechSynthesisEnvironment: async () => ({ voices: [] }), speakText: async () => 'started', stopSpeaking: async () => {} },
+    '@/lib/speech-synthesis-service': { getSpeechSynthesisEnvironment: async () => ({ voices: world.voices ?? [] }), speakText: async (_request, callbacks) => (callbacks.onStart(), 'started'), stopSpeaking: async () => { world.stops = (world.stops ?? 0) + 1; } },
     '@/lib/text-translation-core': textCore,
     '@/lib/text-translation-service': {
       translateFreeText: ({ text, sourceLanguage, targetLanguage, generation }) => {
@@ -155,7 +163,7 @@ function translationScreen({ text, aiEntry = empty } = {}) {
   }, text).default;
 }
 const INITIAL = { source: 'en', target: 'ja' };
-const SCREEN = { screen: { target: { language: 'ja' }, plan: null }, environment: { osSupported: true, supportedLanguages: ['en', 'ja', 'th', 'ko'] }, reloadSupportedLanguages: () => {}, localLanguage: null, chooseLocalLanguage: () => {} };
+const SCREEN = { screen: { decided: true, target: { language: 'ja' }, plan: null }, environment: { osSupported: true, supportedLanguages: ['en', 'ja', 'th', 'ko'] }, reloadSupportedLanguages: () => {}, localLanguage: null, chooseLocalLanguage: () => {} };
 
 let app;
 beforeEach(() => {
@@ -630,14 +638,14 @@ test('再試行した回が、結果も失敗も無く終わった時は「失�
   deepEqual(first.errors, []);
 });
 
-const swap = () => app.act(() => device.pressables.find((p) => p.accessibilityLabel === 'translation.lang.swap').onPress());
+const swapWhileWaiting = () => app.act(() => device.pressables.find((p) => p.accessibilityLabel === 'translation.lang.swap').onPress());
 
 test('言語を入れ替えると、聞き取りを止め、前の認識の失敗を下げる', async () => {
   await start();
   await tap('translation.mic.start');
   await app.act(() => world.speech.sessions[0].callbacks.onError('failed'));
   const before = world.speech.aborts;
-  await swap();
+  await swapWhileWaiting();
   equal(world.speech.aborts, before + 1);
   ok(app.text().includes('translation.mic.start'), app.text());
   ok(!app.text().includes('translation.speechError.'), app.text());
@@ -647,7 +655,7 @@ test('言語を入れ替えても、許可の知らせは残る', async () => {
   world.speech.permission = { status: 'denied', canAskAgain: false };
   await start();
   await tap('translation.mic.start');
-  await swap();
+  await swapWhileWaiting();
   ok(app.text().includes('translation.speechError.permissionDenied'), app.text());
 });
 
@@ -656,7 +664,7 @@ test('許可の確認を待つ間に入れ替えたら、前の言語では始�
   world.speech.permission = new Promise((resolve) => (grant = resolve));
   await start();
   await tap('translation.mic.start');
-  await swap();
+  await swapWhileWaiting();
   await app.act(async () => grant({ status: 'granted' }));
   deepEqual(world.speech.sessions, []);
 });
@@ -746,3 +754,179 @@ for (const [form, osSupported] of [['通常の形', true], ['端末の翻訳が�
     ok(open !== before && open.includes('proplus.feature.aiText.title'), open);
   });
 }
+
+// ─── 訳先が決まるまで（現地の言語の選択・行く国の読み込み中）。初期の言語は本物の core で決める（2026-12-27 検品の中1・低2） ───────
+
+const planCore = await import('../lib/translation-plan-core.ts');
+const SUPPORTED = ['en', 'ja', 'es', 'fr', 'it', 'th', 'ko'];
+/** 表示言語 × ユーロの旅行の、訳先の状態。`chosen` が undefined の間は読み込み中 */
+const screenOf = (display, chosen, currency = 'EUR') => ({
+  ...SCREEN,
+  environment: { osSupported: true, supportedLanguages: SUPPORTED },
+  screen: planCore.resolveScreenTranslation({
+    local: currency, display, decided: true, language: display, deviceId: display, fallbackFrom: null,
+    localLanguage: { chosen: chosen ?? null, pending: chosen === undefined },
+  }),
+});
+const becomes = (screen) => app.act(() => { world.screen = screen; world.rerender(); });
+const waiting = async (display = 'en') => {
+  world.core = planCore;
+  selectable.languages = SUPPORTED;
+  world.screen = screenOf(display, undefined);
+  await start();
+};
+const codes = () => ['source', 'target'].map((field) => textOf(pressable(`translation.lang.${field}`).children));
+const swapBeforeDecided = () => app.act(() => device.pressables.find((p) => p.accessibilityLabel === 'translation.lang.swap').onPress());
+
+test('待つ間①：翻訳は押せず、押しても送らない。決まった後は候補の言語', async () => {
+  await waiting();
+  await type('hola');
+  equal(world.buttons['translation.translate'].disabled, true);
+  await translate();
+  ok(!app.text().includes('訳('), '待つ間に送った');
+  ok(codes().every((text) => !/\|(en|ja)$/.test(text)), codes().join(' / '));
+  await becomes(screenOf('en', 'es'));
+  deepEqual(languages(), ['es', 'en']);
+  await translate();
+  ok(app.text().includes('訳(es>en):hola'));
+});
+
+test('待つ間②：写真は送らずに待ち、決まった言語で 1 回だけ訳す', async () => {
+  await waiting('fr');
+  await tap('translation.mode.photo');
+  await app.act(() => void world.photo.onPickPhoto());
+  await wait(HOST_ATTACH_MS * 4);
+  deepEqual(world.scene, [], '待つ間に送った');
+  await becomes(screenOf('fr', 'es'));
+  await until(() => world.scene.some((s) => s.attached));
+  await wait(HOST_ATTACH_MS * 4);
+  deepEqual([...new Set(world.scene.map((s) => s.pair))], ['es>fr']);
+});
+
+test('待つ間③④：訳元を選んでも訳先は固まらず、入れ替えは何もしない', async () => {
+  await waiting();
+  await pick('source', 'th');
+  await becomes(screenOf('en', 'es'));
+  deepEqual(languages(), ['th', 'en']);
+
+  await app.close();
+  app = undefined;
+  world = freshWorld();
+  await waiting();
+  await swapBeforeDecided();
+  await becomes(screenOf('en', 'es'));
+  deepEqual(languages(), ['es', 'en']);
+});
+
+test('待つ間：音声入力は始まらない', async () => {
+  await waiting();
+  const mic = device.pressables.find((p) => p.accessibilityLabel === 'translation.mic.startLabel');
+  if (mic) {
+    equal(mic.disabled, true);
+    await app.act(() => mic.onPress());
+  }
+  equal(world.speech.sessions.length, 0);
+});
+
+test('訳元・訳先の実効値が変わったら、前の訳を消し、途中の結果も捨てる。原文は残る。変わらなければ訳は残る', async () => {
+  world.core = planCore;
+  selectable.languages = SUPPORTED;
+  world.screen = screenOf('en', 'it');
+  await start();
+  await type('ciao');
+  await translate();
+  ok(app.text().includes('訳(it>en):ciao'));
+  await becomes(screenOf('en', 'it'));
+  ok(app.text().includes('訳(it>en):ciao'), '言語が同じなら残る');
+  await becomes(screenOf('en', 'es'));
+  ok(!app.text().includes('訳('), '前の言語の訳が残っている');
+  equal(world.input.value, 'ciao');
+
+  world.holdText = true;
+  await translate();
+  await becomes(screenOf('en', 'fr'));
+  await app.act(() => world.releaseText());
+  ok(!app.text().includes('訳('), '途中の結果が後から出た');
+  equal(world.buttons['translation.translate'].disabled, false, '回ったまま');
+});
+
+test('写真：訳先が決まるまでの間は前の言語の訳を下げ、途中の結果も捨てる。決まったら、その言語だけで訳す', async () => {
+  world.core = planCore;
+  selectable.languages = SUPPORTED;
+  world.screen = screenOf('en', 'it');
+  await start();
+  await tap('translation.mode.photo');
+  await wait(HOST_ATTACH_MS * 2);
+  await app.act(() => world.photo.onPickPhoto());
+  equal(world.photo.state.phase, 'done');
+  await becomes(screenOf('en', undefined));
+  equal(world.photo.state.phase, 'recognizing', '前の言語の訳が残っている');
+  await wait(HOST_ATTACH_MS * 2);
+  world.scene = [];
+  await becomes(screenOf('en', 'es'));
+  await until(() => world.photo.state.phase === 'done');
+  deepEqual([...new Set(world.scene.map((call) => call.pair))], ['es>en']);
+
+  // 途中の翻訳が、待つ状態になった後に返っても出さない
+  world.holdScene = true;
+  await becomes(screenOf('en', 'fr'));
+  await until(() => world.releaseScene != null);
+  await becomes(screenOf('en', undefined));
+  await app.act(() => world.releaseScene());
+  await wait(HOST_ATTACH_MS);
+  equal(world.photo.state.phase, 'recognizing', '捨てた翻訳の結果が後から出た');
+});
+
+test('待つ間の印だけが変わった時も、初期の言語を決め直す（計画・訳先・対応言語が同じでも）', async () => {
+  world.core = planCore;
+  const environment = { osSupported: true, supportedLanguages: SUPPORTED };
+  const state = (decided) => ({ ...SCREEN, environment, screen: { decided, target: null, plan: null } });
+  world.screen = state(false);
+  await start();
+  ok(codes().every((text) => !/\|(en|ja)$/.test(text)), codes().join(' / '));
+  await becomes(state(true));
+  deepEqual(languages(), ['en', 'ja']);
+});
+
+test('訳先だけが変わった時も、前の訳を消す', async () => {
+  world.core = planCore;
+  selectable.languages = SUPPORTED;
+  world.screen = screenOf('en', 'es');
+  await start();
+  await type('hola');
+  await translate();
+  ok(app.text().includes('訳(es>en):hola'));
+  await becomes(screenOf('fr', 'es'));
+  deepEqual(languages(), ['es', 'fr']);
+  ok(!app.text().includes('訳('), '前の訳先の訳が残っている');
+});
+
+test('言語の組が変わった時の読み上げの停止は、この画面が読み上げ中の時だけ（ほかの画面の読み上げは止めない）', async () => {
+  world.core = planCore;
+  selectable.languages = SUPPORTED;
+  world.voices = [{ identifier: 'v', language: 'en-US', name: 'v', quality: 'Default' }];
+  world.screen = screenOf('en', 'es');
+  await start();
+  await type('hola');
+  await translate();
+  const before = world.stops ?? 0;
+  await becomes(screenOf('en', 'it'));
+  equal(world.stops ?? 0, before, '読み上げていないのに止めた');
+
+  await translate();
+  // 訳の開始の後片付けの停止は数えない
+  await app.act(() => device.pressables.findLast((p) => p.accessibilityLabel === 'translation.speak.startLabel').onPress());
+  const speaking = world.stops;
+  await becomes(screenOf('en', 'fr'));
+  equal(world.stops, speaking + 1, '読み上げ中なのに止めていない');
+});
+
+test('写真が無い間は、訳先を待つ状態になっても回転を出さない', async () => {
+  world.core = planCore;
+  selectable.languages = SUPPORTED;
+  world.screen = screenOf('en', 'es');
+  await start();
+  await tap('translation.mode.photo');
+  await becomes(screenOf('en', undefined));
+  equal(world.photo.state.phase, 'idle');
+});

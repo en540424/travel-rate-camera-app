@@ -608,7 +608,7 @@ export type SmartCameraWiring = {
 };
 
 /**
- * スマートカメラの形。訳先が決まるまで（ja 以外で読み込み中）は出さない。
+ * スマートカメラの形。訳先が決まるまで（読み込み中）は換算だけ（換算が無ければ出さない）。
  * **legacy（表示 ja × 今の7通貨）は今の規則のまま**：翻訳する通貨（訳元がある）だけ出し、翻訳しない通貨（円）では換算だけの形にもしない
  * （換算だけの形の文言のキーが無いため。今の利用者の見え方を変えない）
  */
@@ -619,7 +619,11 @@ export function resolveSmartCameraWiring(
 ): SmartCameraWiring {
   const priceReadable = ocrPriceReadingEnabled(local);
   const off: SmartCameraWiring = { mode: 'off', plan: null, targetLanguage: null, unsupportedTarget: null, fallbackFrom: null, showConversion: false };
-  if (!screen.decided) return off;
+  // 訳先が決まるまでは換算だけ（訳は出さない・送らない。層と換算の行・切り替えは消さない）
+  if (!screen.decided) {
+    const waiting = smartCameraMode({ translate: false, conversion: priceReadable ? conversionKind : null });
+    return waiting === 'off' ? off : { ...off, mode: waiting, showConversion: true };
+  }
   const mode = smartCameraMode({ translate: screen.translate, conversion: priceReadable ? conversionKind : null });
   if (screen.plan?.kind === 'legacy' && !screen.translate) return off;
   if (mode === 'off') return off;

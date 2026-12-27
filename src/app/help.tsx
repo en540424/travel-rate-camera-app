@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_PRO_PLUS } from '@/config/feature-flags';
+import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_MULTILINGUAL_UI, SHOW_PRO_PLUS } from '@/config/feature-flags';
 import { FREE_LIMITS } from '@/config/limits';
 import { useT, type MessageKey } from '@/i18n';
 import { color, radius, shadow } from '@/theme/tokens';
@@ -39,6 +39,8 @@ const FAQ: FaqItem[] = [
   { q: 'help.faq.data.q', a: 'help.faq.data.a' },
   { q: 'help.faq.plans.q', a: 'help.faq.plans.a' },
   { q: 'help.faq.network.q', a: 'help.faq.network.a' },
+  // 言葉の変え方は、多言語を出す iPhone だけ（Web はアプリの中の切り替え・公開版は日本語だけ）。末尾に足す
+  ...(SHOW_MULTILINGUAL_UI && Platform.OS === 'ios' ? ([{ q: 'help.faq.language.q', a: 'help.faq.language.a' }] as const) : []),
 ];
 
 // Pro+ の入口が有効な Build だけ、無料版と Pro の違いの答えに Pro+ の 1 文を足す（公開版は今の文のまま。質問票 74-2）
