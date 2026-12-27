@@ -2477,6 +2477,19 @@ test('AW-01f 小-2・小-3：足す日は今日か明日だけ。予定の日付
   assert.deepEqual(aG.snapshot.events.map((e) => e.id), ['e1'], 'A は Watch に在る（X は窓の外）');
 });
 
+test('AW-01f 小〜中-1（求め直し）：足す日が在って窓を求め直す時も、期間の外の予定の日を残す（先の予定を 1 件だけ残す救済に頼らない）', () => {
+  // 端末 Pacific/Kiritimati・今 12-20 14:30Z（今日 12-21）・旅行 12-23〜02-17（57日）・X 12-19 23:30 Pago_Pago（端末の日付は 12-21・もう始まっている）・期間の後の予定 3 件
+  const tz = 'Pacific/Kiritimati';
+  const now = new Date('2026-12-20T14:30:00.000Z');
+  const trip = { id: 1, name: 'T', startDate: '2026-12-23', endDate: '2027-02-17' };
+  const after = ['2027-02-19', '2027-02-20', '2027-02-21'].map((d, i) => mkEvent(i + 2, { startsLocal: `${d}T12:00`, tz }));
+  const s = stateOf({ events: [mkEvent(1, { startsLocal: '2026-12-19T23:30', tz: 'Pacific/Pago_Pago' }), ...after] });
+  assert.equal(range('2026-12-23', '2027-02-17').length, 57, '前提：期間は57日');
+  const a = watch({ state: s, trip, tz, now });
+  assert.deepEqual(daysOf(a), ['2026-12-21', ...range('2026-12-23', '2027-02-17'), '2027-02-19', '2027-02-20'], '12-21 が足され、押し出されるのは一番遠い 2/21 だけ');
+  assert.deepEqual(a.snapshot.events.map((e) => e.id), ['e1', 'e2', 'e3'], '期間の後の予定も 2 件とも在る');
+});
+
 test('AW-01g A（検品の再現）：足した日で窓が変わり、別の予定の予定の日付の日が押し出される時は、その予定の端末の日付も足す。ウィジェットの予定で窓の最後の日以前の物は Watch に在る', () => {
   // 端末 Pacific/Kiritimati・今 12-20 14:30Z（今日 12-21）・旅行 12-23〜02-19（59日）・予定 X 12-19 23:30 と Y 12-20 23:30（どちらも Pago_Pago。端末の日付は 12-21 と 12-22）
   const tz = 'Pacific/Kiritimati';
