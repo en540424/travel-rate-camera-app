@@ -1733,7 +1733,7 @@ export const id: Record<MessageKey, DictValue> = {
   'homeCurrency.choose': 'Pilih',
   'homeCurrency.change': 'Ubah',
   'homeCurrency.create.hint.choose': 'Pilih mata uang dasar',
-  'homeCurrency.create.note': 'Setelah perjalanan dibuat, mata uang dasarnya tidak dapat diubah lagi.',
+  'homeCurrency.create.note': 'Setelah Anda menyimpan catatan, mata uang dasar perjalanan ini tidak dapat diubah lagi.',
   'homeCurrency.saveBlocked': 'Tidak dapat menyimpan karena mata uang dasar perjalanan ini berubah. Periksa jumlahnya, lalu simpan lagi.',
 
   // --- record.rateSource (W-07) ---

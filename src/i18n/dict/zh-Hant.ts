@@ -1733,7 +1733,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'homeCurrency.choose': '請選擇',
   'homeCurrency.change': '變更',
   'homeCurrency.create.hint.choose': '請選擇基準幣別',
-  'homeCurrency.create.note': '建立旅行後，就無法變更此旅行的基準幣別。',
+  'homeCurrency.create.note': '儲存記錄後，就無法變更此旅行的基準幣別。',
   'homeCurrency.saveBlocked': '由於此旅行的基準幣別已變更，無法儲存。請檢查金額後重新儲存。',
 
   // --- record.rateSource (W-07) ---

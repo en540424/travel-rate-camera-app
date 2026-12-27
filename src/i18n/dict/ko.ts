@@ -1733,7 +1733,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'homeCurrency.choose': '선택하세요',
   'homeCurrency.change': '변경',
   'homeCurrency.create.hint.choose': '기준 통화를 선택하세요',
-  'homeCurrency.create.note': '여행을 만든 뒤에는 이 여행의 기준 통화를 바꿀 수 없습니다.',
+  'homeCurrency.create.note': '기록을 저장한 뒤에는 이 여행의 기준 통화를 바꿀 수 없습니다.',
   'homeCurrency.saveBlocked': '이 여행의 기준 통화가 바뀌어 저장하지 못했습니다. 금액을 확인한 뒤 다시 저장해 주세요.',
 
   // --- record.rateSource (W-07) ---

@@ -1736,7 +1736,7 @@ export const ja = {
   'homeCurrency.choose': '選んでください',
   'homeCurrency.change': '変更',
   'homeCurrency.create.hint.choose': '基準通貨を選んでください',
-  'homeCurrency.create.note': '旅行を作った後は、この旅行の基準通貨は変えられません。',
+  'homeCurrency.create.note': '記録を保存した後は、この旅行の基準通貨は変えられません。',
   'homeCurrency.saveBlocked': '旅行の基準通貨が変わったため保存できませんでした。金額を確認して、もう一度保存してください。',
 
   // --- record.rateSource (W-07) ---

@@ -1736,7 +1736,7 @@ export const es: Record<MessageKey, DictValue> = {
   'homeCurrency.choose': 'Elegir',
   'homeCurrency.change': 'Cambiar',
   'homeCurrency.create.hint.choose': 'Elige una moneda base',
-  'homeCurrency.create.note': 'Una vez creado el viaje, ya no se puede cambiar su moneda base.',
+  'homeCurrency.create.note': 'Una vez que guardes un registro, ya no se puede cambiar la moneda base de este viaje.',
   'homeCurrency.saveBlocked': 'No se pudo guardar porque cambió la moneda base de este viaje. Revisa los importes y vuelve a guardar.',
 
   // --- record.rateSource (W-07) ---

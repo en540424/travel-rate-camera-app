@@ -1733,7 +1733,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'homeCurrency.choose': 'Choisir',
   'homeCurrency.change': 'Modifier',
   'homeCurrency.create.hint.choose': 'Choisissez une devise de référence',
-  'homeCurrency.create.note': 'Une fois le voyage créé, sa devise de référence ne peut plus être modifiée.',
+  'homeCurrency.create.note': 'Une fois un enregistrement sauvegardé, la devise de référence de ce voyage ne peut plus être modifiée.',
   'homeCurrency.saveBlocked': 'Enregistrement impossible : la devise de référence de ce voyage a changé. Vérifiez les montants, puis réessayez.',
 
   // --- record.rateSource (W-07) ---

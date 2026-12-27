@@ -1735,7 +1735,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'homeCurrency.choose': 'Chọn',
   'homeCurrency.change': 'Đổi',
   'homeCurrency.create.hint.choose': 'Chọn tiền tệ cơ sở',
-  'homeCurrency.create.note': 'Sau khi tạo chuyến đi, bạn không thể đổi tiền tệ cơ sở của chuyến đi này nữa.',
+  'homeCurrency.create.note': 'Sau khi bạn lưu một bản ghi, bạn không thể đổi tiền tệ cơ sở của chuyến đi này nữa.',
   'homeCurrency.saveBlocked': 'Không thể lưu vì tiền tệ cơ sở của chuyến đi này đã thay đổi. Hãy kiểm tra số tiền rồi lưu lại.',
 
   // --- record.rateSource (W-07) ---
