@@ -242,7 +242,7 @@ const MUTANTS = [
   // 単位 2 の前半の独立検品の直し
   { id: "GX19-U2-100 区切りで始まる行", file: STRICT, find: "[.,\\u00b7]\\s*\\d|\\(", replace: "\\(" },
   { id: "GX19-U2-101 2 桁＋値段の語の行", file: STRICT, find: "\\d{2}\\s*(?:(?:\\/\\s*", replace: "\\d{2}\\s*(?!x)x(?:(?:\\/\\s*" },
-  { id: "GX19-U2-102 コンマで終わる数の行", file: STRICT, find: "\\d{1,4},?\\s*$", replace: "\\d{1,4}\\s*$" },
+  { id: "GX19-U2-102 コンマで終わる数の行（`,?` だけを外しても、後ろの式が拾うので同じ意味。両方から外す）", file: STRICT, find: "\\d{1,4},?\\s*$|\\d[.,\\u00b7]\\s*$/", replace: "\\d{1,4}\\s*$|\\d[.\\u00b7]\\s*$/" },
   { id: "GX19-U2-103 splitWhole を画面から受けない", file: SPEC, find: "splitWhole: options.splitWhole === true || own.splitWhole,", replace: "splitWhole: own.splitWhole," },
   { id: "GX19-U2-104 直後の倍の語を見ない", file: STRICT, find: "if (s.scaleNear.test(a.rest) || s.scaleLeft?.test(a.before) === true) return false;", replace: "if (s.scaleLeft?.test(a.before) === true) return false;" },
   { id: "GX19-U2-105 倍の語だけの行を見ない", file: NOTE, find: " || strict.scaleLine.test(line)", replace: "" },
