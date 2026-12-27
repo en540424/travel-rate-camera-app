@@ -282,3 +282,58 @@ test('ZAR：機械の型の語が在る行の、`R`＋1 桁＋空白＋3 桁は�
   for (const model of [2, 4, 5, 9]) cards([['ZAR', `Radeon R${model} 290`, [`△${model}290`]]]);
   cards([['ZAR', 'R7 250', ['◎7250']], ['ZAR', 'Sofa R7 250', ['◎7250']], ['ZAR', 'AMD Ryzen Laptop R8,999', ['◎8999']], ['ZAR', 'Laptop with Radeon graphics R1 299', ['◎1299']], ['ZAR', 'Graphics Card R4,599', ['◎4599']]]);
 });
+
+/** 4 画面のどれでも確かな値が無い */
+const noneSure = (text) => deepEqual(screens(text, 'ZAR'), { main: [], smart: [], tab: [], photo: [] }, JSON.stringify(text));
+
+// 今の動きの固定。下の札の 4 桁の額（`R1 299`）は道路や部屋の番号ではなく、正しい値段も守りのせいで候補になる（仕様として望ましいと決めた物ではない）
+test('ZAR（控えめな形）の今の動き：看板・見出し・番号の語が在ると、空白の桁の額も候補（道路の番号の守り）', () => {
+  for (const [text, want] of [
+    ['N1 North\nR1 299', ['△1299']], // GX19-U4-42
+    ['Montagu →\nR1 299', ['△1299']], // GX19-U4-43
+    ['Room\nR1 299', ['△1299']], ['Reg.\nR1 299', ['△1299']], // GX19-U4-44
+    ['No persons under 18\nR1 299', ['△1299']], // GX19-U4-45
+    ['West Coast Road\nR1 299', ['△1299']], // GX19-U4-46
+    ['Size 10 R1 299', ['△1299']], // GX19-U4-48
+    ['Farm stall on the R62 R1 299', ['△62', '△1299']], // GX19-U4-105
+    ['r1 299', ['△1299']], // GX19-U4-112
+    ['Turn left\nR1 299', ['△1299']], // GX19-U4-119
+    ['Grade A Beef R1 299', ['△1299']], // GX19-U4-128
+    ['20 mins from town R1 299', ['△1299']], // GX19-U4-137
+    ['Lodge on the R304 R1 299', ['△304', '△1299']], // GX19-U4-138
+  ]) {
+    cards([['ZAR', text, want]]);
+    noneSure(text);
+  }
+});
+
+// 整数の `R32` は控えめな規則でいつも候補なので、番号の守りが結果に効くのは `rand`・`ZAR` の付いた形だけ（札にはあまり無い形）
+test('ZAR：冷媒・棚・タイヤ・道路の番号は、rand・ZAR が付いていても確かにしない', () => {
+  for (const [text, value] of [
+    ['Aircon R32 rand', 32], // GX19-U4-106
+    ['Shelf R32 ZAR', 32], // GX19-U4-120
+    ['Air conditioner R32 rand', 32], // GX19-U4-134
+    ['195|65 R15 rand', 15], // GX19-U4-135
+    ['Farm stall off the R27 rand', 27], // GX19-F1-13
+    ['12000 BTU R410 rand', 410], // GX19-U4-139
+  ]) {
+    cards([['ZAR', text, [`△${value}`]]]);
+    noneSure(text);
+  }
+});
+
+// 値段の側の証拠に数える行の守り。`candidateOnly` の間は結果に届かないので、外した形で見る（`R45` はまぎらわしい額）
+test('ZAR：番号や道の行は、値段の側の証拠に数えない（`candidateOnly` を外した形）', proven(() => {
+  cards([
+    ['ZAR', 'Road R1 299\nR45', ['△1299', '△45']], // GX19-U4-94
+    ['ZAR', 'Level R12\nFloor R21\nR45', ['△12', '△21', '△45']], // GX19-U4-96
+    ['ZAR', 'Room deluxe R12\nRoom twin R21\nR45', ['△12', '△21', '△45']], // GX19-U4-97
+    ['ZAR', 'Inverter R32\nAircon R410\nPie R62', ['△32', '△410', '△62']], // GX19-U4-107
+    ['ZAR', 'Samsung Inverter R32\nR8 999', ['△32', '◎8999']], // GX19-U4-106
+    ['ZAR', 'Air Conditioner R32\nR8 999', ['△32', '◎8999']], // GX19-U4-134
+    ['ZAR', '195|65 R15\nR899.99', ['△15', '◎899.99']], // GX19-U4-135
+    ['ZAR', 'Shelf R12\nR89.99', ['△12', '◎89.99']], // GX19-U4-120
+    ['ZAR', '12000 BTU R410\nR89.99', ['△410', '◎89.99']], // GX19-U4-139
+    ['ZAR', 'Corner R44 & R304\nPies R45.00', ['△44', '△304', '◎45']], // GX19-F1-13
+  ]);
+}));
