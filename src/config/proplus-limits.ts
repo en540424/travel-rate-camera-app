@@ -15,10 +15,20 @@ export const PROPLUS_LIMITS = {
   attachmentsPerOwner: 5,
   /** PDF・ファイル1つ */
   fileMaxBytes: 10 * MIB,
-  /** 画像1つ（取り込みの時に縮める処理は依存が入ってから） */
+  /** 画像1つ（縮めた後の大きさ。縮められない時は元の大きさ） */
   imageMaxBytes: 10 * MIB,
+  /** 写真を保存の前に小さくする：長辺の目安（px） */
+  imageShrinkMaxEdge: 2048,
+  /** 同じく JPEG の圧縮（0〜1）。予約の QR コード・切符の小さい字が読める側に置く */
+  imageShrinkCompress: 0.9,
+  /** とても細長い画像は、縮めた後の短い辺がこれ未満になるなら縮めない（字が読めなくなる。上限の中の時だけ） */
+  imageShrinkMinShortEdge: 640,
+  /** これより画素数の多い画像は開かない（開くと 1 画素 4 バイトで、落ち得る。48MP の写真は通る） */
+  imageShrinkMaxInputPixels: 64_000_000,
   /** 旅行ごとの添付の合計（生きている添付の byteSize の和） */
   attachmentsPerTripMaxBytes: 100 * MIB,
+  /** 旅行の合計の残りがこれ未満なら、カメラを開かない（撮った後に断られると、その写真はどこにも残らない） */
+  cameraMinFreeBytes: 3 * MIB,
   /** メモの本文 */
   noteBodyMax: 5000,
   /** 文字の上限（予定の EVENT_TITLE_MAX = 80 に揃える） */

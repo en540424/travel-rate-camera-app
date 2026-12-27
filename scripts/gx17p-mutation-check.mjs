@@ -32,8 +32,8 @@ const ATTACH = 'src/hooks/use-attachment-image-add.ts';
 const TESTS = ['src/i18n/permission-strings.test.mjs', 'src/i18n/permission-strings-wiring.test.mjs'].filter((t) => fs.existsSync(path.join(ROOT, t)));
 
 const longMic = `Uses the microphone ${'so that what you say can be translated, '.repeat(6)}ok.`;
-const enCamera = 'Uses the camera to scan price tags and menus, convert prices into your own currency, translate text, and take photos of products.';
-const esCamera = 'Usa la cámara para escanear etiquetas de precio y menús, convertir los precios a tu moneda, traducir textos y fotografiar productos.';
+const enCamera = 'Uses the camera to scan price tags and menus, convert prices into your own currency, translate text, and take photos of products and photos to attach to a trip.';
+const esCamera = 'Usa la cámara para leer etiquetas de precio y menús, convertir precios a tu moneda, traducir textos, fotografiar productos y tomar fotos para adjuntarlas al viaje.';
 const thMic = 'ใช้ไมโครโฟนสำหรับป้อนด้วยเสียง เพื่อแปลสิ่งที่คุณพูด';
 const hansMic = '使用麦克风进行语音输入，以便翻译您所说的内容。';
 const hantMic = '使用麥克風進行語音輸入，以便翻譯您所說的內容。';
@@ -60,7 +60,7 @@ const MUTANTS = [
   { id: 'P-15 ⑤ zh-Hant の文を zh-Hans の文へ取り違える（簡体字）', op: 'edit', file: L('zh-Hant'), find: hantMic, replace: hansMic },
   // ⑥ 通貨の言い切り
   { id: 'P-16 ⑥ en に yen', op: 'edit', file: L('en'), find: 'into your own currency', replace: 'into yen' },
-  { id: 'P-17 ⑥ de に JPY', op: 'edit', file: L('de'), find: 'Preise in deine Währung', replace: 'Preise in JPY' },
+  { id: 'P-17 ⑥ de に JPY', op: 'edit', file: L('de'), find: 'Umrechnen in deine Währung', replace: 'Umrechnen in JPY' },
   { id: 'P-18 ⑥ zh-Hans に日元', op: 'edit', file: L('zh-Hans'), find: '换算成您自己的货币', replace: '换算成日元' },
   // ③ 値の形
   { id: 'P-19 ③ th に差し込みの残り {currency}', op: 'edit', file: L('th'), find: 'ใช้กล้องสแกน', replace: 'ใช้กล้อง{currency}สแกน' },
@@ -70,17 +70,17 @@ const MUTANTS = [
   { id: 'P-23 ③ id に二重引用符', op: 'edit', file: L('id'), find: 'memindai label harga', replace: 'memindai \\"label harga\\"' },
   // ⑦ 長さ・1文
   { id: 'P-24 ⑦ en の文が長すぎる', op: 'edit', file: L('en'), find: 'Uses the microphone for voice input, so that what you say can be translated.', replace: longMic },
-  { id: 'P-25 ⑦ fr の文が2文', op: 'edit', file: L('fr'), find: 'photographier des produits."', replace: 'photographier des produits. Autre phrase."' },
+  { id: 'P-25 ⑦ fr の文が2文', op: 'edit', file: L('fr'), find: 'joindre à un voyage."', replace: 'joindre à un voyage. Autre phrase."' },
   // ⑧ 用語表・⑨ 取り違え
   { id: 'P-26 ⑧ de の「Preisschild」を別の語へ', op: 'edit', file: L('de'), find: 'Scannen von Preisschildern', replace: 'Scannen von Etiketten' },
   { id: 'P-27 ⑨ es のカメラの文が en と同じ', op: 'edit', file: L('es'), find: esCamera, replace: enCamera },
   { id: 'P-28 ⑨ th のマイクの文がラテン文字だけ', op: 'edit', file: L('th'), find: thMic, replace: 'Uses the microphone so that what you say can be translated.' },
   // app.json の引数から導く（壊した app.json は元へ戻す）
   { id: 'P-29 ② app.json の位置情報の文が false になる', op: 'edit', file: APP, find: '"locationWhenInUsePermission": "買い物マップで、今いる場所から保存した店までの距離を出したり、買った場所を記録したりするために位置情報を使用します"', replace: '"locationWhenInUsePermission": false' },
-  { id: 'P-30 ② app.json の expo-camera に microphonePermission の文を足す', op: 'edit', file: APP, find: '"cameraPermission": "カメラで値札やメニューを読み取り、通貨の換算や翻訳、商品の写真の撮影に使用します"', replace: '"cameraPermission": "カメラで値札やメニューを読み取り、通貨の換算や翻訳、商品の写真の撮影に使用します",\n          "microphonePermission": "別の文"' },
+  { id: 'P-30 ② app.json の expo-camera に microphonePermission の文を足す', op: 'edit', file: APP, find: '"cameraPermission": "カメラで値札やメニューを読み取り、通貨の換算や翻訳、商品の写真の撮影、旅行の添付の撮影に使用します"', replace: '"cameraPermission": "カメラで値札やメニューを読み取り、通貨の換算や翻訳、商品の写真の撮影、旅行の添付の撮影に使用します",\n          "microphonePermission": "別の文"' },
   { id: 'P-31 ④ app.json のマイクの日本語の文を1字変える', op: 'edit', file: APP, find: '音声入力で話した内容を翻訳するためにマイクを使用します', replace: '音声入力で話した内容を翻訳するためにマイクを利用します' },
   { id: 'P-32 ② app.json の expo-calendar が writeOnlyAccess:false', op: 'edit', file: APP, find: '"writeOnlyAccess": true', replace: '"writeOnlyAccess": false' },
-  { id: 'P-33 ② app.json の expo-camera に対応表に無い引数（barcodePermission）', op: 'edit', file: APP, find: '"cameraPermission": "カメラで値札やメニューを読み取り、通貨の換算や翻訳、商品の写真の撮影に使用します"', replace: '"cameraPermission": "カメラで値札やメニューを読み取り、通貨の換算や翻訳、商品の写真の撮影に使用します",\n          "barcodePermission": "別の文"' },
+  { id: 'P-33 ② app.json の expo-camera に対応表に無い引数（barcodePermission）', op: 'edit', file: APP, find: '"cameraPermission": "カメラで値札やメニューを読み取り、通貨の換算や翻訳、商品の写真の撮影、旅行の添付の撮影に使用します"', replace: '"cameraPermission": "カメラで値札やメニューを読み取り、通貨の換算や翻訳、商品の写真の撮影、旅行の添付の撮影に使用します",\n          "barcodePermission": "別の文"' },
   // 検査の中身そのもの（検査が黙って緩まない）
   { id: 'P-34 core ④ の ja の比較を外す', op: 'edit', file: CORE, find: "if (lang === 'ja' && Object.hasOwn(expected, key) && v !== expected[key]) {", replace: "if (false && lang === 'ja' && Object.hasOwn(expected, key) && v !== expected[key]) {" },
   { id: 'P-35 core ⑥ の通貨の言い切りを見ない（yen）', op: 'edit', file: CORE, find: '|\\byen\\b|', replace: '|' },
@@ -96,8 +96,8 @@ const MUTANTS = [
   { id: 'P-42 ⑩ de の写真の文から「Anhang」を外す', op: 'edit', file: L('de'), find: 'Reisen als Anhang hinzuzufügen', replace: 'Reisen als Datei hinzuzufügen' },
   { id: 'P-43 ⑩ ko の写真の文から「기록（記録）」を外す', op: 'edit', file: L('ko'), find: '이미지를 기록의 사진이나', replace: '이미지를 사진이나' },
   { id: 'P-44 ⑩ zh-Hant の写真の文から「翻譯照片中的文字」を外す', op: 'edit', file: L('zh-Hant'), find: '，並翻譯照片中的文字。', replace: '。' },
-  { id: 'P-45 ⑩ th の写真の文から「ไฟล์แนบ（添付）」を外す', op: 'edit', file: L('th'), find: 'หรือไฟล์แนบของทริป', replace: 'หรือเอกสารของทริป' },
-  { id: 'P-46 ⑩ en のカメラの文から「商品の写真」を外す', op: 'edit', file: L('en'), find: ', translate text, and take photos of products.', replace: ', and translate text.' },
+  { id: 'P-45 ⑩ th の写真の文から「ไฟล์แนบ（添付）」を外す', op: 'edit', file: L('th'), find: 'ของรายการหรือไฟล์แนบของทริป', replace: 'ของรายการหรือเอกสารของทริป' },
+  { id: 'P-46 ⑩ en のカメラの文から「商品の写真」を外す', op: 'edit', file: L('en'), find: ', translate text, and take photos of products and photos to attach to a trip.', replace: ', translate text, and take photos to attach to a trip.' },
   // ⑩ 用途の表・コードの走査
   { id: 'P-47 ⑩ 用途の表から converter.tsx の行を外す（旧い表＝漏れていた用途）', op: 'edit', file: USES_CORE, find: "  { key: PHOTO, use: '手入力の記録に写真を付ける（換算の画面）', file: 'src/app/(tabs)/converter.tsx', needle: 'launchImageLibraryAsync', concept: 'record-photo' },\n", replace: '' },
   { id: 'P-48 ⑩ 用途の表から Pro+ の添付の行を外す', op: 'edit', file: USES_CORE, find: "  { key: PHOTO, use: 'Pro+ の旅行の添付に画像を追加', file: 'src/hooks/use-attachment-image-add.ts', needle: 'launchImageLibraryAsync', concept: 'attachment' },\n", replace: '' },
@@ -187,18 +187,18 @@ const MUTANTS = [
   { id: 'P-123 core ⑩e の modules/ の外を飛ばす条件を外す', op: 'edit', file: USES_CORE, find: "if (!file.startsWith('modules/') || !/\\.(swift|kt|m|mm|java)$/.test(file)) continue;", replace: "if (!/\\.(swift|kt|m|mm|java)$/.test(file)) continue;" },
   { id: 'P-124 core ⑩e のネイティブの拡張子の条件を外す', op: 'edit', file: USES_CORE, find: "if (!file.startsWith('modules/') || !/\\.(swift|kt|m|mm|java)$/.test(file)) continue;", replace: "if (!file.startsWith('modules/')) continue;" },
   // 小-4：plugin の false と、別の plugin の文字列が同じキーに当たる
-  { id: 'P-125 ② app.json の expo-camera に microphonePermission: false（expo-speech-recognition の文字列と矛盾）', op: 'edit', file: APP, find: '"cameraPermission": "カメラで値札やメニューを読み取り、通貨の換算や翻訳、商品の写真の撮影に使用します"', replace: '"cameraPermission": "カメラで値札やメニューを読み取り、通貨の換算や翻訳、商品の写真の撮影に使用します",\n          "microphonePermission": false' },
+  { id: 'P-125 ② app.json の expo-camera に microphonePermission: false（expo-speech-recognition の文字列と矛盾）', op: 'edit', file: APP, find: '"cameraPermission": "カメラで値札やメニューを読み取り、通貨の換算や翻訳、商品の写真の撮影、旅行の添付の撮影に使用します"', replace: '"cameraPermission": "カメラで値札やメニューを読み取り、通貨の換算や翻訳、商品の写真の撮影、旅行の添付の撮影に使用します",\n          "microphonePermission": false' },
   { id: 'P-126 core ② の導出の「矛盾する指定」の検査を外す', op: 'edit', file: CORE, find: 'for (const key of removed) {\n    if (Object.hasOwn(strings, key)) problems.push(', replace: 'for (const key of removed) {\n    if (false) problems.push(' },
   // 観察 7：引数なしの "expo-location"
   { id: 'P-127 core ⑫ の plugins の引数なしの "expo-location"（文字列）の検査を外す', op: 'edit', file: USES_CORE, find: "if (plugin === 'expo-location') {", replace: 'if (false) {' },
   // ─── H-GX17p-4（Human 承認 2026-12-05）：カメラの文に「商品の写真の撮影」（ja を足した。他の12言語は元から在る）───
-  { id: 'P-128 ④⑩ app.json の ja のカメラの文が、商品の写真の撮影の無い旧い文に戻る（ja.json と食い違う）', op: 'edit', file: APP, find: '通貨の換算や翻訳、商品の写真の撮影に使用します', replace: '通貨の換算や翻訳に使用します' },
-  { id: 'P-129 ④⑩ ja.json のカメラの文から「商品の写真の撮影」を外す（app.json と食い違う）', op: 'edit', file: L('ja'), find: '通貨の換算や翻訳、商品の写真の撮影に使用します', replace: '通貨の換算や翻訳に使用します' },
+  { id: 'P-128 ④⑩ app.json の ja のカメラの文が、商品の写真の撮影の無い旧い文に戻る（ja.json と食い違う）', op: 'edit', file: APP, find: '通貨の換算や翻訳、商品の写真の撮影、', replace: '通貨の換算や翻訳、' },
+  { id: 'P-129 ④⑩ ja.json のカメラの文から「商品の写真の撮影」を外す（app.json と食い違う）', op: 'edit', file: L('ja'), find: '通貨の換算や翻訳、商品の写真の撮影、', replace: '通貨の換算や翻訳、' },
   { id: 'P-130 core の用途の語（商品の写真）の ja が null（既知の差）に戻る', op: 'edit', file: USES_CORE, find: "ja: ['商品の写真'], en: ['photos of products'],", replace: "ja: null, en: ['photos of products']," },
-  { id: 'P-131 ⑧ id のカメラの文から「foto」を外す（用語表：写真＝foto。ja の文に「写真」が入ったので要る）', op: 'edit', file: L('id'), find: 'dan mengambil foto produk.', replace: 'dan memotret produk.' },
+  { id: 'P-131 ⑧ id のカメラの文から「foto」を外す（用語表：写真＝foto。ja の文に「写真」が入ったので要る）', op: 'edit', file: L('id'), find: 'mengambil foto produk dan foto untuk', replace: 'memotret produk, dan memotret untuk' },
   // ─── H-GX17p-1（H-X41 ①の承認〈2026-12-05〉に含まれる。番号での個別の承認ではない）：ja のカメラの文の「円換算」→「通貨の換算」。円の言い切りが戻ったら落ちる ───
-  { id: 'P-132 ④⑥ ja.json のカメラの文に「円換算」が戻る（app.json と食い違い・通貨の言い切り）', op: 'edit', file: L('ja'), find: '通貨の換算や翻訳、商品の写真の撮影に使用します', replace: '円換算や翻訳、商品の写真の撮影に使用します' },
-  { id: 'P-133 ④ app.json のカメラの文に「円換算」が戻る（ja.json と食い違う）', op: 'edit', file: APP, find: '通貨の換算や翻訳、商品の写真の撮影に使用します', replace: '円換算や翻訳、商品の写真の撮影に使用します' },
+  { id: 'P-132 ④⑥ ja.json のカメラの文に「円換算」が戻る（app.json と食い違い・通貨の言い切り）', op: 'edit', file: L('ja'), find: '通貨の換算や翻訳、商品の写真の撮影、', replace: '円換算や翻訳、商品の写真の撮影、' },
+  { id: 'P-133 ④ app.json のカメラの文に「円換算」が戻る（ja.json と食い違う）', op: 'edit', file: APP, find: '通貨の換算や翻訳、商品の写真の撮影、', replace: '円換算や翻訳、商品の写真の撮影、' },
   { id: 'P-134 core ⑥ の通貨の言い切りの検査を ja 以外だけに戻す（ja の「円換算」を見逃す）', op: 'edit', file: CORE, find: 'if (CURRENCY_WORDS.test(v) || CURRENCY_SYMBOLS.test(v) || CURRENCY_CODE.test(v)) {', replace: "if (lang !== 'ja' && (CURRENCY_WORDS.test(v) || CURRENCY_SYMBOLS.test(v) || CURRENCY_CODE.test(v))) {" },
   { id: 'P-135 core ⑥ の通貨の言い切りの検査（円・日圓・日元）の語を見ない', op: 'edit', file: CORE, find: 'const CURRENCY_WORDS = /円|日元|日圓|日币|日幣|', replace: 'const CURRENCY_WORDS = /日币|日幣|' },
 ];
@@ -230,11 +230,11 @@ const WIRING = [
   { id: 'W-14 配線：写しの値が文字列 "false"（真偽値でない）', op: 'edit', file: FLAG_COPY, find: '"SHOW_MULTILINGUAL_UI": false', replace: '"SHOW_MULTILINGUAL_UI": "false"' },
   // 足す中身
   { id: 'W-15 配線：locales の参照先のパスを間違える（ios/ が無い）', op: 'edit', file: CONFIG, find: LOCALE_PATH_LINE, replace: 'locales[lang] = `./locales/${lang}.json`;' },
-  { id: 'W-16 配線：locales に13言語以外（ru）が入る', op: 'edit', file: CONFIG, find: 'return { ...config, locales };', replace: "locales.ru = './locales/ios/ru.json';\n  return { ...config, locales };" },
+  { id: 'W-16 配線：locales に13言語以外（ru）が入る', op: 'edit', file: CONFIG, find: 'return { ...config, locales, ios: { ...config.ios, infoPlist: { ...config.ios?.infoPlist, CFBundleAllowMixedLocalizations: true } } };', replace: "locales.ru = './locales/ios/ru.json';\n  return { ...config, locales, ios: { ...config.ios, infoPlist: { ...config.ios?.infoPlist, CFBundleAllowMixedLocalizations: true } } };" },
   { id: 'W-17 配線：locales から fr が落ちる', op: 'edit', file: CONFIG, find: 'for (const lang of IOS_APP_LANGUAGES) locales[lang] =', replace: "for (const lang of IOS_APP_LANGUAGES.filter((l) => l !== 'fr')) locales[lang] =" },
   { id: 'W-18 配線：pt が id の文のファイルを指す（取り違え）', op: 'edit', file: CONFIG, find: LOCALE_PATH_LINE, replace: "locales[lang] = `./locales/ios/${lang === 'pt' ? 'id' : lang}.json`;" },
-  { id: 'W-19 配線：足す関数が元の設定を書き換える', op: 'edit', file: CONFIG, find: 'return { ...config, locales };', replace: 'config.locales = locales;\n  return config;' },
-  { id: 'W-20 配線：足す時に CFBundleAllowMixedLocalizations も足す（今は足さない）', op: 'edit', file: CONFIG, find: 'return { ...config, locales };', replace: 'return { ...config, locales, ios: { ...config.ios, infoPlist: { ...config.ios?.infoPlist, CFBundleAllowMixedLocalizations: true } } };' },
+  { id: 'W-19 配線：足す関数が元の設定を書き換える', op: 'edit', file: CONFIG, find: 'return { ...config, locales, ios: { ...config.ios, infoPlist: { ...config.ios?.infoPlist, CFBundleAllowMixedLocalizations: true } } };', replace: 'config.locales = locales;\n  return config;' },
+  { id: 'W-20 配線：locales と一緒に CFBundleAllowMixedLocalizations を足さない', op: 'edit', file: CONFIG, find: 'return { ...config, locales, ios: { ...config.ios, infoPlist: { ...config.ios?.infoPlist, CFBundleAllowMixedLocalizations: true } } };', replace: 'return { ...config, locales };' },
   { id: 'W-21 配線：app.json に locales があっても止めない（上書きして足す）', op: 'edit', file: CONFIG, find: 'if (config.locales !== undefined) throw new Error(', replace: 'if (false) throw new Error(' },
   // app.json・eas.json
   { id: 'W-22 配線：app.json に locales を直に書く（本番にも出る）', op: 'edit', file: APP, find: '"orientation": "portrait",', replace: '"orientation": "portrait",\n    "locales": { "ja": "./locales/ios/ja.json" },' },

@@ -136,7 +136,7 @@ async function screen(d, file, params = {}) {
     '@/hooks/attachment-file-uri': { attachmentFileUri: (rel) => (rel === null ? null : A.resolveAttachmentAbsPath(L, rel)) },
     '@/hooks/use-all-trip-names': { useAllTripNames: () => ({ status: 'ready', trips: [] }) },
     '@/hooks/use-apply-flow': await loadReal('hooks/use-apply-flow.ts', hookStubs),
-    '@/hooks/use-attachment-image-add': { useAttachmentImageAdd: () => ({ busy: false, errors: [], add() {} }) },
+    '@/hooks/use-attachment-image-add': { cameraAddAvailable: () => false, useAttachmentImageAdd: () => ({ keptKey: null, busy: false, errors: [], add() {} }) },
     '@/hooks/use-attachment-document-add': documentAdd,
     '@/hooks/use-open-attachment-file': openFile,
     '@/hooks/use-open-attachment-url': { useOpenAttachmentUrl: () => ({ error: null, failures: 0, open() {} }) },

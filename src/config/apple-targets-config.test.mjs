@@ -47,13 +47,15 @@ test('印が無い時：設定を読んだ結果が、印の仕組みを入れ�
   const languages = resolve({ TABIRATE_IOS_LANGUAGE_MENU: '1' }).plugins.find((p) => Array.isArray(p) && p[0] === 'expo-localization');
   const locales = resolve({ TABIRATE_IOS_LANGUAGE_MENU: '1' }).locales;
   const flagOn = JSON.parse(read('src/config/multilingual-ui-flag.json')).SHOW_MULTILINGUAL_UI;
-  const release = withLocalOnly(flagOn ? { ...appJson, locales } : appJson);
-  const development = withLocalOnly({ ...appJson, plugins: appJson.plugins.map((p) => (p === 'expo-localization' ? languages : p)), locales });
+  // `locales` を足す時は、`CFBundleAllowMixedLocalizations` も一緒に立つ
+  const mixed = { ...appJson.ios, infoPlist: { ...appJson.ios.infoPlist, CFBundleAllowMixedLocalizations: true } };
+  const release = withLocalOnly(flagOn ? { ...appJson, locales, ios: mixed } : appJson);
+  const development = withLocalOnly({ ...appJson, plugins: appJson.plugins.map((p) => (p === 'expo-localization' ? languages : p)), locales, ios: mixed });
   // 開発専用アプリは、どの言語でも開発の版の名前にする（H-W7・withVariantDisplayName）
   const named = Object.fromEntries(Object.entries(locales).map(([lang, file]) => [lang, { ios: { ...JSON.parse(read(file)).ios, CFBundleDisplayName: 'DEV旅レート' } }]));
   const isolated = {
     ...development, locales: named, scheme: 'travelratecameraappdev', extra: { ...appJson.extra, appVariant: 'dev-isolated' },
-    ios: { ...appJson.ios, bundleIdentifier: 'com.estep.travelratecamera.dev', infoPlist: { ...appJson.ios.infoPlist, CFBundleDisplayName: 'DEV旅レート' } },
+    ios: { ...mixed, bundleIdentifier: 'com.estep.travelratecamera.dev', infoPlist: { ...appJson.ios.infoPlist, CFBundleDisplayName: 'DEV旅レート', CFBundleAllowMixedLocalizations: true } },
   };
   const expected = { production: release, preview: release, 'testflight-proplus-qa': release, development };
   deepEqual(Object.keys(eas).sort(), [...Object.keys(expected), 'development-isolated'].sort(), 'profile が増えたら、ここにも足す');

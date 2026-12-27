@@ -3,7 +3,7 @@
  * 設計書 §5-2（`Attachment`）・§5-3（添付の追加・削除・掃除）・§5-7（上限）・§6-2/§6-3（権限）・INV-14・INV-17・INV-24。
  *
  * 追加は、**画像**（`expo-image-picker`）・**URL**・**PDF とファイル**（`expo-document-picker`。部品が無い環境では入口を出さない。選ぶ所の判断は `attachments-file-core.ts`）。
- * 画像を縮めること（`expo-image-manipulator`）もしない：選んだ画像はそのまま保存し、上限（`PROPLUS_LIMITS.imageMaxBytes`）を超える画像は断る。
+ * 画像は、保存の前に小さくする（`attachments-shrink-core.ts`。部品が無い・できない時はそのまま）。上限（`PROPLUS_LIMITS.imageMaxBytes`）を超える画像は断る。
  * 添付の持ち主は、旅行（経路の引数 `owner` が無い）か、予定・メモ・リストの項目（`owner` がある）。持ち主の読み取りと確かめは `attachment-owner-core.ts`。
  * **持ち主を取る関数の引数は省略できない**（省略が旅行の添付にならないように）。
  *
@@ -18,11 +18,12 @@
 import { PROPLUS_LIMITS } from '@/config/proplus-limits';
 import type { MessageKey, Params } from '@/i18n';
 
-import { countOwnerAttachments, findOwnerRow, ownerListParams, type AttachmentTarget, type ItemOwner, type OwnerRowsState } from './attachment-owner-core';
+import { attachmentOwnerKey, countOwnerAttachments, findOwnerRow, ownerListParams, type AttachmentTarget, type ItemOwner, type OwnerRowsState } from './attachment-owner-core';
 import { NO_TRIP_MESSAGE_KEY } from './no-trip-guide-core';
+import type { ShrinkSource, ShrunkImage } from './attachments-shrink-core';
 import type { OpenedTripGate } from './opened-trip-core';
 import type { ProPlusAccess } from './proplus-access-core';
-import { checkAttachmentLimits, httpsUrlHost, isHttpsUrl, isValidAttachmentRelPath, normalizeHttpsUrl } from './proplus-attachments-core';
+import { checkAttachmentLimits, httpsUrlHost, isHttpsUrl, isValidAttachmentRelPath, normalizeHttpsUrl, tripAttachmentBytes } from './proplus-attachments-core';
 import type { AddAttachmentRequest, AttachmentResult } from './proplus-engine-core';
 import { canApplyProPlusOp, proPlusCapability } from './proplus-permissions-core';
 import {
@@ -559,7 +560,7 @@ export function openOutcomeMessage(outcome: OpenUrlOutcome, t: Translate): strin
 // ─── 画像の追加（選ぶ → 置く → 行を足す） ───────────────────────────────────────────
 
 /** `expo-image-picker` の結果のうち、使う欄だけ（型は緩く受け、ここで検べる） */
-export type PickedImageAsset = { uri?: unknown; mimeType?: unknown; fileName?: unknown; fileSize?: unknown };
+export type PickedImageAsset = { uri?: unknown; mimeType?: unknown; fileName?: unknown; fileSize?: unknown; width?: unknown; height?: unknown };
 export type PickImageResult = { canceled?: unknown; assets?: readonly PickedImageAsset[] | null };
 
 const IMAGE_EXT_BY_MIME: Readonly<Record<string, string>> = {
@@ -587,7 +588,7 @@ export type ImageAddPlan =
   | { kind: 'invalid'; messageKey: MessageKey }
   | { kind: 'add'; request: AddAttachmentRequest };
 
-/** 選んだ結果から、追加の依頼を作る。選ばなかった（取り消し）は `canceled`。使える画像でなければ `invalid`。**画像は縮めない**（そのままの大きさ） */
+/** 選んだ結果から、追加の依頼を作る。選ばなかった（取り消し）は `canceled`。使える画像でなければ `invalid`。依頼は元の画像のまま（小さくするのは `runImageAdd`） */
 export function planImageAdd(picked: PickImageResult, args: { tripId: number; owner: AttachmentOwner; title: string }): ImageAddPlan {
   if (picked.canceled === true) return { kind: 'canceled' };
   const asset = Array.isArray(picked.assets) ? picked.assets[0] : undefined;
@@ -609,10 +610,55 @@ export type ImageAddDeps = {
   pick: () => Promise<PickImageResult>;
   /** store の `addAttachmentFile` */
   add: (request: AddAttachmentRequest) => Promise<AttachmentResult>;
+  /** 写真を小さくする（部品が在る時だけ渡す）。そのまま使う時は null。投げない（`shrinkImage`） */
+  shrink?: (source: ShrinkSource) => Promise<ShrunkImage | null>;
+  /** 追加を試みた後に 1 回。`sourceUri` は選んだ・撮った元の写し、`added` は足せたか。投げない */
+  settled?: (picked: PickImageResult, sourceUri: string, added: boolean) => void | Promise<void>;
+};
+
+/** 撮ったのに足せなかった 1 枚（画面に居る間だけ持つ）。`key` は撮った時の旅行と持ち主 */
+export type KeptShot = { picked: PickImageResult; key: string };
+
+export function keptShotKey(tripId: number, owner: AttachmentOwner): string {
+  return `${tripId}:${attachmentOwnerKey(owner)}`;
+}
+
+/** 旅行の合計の残りが少なく、撮っても入らないかもしれない時の文（カメラを開かない）。そうでなければ null。写真を選ぶ方には使わない */
+export function cameraSpaceMessage(attachments: readonly Attachment[], tripId: number, t: Translate): string | null {
+  const free = PROPLUS_LIMITS.attachmentsPerTripMaxBytes - tripAttachmentBytes(attachments, tripId);
+  if (free >= PROPLUS_LIMITS.cameraMinFreeBytes) return null;
+  return t('proplus.attachments.image.cameraSpace', { maxMb: Math.floor(PROPLUS_LIMITS.attachmentsPerTripMaxBytes / BYTES_PER_MIB) });
+}
+
+/** 撮った 1 枚を持っている画面か（写真の追加で、撮った時と同じ旅行と持ち主）。真の間は、書けなくなってもフォームを畳まない */
+export function holdsShot(keptKey: string | null, mode: AttachmentAddMode, tripId: number | null, target: AttachmentTarget): boolean {
+  if (keptKey === null || mode !== 'image' || tripId === null || target.kind === 'ownerNotFound') return false;
+  return keptKey === keptShotKey(tripId, target.kind === 'item' ? target.owner : { type: 'trip' });
+}
+
+/** カメラの道具（`ImagePicker` の許可と撮影・断られた時の案内） */
+export type CameraPickDeps = {
+  request: () => Promise<{ granted: boolean; canAskAgain: boolean }>;
+  launch: () => Promise<PickImageResult>;
+  onDenied: (canAskAgain: boolean) => void;
 };
 
 /**
- * 画像の追加の一連：題名を確かめる（通らなければ選ばない）→ 選ぶ → 依頼を作る → 追加（上限の判定・置く・行を足して保存は engine）。
+ * 撮って追加する時の `runImageAdd` の `pick`。許可を断られたら案内だけ出して「取り消し」と同じ形を返す（失敗の文を重ねない）。
+ * 撮った結果の `fileSize` は渡さない：Android の部品は圧縮する前の元の大きさを返すので、上限は置いたファイルを engine が測って見る
+ */
+export async function pickFromCamera(deps: CameraPickDeps): Promise<PickImageResult> {
+  const permission = await deps.request();
+  if (!permission.granted) {
+    deps.onDenied(permission.canAskAgain);
+    return { canceled: true, assets: null };
+  }
+  const shot = await deps.launch();
+  return { canceled: shot.canceled, assets: shot.assets?.map((a) => ({ uri: a.uri, mimeType: a.mimeType, fileName: a.fileName, width: a.width, height: a.height })) };
+}
+
+/**
+ * 画像の追加の一連：題名を確かめる（通らなければ選ばない）→ 選ぶ → 依頼を作る → 小さくする → 追加（上限の判定・置く・行を足して保存は engine）。
  * 失敗の理由は、core の `issues` があればそれを辞書の文にして返す。選ぶのを取り消したら `{ ok: true, stay: true }`（画面に残る・何も保存しない）
  */
 export async function runImageAdd(deps: ImageAddDeps, args: { tripId: number; owner: AttachmentOwner; title: string }, t: Translate): Promise<ImageAddResult> {
@@ -627,12 +673,27 @@ export async function runImageAdd(deps: ImageAddDeps, args: { tripId: number; ow
   const plan = planImageAdd(picked, { tripId: args.tripId, owner: args.owner, title: trimmed(args.title) });
   if (plan.kind === 'canceled') return { ok: true, stay: true };
   if (plan.kind === 'invalid') return { ok: false, errors: [t(plan.messageKey)] };
+  let request = plan.request;
+  // 選んだ・撮った元の写し（小さくすると `request` は作った写しに替わる）
+  const original = request.kind === 'url' ? '' : request.sourceUri;
+  let shrunk: ShrunkImage | null = null;
+  if (deps.shrink && request.kind === 'image') {
+    const asset = picked.assets?.[0];
+    shrunk = await deps.shrink({ uri: request.sourceUri, ext: request.ext, byteSize: request.byteSize ?? null, width: asset?.width, height: asset?.height });
+    // 小さくした後の大きさは、engine が置いたファイルを測る（元の申告では断らない）
+    if (shrunk !== null) request = { ...request, sourceUri: shrunk.sourceUri, ext: shrunk.ext, mime: shrunk.mime, byteSize: null };
+  }
   let result: AttachmentResult;
   try {
-    result = await deps.add(plan.request);
+    result = await deps.add(request);
   } catch {
+    await deps.settled?.(picked, original, false);
     return { ok: false, errors: [t('proplus.error.saveFailed')] };
+  } finally {
+    // 写しは、保存できてもできなくても消す（`discard` は投げない）
+    await shrunk?.discard();
   }
+  await deps.settled?.(picked, original, result.ok);
   if (result.ok) return { ok: true };
   const lines = result.issues && result.issues.length > 0 ? result.issues.map((i) => attachmentIssueMessage(i, t)) : result.errors;
   return { ok: false, errors: lines };

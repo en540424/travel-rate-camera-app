@@ -1,6 +1,6 @@
 /**
  * PP-07 添付の画面（W-17）の純粋な部分：画面の状態（権利3段 × 読み込み × 旅行）・一覧・上限の全境目（数・1つの大きさ・旅行の合計・題名・URL の長さ）・URL の検査・
- * 失敗の文（core の issue code と辞書の対応）・画像の選び方（拡張子・縮めない）・URL を開く・追加／詳細の画面の状態（notFound・別の旅行）・検索からの行き先・行き先の検査。
+ * 失敗の文（core の issue code と辞書の対応）・画像の選び方（拡張子・小さくする前の依頼）・URL を開く・追加／詳細の画面の状態（notFound・別の旅行）・検索からの行き先・行き先の検査。
  * 期待はこのテストの中に独立に書く（実装の表を import して比べない）。上限の数は `PROPLUS_LIMITS`（`Limits`）から引き、ここへ数を書き写さない。
  * 設計書 §5-2・§5-3・§5-7・§6-2・INV-17・INV-24。engine の上での追加・削除・失敗・掃除は `attachments-engine-flow.test.mjs`。
  */
@@ -407,9 +407,9 @@ test('URL を開く：https の URL だけ開く（保存してある値でも�
   assert.equal(d(att('u')).canDelete, true);
 });
 
-// ─── 画像の選び方（縮めない・拡張子・上限は engine） ────────────────────────────────
+// ─── 画像の選び方（拡張子・上限は engine） ────────────────────────────────
 
-test('画像の選び方：取り消しは何も保存しない・MIME から拡張子・MIME が無ければファイル名の拡張子・知らない形式は断る・大きさが分かれば渡す（縮めない）', () => {
+test('画像の選び方：取り消しは何も保存しない・MIME から拡張子・MIME が無ければファイル名の拡張子・知らない形式は断る・大きさが分かれば渡す（小さくするのは runImageAdd）', () => {
   const plan = (picked) => S.planImageAdd(picked, { tripId: 1, owner: { type: 'trip' }, title: 'T' });
   assert.deepEqual(plan({ canceled: true, assets: null }), { kind: 'canceled' });
   assert.deepEqual(plan({ canceled: true, assets: [{ uri: 'file:///x.jpg' }] }), { kind: 'canceled' });
@@ -591,3 +591,65 @@ test('下書きの比べ方：どの欄を 1 つ変えても「打った」に�
   for (const [field, value] of Object.entries(changed)) assert.equal(S.sameAttachmentDraft({ ...blank, [field]: value }, blank), false, field);
   assert.deepEqual(Object.keys(blank).sort(), Object.keys(changed).sort(), '欄が増えたら、比べ方とこの試験に足す');
 });
+
+test('runImageAdd と小さくする道具：寸法と申告の大きさを渡す。小さくした時は写しの依頼（申告の大きさは使わない）で追加し、後で写しを消す。null は元のまま。取り消し・使えない画像では呼ばない', async () => {
+  const asset = { uri: 'file:///cache/ImagePicker/a.heic', mimeType: 'image/heic', fileSize: 1234, width: 3024, height: 4032 };
+  const run = async (picked, shrunk) => {
+    const log = { sources: [], requests: [], order: [] };
+    const result = await S.runImageAdd({
+      pick: async () => picked,
+      shrink: async (source) => { log.sources.push(source); return shrunk && { ...shrunk, discard: async () => { log.order.push('discard'); } }; },
+      add: async (request) => { log.requests.push(request); log.order.push('add'); return { ok: true, value: {} }; },
+    }, { tripId: 1, owner: { type: 'trip' }, title: 'T' }, tJa);
+    return { ...log, result };
+  };
+  const out = { sourceUri: 'file:///cache/ImageManipulator/s.jpg', ext: 'jpg', mime: 'image/jpeg' };
+  const done = await run({ canceled: false, assets: [asset] }, out);
+  assert.deepEqual(done.sources, [{ uri: asset.uri, ext: 'heic', byteSize: 1234, width: 3024, height: 4032 }]);
+  assert.deepEqual(done.requests, [{ kind: 'image', tripId: 1, owner: { type: 'trip' }, title: 'T', sourceUri: out.sourceUri, ext: 'jpg', mime: 'image/jpeg', byteSize: null }]);
+  assert.deepEqual(done.order, ['add', 'discard']);
+  const kept = await run({ canceled: false, assets: [asset] }, null);
+  assert.deepEqual([kept.requests[0].sourceUri, kept.requests[0].ext, kept.requests[0].byteSize, kept.order], [asset.uri, 'heic', 1234, ['add']]);
+  for (const picked of [{ canceled: true, assets: null }, { canceled: false, assets: [{ uri: 'file:///a', mimeType: 'video/mp4' }] }]) {
+    assert.deepEqual((await run(picked, out)).sources, []);
+  }
+});
+
+test('撮った結果は、寸法を渡し、申告の大きさは渡さない', async () => {
+  const picked = await S.pickFromCamera({
+    request: async () => ({ granted: true }), onDenied() {},
+    launch: async () => ({ canceled: false, assets: [{ uri: 'file:///c/a.jpg', mimeType: 'image/jpeg', fileName: 'a.jpg', fileSize: 9, width: 30, height: 40 }] }),
+  });
+  assert.deepEqual(picked, { canceled: false, assets: [{ uri: 'file:///c/a.jpg', mimeType: 'image/jpeg', fileName: 'a.jpg', width: 30, height: 40 }] });
+});
+
+test('runImageAdd の後始末の知らせ：追加を試みた時だけ 1 回。元の写しの URI と、足せたか。足せた・断られた・投げた', async () => {
+  const asset = { uri: 'file:///cache/ImagePicker/a.jpg', mimeType: 'image/jpeg' };
+  for (const [name, add, want] of [
+    ['足せた', async () => ({ ok: true, value: {} }), [[asset.uri, true]]],
+    ['断られた', async () => ({ ok: false, errors: ['x'] }), [[asset.uri, false]]],
+    ['投げた', async () => { throw new Error('x'); }, [[asset.uri, false]]],
+  ]) {
+    const seen = [];
+    await S.runImageAdd({
+      pick: async () => ({ canceled: false, assets: [asset] }), add,
+      shrink: async () => ({ sourceUri: 'file:///cache/ImageManipulator/s.jpg', ext: 'jpg', mime: 'image/jpeg', discard: async () => {} }),
+      settled: (_picked, uri, added) => { seen.push([uri, added]); },
+    }, { tripId: 1, owner: { type: 'trip' }, title: 'T' }, tJa);
+    assert.deepEqual(seen, want, name);
+  }
+  const none = [];
+  await S.runImageAdd({ pick: async () => ({ canceled: true, assets: null }), add: async () => ({ ok: true }), settled: () => { none.push(1); } }, { tripId: 1, owner: { type: 'trip' }, title: 'T' }, tJa);
+  assert.deepEqual(none, []);
+});
+
+test('撮る前の残りの確かめ：旅行の合計の残りが 3MB 未満なら合計の上限の文。ちょうど 3MB は撮れる。ほかの旅行・削除済みは数えない', () => {
+  assert.equal(Limits.cameraMinFreeBytes, 3 * MIB);
+  const total = Limits.attachmentsPerTripMaxBytes;
+  const used = (bytes, over) => S.cameraSpaceMessage([file('a', bytes, over)], 1, tJa);
+  assert.equal(used(total - 3 * MIB), null);
+  assert.equal(used(total - 3 * MIB + 1), tJa('proplus.attachments.image.cameraSpace', { maxMb: 100 }));
+  assert.equal(used(total, { tripId: 2 }), null);
+  assert.equal(used(total, { deletedAt: T0 }), null);
+});
+

@@ -27,11 +27,12 @@
 | ウィジェットの控え | App Group の中の 1 ファイル | `widget-snapshot-v1.json` | OS | 消す | 消す |
 | 共有メニューの受け箱 | 共有された地図のリンク（取り込みを待つ間） | `share-inbox` | OS | 消す | 消す |
 | 削除の途中の印 | 旅行の削除・全データの削除・Pro+ の削除 | `trip_delete_pending_v1`・`all_data_delete_pending_v1`・`proplus_delete_pending_v1` | kv | 消す（全データの削除の印は一番最後） | 自分の印だけ消す |
-| 一時の写し | CSV・撮った写真・選んだ写真・表示の控え・添付に選んだファイルの写し・共有に渡した添付の写し | `*.csv`・`Camera`・`ImagePicker`・`expo-image`・`DocumentPicker`・`AttachmentShare` | 一時の場所 | 消す | 添付の写し（`DocumentPicker`・`AttachmentShare`）だけ消す。ほかは触れない |
+| 一時の写し | CSV・撮った写真・選んだ写真・表示の控え・添付に選んだファイルの写し・共有に渡した添付の写し・小さくした添付の写真の写し | `*.csv`・`Camera`・`ImagePicker`・`expo-image`・`DocumentPicker`・`AttachmentShare`・`ImageManipulator` | 一時の場所 | 消す | 添付の写し（`DocumentPicker`・`AttachmentShare`・`ImageManipulator`）だけ消す。ほかは触れない |
 | 開発の Build だけ | プランを装う設定（利用者のデータではない） | `dev_plan_override_v1` | kv | 残す | 触れない |
 
 - **AI へ相談した文・答え・会話・翻訳の結果は、端末に保存しない**（登録に無い。保存の仕組みを新しく使うと試験が落ちる）
 - 文字認識に使った写真は、今までどおり DB に入れない
+- 旅行の添付は、その場で撮って付けられる（PP-07・2026-12-27）。撮った写真と選んだ写真は、保存の前に小さくして（長辺 2048px・JPEG。形ごとの扱いは `pp07-owner-attachments` の設計）、添付のファイルとして `proplus/attachments/` に置く。部品が無い・できない時は元のまま置く。小さくして作り直した写真には撮影場所などの情報（EXIF）が残らず、元のまま置いた写真には残り得る。写真の詳細には共有のボタンが無く、端末の外へ出るのは「ファイルを追加」で付けた画像（小さくしないので EXIF が残る）。撮影の `quality` は、小さくできる時は 1、できない時は 0.8。「写真」アプリへは保存しない。部品の写しは上の表の `ImagePicker`。添付に足せた後は、その 1 つだけを消す（足せなかった時は残る）
 - 文字認識や翻訳の中身をログに出すのは、開発の Build だけ
 
 ## 2. プランが変わった時

@@ -104,7 +104,7 @@ const PHOTO_KEY = 'NSPhotoLibraryUsageDescription';
 
 // ─── (A) 実際のファイル ──────────────────────────────────────────────────
 
-test('(A) 13 言語・7 キー：実際の文のファイルと app.json とアプリのコードが、検査の全項目（①〜⑫）を通る', (t) => {
+test('(A) 13 言語・8 キー：実際の文のファイルと app.json とアプリのコードが、検査の全項目（①〜⑫）を通る', (t) => {
   deepEqual(LANGS, ['ja', 'en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'es', 'fr', 'de', 'pt', 'id', 'vi', 'it']);
   const problems = run();
   deepEqual(problems, [], JSON.stringify(problems, null, 1));
@@ -117,6 +117,7 @@ test('(A) 13 言語・7 キー：実際の文のファイルと app.json とア�
     'NSCameraUsageDescription',
     'NSLocationWhenInUseUsageDescription',
     'NSMicrophoneUsageDescription',
+    'NSPhotoLibraryAddUsageDescription',
     'NSPhotoLibraryUsageDescription',
     'NSSpeechRecognitionUsageDescription',
   ]);
@@ -129,8 +130,9 @@ test('(A) 13 言語・7 キー：実際の文のファイルと app.json とア�
 
 test('(A) ja は app.json の日本語の文と1字も違わない（ja を変える時は app.json と一緒に。GX-17p で変えた文：カメラ＝商品の写真の撮影・写真＝用途の全部）', () => {
   const { strings } = deriveExpectedStrings(APP_JSON);
+  // PP-07（添付をその場で撮る）で「旅行の添付の撮影」を足した。
   // カメラの ja の文は GX-17p で変えた：「商品の写真の撮影」を足した（H-GX17p-4）・「円換算」を「通貨の換算」にした（H-GX17p-1・基準通貨は利用者が選ぶ＝正本 D6。H-X41 ①の承認〈2026-12-05〉に含まれる。番号での個別の承認ではない）
-  const camera = 'カメラで値札やメニューを読み取り、通貨の換算や翻訳、商品の写真の撮影に使用します';
+  const camera = 'カメラで値札やメニューを読み取り、通貨の換算や翻訳、商品の写真の撮影、旅行の添付の撮影に使用します';
   equal(FILES.ja.json.ios.NSCameraUsageDescription, camera);
   for (const [key, ja] of Object.entries(strings)) equal(FILES.ja.json.ios[key], ja, key);
   // app.json 側の文そのものも固定（基準通貨を決め打つ言い方に戻さない。変える時はここも）
@@ -343,6 +345,7 @@ test('(B)⑩ 用途の表：表から行を外す（converter.tsx・Pro+ の添�
     'src/app/(tabs)/translation.tsx',
     'src/components/camera/CameraPreview.native.tsx',
     'src/components/live-text/LiveTranslationCamera.tsx',
+    ATTACH_HOOK, // PP-07：旅行の添付の写真を撮る
   ].sort());
 });
 
@@ -540,8 +543,9 @@ test('(B)⑩ 用途の語の検査の分かれ道：CONCEPTS に無い用途・�
   // 言語の目印が空・無い
   for (const bad of [[], undefined]) {
     const p = only(usesCheck({ concepts: { ...CONCEPTS, attachment: { ...CONCEPTS.attachment, de: bad } } }));
-    equal(p.length, 1, JSON.stringify(p));
-    ok(p[0].lang === 'de' && p[0].key === PHOTO_KEY && /目印が CONCEPTS に無い/.test(p[0].message), JSON.stringify(p));
+    // 添付の用途はカメラと写真の 2 行
+    deepEqual(p.map((x) => [x.lang, x.key]), [['de', 'NSCameraUsageDescription'], ['de', PHOTO_KEY]], JSON.stringify(p));
+    ok(p.every((x) => /目印が CONCEPTS に無い/.test(x.message)), JSON.stringify(p));
   }
   // その言語の文が無い・文字列でない：①②③の報告に任せ、ここでは何も言わない（語の検査へ進まない）
   for (const sentence of [undefined, 5, null]) {
@@ -551,7 +555,7 @@ test('(B)⑩ 用途の語の検査の分かれ道：CONCEPTS に無い用途・�
   deepEqual(only(usesCheck({ strings: { ...STRINGS, en: {} } })).filter((x) => x.lang === 'en'), []);
   // 目印が null の言語（既知の差）は見ない：商品の写真の ja を null にして、ja のカメラの文から語を外しても指摘されない（他の言語は指摘される）
   const gapConcepts = { ...CONCEPTS, 'product-photo': { ...CONCEPTS['product-photo'], ja: null } };
-  const noWord = { ...STRINGS, ja: { ...STRINGS.ja, NSCameraUsageDescription: 'カメラで値札やメニューを読み取り、通貨の換算や翻訳に使用します' } };
+  const noWord = { ...STRINGS, ja: { ...STRINGS.ja, NSCameraUsageDescription: 'カメラで値札やメニューを読み取り、通貨の換算や翻訳、旅行の添付の撮影に使用します' } };
   deepEqual(only(usesCheck({ concepts: gapConcepts, strings: noWord })).filter((x) => x.lang === 'ja'), []);
   equal(only(usesCheck({ concepts: CONCEPTS, strings: noWord })).filter((x) => x.lang === 'ja').length, 3, '差が無い（目印あり）なら、ja のカメラの文に語が無いと3行ぶん指摘される（商品の写真：ホーム・記録の編集・記録の追加）');
   deepEqual(only(usesCheck()), []);
@@ -776,7 +780,7 @@ test('(C) ios.infoPlist に直に NS…UsageDescription を足すと、キーの
   deepEqual(same.problems, []);
   const diff = deriveExpectedStrings(withPlist((p) => { p.NSCameraUsageDescription = '別の文'; }));
   ok(diff.problems.some((m) => /NSCameraUsageDescription が plugin の引数と ios.infoPlist で別の文/.test(m)), JSON.stringify(diff));
-  equal(diff.strings.NSCameraUsageDescription, 'カメラで値札やメニューを読み取り、通貨の換算や翻訳、商品の写真の撮影に使用します', 'plugin の引数が勝つ');
+  equal(diff.strings.NSCameraUsageDescription, 'カメラで値札やメニューを読み取り、通貨の換算や翻訳、商品の写真の撮影、旅行の添付の撮影に使用します', 'plugin の引数が勝つ');
   // plugin の引数が false のキーは Info.plist から消される → infoPlist に書いても効かない
   const dead = deriveExpectedStrings(appWhole((expo) => {
     pluginArgs(expo.plugins, 'expo-location').locationWhenInUsePermission = false;
@@ -786,8 +790,8 @@ test('(C) ios.infoPlist に直に NS…UsageDescription を足すと、キーの
   equal(Object.hasOwn(dead.strings, 'NSLocationWhenInUseUsageDescription'), false);
   // 検査の全体でも落ちる（導く時の問題は②で報告する）
   ok(codes(run({ appJson: withPlist((p) => { p.NSCameraUsageDescription = '別の文'; }) })).includes('②'));
-  // 今の app.json の infoPlist には、権限の文が無い（plugin の引数だけ）
-  deepEqual(Object.keys(APP_JSON.expo.ios.infoPlist).filter((k) => /UsageDescription$/.test(k)), []);
+  // 今の app.json の infoPlist の権限の文は、plugin に引数の無い「写真へ追加」の 1 つだけ（ほかは plugin の引数）
+  deepEqual(Object.keys(APP_JSON.expo.ios.infoPlist).filter((k) => /UsageDescription$/.test(k)), ['NSPhotoLibraryAddUsageDescription']);
 });
 
 test('(C) infoPlist：NS で始まらない …UsageDescription（NFCReaderUsageDescription）も拾う。UsageDescription で終わらないキーは見ない', () => {
@@ -933,7 +937,7 @@ test('(E) 文に書いた用途のコードが実際にある（用途が消え�
   equal(new Set(ids).size, ids.length);
 });
 
-test('(E) 写真・カメラの用途は、文に書いた用途の全部（写真：記録の写真×4・写真の翻訳・Pro+ の添付／カメラ：値札・翻訳×2・商品の写真×3）', () => {
+test('(E) 写真・カメラの用途は、文に書いた用途の全部（写真：記録の写真×4・写真の翻訳・Pro+ の添付／カメラ：値札・翻訳×2・商品の写真×3・Pro+ の添付）', () => {
   const rows = (key) => PERMISSION_USES.filter((u) => u.key === key).map((u) => `${u.concept}:${u.file}`).sort();
   deepEqual(rows(PHOTO_KEY), [
     'attachment:src/hooks/use-attachment-image-add.ts',
@@ -944,6 +948,7 @@ test('(E) 写真・カメラの用途は、文に書いた用途の全部（写�
     'record-photo:src/app/trip-record-add.tsx',
   ]);
   deepEqual(rows('NSCameraUsageDescription'), [
+    'attachment:src/hooks/use-attachment-image-add.ts',
     'product-photo:src/app/(tabs)/(records)/history/item-edit.tsx',
     'product-photo:src/app/(tabs)/index.tsx',
     'product-photo:src/app/trip-record-add.tsx',

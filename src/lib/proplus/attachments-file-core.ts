@@ -23,6 +23,8 @@ import { trimmed } from './proplus-v2-core';
 export const DOCUMENT_COPY_DIR = 'DocumentPicker';
 /** 共有の窓へ渡す写しを置く `cache` の下のフォルダー。全データの削除の登録簿と同じ名前 */
 export const SHARE_COPY_DIR = 'AttachmentShare';
+/** 写真を小さくする部品が写しを置く `cache` の下のフォルダー（iOS・Android とも同じ名前）。全データの削除の登録簿と同じ名前 */
+export const IMAGE_COPY_DIR = 'ImageManipulator';
 /** 相手に届く名前の上限（拡張子を含む UTF-8 のバイト数） */
 const SHARE_NAME_MAX_BYTES = 240;
 
@@ -54,8 +56,22 @@ function isCacheRoot(root: unknown): root is string {
 
 /** 部品が作った写し（`<cache>DocumentPicker/<1 つの名前>`）ならその URI、それ以外は null（消さない） */
 export function documentCopyPath(cacheRoot: unknown, uri: unknown): string | null {
+  return directCopyPath(cacheRoot, DOCUMENT_COPY_DIR, uri);
+}
+
+/** 写真を小さくする部品が作った写し（`<cache>ImageManipulator/<1 つの名前>`）ならその URI、それ以外は null（消さない） */
+export function imageCopyPath(cacheRoot: unknown, uri: unknown): string | null {
+  return directCopyPath(cacheRoot, IMAGE_COPY_DIR, uri);
+}
+
+/** 写真を選ぶ・撮る部品が作った写し（`<cache>ImagePicker/<1 つの名前>`）ならその URI、それ以外は null（消さない） */
+export function pickedImageCopyPath(cacheRoot: unknown, uri: unknown): string | null {
+  return directCopyPath(cacheRoot, 'ImagePicker', uri);
+}
+
+function directCopyPath(cacheRoot: unknown, dir: string, uri: unknown): string | null {
   if (!isCacheRoot(cacheRoot)) return null;
-  const base = `${cacheRoot}${DOCUMENT_COPY_DIR}/`;
+  const base = `${cacheRoot}${dir}/`;
   if (typeof uri !== 'string' || !uri.startsWith(base)) return null;
   const name = uri.slice(base.length);
   // 名前は 1 段だけ。`%2F`（区切り）と `.`・`..`（`%2E` で書いた物を含む）は通さない
@@ -372,7 +388,7 @@ async function shareCopy(deps: ShareFileDeps, uri: string, target: ShareTarget):
 export type ShareFileOutcome = 'shared' | 'missing' | 'failed';
 
 /**
- * `cache` の添付の写しのフォルダー 2 つ（`DocumentPicker`・`AttachmentShare`）を中身ごと消す。ほかは消さない。投げない（残った物は次の片付けで消える）。
+ * `cache` の添付の写しのフォルダー 3 つ（`DocumentPicker`・`AttachmentShare`・`ImageManipulator`）を中身ごと消す。ほかは消さない。投げない（残った物は次の片付けで消える）。
  * 呼ぶ所は「Pro+ のデータを削除」の後（`stores/proplus-store.ts`）と起動の 1 回（`ProPlusBoot`）。engine の削除の手順には入れない
  */
 export async function removeAttachmentCacheCopies(deps: Pick<ShareFileDeps, 'cacheRoot' | 'remove'>): Promise<void> {
@@ -384,11 +400,11 @@ export async function removeAttachmentCacheCopies(deps: Pick<ShareFileDeps, 'cac
   }
   // Web は `cache` の場所が無いので何もしない
   if (!isCacheRoot(root)) return;
-  for (const dir of [DOCUMENT_COPY_DIR, SHARE_COPY_DIR]) {
+  for (const dir of [DOCUMENT_COPY_DIR, SHARE_COPY_DIR, IMAGE_COPY_DIR]) {
     try {
       await deps.remove(`${root}${dir}`);
     } catch {
-      // 片方が消せなくても、もう片方は試す
+      // 1 つが消せなくても、残りは試す
     }
   }
 }

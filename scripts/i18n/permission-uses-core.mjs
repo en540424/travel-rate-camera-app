@@ -42,6 +42,8 @@
 
 const CAMERA = 'NSCameraUsageDescription';
 const PHOTO = 'NSPhotoLibraryUsageDescription';
+/** 写真ライブラリへの追加だけ。アプリは許可を求めない：共有の窓で「画像を保存」を選んだ時に iOS が使う（無いと落ちる見込み。実機では未確認） */
+const PHOTO_ADD = 'NSPhotoLibraryAddUsageDescription';
 const MIC = 'NSMicrophoneUsageDescription';
 const SPEECH = 'NSSpeechRecognitionUsageDescription';
 const LOCATION = 'NSLocationWhenInUseUsageDescription';
@@ -65,12 +67,15 @@ export const PERMISSION_USES = [
   { key: CAMERA, use: '商品の写真を撮る（記録の編集）', file: 'src/app/(tabs)/(records)/history/item-edit.tsx', needle: 'launchCameraAsync', concept: 'product-photo' },
   { key: CAMERA, use: '商品の写真を撮る（終了した旅行への記録の追加）', file: 'src/app/trip-record-add.tsx', needle: 'launchCameraAsync', concept: 'product-photo' },
   { key: CAMERA, use: '写真の文章を翻訳（撮影）', file: 'src/app/(tabs)/translation.tsx', needle: 'launchCameraAsync', concept: 'translate' },
+  { key: CAMERA, use: 'Pro+ の旅行の添付の写真を撮る', file: 'src/hooks/use-attachment-image-add.ts', needle: 'launchCameraAsync', concept: 'attachment' },
   { key: PHOTO, use: '写真を記録に付ける（ホーム：写真ライブラリから選ぶ）', file: 'src/app/(tabs)/index.tsx', needle: 'launchImageLibraryAsync', concept: 'record-photo' },
   { key: PHOTO, use: '記録の写真を選び直す（記録の編集）', file: 'src/app/(tabs)/(records)/history/item-edit.tsx', needle: 'launchImageLibraryAsync', concept: 'record-photo' },
   { key: PHOTO, use: '終了した旅行への記録の追加：写真を付ける（写真ライブラリから選ぶ）', file: 'src/app/trip-record-add.tsx', needle: 'launchImageLibraryAsync', concept: 'record-photo' },
   { key: PHOTO, use: '手入力の記録に写真を付ける（換算の画面）', file: 'src/app/(tabs)/converter.tsx', needle: 'launchImageLibraryAsync', concept: 'record-photo' },
   { key: PHOTO, use: '写真の文章を翻訳（写真ライブラリから選ぶ）', file: 'src/app/(tabs)/translation.tsx', needle: 'launchImageLibraryAsync', concept: 'photo-translate' },
   { key: PHOTO, use: 'Pro+ の旅行の添付に画像を追加', file: 'src/hooks/use-attachment-image-add.ts', needle: 'launchImageLibraryAsync', concept: 'attachment' },
+  // 共有の窓を出す所のうち、画像・動画を渡し得る物（添付）。CSV の書き出し（`csv-export-service.ts`）は文字のファイルだけなので入れない
+  { key: PHOTO_ADD, use: '添付を共有の窓へ渡す（窓の「画像を保存」）', file: 'src/lib/proplus/attachment-share.ts', needle: 'shareAsync', concept: 'photo-save' },
   { key: MIC, use: '話した内容を翻訳（音声入力）', file: 'src/lib/speech-recognition-service.ts', needle: 'requestPermissionsAsync', concept: null },
   { key: MIC, use: '話した内容を翻訳（リアルタイム音声の取り込み）', file: 'src/lib/ai/voice-audio.native.ts', needle: 'AudioRecorder', concept: null },
   { key: SPEECH, use: '話した内容を文字にして翻訳', file: 'src/lib/speech-recognition-service.ts', needle: 'requestPermissionsAsync', concept: null },
@@ -99,8 +104,8 @@ export const CONCEPTS = {
     de: ['eintr'], pt: ['registro'], id: ['catatan'], vi: ['bản ghi'], it: ['registrazion'],
   },
   attachment: {
-    ja: ['添付'], en: ['attachment'], ko: ['첨부'], 'zh-Hans': ['附件'], 'zh-Hant': ['附件'], th: ['ไฟล์แนบ'], es: ['adjunto'], fr: ['pièce'],
-    de: ['anhang'], pt: ['anexo'], id: ['lampiran'], vi: ['đính kèm'], it: ['allegat'],
+    ja: ['添付'], en: ['attachment', 'to attach to a trip'], ko: ['첨부'], 'zh-Hans': ['附件'], 'zh-Hant': ['附件'], th: ['ไฟล์แนบ'], es: ['adjunto', 'adjuntarlas'], fr: ['pièce', 'à joindre'],
+    de: ['anhang'], pt: ['anexo', 'para anexar'], id: ['lampiran', 'dilampirkan'], vi: ['đính kèm'], it: ['allegat', 'da allegare'],
   },
   translate: {
     ja: ['翻訳'], en: ['translat'], ko: ['번역'], 'zh-Hans': ['翻译'], 'zh-Hant': ['翻譯'], th: ['แปลข้อความ'], es: ['traduc'], fr: ['traduire'],
@@ -110,6 +115,10 @@ export const CONCEPTS = {
     ja: ['写真の文章を翻訳'], en: ['translate text in photos'], ko: ['사진 속 글을 번역'], 'zh-Hans': ['翻译照片中的文字'], 'zh-Hant': ['翻譯照片中的文字'], th: ['แปลข้อความในรูปภาพ'],
     es: ['traducir el texto de las fotos'], fr: ['traduire le texte des photos'], de: ['text in fotos zu übersetzen'], pt: ['traduzir o texto das fotos'],
     id: ['menerjemahkan teks dalam foto'], vi: ['dịch văn bản trong ảnh'], it: ['tradurre il testo nelle foto'],
+  },
+  'photo-save': {
+    ja: ['写真ライブラリへ保存'], en: ['to your photo library'], ko: ['사진 보관함에 저장'], 'zh-Hans': ['保存到照片图库'], 'zh-Hant': ['儲存到照片圖庫'], th: ['ลงในคลังรูปภาพ'],
+    es: ['en tu fototeca'], fr: ['dans votre photothèque'], de: ['fotomediathek zu sichern'], pt: ['na sua biblioteca de fotos'], id: ['ke perpustakaan foto'], vi: ['vào thư viện ảnh'], it: ['nella libreria foto'],
   },
   'scan-price': {
     ja: ['値札'], en: ['price tag'], ko: ['가격표'], 'zh-Hans': ['价签'], 'zh-Hant': ['價格標籤'], th: ['ป้ายราคา'], es: ['etiquetas de precio'], fr: ['étiquettes de prix'],

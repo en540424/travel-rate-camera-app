@@ -1,6 +1,6 @@
 /**
- * PP-07：添付の写し（`cache` の `DocumentPicker`・`AttachmentShare`）の片付け。「Pro+ のデータを削除」の後と、起動の 1 回。
- * 見る事：消すのはこの 2 つだけ・片方が失敗しても次を試す・返らなくても削除の結果は返る・公開フラグが閉の起動と Web では触らない。
+ * PP-07：添付の写し（`cache` の `DocumentPicker`・`AttachmentShare`・`ImageManipulator`）の片付け。「Pro+ のデータを削除」の後と、起動の 1 回。
+ * 見る事：消すのはこの 3 つだけ・1 つが失敗しても次を試す・返らなくても削除の結果は返る・公開フラグが閉の起動と Web では触らない。
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -20,11 +20,11 @@ const { EMPTY_PROPLUS_STATE_V2 } = await import('./proplus-v2-core.ts');
 const { createFakeEnv } = await import('./proplus-fake-io.mjs');
 
 const CACHE = 'file:///cache/';
-const BOTH = [`${CACHE}DocumentPicker`, `${CACHE}AttachmentShare`];
+const BOTH = [`${CACHE}DocumentPicker`, `${CACHE}AttachmentShare`, `${CACHE}ImageManipulator`];
 const L = C.makeNativeLayout('file:///doc/');
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0)); };
 
-test('消すのは cache の 2 つのフォルダーだけ。片方が失敗しても次を試し、投げない。場所が分からない時は何もしない', async () => {
+test('消すのは cache の 3 つのフォルダーだけ。1 つが失敗しても次を試し、投げない。場所が分からない時は何もしない', async () => {
   for (const failing of [null, ...BOTH]) {
     const removed = [];
     await F.removeAttachmentCacheCopies({ cacheRoot: async () => CACHE, remove: async (u) => { removed.push(u); if (u === failing) throw new Error('EIO'); } });
@@ -54,7 +54,7 @@ function shareModule(files, { cacheDirectory = CACHE, remove } = {}) {
   return { module, deleted };
 }
 
-test('部品の口：2 つを中身ごと消す。Web（cache の場所が無い）では何も消さない', async () => {
+test('部品の口：3 つを中身ごと消す。Web（cache の場所が無い）では何も消さない', async () => {
   const native = shareModule(new Map());
   await native.module.removeAttachmentCopies();
   assert.deepEqual(native.deleted, BOTH.map((u) => [u, { idempotent: true }]));
@@ -84,10 +84,10 @@ async function store(share, engineModule = E) {
   return { env, state: () => useProPlusStore.getState() };
 }
 
-const COPIES = [`${BOTH[0]}/a.pdf`, `${BOTH[1]}/id/予約.pdf`, `${CACHE}keep.txt`];
+const COPIES = [`${BOTH[0]}/a.pdf`, `${BOTH[1]}/id/予約.pdf`, `${BOTH[2]}/s.jpg`, `${CACHE}keep.txt`];
 const withCopies = () => new Map(COPIES.map((k) => [k, 'x']));
 
-test('「Pro+ のデータを削除」の後は、2 つのフォルダーが空（削除の結果がどれでも）', async () => {
+test('「Pro+ のデータを削除」の後は、3 つのフォルダーが空（削除の結果がどれでも）', async () => {
   const files = withCopies();
   const s = await store(shareModule(files).module);
   assert.deepEqual(await s.state().deleteAllData({ confirmed: true }), { ok: true });

@@ -71,7 +71,7 @@ async function screen(file, params, s = {}) {
   const buttons = new Map();
   const calls = { apply: 0, addFile: 0 };
   const rn = {
-    Alert: { alert() {} }, View: host('view'), ScrollView: host('scroll'), Text: host('text'), StyleSheet: { create: (x) => x },
+    Platform: { OS: 'ios' }, Alert: { alert() {} }, View: host('view'), ScrollView: host('scroll'), Text: host('text'), StyleSheet: { create: (x) => x },
     Switch: (props) => { switches.set(props.accessibilityLabel, props); return null; },
     TextInput: (props) => { inputs.set(props.accessibilityLabel, props); return h('field', null, props.value); },
     Pressable: ({ children, accessibilityState, onPress, disabled }) => {
@@ -98,8 +98,12 @@ async function screen(file, params, s = {}) {
   };
   const applyFlow = await loadReal('hooks/use-apply-flow.ts', flowStubs);
   const imageAdd = await loadReal('hooks/use-attachment-image-add.ts', {
+    '@/lib/proplus/image-shrink-bridge': { imageShrinkBridge: () => null },
+    '@/lib/proplus/attachment-share': { removePickedImageCopy: async () => {} },
     ...flowStubs,
-    'expo-image-picker': { launchImageLibraryAsync: async () => ({ canceled: false, assets: [{ uri: PICKED, mimeType: 'image/png', fileSize: 7 }] }) },
+    'react-native': rn,
+    '@/lib/camera-denied-alert': { showCameraDeniedAlert() {} },
+    'expo-image-picker': { requestCameraPermissionsAsync: async () => ({ granted: true, canAskAgain: true }), launchCameraAsync: async () => ({ canceled: true, assets: null }), launchImageLibraryAsync: async () => ({ canceled: false, assets: [{ uri: PICKED, mimeType: 'image/png', fileSize: 7 }] }) },
   });
   // ファイルの部品は無い（今の開発用アプリと同じ）：ファイルの入口は出ず、写真・URL の動きは変わらない
   const documentAdd = await loadReal('hooks/use-attachment-document-add.ts', {

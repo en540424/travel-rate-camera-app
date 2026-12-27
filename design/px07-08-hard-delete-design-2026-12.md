@@ -99,7 +99,7 @@
 | F38 | 使用中の旅行が DB に無いと、為替の自動更新は書かれない | `src/lib/fx/fx-apply-core.ts:48`、`trip-auto-rate.ts` の `AND is_active = 1` |
 | F39 | 記録の編集画面は、一覧に無い記録を 1 回だけ読んで自分で持つ。履歴・カレンダー・旅行の記録で同じ部品を使う | `src/app/(tabs)/history/item-edit.tsx:65`、`(tabs)/calendar/item-edit.tsx`・`trip-record-edit.tsx` |
 | F40 | 現地の言語の store は、この起動で選んだ物を `session` に持ち、保存の時に重ねて書く | `src/lib/trip-local-language-core.ts:198-232` |
-| F41 | 写真の写しが、画像の表示のキャッシュ・`Caches/Camera`・`Caches/ImagePicker` に残る | `expo-image` の `Image.clearDiskCache`、`expo-camera`・`expo-image-picker` の iOS のコード |
+| F41 | 写真の写しが、画像の表示のキャッシュ・`Caches/Camera`・`Caches/ImagePicker`（小さくした添付の写しは `Caches/ImageManipulator`）に残る | `expo-image` の `Image.clearDiskCache`、`expo-camera`・`expo-image-picker` の iOS のコード |
 | F42 | kv・DB を import の時に読むのは `dev-plan-override.ts` だけ（開発の Build だけ） | `src/lib/dev-plan-override.ts:54` |
 
 ---
@@ -141,8 +141,8 @@
 | kv `dev_plan_override_v1` | 残す | 残す | 開発の Build だけ。利用者のデータでない |
 | 書き出した CSV の一時ファイル（`Paths.cache` の直下の `.csv`） | 消す | 消す | 削除の直前に作った CSV が残る。共有が終わった後の写しなので、X 以外の分も消してよい。消せなくても失敗にしない |
 | 画像の表示のキャッシュ（`expo-image`） | 消す（全体） | 消す | 写真の写しが残る。元の写真から作り直せる。消せなくても失敗にしない |
-| `Caches/Camera`・`Caches/ImagePicker` | 残す | 消す | 撮影・選択の写し。PX-07 で消すと、保存の途中のほかの写真を壊すので、OS に任せる |
-| `Caches/DocumentPicker`・`Caches/AttachmentShare` | 残す | 消す | 添付に選んだファイルの写し・共有の窓へ渡した添付の写し（PP-07）。共有の写しは、同じ添付を次に開く時にも消える。「Pro+ のデータを削除」の後と、公開フラグが有効な起動の 1 回でも消える（PX-06 の手順の外） |
+| `Caches/Camera`・`Caches/ImagePicker` | 残す | 消す | 撮影・選択の写し。PX-07 で消すと、保存の途中のほかの写真を壊すので、OS に任せる（添付に足せた後に、受け取ったその 1 つを消すのは添付の追加の流れ。PP-07） |
+| `Caches/DocumentPicker`・`Caches/AttachmentShare`・`Caches/ImageManipulator` | 残す | 消す | 添付に選んだファイルの写し・共有の窓へ渡した添付の写し・小さくした添付の写真の写し（PP-07）。共有の写しは、同じ添付を次に開く時にも消える。「Pro+ のデータを削除」の後と、公開フラグが有効な起動の 1 回でも消える（PX-06 の手順の外） |
 | 予約済みの通知（OS） | X のリマインダー | 全部 | 口は `cancelNotifications`（W-16b がつなぐ） |
 | App Group の射影・`ops/`・Watch の控え | 保存の後の書き直しで X が消える | 消す | 口は `replaceProjection`・`clearWatchData`（W-19・AW-04 がつなぐ） |
 
@@ -432,7 +432,7 @@ DELETE FROM conversion_history
 | 4 Pro+ | 門 | `engine.resetAll`（下） | 失敗の画面 |
 | 5 残りのファイル | 門 | 同意のファイル・受け箱を消す | 失敗の画面 |
 | 6 写真 | 門 | `photos/` の一覧から、残った記録が使っていないファイル。30 秒は 1 つの呼び出しごとに計る | 失敗の画面 |
-| 7 キャッシュ | 門 | 画像のキャッシュ・`Caches/Camera`・`Caches/ImagePicker`・`Caches/DocumentPicker`・`Caches/AttachmentShare`・CSV | 続ける |
+| 7 キャッシュ | 門 | 画像のキャッシュ・`Caches/Camera`・`Caches/ImagePicker`・`Caches/DocumentPicker`・`Caches/AttachmentShare`・`Caches/ImageManipulator`・CSV | 続ける |
 | 8 kv | 門 | 登録簿（3-10）の「門が消す」キー | 失敗の画面 |
 | 9 確かめ | 門 | **3 つの表が空**（「残して終える」を選んだ時だけ、3 の条件に当たる行が無く、終了していない旅行が在れば使用中が在る事）・6 ファイル・同意・kv が無い事・**`photos/` の一覧を読み直し、残っているのが、使用中の写真・形の違う名前・フォルダーだけである事** | 失敗の画面 |
 | 10 印 | 門 | 印を消す（3-6 の消し方） | 失敗の画面 |

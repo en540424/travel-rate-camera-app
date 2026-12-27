@@ -1160,10 +1160,16 @@ test('単位3：予定・場所の編集の画面・hook は import の許可リ
   assert.deepEqual(importedBindings(codeOf('src/app/proplus/event-edit.tsx')).filter((b) => b.module === '@/lib/proplus/device-services').flatMap((b) => b.names), ['deviceTimeZone']);
 });
 
-test('W-17：画像は縮めない（quality: 1・編集なし・1枚・画像だけ）。写真の許可を求めない（requestMediaLibraryPermissionsAsync を呼ばない）', () => {
+test('W-17：画像は保存の前に 1 回だけ小さくする（選ぶ時は quality: 1・編集なし・1枚・画像だけ）。写真の許可を求めない（requestMediaLibraryPermissionsAsync を呼ばない）', () => {
   const code = codeOf(ATT_IMAGE_HOOK);
   assert.match(code, /mediaTypes: \['images'\], allowsMultipleSelection: false, allowsEditing: false, quality: 1/);
-  assert.equal(/requestMediaLibraryPermissionsAsync|requestCameraPermissionsAsync|launchCameraAsync|expo-image-manipulator|expo-document-picker/.test(code), false);
+  // 部品は hook から直接読まない（無い環境で落ちないように、`image-shrink-bridge` を通す）
+  assert.equal(/requestMediaLibraryPermissionsAsync|expo-image-manipulator|expo-document-picker/.test(code), false);
+  // PP-07 のカメラ：小さくできる時は 1、できない時は 0.8。撮る前に許可を聞き、撮る道は `pickFromCamera` の 1 つ
+  assert.match(code, /return \{ mediaTypes: \['images'\], quality: imageShrinkBridge\(\) === null \? 0\.8 : 1, allowsEditing: false \};/);
+  assert.equal(code.split('launchCameraAsync(').length - 1, 1);
+  assert.match(code, /pickFromCamera\(\{\s*request: \(\) => requestCameraPermissionsAsync\(\),\s*launch: \(\) => launchCameraAsync\(cameraOptions\(\)\),/);
+  assert.match(code, /runImageAdd\(\{ pick, add: addAttachmentFile, shrink, settled \}, req, t\)/);
   assert.ok(FROZEN_HOOK_PATHS.includes(ATT_FILE_HOOK) && FROZEN_HOOK_PATHS.includes(ATT_SHARE_HOOK) && FROZEN_HOOK_PATHS.includes(ATT_IMAGE_HOOK) && FROZEN_HOOK_PATHS.includes(ATT_OPEN_HOOK) && FROZEN_HOOK_PATHS.includes('src/hooks/attachment-file-uri.ts'), '新しい hook は本文を固定する');
   assert.deepEqual(Object.keys(FROZEN_HOOK_BODIES).sort(), [...FROZEN_HOOK_PATHS].sort());
 });
