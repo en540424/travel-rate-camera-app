@@ -1,7 +1,7 @@
 # 次の検証用アプリ（ウィジェット・Apple Watch）を組み立てる手順（2026-12-26・準備の段）
 
-**まだ何も流していない。** Swift は一度もコンパイルしていない。組み立てる事と Apple への登録は、えんさんの返事（質問票 70）を待つ。
-ここの命令は書いてあるだけで、流すのは Human（⚠ の行は、Claude Code は打たない）。
+**2026-12-29：組み立てを始めると決まった（Human・2026-12-28）。** Mac の検査（§2）は GitHub の Mac で流している。組み立て（§3 の 4）はまだ。
+§3 の対話の命令は、Apple へのログイン（パスワードと 2 段階の確認）だけを Human が打つ。ログインの記録がこの PC に残った後の質問への返事は、Claude Code が流してよい（パスワードの欄が出たら止める）。
 
 - 作る物：いつものアプリの隣に並ぶ「DEV旅レート」（`com.estep.travelratecamera.dev`・profile `development-isolated`）。中にウィジェット 3 種類・Apple Watch アプリ・文字盤が入る（ほかに、全部の profile に入る部品：§9 の通知・§10 の端末の中だけの音声認識）
 - ウィジェット・Watch については、公開用・いつものアプリ・ほかの profile は変わらない（印 `TABIRATE_APPLE_COMPANION` の無い組み立てには、部品も設定も入らない。通知の部品は §9 のとおり全部に入る）
@@ -19,11 +19,11 @@ Apple Watch に入れるには、**組み立ての前に** Watch の UDID（端�
 
 | # | だれが | 事 | 今 |
 |---|---|---|---|
-| 1 | Human | 組み立ててよいか・Apple への登録をしてよいか（質問票 70） | **未決** |
-| 2 | Human | EAS の今月の残りの回数（expo.dev の Usage の画面） | **未記入** |
-| 3 | Human | expo.dev の `development` に置いてよい変数の**名前**の一覧 → `scripts/build-prep/build-scope.json` の `expoDevNames.development`（無ければ `[]`）。値は書かない。**書いた後に commit・push する**（保存していない変更が在ると、道具が止める） | **未記入** |
+| 1 | Human | 組み立ててよいか・Apple への登録をしてよいか（質問票 70） | **決定済み**（2026-12-28 に始めると決まった。検証用だけ） |
+| 2 | Claude Code | EAS の今月の残りの回数（`eas account:usage`） | iOS は 2 / 15（残り 13・2026-12-29 に見た。1 月 1 日に戻る。超えた分の料金 0） |
+| 3 | Claude Code | expo.dev の `development` に置いてよい変数の**名前**の一覧 → `scripts/build-prep/build-scope.json` の `expoDevNames.development`（無ければ `[]`）。値は書かない。**書いた後に commit・push する**（保存していない変更が在ると、道具が止める） | **0 個**（2026-12-29 に、値を画面に出さない形で名前だけを見た）→ `[]` と書いた |
 | 4 | Human | 組み立ての記録を残す所（番号・profile・commit） | EAS の一覧で足りる見込み |
-| 5 | Human | 入れる iPhone と Apple Watch（初代 Ultra 49mm・watchOS 10 以上）。**Watch の登録は、組み立ての前に必ず済ませる**（§3 の 3。後から足すと作り直しになり、回数がもう 1 回減る） | **未登録**（Mac が在るか：§0） |
+| 5 | Human | 入れる iPhone と Apple Watch（初代 Ultra 49mm・watchOS 10 以上）。**Watch の登録は、組み立ての前に必ず済ませる**（§3 の 3。後から足すと作り直しになり、回数がもう 1 回減る） | iPhone は登録済み（番号の終わり `001C`）。Watch は**未登録**（使う Mac は Mac mini） |
 | 6 | Human | `eas-cli` の版を 1 つに決め、登録から組み立てまで同じ版を使う。下の命令は `28.5.0`（2026-12-26 の最新。ここに書いた画面の動きも、この版の公開のソースで確かめた） | 流す日に確かめる |
 
 気をつける事：
@@ -36,15 +36,17 @@ Apple のチーム ID は書かなくてよい見込み：plugin は「無い」
 
 使える Mac が在れば（§0 の ①）、GitHub の代わりにその Mac で、下のファイルの `run:` の命令を上から同じ順で流す（組み立て用の作業フォルダーで。`$RUNNER_TEMP` は空のフォルダー、`>> "$GITHUB_ENV"` の所は自分の画面の `export` に読み替える）。
 
-`.github/workflows/apple-companion-compile.yml`（手で押した時だけ動く・秘密を使わない・上限 40 分）。
+`.github/workflows/apple-companion-compile.yml`（手で押した時だけ動く・秘密を使わない・3 つの仕事を同時に流す：論理の試験 10 分・ウィジェットと Watch 25 分・本体 75 分が上限）。**main へ入れた（2026-12-29・`96062cd4`・このファイルだけ）**。流す時に選んだ branch の中身が使われるので、直しは main へ入れなくてよい。
 
-1. Human：GitHub の Billing の画面で、①この repo が公開のまま（公開なら標準のランナーは無料）②課金の上限（spending limit）が 0、を確かめる。**確かめるまで動かさない**
-2. Human：このファイルを既定の branch に入れる（手で押す形は、既定の branch に在る時だけ画面に出る）
-3. Human：Actions → `apple-companion-compile` → Run workflow。branch は `feat/aw-native` の中身と、§10 の部品を入れた commit の両方が入った物（§10 の commit が無いと、`full_app` が通ってもその部品は確かめていない）。1 回目は `full_app` を切る
+**2026-12-29 の結果**（Xcode 26.6）：共通の論理の試験 24 件 失敗 0・ウィジェット／文字盤／Watch の 3 つとも 1 回目で通った（自分たちの Swift への注意 0）。
+
+1. 流す前に、この repo が公開のままかを見る（公開なら標準のランナーは無料。private なら仕事が始まらない守りも付けてある）：`gh repo view --json visibility`
+2. 流す：`gh workflow run apple-companion-compile.yml --ref <branch> -f full_app=true`（続けて 2 回流すと、前の回が取り消される）
+3. branch は、組み立てに出す commit と同じ物。部品や Swift を変えたら、流し直す
 4. 見る物：①共通の論理の試験 ②ウィジェット・文字盤・Watch の 3 つが「通った」。落ちたら、画面に出る `error:` の行を Claude Code に渡す → 直す → もう一度
-5. 3 つとも通ったら、`full_app` を入れてもう 1 回（橋渡しの部品 `modules/apple-companion` と、§10 の `modules/on-device-speech` は、ここで初めてコンパイルされる。**1 回目の ② が通っても、この 2 つの確かめにはならない**）
+5. `full_app` の仕事も通す（橋渡しの部品 `modules/apple-companion` と、§10 の `modules/on-device-speech` は、ここで初めてコンパイルされる。**② が通っても、この 2 つの確かめにはならない**）
 
-見込み：1 回目は誤りが出る。2〜5 回。ここが通るまで §3 へ進まない（EAS の回数を使わないため）。署名と Apple の登録は、この検査では分からない。
+ここが通るまで §3 へ進まない（EAS の回数を使わないため）。署名と Apple の登録は、この検査では分からない。
 
 ## 3. 組み立て（⚠ Human）
 
