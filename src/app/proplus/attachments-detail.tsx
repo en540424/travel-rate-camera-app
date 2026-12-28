@@ -109,7 +109,7 @@ function AttachmentDetail({ attachment, activeTripId, actions, notice, flow }: D
   const imageUri = attachmentFileUri(detail.imageRelPath);
   const fileOpener = useOpenAttachmentFile();
   const fileUri = attachmentFileUri(detail.fileRelPath);
-  // 「PDF を見る」は、PDF で表示の部品が在る時だけ（無ければ null）
+  // 「PDFを見る」は、PDF で表示の部品が在る時だけ（無ければ null）
   const previewPdf = attachment.kind === 'pdf' ? fileOpener.preview : null;
   // 別の旅行の添付を開いた時（id で直接・検索から）は、その旅行の名前を出す（終了した旅行でも名前を出す。消えた旅行は名前なし）
   const otherTrip = attachmentOtherTripNotice({ formTripId: attachment.tripId, activeTripId, trips: useAllTripNames(attachment.tripId !== activeTripId).trips });

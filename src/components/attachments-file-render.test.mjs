@@ -374,14 +374,14 @@ const look = (detail) => [...detail.buttons].map(([title, b]) => [title, b.kind]
 const PLAIN = [[OPEN, 'primary'], [DELETE, 'ghost']];
 const VIEWER = [[VIEW, 'primary'], [OPEN, 'ghost'], [DELETE, 'ghost']];
 
-test('PDF で部品が在る時だけ「PDF を見る」が上に出て、共有は下の控えめな形。file と部品なしは今のまま', async () => {
-  equal(VIEW, 'PDF を見る');
+test('PDF で部品が在る時だけ「PDFを見る」が上に出て、共有は下の控えめな形。file と部品なしは今のまま', async () => {
+  equal(VIEW, 'PDFを見る');
   deepEqual(look((await attached({ viewer: true })).detail), VIEWER);
   deepEqual(look((await attached({ viewer: false })).detail), PLAIN);
   deepEqual(look((await attached({ viewer: true }, { name: 'b.txt', text: 'hello' })).detail), PLAIN);
 });
 
-test('PDF を見る：題名の名前の写しを渡す（元の場所は渡さない・共有の窓は開かない）。閲覧だけの人も見られる', async () => {
+test('PDFを見る：題名の名前の写しを渡す（元の場所は渡さない・共有の窓は開かない）。閲覧だけの人も見られる', async () => {
   const { d, detail } = await attached({ viewer: true });
   d.access = 'read_only';
   d.engine.setAccess('read_only');

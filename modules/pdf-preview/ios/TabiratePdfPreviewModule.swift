@@ -80,6 +80,11 @@ private final class TabiratePdfPreviewController: QLPreviewController, QLPreview
   func previewController(_ controller: QLPreviewController, editingModeFor previewItem: QLPreviewItem) -> QLPreviewItemEditingMode {
     return .disabled
   }
+
+  /// PDF の中のリンクは https だけ開く（添付の URL と同じ決まり）。書かないと既定は true で、tel: や ほかのアプリの scheme も開く
+  func previewController(_ controller: QLPreviewController, shouldOpen url: URL, for item: QLPreviewItem) -> Bool {
+    return url.scheme?.lowercased() == "https"
+  }
 }
 
 private final class PdfPreviewUnreadableException: Exception, @unchecked Sendable {

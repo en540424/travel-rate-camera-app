@@ -93,6 +93,11 @@ test('部品の置き方：Apple だけ・下限 iOS 16.4・QuickLook と UIKit�
   ok(existsSync(new URL('README.md', HOME)));
 });
 
+test('Swift の class 名は、config の modules の名前と同じ', () => {
+  const [name] = JSON.parse(read('expo-module.config.json')).apple.modules;
+  ok(new RegExp(`public class ${name}: Module \\{`).test(swift()), name);
+});
+
 test('Swift：読めるファイルだけ・見せられる物だけ・全画面・出し終わってから返す・編集しない・ログを出さない', () => {
   const s = swift();
   for (const part of [
@@ -106,12 +111,17 @@ test('Swift：読めるファイルだけ・見せられる物だけ・全画面
     'host.present(controller, animated: true) {\n',
     'controller.dataSource = controller',
     'controller.delegate = controller',
+    'controller.item = item',
+    // PDF の中のリンクは https だけ開く（書かないと既定は全部開く）
+    'shouldOpen url: URL, for item: QLPreviewItem) -> Bool {\n    return url.scheme?.lowercased() == "https"\n  }',
     '-> QLPreviewItemEditingMode {\n    return .disabled\n  }',
   ]) ok(s.includes(part), part);
   // 出せない所（すでに出ている・出し入れの途中・画面に無い）は断る：completion が呼ばれず、約束が返らない道を作らない
   for (const guard of ['!(host is TabiratePdfPreviewController)', 'host.presentedViewController == nil', '!host.isBeingPresented', '!host.isBeingDismissed', 'host.viewIfLoaded?.window != nil']) {
     ok(s.includes(guard), guard);
   }
+  // 断る所（guard の else）は全部 throw で始まる。return にすると約束が返らない
+  deepEqual([...s.matchAll(/\belse\s*\{\s*(\w+)/g)].map((m) => m[1]), ['throw', 'throw', 'throw', 'throw']);
   // 返すのは 1 か所（present の completion の中）だけ
   equal(s.match(/promise\.resolve/g).length, 1);
   ok(/host\.present\(controller, animated: true\) \{\s*promise\.resolve\(nil\)\s*\}/.test(s));

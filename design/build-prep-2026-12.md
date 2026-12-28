@@ -158,11 +158,11 @@ Apple のチーム ID は書かなくてよい見込み：plugin は「無い」
 
 ## 12. PDF をアプリの中で見る部品（PP-07・2026-12-28 Human）
 
-- `modules/pdf-preview`（pod の名前 `TabiratePdfPreview`・使う framework は QuickLook と UIKit・下限 iOS 16.4）。添付の詳細の「PDF を見る」だけが使う。詳しくは、その `README.md`
+- `modules/pdf-preview`（pod の名前 `TabiratePdfPreview`・使う framework は QuickLook と UIKit・下限 iOS 16.4）。添付の詳細の「PDFを見る」だけが使う。詳しくは、その `README.md`
 - **次の組み立てから、全部の profile に入る**（`production` も。`modules/` は自動で拾われ、印では分けられない）。部品の無い前の開発用アプリで新しい JS を動かすと、今の「ほかのアプリで開く・共有」だけになる
 - 許可の文・依存・entitlements・Apple の登録は増えない
 - privacy manifest は足さない：Apple の「理由の要る API」（ファイルの日時・起動からの時間・空き容量・使っているキーボード・UserDefaults）を、この部品の Swift は使っていない（文字で確かめた）
 - **Mac の検査**：§2 の 5（`full_app`）だけがこの部品をコンパイルする
-- **組み立てがこの部品で落ちた時**（`error:` の行が `modules/pdf-preview/` の時）：直せなければ、**取り込みの merge の commit を 1 つだけ戻す**：`git log --merges --oneline --grep="feat/pdf-preview" -1` で番号を見て、`git revert -m 1 <番号>`（部品・画面・文・試験・文書が一緒に戻り、詳細の画面は今の「ほかのアプリで開く・共有」に戻る。DB と保存した添付は関係しない）。そのために、`feat/pdf-preview` にほかの変更を混ぜない
+- **組み立てがこの部品で落ちた時**（`error:` の行が `modules/pdf-preview/` の時）：直せなければ、**取り込みの merge の commit を 1 つだけ戻す**：`git log --merges --oneline --grep="Merge branch 'feat/pdf-preview' into" -1` で番号を見る。出てきた 1 行が `into feat/next-stage2` で終わる事を見てから、`git revert -m 1 <番号>`（部品・画面・文・試験・文書が一緒に戻り、詳細の画面は今の「ほかのアプリで開く・共有」に戻る。DB と保存した添付は関係しない）。そのために、`feat/pdf-preview` にほかの変更を混ぜない
 - 確かめた：`expo-modules-autolinking search --platform apple` がこのフォルダーを拾う。Swift は読み直しと文字の検査だけ
 - 確かめていない：Swift のコンパイル・署名・実機の動き
