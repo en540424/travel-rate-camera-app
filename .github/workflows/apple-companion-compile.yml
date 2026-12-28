@@ -27,6 +27,8 @@ concurrency:
 env:
   EXPO_NO_TELEMETRY: '1'
   CI: 'true'
+  # EAS の SDK 56 の既定と同じ Xcode 26.4（17E202）。ランナーの既定は新しい版なので、ここでそろえる（docs.expo.dev/build-reference/infrastructure）
+  DEVELOPER_DIR: /Applications/Xcode_26.4.1.app/Contents/Developer
 
 jobs:
   logic:
@@ -94,12 +96,12 @@ jobs:
           set -uo pipefail
           FAILED=0
           build() {
-            local LOG="$RUNNER_TEMP/$1.log"
-            if xcodebuild -project "$PROJECT" -target "$1" -sdk "$2" -configuration Debug \
+            local LOG="$RUNNER_TEMP/$1-$2.log"
+            if xcodebuild -project "$PROJECT" -target "$1" -sdk "$2" -configuration Debug ONLY_ACTIVE_ARCH=NO \
               CODE_SIGNING_ALLOWED=NO SYMROOT="$RUNNER_TEMP/build" OBJROOT="$RUNNER_TEMP/obj" build > "$LOG" 2>&1; then
-              echo "通った：$1"
+              echo "通った：$1（$2）"
             else
-              echo "失敗：$1"; FAILED=1
+              echo "失敗：$1（$2）"; FAILED=1
             fi
             # 誤りを先に（注意が多くても、誤りの行が切れない）
             grep -E 'error: ' "$LOG" | sort -u | cut -c1-400 | head -n 80 || true
@@ -108,6 +110,13 @@ jobs:
           build TabirateWidgets iphonesimulator
           build TabirateWatchWidgets watchsimulator
           build TabirateWatch watchsimulator
+          # 実機向け。Apple Watch Ultra 初代は arm64_32（Int が 32 ビット）で、シミュレーターの検査では見えない
+          build TabirateWidgets iphoneos
+          build TabirateWatchWidgets watchos
+          build TabirateWatch watchos
+          ARCHS_BUILT=$(lipo -archs "$RUNNER_TEMP/build/Debug-watchos/TabirateWatch.app/TabirateWatch") || ARCHS_BUILT=なし
+          echo "Watch の実機向けの種類：$ARCHS_BUILT"
+          case " $ARCHS_BUILT " in *" arm64_32 "*) ;; *) echo "arm64_32 が入っていない"; FAILED=1 ;; esac
           exit "$FAILED"
 
   # 共有メニューの部品（PP-09-C）。今はどの組み立てにも入らない（13 言語の公開と同時）ので、ここだけで印を足して誤りを探す
@@ -178,9 +187,9 @@ jobs:
           done
           WS=$(ls -d ios/*.xcworkspace | head -1)
           LOG="$RUNNER_TEMP/app.log"
-          # 誤りが 1 つ出ても続ける（1 回で全部の誤りを見る）。-sdk は付けない（中に入る Watch アプリまで iPhone の sdk で作ろうとする）
+          # 実機向けに組む（EAS と同じ。中の Watch アプリも実機向けになる）。誤りが 1 つ出ても続ける（1 回で全部の誤りを見る）。-sdk は付けない（中に入る Watch アプリまで iPhone の sdk で作ろうとする）
           xcodebuild -workspace "$WS" -scheme "$(basename "$WS" .xcworkspace)" -configuration Debug -IDEBuildingContinueBuildingAfterErrors=YES \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build > "$LOG" 2>&1 \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build > "$LOG" 2>&1 \
             || { grep -E 'error: ' "$LOG" | sort -u | cut -c1-400 | head -n 80 || true; tail -n 40 "$LOG"; exit 1; }
           echo "通った：本体"
           grep -E '/(modules|targets|apple-shared)/.*warning: ' "$LOG" | sort -u | cut -c1-400 | head -n 40 || true
