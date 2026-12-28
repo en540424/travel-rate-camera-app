@@ -41,7 +41,7 @@ Apple のチーム ID は書かなくてよい見込み：plugin は「無い」
 **2026-12-29 の結果**（Xcode 26.6）：共通の論理の試験 24 件 失敗 0・ウィジェット／文字盤／Watch の 3 つとも 1 回目で通った（自分たちの Swift への注意 0）。
 
 1. 流す前に、この repo が公開のままかを見る（公開なら標準のランナーは無料。private なら仕事が始まらない守りも付けてある）：`gh repo view --json visibility`
-2. 流す：`gh workflow run apple-companion-compile.yml --ref <branch> -f full_app=true`（続けて 2 回流すと、前の回が取り消される）
+2. 流す：`gh workflow run apple-companion-compile.yml --ref <branch> -f full_app=true`（同じ branch で続けて 2 回流すと、前の回が取り消される）
 3. branch は、組み立てに出す commit と同じ物。部品や Swift を変えたら、流し直す
 4. 見る物：①共通の論理の試験 ②ウィジェット・文字盤・Watch の 3 つが「通った」。落ちたら、画面に出る `error:` の行を Claude Code に渡す → 直す → もう一度
 5. `full_app` の仕事も通す（橋渡しの部品 `modules/apple-companion` と、§10 の `modules/on-device-speech` は、ここで初めてコンパイルされる。**② が通っても、この 2 つの確かめにはならない**）

@@ -20,7 +20,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: apple-companion-compile
+  # branch ごとに分ける（同じ branch で続けて流すと、前の回が取り消される）
+  group: apple-companion-compile-${{ github.ref }}
   cancel-in-progress: true
 
 env:
