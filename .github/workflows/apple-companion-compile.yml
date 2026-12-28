@@ -1,9 +1,10 @@
-# AW-11：ウィジェット・Apple Watch・文字盤の Swift を、Mac でコンパイルして誤りを探す（EAS の枠を使わない。署名はしない）。
+# AW-11：ウィジェット・Apple Watch・文字盤・手元の部品の Swift を、Mac でコンパイルして誤りを探す（EAS の枠を使わない。署名はしない）。
 #
-# 【まだ動かさない】無料枠と課金の上限を確かめるまで動かさない（確かめる物は design/build-prep-2026-12.md §2）。
-# 【起動】手で押した時（workflow_dispatch）だけ。push・PR・時刻では動かない。押せるのは、このファイルが既定の branch に入った後。
-# 【費用】公開 repo の標準のランナーだけを使う。larger runner は使わない。repo を private に変えると有料になるので、その時は止める。
+# 【起動】手で押した時（workflow_dispatch）だけ。push・PR・時刻では動かない。動かしてよいのは Human の決定（2026-12-28）。
+#   既定の branch（main）に在るこのファイルは、画面に出すための物。中身は、流す時に選んだ branch の物が使われる。
+# 【費用】公開 repo の標準のランナー（macos-26）だけを使う＝無料。larger runner は使わない。repo を private に変えると有料になるので、その時は動かない（下の if）。
 # 【公開】ログは誰でも見られる。secrets を使わない。成果物は残さない。
+# 【形】3 つの仕事を同時に流す。1 つが落ちても、ほかの誤りが同じ回で見える。
 name: apple-companion-compile
 
 on:
@@ -27,22 +28,16 @@ env:
   CI: 'true'
 
 jobs:
-  compile:
+  logic:
     if: ${{ !github.event.repository.fork && !github.event.repository.private }}
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-
-      # 依存を入れる前に見つかる誤りを先に出す
       - name: 共通の論理の XCTest（apple-shared/Logic と見本の JSON）
-        timeout-minutes: 8
         run: |
           set -euo pipefail
           PKG="$RUNNER_TEMP/tabirate-shared"
@@ -61,6 +56,19 @@ jobs:
           SWIFT
           swift test --package-path "$PKG"
 
+  targets:
+    if: ${{ !github.event.repository.fork && !github.event.repository.private }}
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
       - run: npm ci --no-audit --no-fund
 
       # 印と変数は eas.json の development-isolated と同じ物（公開 repo に在る値だけ。秘密は無い）
@@ -70,15 +78,15 @@ jobs:
       - name: ネイティブのプロジェクトを作る
         run: |
           set -euo pipefail
+          xcodebuild -version
           npx expo prebuild --platform ios --no-install
           PROJECT=$(ls -d ios/*.xcodeproj | head -1)
           test -d "$PROJECT"
           echo "PROJECT=$PROJECT" >> "$GITHUB_ENV"
           xcodebuild -list -project "$PROJECT"
 
-      # この 3 つは pod を使わないので、pod install の前にコンパイルできる。全部を試してから、1 つでも失敗なら止める
+      # この 3 つは pod を使わないので、pod install をしないでコンパイルできる。全部を試してから、1 つでも失敗なら止める
       - name: ウィジェット・Watch・文字盤をコンパイル（署名なし）
-        timeout-minutes: 15
         run: |
           set -uo pipefail
           FAILED=0
@@ -99,15 +107,39 @@ jobs:
           build TabirateWatch watchsimulator
           exit "$FAILED"
 
-      - name: 本体のアプリもコンパイル（選んだ時だけ。橋渡しの部品はここで初めてコンパイルされる）
-        if: ${{ inputs.full_app }}
+  # 選んだ時だけ。手元の部品（modules/）は、ここで初めてコンパイルされる
+  app:
+    if: ${{ inputs.full_app && !github.event.repository.fork && !github.event.repository.private }}
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Expo の事前コンパイル版どうしの記号がそろっていることを確かめる（そろっていないとアプリは起動の瞬間に終了する）
+        run: node tools/native-check/expo-prebuilt-abi.mjs
+
+      - name: 検証用のアプリの印を、次の段から効かせる
+        run: node -e "for (const [k, v] of Object.entries(require('./eas.json').build['development-isolated'].env)) console.log(k + '=' + v)" >> "$GITHUB_ENV"
+
+      - name: 本体のアプリをコンパイル（署名なし）
         run: |
           set -euo pipefail
+          xcodebuild -version
+          npx expo prebuild --platform ios --no-install
           (cd ios && pod install)
           WS=$(ls -d ios/*.xcworkspace | head -1)
           LOG="$RUNNER_TEMP/app.log"
-          # -sdk は付けない（中に入る Watch アプリまで iPhone の sdk で作ろうとする）
-          xcodebuild -workspace "$WS" -scheme "$(basename "$WS" .xcworkspace)" -configuration Debug \
+          # 誤りが 1 つ出ても続ける（1 回で全部の誤りを見る）。-sdk は付けない（中に入る Watch アプリまで iPhone の sdk で作ろうとする）
+          xcodebuild -workspace "$WS" -scheme "$(basename "$WS" .xcworkspace)" -configuration Debug -IDEBuildingContinueBuildingAfterErrors=YES \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build > "$LOG" 2>&1 \
             || { grep -E 'error: ' "$LOG" | sort -u | cut -c1-400 | head -n 80 || true; tail -n 40 "$LOG"; exit 1; }
           echo "通った：本体"
+          grep -E '(modules|targets|apple-shared)/.*warning: ' "$LOG" | sort -u | cut -c1-400 | head -n 40 || true
