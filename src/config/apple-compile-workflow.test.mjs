@@ -13,17 +13,17 @@ test('Mac の検査：手で押した時だけ動く・秘密を使わない・�
   assert.doesNotMatch(flow, /^\s*(?:push|pull_request(?:_target)?|schedule|workflow_run|repository_dispatch|workflow_call):/m);
   assert.doesNotMatch(flow, /secrets\.|EXPO_TOKEN|github\.token|id-token|: write/);
   assert.match(flow, /^permissions:\n  contents: read\n/m);
-  assert.deepEqual([...flow.matchAll(/^ {4}timeout-minutes: (\d+)$/gm)].map((m) => m[1]), ['10', '25', '75']);
-  assert.deepEqual([...flow.matchAll(/runs-on: (.+)/g)].map((m) => m[1]), ['macos-26', 'macos-26', 'macos-26']);
+  assert.deepEqual([...flow.matchAll(/^ {4}timeout-minutes: (\d+)$/gm)].map((m) => m[1]), ['10', '25', '25', '75']);
+  assert.deepEqual([...flow.matchAll(/runs-on: (.+)/g)].map((m) => m[1]), ['macos-26', 'macos-26', 'macos-26', 'macos-26']);
   for (const [, ref] of flow.matchAll(/uses: \S+@(\S+)/g)) assert.match(ref, /^[0-9a-f]{40}$/);
   assert.doesNotMatch(flow, /\beas(?:-cli)?\b (?:build|submit|update)|upload-artifact/);
 });
 
-test('Mac の検査：private にした repo（有料になる）と fork では動かない。3 つの job の全部に、その守りが付いている（同時に流すので、1 つが落ちても、ほかの誤りが見える）', () => {
+test('Mac の検査：private にした repo（有料になる）と fork では動かない。4 つの job の全部に、その守りが付いている（同時に流すので、1 つが落ちても、ほかの誤りが見える）', () => {
   const jobs = flow.slice(flow.indexOf('\njobs:\n') + 7);
-  assert.deepEqual([...jobs.matchAll(/^ {2}(\S+):$/gm)].map((m) => m[1]), ['logic', 'targets', 'app']);
+  assert.deepEqual([...jobs.matchAll(/^ {2}(\S+):$/gm)].map((m) => m[1]), ['logic', 'targets', 'share', 'app']);
   const guard = '!github.event.repository.fork && !github.event.repository.private }}';
-  assert.deepEqual([...jobs.matchAll(/^ {4}if: (.+)$/gm)].map((m) => m[1]), [`\${{ ${guard}`, `\${{ ${guard}`, `\${{ inputs.full_app && ${guard}`]);
+  assert.deepEqual([...jobs.matchAll(/^ {4}if: (.+)$/gm)].map((m) => m[1]), [`\${{ ${guard}`, `\${{ ${guard}`, `\${{ ${guard}`, `\${{ inputs.full_app && ${guard}`]);
   assert.doesNotMatch(jobs, /^ {4}needs:/m);
 });
 
@@ -37,7 +37,7 @@ test('Mac の検査：本体の段は `-destination` だけ（`-sdk` を付け�
   const before = flow.slice(flow.indexOf('\n  app:\n'), flow.indexOf('xcodebuild -workspace'));
   for (const config of ['debug', 'release']) assert.match(before, new RegExp(`^ {10}node tools/native-check/expo-prebuilt-abi\\.mjs --config ${config}$`, 'm'));
   const greps = [...flow.slice(0, flow.indexOf('xcodebuild -workspace')).matchAll(/grep -E '([^']+)' "\$LOG"/g)].map((m) => m[1]);
-  assert.deepEqual(greps, ['error: ', 'warning: ']);
+  assert.deepEqual(greps, ['error: ', 'warning: ', 'error: ', 'warning: ']);
 });
 
 test('Mac の検査：コンパイルする target の名前と sdk が、設定ファイルと同じ', () => {
@@ -45,6 +45,12 @@ test('Mac の検査：コンパイルする target の名前と sdk が、設定
   const names = ['widgets', 'watch-widgets', 'watch'].map((dir) => read(`targets/${dir}/expo-target.config.js`).match(/name: '(\w+)'/)[1]);
   assert.deepEqual(built, [[names[0], 'iphonesimulator'], [names[1], 'watchsimulator'], [names[2], 'watchsimulator']]);
   assert.match(flow, /TABIRATE_APPLE_TESTS/);
+  // 共有メニューの印は、その仕事の 1 行だけで足す（ほかの仕事は、組み立てと同じ印のまま）
+  const share = flow.slice(flow.indexOf('\n  share:\n'), flow.indexOf('\n  app:\n'));
+  assert.ok(share.includes(`-target ${read('targets/share/expo-target.config.js').match(/name: '(\w+)'/)[1]} -sdk iphonesimulator`));
+  assert.match(share, /^ {10}TABIRATE_SHARE_EXTENSION=1 npx expo prebuild --platform ios --no-install$/m);
+  assert.equal(flow.match(/TABIRATE_SHARE_EXTENSION/g).length, 1);
+  assert.match(share, /build > "\$LOG" 2>&1 \\\n {12}\|\| \{ [^\n]+; exit 1; \}\n {10}echo "通った：TabirateShare"$/m);
 });
 
 test('Mac の検査：失敗を合格に見せる道が無い（続ける設定・段ごとの条件・終わりの番号を捨てる所・0 件の試験・抜けた部品）', () => {
@@ -55,7 +61,7 @@ test('Mac の検査：失敗を合格に見せる道が無い（続ける設定�
   // 失敗を見ない「|| true」は、画面に行を出すだけの所（head の後）だけ
   for (const line of flow.split('\n').filter((l) => l.includes('|| true'))) assert.match(line, /head -n \d+ \|\| true/);
   const scripts = flow.split(/^ {6}- /m).filter((step) => /run: \|\n/.test(step));
-  assert.equal(scripts.length, 5);
+  assert.equal(scripts.length, 6);
   for (const step of scripts) assert.match(step, /run: \|\n {10}set -(?:euo|uo) pipefail\n/);
   assert.equal(scripts.filter((step) => /set -uo pipefail/.test(step)).length, 1); // 3 つとも試してから止める段だけ
   const tight = flow.replace(/\n{2,}/g, '\n');

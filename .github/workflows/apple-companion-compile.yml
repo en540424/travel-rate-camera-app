@@ -1,10 +1,10 @@
-# AW-11：ウィジェット・Apple Watch・文字盤・手元の部品の Swift を、Mac でコンパイルして誤りを探す（EAS の枠を使わない。署名はしない）。
+# AW-11：ウィジェット・Apple Watch・文字盤・共有メニュー・手元の部品の Swift を、Mac でコンパイルして誤りを探す（EAS の枠を使わない。署名はしない）。
 #
 # 【起動】手で押した時（workflow_dispatch）だけ。push・PR・時刻では動かない。動かしてよいのは Human の決定（2026-12-28）。
 #   既定の branch（main）に在るこのファイルは、画面に出すための物。中身は、流す時に選んだ branch の物が使われる。
 # 【費用】公開 repo の標準のランナー（macos-26）だけを使う＝無料。larger runner は使わない。repo を private に変えると有料になるので、その時は動かない（下の if）。
 # 【公開】ログは誰でも見られる。secrets を使わない。成果物は残さない。
-# 【形】3 つの仕事を同時に流す。1 つが落ちても、ほかの誤りが同じ回で見える。
+# 【形】4 つの仕事を同時に流す。1 つが落ちても、ほかの誤りが同じ回で見える。
 name: apple-companion-compile
 
 on:
@@ -109,6 +109,36 @@ jobs:
           build TabirateWatchWidgets watchsimulator
           build TabirateWatch watchsimulator
           exit "$FAILED"
+
+  # 共有メニューの部品（PP-09-C）。今はどの組み立てにも入らない（13 言語の公開と同時）ので、ここだけで印を足して誤りを探す
+  share:
+    if: ${{ !github.event.repository.fork && !github.event.repository.private }}
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: 検証用のアプリの印を、次の段から効かせる
+        run: node -e "for (const [k, v] of Object.entries(require('./eas.json').build['development-isolated'].env)) console.log(k + '=' + v)" >> "$GITHUB_ENV"
+
+      - name: 共有メニューの部品をコンパイル（署名なし）
+        run: |
+          set -euo pipefail
+          TABIRATE_SHARE_EXTENSION=1 npx expo prebuild --platform ios --no-install
+          LOG="$RUNNER_TEMP/share.log"
+          xcodebuild -project "$(ls -d ios/*.xcodeproj | head -1)" -target TabirateShare -sdk iphonesimulator -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO SYMROOT="$RUNNER_TEMP/build" OBJROOT="$RUNNER_TEMP/obj" build > "$LOG" 2>&1 \
+            || { grep -E 'error: ' "$LOG" | sort -u | cut -c1-400 | head -n 80 || true; tail -n 40 "$LOG"; exit 1; }
+          echo "通った：TabirateShare"
+          grep -E 'warning: ' "$LOG" | sort -u | cut -c1-400 | head -n 40 || true
 
   # 選んだ時だけ。手元の部品（modules/）は、ここで初めてコンパイルされる
   app:
