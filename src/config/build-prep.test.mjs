@@ -57,8 +57,13 @@ test('印の組み合わせ：検証用の印が公開用に入る・要る印�
 });
 
 test('expo.dev に置く名前：未記入・一覧に無い名前・置いてはいけない名前・足りない名前は止める', () => {
+  const blank = { ...SCOPE, expoDevNames: { development: null, preview: null, production: null } };
+  bad(run('production', { scope: blank }), /未記入/);
+  bad(run('development-isolated', { scope: blank }), /未記入/);
+  // 今の一覧：検証用（development）は 0 個と確かめた（2026-12-29）。公開用は、公開の組み立ての前に決めるまで未記入のまま止まる
+  assert.deepEqual(run('development-isolated', { scope: SCOPE, envNames: '' }).problems, []);
+  bad(run('development-isolated', { scope: SCOPE, envNames: 'ANY\n' }), /1 行目/);
   bad(run('production', { scope: SCOPE }), /未記入/);
-  bad(run('development-isolated', { scope: SCOPE }), /未記入/);
   bad(run('production', { envNames: null }), /--env-names/);
   bad(run('production', { envNames: 'EXPO_PUBLIC_REVENUECAT_IOS_KEY\nOTHER\n' }), /2 行目/);
   bad(run('production', { envNames: '' }), /EXPO_PUBLIC_REVENUECAT_IOS_KEY/);
