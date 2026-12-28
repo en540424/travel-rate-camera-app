@@ -2049,6 +2049,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'proplus.attachments.file.repick': 'Choisir un autre fichier',
   'proplus.attachments.file.hint': 'Les PDF et autres fichiers sont enregistrés tels quels (jusqu’à {maxMb} Mo par fichier).',
   'proplus.attachments.detail.openFile': 'Ouvrir dans une autre app ou partager',
+  'proplus.attachments.detail.viewPdf': 'Voir le PDF',
   'proplus.attachments.error.filePickFailed': 'Impossible de choisir le fichier. S’il est dans le cloud, téléchargez-le sur votre appareil et réessayez',
   'proplus.attachments.error.fileUnreadable': 'Impossible de lire le fichier. Veuillez le choisir à nouveau',
   'proplus.attachments.error.fileGone': 'Le fichier choisi est introuvable. Veuillez le choisir à nouveau',

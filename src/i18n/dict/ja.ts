@@ -2052,6 +2052,7 @@ export const ja = {
   'proplus.attachments.file.repick': '選び直す',
   'proplus.attachments.file.hint': 'PDFやそのほかのファイルを、そのまま保存します（1つ{maxMb}MBまで）。',
   'proplus.attachments.detail.openFile': 'ほかのアプリで開く・共有',
+  'proplus.attachments.detail.viewPdf': 'PDF を見る',
   'proplus.attachments.error.filePickFailed': 'ファイルを選べませんでした。クラウドにあるファイルは、端末にダウンロードしてからもう一度お試しください',
   'proplus.attachments.error.fileUnreadable': 'ファイルを読めませんでした。もう一度選んでください',
   'proplus.attachments.error.fileGone': '選んだファイルが見つかりません。もう一度選んでください',

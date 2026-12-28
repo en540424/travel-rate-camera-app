@@ -2049,6 +2049,7 @@ export const zhHans: Record<MessageKey, DictValue> = {
   'proplus.attachments.file.repick': '重新选择',
   'proplus.attachments.file.hint': 'PDF 和其他文件会原样保存（每个最大 {maxMb} MB）。',
   'proplus.attachments.detail.openFile': '用其他应用打开或分享',
+  'proplus.attachments.detail.viewPdf': '查看 PDF',
   'proplus.attachments.error.filePickFailed': '无法选择文件。如果文件在云端，请先下载到设备后重试',
   'proplus.attachments.error.fileUnreadable': '无法读取文件。请重新选择',
   'proplus.attachments.error.fileGone': '找不到所选文件。请重新选择',

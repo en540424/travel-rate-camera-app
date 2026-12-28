@@ -1,5 +1,6 @@
 /**
- * 添付の詳細（PP-07・W-17）：開く（URL は外のアプリで・画像はこの画面の中で・PDF とファイルは共有の窓で。ファイルの中身はこの画面で描かない）・削除。検索の行・一覧の行から `id` で開く。
+ * 添付の詳細（PP-07・W-17）：開く（URL は外のアプリで・画像はこの画面の中で・PDF とファイルは共有の窓で。ファイルの中身はこの画面で描かない。
+ * 表示の部品が在る組み立てでは、PDF を iOS の Quick Look で全画面に見られる）・削除。検索の行・一覧の行から `id` で開く。
  * 状態（`notFound`・別の旅行・権限）・開く先の判断・削除の確認の文は `lib/proplus/attachments-screen-core.ts`、削除の保存の入力は `attachments-ops-core.ts`
  * （ファイルは保存できた後で消す：INV-17。消せなくても行は戻さない）、URL を開く手順は `hooks/use-open-attachment-url.ts`（https の URL だけ開く）、
  * 結果から「戻る・残って理由を出す」は `lib/proplus/screen-flow-core.ts`。この画面は描くだけで、`access` は案内の部品へ渡すだけ・`apply` の結果は読まない（静的テストで固定）。
@@ -108,6 +109,8 @@ function AttachmentDetail({ attachment, activeTripId, actions, notice, flow }: D
   const imageUri = attachmentFileUri(detail.imageRelPath);
   const fileOpener = useOpenAttachmentFile();
   const fileUri = attachmentFileUri(detail.fileRelPath);
+  // 「PDF を見る」は、PDF で表示の部品が在る時だけ（無ければ null）
+  const previewPdf = attachment.kind === 'pdf' ? fileOpener.preview : null;
   // 別の旅行の添付を開いた時（id で直接・検索から）は、その旅行の名前を出す（終了した旅行でも名前を出す。消えた旅行は名前なし）
   const otherTrip = attachmentOtherTripNotice({ formTripId: attachment.tripId, activeTripId, trips: useAllTripNames(attachment.tripId !== activeTripId).trips });
 
@@ -137,7 +140,9 @@ function AttachmentDetail({ attachment, activeTripId, actions, notice, flow }: D
       {urlOpener.error !== null && <ProPlusError token={urlOpener.failures}>{urlOpener.error}</ProPlusError>}
       {openUrl !== null && <PrimaryButton title={t('proplus.attachments.detail.open')} onPress={() => urlOpener.open(openUrl)} />}
       {fileOpener.error !== null && <ProPlusError token={fileOpener.failures}>{fileOpener.error}</ProPlusError>}
-      {fileUri !== null && <PrimaryButton title={t('proplus.attachments.detail.openFile')} onPress={() => fileOpener.open(fileUri, attachment)} />}
+      {fileUri !== null && previewPdf !== null && <PrimaryButton title={t('proplus.attachments.detail.viewPdf')} onPress={() => previewPdf(fileUri, attachment)} />}
+      {fileUri !== null && previewPdf !== null && <GhostButton title={t('proplus.attachments.detail.openFile')} onPress={() => fileOpener.open(fileUri, attachment)} />}
+      {fileUri !== null && previewPdf === null && <PrimaryButton title={t('proplus.attachments.detail.openFile')} onPress={() => fileOpener.open(fileUri, attachment)} />}
       {/* 削除に失敗した時は、理由を出して残る（この部品は削除の保存の間も畳まれない） */}
       <ProPlusError quiet={notice !== null} token={flow.errors}>{flow.errors}</ProPlusError>
       {detail.canDelete && <GhostButton title={t(ATTACHMENT_DELETE_KEYS.button)} tone="danger" disabled={flow.busy} onPress={remove} />}
