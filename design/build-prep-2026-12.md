@@ -55,7 +55,7 @@ Apple のチーム ID は書かなくてよい見込み：plugin は「無い」
 1. 用意（Claude Code が用意してよい。`npm ci` はこのフォルダーの中だけ）
    - `build-scope.json` を埋めた commit を push しておく（§1 の 3） → その commit の作業フォルダーで `npm ci`
 2. 検査（Claude Code が流してよい）
-   - Human：`npx eas-cli@28.5.0 env:list --environment development` を自分の画面で見て、**名前だけ**を 1 行に 1 つ `names.txt`（repo の外）へ書く。値は貼らない・送らない（間違えて貼っても、道具は行の番号だけを出す）
+   - `npx eas-cli@28.5.0 env:list --environment development` で名前を見て（値を画面や記録に残さない形で。2026-12-29 は 0 個）、**名前だけ**を 1 行に 1 つ `names.txt`（repo の外）へ書く。1 つも無ければ「なし」と 1 行だけ書く（空のファイルは止まる）。値は貼らない・送らない（間違えて貼っても、道具は行の番号だけを出す）
    - `node scripts/build-prep/check-build.mjs --profile development-isolated --env-names <names.txt>` → 「合格」。不合格なら進まない
    - `npm test`・`npm run lint`・`npx tsc --noEmit`
 3. ⚠ Human：**端末の登録（組み立ての前に必ず済ませる）**

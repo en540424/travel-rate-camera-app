@@ -1,6 +1,7 @@
 /** 組み立ての前の検査の本体（命令は check-build.mjs）。何も読まず・書かず、渡された物だけを見る。値は結果に入れない（名前だけ）。 */
 
 export const PLUGIN = '@bacons/apple-targets';
+const NONE = 'なし';
 const isOn = (value) => !['', '0', 'off'].includes(value);
 
 /** `extends` をたどって 1 つにする（env は名前ごとに後の物が勝つ） */
@@ -39,6 +40,7 @@ export function checkBuild({ profile, eas, scope, git, shellNames, envNames, loc
     return done();
   }
   notes.push(`${rule.use}：${profile}`);
+  if (rule.use === '検証用' && !rule.marks.includes('TABIRATE_APP_VARIANT')) notes.push('注意：この profile で作った物は、いつものアプリに上書きになります（並べて入れるのは development-isolated）');
 
   if (resolved.distribution !== rule.distribution) problems.push('配り方（distribution）が一覧と違います');
   const known = new Set([...scope.neverOnExpoDev, ...rule.marks]);
@@ -57,8 +59,12 @@ export function checkBuild({ profile, eas, scope, git, shellNames, envNames, loc
   else {
     // 値を間違えて貼った時のため、ファイルの文字は 1 文字も出さない（形も長さも言わない）。出してよい名前は、こちらの一覧に在る物だけ
     const names = envNames.split(/\r\n|\r|\n/).map((line) => line.trim());
+    // 空のファイルは「書き忘れ・書き出しの失敗」と見分けられないので、0 個の時は「なし」と書いてもらう
+    const filled = names.filter((name) => name !== '');
+    if (filled.length === 0) problems.push(`--env-names が空です（0 個と確かめた時は「${NONE}」と 1 行だけ書く）`);
+    if (filled.includes(NONE) && filled.length > 1) problems.push(`--env-names に「${NONE}」と、ほかの行が一緒に在ります`);
     names.forEach((name, i) => {
-      if (name === '') return;
+      if (name === '' || name === NONE) return;
       if (scope.neverOnExpoDev.includes(name)) problems.push(`expo.dev に置いてはいけない変数があります：${name}`);
       else if (!(wanted ?? []).includes(name)) problems.push(`--env-names の ${i + 1} 行目が、一覧に在る名前ではありません（中身は表示しない。値を貼っていないかを見る）`);
     });

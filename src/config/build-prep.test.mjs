@@ -18,7 +18,7 @@ const SCOPE = JSON.parse(read('scripts/build-prep/build-scope.json'));
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const FILLED = { ...SCOPE, expoDevNames: { development: ['SENTRY_X'], preview: [], production: ['EXPO_PUBLIC_REVENUECAT_IOS_KEY'] } };
 const LOCK = { packages: { 'node_modules/@bacons/apple-targets': { version: '5.0.0' } } };
-const NAMES = { development: 'SENTRY_X\n', preview: '\n', production: 'EXPO_PUBLIC_REVENUECAT_IOS_KEY\n' };
+const NAMES = { development: 'SENTRY_X\n', preview: 'なし\n', production: 'EXPO_PUBLIC_REVENUECAT_IOS_KEY\n' };
 
 const git = ({ status = '', pushed = 'origin/x\n', fail = null } = {}) => (args) => {
   if (args[0] === fail) return { ok: false, out: '' };
@@ -61,7 +61,12 @@ test('expo.dev に置く名前：未記入・一覧に無い名前・置いて�
   bad(run('production', { scope: blank }), /未記入/);
   bad(run('development-isolated', { scope: blank }), /未記入/);
   // 今の一覧：検証用（development）は 0 個と確かめた（2026-12-29）。公開用は、公開の組み立ての前に決めるまで未記入のまま止まる
-  assert.deepEqual(run('development-isolated', { scope: SCOPE, envNames: '' }).problems, []);
+  assert.deepEqual(run('development-isolated', { scope: SCOPE, envNames: 'なし\n' }).problems, []);
+  // 空のファイルは、確かめた 0 個と見分けられないので止める。「なし」とほかの行が一緒でも止める
+  for (const empty of ['', '\n', ' \r\n']) bad(run('development-isolated', { scope: SCOPE, envNames: empty }), /空です/);
+  bad(run('development-isolated', { scope: SCOPE, envNames: 'なし\nTABIRATE_SHARE_EXTENSION\n' }), /TABIRATE_SHARE_EXTENSION/);
+  bad(run('development-isolated', { envNames: 'なし\nSENTRY_X\n' }), /一緒に/);
+  bad(run('production', { envNames: 'なし\n' }), /EXPO_PUBLIC_REVENUECAT_IOS_KEY/);
   bad(run('development-isolated', { scope: SCOPE, envNames: 'ANY\n' }), /1 行目/);
   bad(run('production', { scope: SCOPE }), /未記入/);
   bad(run('production', { envNames: null }), /--env-names/);
@@ -131,7 +136,12 @@ test('部品：印の在る組み立ては、lock と同じ版の plugin が入�
   assert.deepEqual(run('production', { installed: null }).problems, []);
 });
 
-test('命令：profile が無ければ不合格（終了コード 1）。今の一覧は未記入なので、どの profile も止まる', () => {
+test('いつものアプリに上書きになる検証用の profile は、そう知らせる（並べて入れる物には出さない）', () => {
+  const warned = (profile) => run(profile).notes.some((n) => /上書き/.test(n));
+  assert.deepEqual(Object.keys(EAS.build).filter(warned).sort(), ['development', 'preview', 'testflight-proplus-qa']);
+});
+
+test('命令：profile が無い・名前の一覧を渡していない時は不合格（終了コード 1）', () => {
   for (const args of [[], ['--profile', 'production'], ['--profile', 'development-isolated']]) {
     const r = spawnSync(process.execPath, ['scripts/build-prep/check-build.mjs', ...args], { cwd: ROOT, encoding: 'utf8' });
     assert.equal(r.status, 1, r.stdout);
