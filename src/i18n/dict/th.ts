@@ -2049,6 +2049,7 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.attachments.file.repick': 'เลือกใหม่',
   'proplus.attachments.file.hint': 'PDF และไฟล์อื่น ๆ จะบันทึกตามเดิม (สูงสุด {maxMb} MB ต่อไฟล์)',
   'proplus.attachments.detail.openFile': 'เปิดในแอปอื่นหรือแชร์',
+  'proplus.attachments.detail.viewPdf': 'ดู PDF',
   'proplus.attachments.error.filePickFailed': 'เลือกไฟล์ไม่สำเร็จ หากไฟล์อยู่บนคลาวด์ โปรดดาวน์โหลดลงอุปกรณ์แล้วลองอีกครั้ง',
   'proplus.attachments.error.fileUnreadable': 'อ่านไฟล์ไม่สำเร็จ โปรดเลือกอีกครั้ง',
   'proplus.attachments.error.fileGone': 'ไม่พบไฟล์ที่เลือก โปรดเลือกอีกครั้ง',

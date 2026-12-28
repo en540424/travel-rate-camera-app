@@ -3,10 +3,10 @@
  *
  * ■ 種類は**中身の頭**で決める（申告の MIME・拡張子より実際）。先頭の 5 バイトが `%PDF-` なら `pdf`、ほかは全部 `file`。
  *   先頭の 1024 バイトまで探さない：途中に `%PDF-` の文字がある別の形式（HTML など）を PDF と呼ばないため（ISO 32000 の見出しは 0 バイト目）。
- *   頭が読めない時は `file` にせず断る。`file` の中身はアプリの中で描かない（描くのは種類が画像の添付だけ）。
+ *   頭が読めない時は `file` にせず断る。`file` の中身はアプリの中で描かない（描くのは種類が画像の添付と、表示の部品が在る組み立ての `pdf`〈iOS の Quick Look〉だけ）。
  * ■ 部品が `cache` に作る写しは、使い終わった時に `createCopyKeeper` が 1 つずつ消す（消してよいのは `<cache>DocumentPicker/` の直下の 1 つだけ）。残りは `removeAttachmentCacheCopies` がフォルダーごと消す
  *   （`documentCopyPath`。人の元のファイルは、どの道でも消さない）。
- * ■ 共有の窓へ渡すのは、題名の名前を付けた写し `<cache>AttachmentShare/<添付の id>/<名前>.<拡張子>`。前の写しは、同じ添付を次に開く時と全データの削除が消す（両方のフォルダーは「Pro+ のデータを削除」の後と起動の 1 回でも消す）
+ * ■ 共有の窓（と PDF の表示）へ渡すのは、題名の名前を付けた写し `<cache>AttachmentShare/<添付の id>/<名前>.<拡張子>`。前の写しは、同じ添付を次に開く時と全データの削除が消す（両方のフォルダーは「Pro+ のデータを削除」の後と起動の 1 回でも消す）
  *   （窓が閉じた直後は、受け取る側がまだ読んでいる事があるので消さない）。開く時に消すのは、その添付の `<cache>AttachmentShare/<id>` だけ。
  * ■ 大きさ：部品の申告が上限を超える・写しの実際の大きさが上限を超える物は選んだ時に断る。保存する前後の判定は engine（`addAttachmentFile`）が行う。
  * 題名・URI・中身をログへ出さない。
@@ -365,7 +365,7 @@ export function shareFileName(title: string, relPath: unknown, fallbackName: str
 }
 
 /** 題名の名前を付けた写しを作る。作れない時は元の URI（開けないより、内部の名前で届く方がよい） */
-async function shareCopy(deps: ShareFileDeps, uri: string, target: ShareTarget): Promise<string> {
+async function shareCopy(deps: Pick<ShareFileDeps, 'cacheRoot' | 'remove' | 'makeDirectory' | 'copy'>, uri: string, target: ShareTarget): Promise<string> {
   let dir: string | null = null;
   try {
     const root = await deps.cacheRoot();
@@ -416,6 +416,24 @@ export async function shareAttachmentFile(deps: ShareFileDeps, uri: string, targ
     if (!(await deps.isAvailable())) return 'failed';
     await deps.share(await shareCopy(deps, uri, target), target.title);
     return 'shared';
+  } catch {
+    return 'failed';
+  }
+}
+
+export type PreviewPdfDeps = Pick<ShareFileDeps, 'exists' | 'cacheRoot' | 'remove' | 'makeDirectory' | 'copy'> & {
+  /** アプリの中の表示（iOS の Quick Look）。出し終わった時に返る */
+  preview: (uri: string, title: string) => Promise<void>;
+};
+
+export type PreviewPdfOutcome = 'previewed' | 'missing' | 'failed';
+
+/** 保存してある PDF をアプリの中で出す。渡すのは共有と同じ写し（窓の中の共有でも、相手に読める名前で届く）。投げない */
+export async function previewAttachmentPdf(deps: PreviewPdfDeps, uri: string, target: ShareTarget): Promise<PreviewPdfOutcome> {
+  try {
+    if (!(await deps.exists(uri))) return 'missing';
+    await deps.preview(await shareCopy(deps, uri, target), target.title);
+    return 'previewed';
   } catch {
     return 'failed';
   }

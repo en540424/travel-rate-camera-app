@@ -2051,6 +2051,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.attachments.file.repick': 'Chọn lại',
   'proplus.attachments.file.hint': 'PDF và các tệp khác được lưu nguyên vẹn (tối đa {maxMb} MB mỗi tệp).',
   'proplus.attachments.detail.openFile': 'Mở bằng ứng dụng khác hoặc chia sẻ',
+  'proplus.attachments.detail.viewPdf': 'Xem PDF',
   'proplus.attachments.error.filePickFailed': 'Không thể chọn tệp. Nếu tệp nằm trên đám mây, hãy tải về thiết bị rồi thử lại',
   'proplus.attachments.error.fileUnreadable': 'Không thể đọc tệp. Vui lòng chọn lại',
   'proplus.attachments.error.fileGone': 'Không tìm thấy tệp đã chọn. Vui lòng chọn lại',

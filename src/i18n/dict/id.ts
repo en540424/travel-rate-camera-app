@@ -2049,6 +2049,7 @@ export const id: Record<MessageKey, DictValue> = {
   'proplus.attachments.file.repick': 'Pilih berkas lain',
   'proplus.attachments.file.hint': 'PDF dan berkas lain disimpan apa adanya (maksimal {maxMb} MB per berkas).',
   'proplus.attachments.detail.openFile': 'Buka di aplikasi lain atau bagikan',
+  'proplus.attachments.detail.viewPdf': 'Lihat PDF',
   'proplus.attachments.error.filePickFailed': 'Tidak dapat memilih berkas. Jika berkas ada di cloud, unduh ke perangkat lalu coba lagi',
   'proplus.attachments.error.fileUnreadable': 'Tidak dapat membaca berkas. Pilih lagi',
   'proplus.attachments.error.fileGone': 'Berkas yang dipilih tidak ditemukan. Pilih lagi',

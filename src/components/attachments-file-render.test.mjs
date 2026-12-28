@@ -43,8 +43,8 @@ async function loadReal(path, stubs) {
 const settle = () => new Promise((r) => setTimeout(r, 0));
 const flush = async () => { for (let i = 0; i < 8; i++) await settle(); };
 
-/** 端末 1 台分。`native: false` はファイルの部品の無い開発用アプリ */
-async function device({ native = true } = {}) {
+/** 端末 1 台分。`native: false` はファイルの部品の無い開発用アプリ。`viewer: true` は PDF を中で見る部品の在る組み立て */
+async function device({ native = true, viewer = false } = {}) {
   const env = createFakeEnv();
   env.put(L.v2.main, JSON.stringify(EMPTY_PROPLUS_STATE_V2));
   let ids = 0;
@@ -72,6 +72,10 @@ async function device({ native = true } = {}) {
     list: (dir) => env.io.listDir(dir),
   };
   d.bridge = native ? { port, keeper: F.createCopyKeeper(port) } : null;
+  d.viewed = [];
+  d.viewHold = null;
+  d.viewFails = false;
+  d.preview = viewer ? async (uri, title) => { d.viewed.push([uri, title]); if (d.viewHold) await d.viewHold; if (d.viewFails) throw new Error('x'); } : null;
   d.copies = () => [...env.files.keys()].filter((k) => k.startsWith(COPIES));
   d.stored = () => [...env.files.keys()].filter((k) => k.startsWith(L.attachmentsDir));
   d.rows = () => engine.getState().data.attachments.filter((a) => a.deletedAt === null);
@@ -86,10 +90,11 @@ async function screen(d, file, params = {}) {
   const pushes = [];
   const backs = [];
   const alerts = [];
-  const button = ({ title, onPress, disabled, style }) => { buttons.set(title, { onPress, disabled: disabled === true, style }); return h('button', null, title); };
+  const buttonOf = (kind) => ({ title, onPress, disabled, style }) => { buttons.set(title, { kind, onPress, disabled: disabled === true, style }); return h('button', null, title); };
   const router = { push: (x) => pushes.push(x), back: () => backs.push(1), replace: () => backs.push(1) };
   const navigation = { isFocused: () => true, getState: () => ({ index: 1 }) };
   const styles = [];
+  const tokens = [];
   const View = ({ children, style }) => { if (Array.isArray(style)) styles.push(style); return h('view', null, children); };
   const rn = { View, ScrollView: host('scroll'), Alert: { alert: (...a) => alerts.push(a) }, Linking: {} };
   const expoRouter = { router, useLocalSearchParams: () => params, useNavigation: () => navigation, useFocusEffect() {} };
@@ -107,6 +112,7 @@ async function screen(d, file, params = {}) {
   const documentAdd = await loadReal('hooks/use-attachment-document-add.ts', { ...hookStubs, '@/lib/proplus/document-picker-bridge': { documentPickerBridge: () => d.bridge } });
   const openFile = await loadReal('hooks/use-open-attachment-file.ts', {
     ...hookStubs,
+    '@/lib/proplus/pdf-preview-bridge': { pdfPreviewBridge: () => d.preview },
     '@/lib/proplus/attachment-share': {
       attachmentShareDeps: {
         exists: async (uri) => d.env.files.has(uri), isAvailable: async () => true, share: async (uri, title) => { d.shared.push([uri, title]); },
@@ -123,13 +129,15 @@ async function screen(d, file, params = {}) {
     '@/components/themed-text': { ThemedText: host('text') },
     '@/components/proplus/no-trip-guide': { NoTripGuide: () => null },
     '@/components/proplus/proplus-ui': {
-      pp: {}, AccessNotice: () => null, Notice: host('text'), ProPlusError: host('text'),
+      pp: {}, AccessNotice: () => null, Notice: host('text'),
+      // `token` は失敗の回数（同じ文をもう一度読み上げる鍵）
+      ProPlusError: ({ token, children }) => { if (typeof token === 'number') tokens.push(token); return h('text', null, children); },
       joinSubParts: (parts) => parts.filter(Boolean).join(' / '),
       Row: ({ title, sub, onPress }) => { rows.push({ title, sub, onPress }); return h('row', null, `${title}:${sub}`); },
     },
     '@/components/ui/FormInput': { FormInput: (p) => { inputs.set(p.accessibilityLabel, p); return h('field', null, p.value); } },
-    '@/components/ui/GhostButton': { GhostButton: button },
-    '@/components/ui/PrimaryButton': { PrimaryButton: button },
+    '@/components/ui/GhostButton': { GhostButton: buttonOf('ghost') },
+    '@/components/ui/PrimaryButton': { PrimaryButton: buttonOf('primary') },
     '@/components/ui/KeyboardDoneBar': { KeyboardDoneBar: () => null },
     '@/components/ui/EmptyState': { EmptyState: ({ title, body }) => h('text', null, `${title} ${body}`) },
     '@/components/ui/SectionCard': { SectionCard: host('card') },
@@ -149,7 +157,7 @@ async function screen(d, file, params = {}) {
   let n = 0;
   const r = await render(h(Screen, { n }));
   return {
-    r, inputs, buttons, rows, pushes, backs, alerts, params, styles,
+    r, inputs, buttons, rows, pushes, backs, alerts, params, styles, tokens,
     words: () => r.text(),
     async rerender() { buttons.clear(); inputs.clear(); rows.length = 0; styles.length = 0; n += 1; await r.rerender(h(Screen, { n })); },
     press: (title) => r.act(async () => { buttons.get(title).onPress(); await flush(); }),
@@ -164,6 +172,8 @@ const REPICK = t('proplus.attachments.file.repick');
 const ADD = t('proplus.ui.add');
 const ADD_FILE = t('proplus.attachments.add.file');
 const OPEN = t('proplus.attachments.detail.openFile');
+const VIEW = t('proplus.attachments.detail.viewPdf');
+const DELETE = t('proplus.attachments.delete.button');
 /** 選んだ物の行（名前・種類・大きさ） */
 const chosenLine = (name, kind) => t('proplus.ui.listJoin', { a: name, b: t('proplus.ui.listJoin', { a: t(`proplus.attachments.kind.${kind}`), b: t('proplus.attachments.row.size', { mb: '0.1' }) }) });
 
@@ -348,4 +358,73 @@ test('ファイルの部品が在る時、一覧の 3 つのボタンは初め�
   deepEqual(without.buttons.get(t('proplus.attachments.add.url')).style, { flex: 1 });
   // 2 つの時の行は、測って決める形のまま（初めは横並び）
   deepEqual(without.styles.map((s) => s[1]).filter((s) => s?.flexDirection !== undefined || s?.alignItems !== undefined), [{ alignItems: 'flex-start' }]);
+});
+
+/** ファイルを 1 つ足して、その詳細を開く */
+async function attached(opts, picked) {
+  const d = await device(opts);
+  if (picked) d.next = picked;
+  const add = await screen(d, 'attachments-add', { mode: 'file' });
+  await add.press(PICK);
+  await add.press(ADD);
+  await add.unmount();
+  return { d, detail: await screen(d, 'attachments-detail', { id: d.rows()[0].id }) };
+}
+const look = (detail) => [...detail.buttons].map(([title, b]) => [title, b.kind]);
+const PLAIN = [[OPEN, 'primary'], [DELETE, 'ghost']];
+const VIEWER = [[VIEW, 'primary'], [OPEN, 'ghost'], [DELETE, 'ghost']];
+
+test('PDF で部品が在る時だけ「PDFを見る」が上に出て、共有は下の控えめな形。file と部品なしは今のまま', async () => {
+  equal(VIEW, 'PDFを見る');
+  deepEqual(look((await attached({ viewer: true })).detail), VIEWER);
+  deepEqual(look((await attached({ viewer: false })).detail), PLAIN);
+  deepEqual(look((await attached({ viewer: true }, { name: 'b.txt', text: 'hello' })).detail), PLAIN);
+});
+
+test('PDFを見る：題名の名前の写しを渡す（元の場所は渡さない・共有の窓は開かない）。閲覧だけの人も見られる', async () => {
+  const { d, detail } = await attached({ viewer: true });
+  d.access = 'read_only';
+  d.engine.setAccess('read_only');
+  await detail.rerender();
+  await detail.press(VIEW);
+  const copy = `file:///cache/AttachmentShare/new-1/${encodeURIComponent('予約.pdf')}`;
+  deepEqual(d.viewed, [[copy, '予約.pdf']]);
+  ok(d.env.files.has(copy) && d.env.files.has(`${L.dir}attachments/new-1.pdf`));
+  deepEqual(d.shared, []);
+  ok(!detail.words().includes(t('proplus.attachments.error.openFileFailed')), detail.words());
+});
+
+test('見ると共有は 1 つの門：開いている途中の押下は、どちらも捨てる', async () => {
+  const { d, detail } = await attached({ viewer: true });
+  let done;
+  d.viewHold = new Promise((r) => { done = r; });
+  await detail.press(VIEW);
+  await detail.press(VIEW);
+  await detail.press(OPEN);
+  deepEqual([d.viewed.length, d.shared.length], [1, 0]);
+  await detail.r.act(async () => { done(); await flush(); });
+  await detail.press(OPEN);
+  equal(d.shared.length, 1);
+});
+
+test('見るの失敗の文：出せない・ファイルが無い。後の成功で消える（共有の成功でも）', async () => {
+  const { d, detail } = await attached({ viewer: true });
+  const failed = t('proplus.attachments.error.openFileFailed');
+  const missing = t('proplus.attachments.error.fileMissing');
+  d.viewFails = true;
+  await detail.press(VIEW);
+  ok(detail.words().includes(failed), detail.words());
+  await detail.press(OPEN);
+  ok(!detail.words().includes(failed), detail.words());
+  await detail.press(VIEW);
+  equal(detail.tokens.at(-1), 2);
+  await detail.press(VIEW);
+  equal(detail.tokens.at(-1), 3, '同じ失敗の 2 回目も読み上げる');
+  d.viewFails = false;
+  await detail.press(VIEW);
+  ok(!detail.words().includes(failed), detail.words());
+  d.env.files.delete(`${L.dir}attachments/new-1.pdf`);
+  await detail.press(VIEW);
+  ok(detail.words().includes(missing), detail.words());
+  equal(d.viewed.length, 4);
 });

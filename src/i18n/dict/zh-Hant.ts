@@ -2049,6 +2049,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplus.attachments.file.repick': '重新選擇',
   'proplus.attachments.file.hint': 'PDF 和其他檔案會依原樣儲存（每個最大 {maxMb} MB）。',
   'proplus.attachments.detail.openFile': '用其他 App 開啟或分享',
+  'proplus.attachments.detail.viewPdf': '查看 PDF',
   'proplus.attachments.error.filePickFailed': '無法選擇檔案。如果檔案在雲端，請先下載到裝置後再試一次',
   'proplus.attachments.error.fileUnreadable': '無法讀取檔案。請重新選擇',
   'proplus.attachments.error.fileGone': '找不到所選的檔案。請重新選擇',

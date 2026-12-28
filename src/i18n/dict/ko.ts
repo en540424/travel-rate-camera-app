@@ -2049,6 +2049,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.attachments.file.repick': '다시 선택',
   'proplus.attachments.file.hint': 'PDF와 그 밖의 파일을 그대로 저장합니다(1개당 최대 {maxMb}MB).',
   'proplus.attachments.detail.openFile': '다른 앱에서 열기 · 공유',
+  'proplus.attachments.detail.viewPdf': 'PDF 보기',
   'proplus.attachments.error.filePickFailed': '파일을 선택할 수 없었습니다. 클라우드에 있는 파일은 기기에 다운로드한 후 다시 시도해 주세요',
   'proplus.attachments.error.fileUnreadable': '파일을 읽을 수 없었습니다. 다시 선택해 주세요',
   'proplus.attachments.error.fileGone': '선택한 파일을 찾을 수 없습니다. 다시 선택해 주세요',
