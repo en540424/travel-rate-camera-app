@@ -62,7 +62,7 @@ App Storeは、**同一`version`内で`buildNumber`（CFBundleVersion）が一�
 | 登録デバイス | 1台（`00008140-...001C`） | preview用。production(store)には不要 |
 | `ITSAppUsesNonExemptEncryption` | `false` を明示済み | OK（輸出コンプライアンス質問に自動回答） |
 | icon | `./assets/images/icon.png`（**2026-10-01に正式採用iconへ置換：1024×1024 / colortype 2 = RGB・alphaなし**） | 実機の見え方はPreview `be61a603`でHuman確認待ち（§7-1） |
-| splash（iOS） | **画像なし・背景色`#208AEF`のみ** | 仕様どおり動くが**ブランド不一致**（§7-2） |
+| splash（iOS） | 画像なし・背景色`#0E9488`（アプリの緑）のみ | OK（§7-2。2026-12-28 Human の決定で青から緑へ） |
 | SDK / RN | Expo 56.0.0 / RN 0.85.3 | OK |
 | `eas.json` の `submit.production` | **空 `{}`** | 要設定（§3） |
 | EAS環境変数 `preview` | `EXPO_PUBLIC_REVENUECAT_IOS_KEY` 設定済み（sensitive） | OK（値は未表示） |
@@ -222,7 +222,9 @@ App Store submission も同様にHuman承認後。
 - **判定：blockerではない。** ただし「想定」であって実測ではないため、
   production Build後のIPAで最終確認する（下記7-4）
 
-### 7-2. iOS splashに画像が設定されていない（**ブランド不一致・Human判断**）
+### 7-2. iOS splashに画像が設定されていない（**決定済み：案A・2026-12-28**）
+
+> **2026-12-29更新**：Human の決定（2026-12-28）で案A（色だけ緑 `#0E9488` へ）。`app.json` と、起動の直後にアプリの中で重ねる板（`src/components/animated-icon.tsx`。前は同じ青を別に持っていた）の両方を直した。2 つの色がそろっている事は `src/config/launch-color.test.mjs` が見る。次の組み立てから入る。以下は決める前の記録。
 
 実測で判明した事実：
 
