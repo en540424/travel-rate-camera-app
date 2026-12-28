@@ -153,4 +153,4 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build > "$LOG" 2>&1 \
             || { grep -E 'error: ' "$LOG" | sort -u | cut -c1-400 | head -n 80 || true; tail -n 40 "$LOG"; exit 1; }
           echo "通った：本体"
-          grep -E '(modules|targets|apple-shared)/.*warning: ' "$LOG" | sort -u | cut -c1-400 | head -n 40 || true
+          grep -E '/(modules|targets|apple-shared)/.*warning: ' "$LOG" | sort -u | cut -c1-400 | head -n 40 || true
