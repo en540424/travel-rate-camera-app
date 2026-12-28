@@ -55,7 +55,9 @@ jobs:
                               sources: ["Logic", "Tests"], swiftSettings: [.define("TABIRATE_APPLE_TESTS")]),
               ])
           SWIFT
-          swift test --package-path "$PKG"
+          swift test --package-path "$PKG" 2>&1 | tee "$RUNNER_TEMP/logic.log"
+          # 1 件も流れなくても swift test は成功で終わるので、流れた件数を見る
+          grep -qE 'Executed [1-9][0-9]* tests?, with 0 failures' "$RUNNER_TEMP/logic.log"
 
   targets:
     if: ${{ !github.event.repository.fork && !github.event.repository.private }}
@@ -125,7 +127,11 @@ jobs:
       - run: npm ci --no-audit --no-fund
 
       - name: Expo の事前コンパイル版どうしの記号がそろっていることを確かめる（そろっていないとアプリは起動の瞬間に終了する）
-        run: node tools/native-check/expo-prebuilt-abi.mjs
+        run: |
+          set -euo pipefail
+          # 下の検査が組むのは debug、EAS の development-isolated も Debug で組む。公開用は release
+          node tools/native-check/expo-prebuilt-abi.mjs --config debug
+          node tools/native-check/expo-prebuilt-abi.mjs --config release
 
       - name: 検証用のアプリの印を、次の段から効かせる
         run: node -e "for (const [k, v] of Object.entries(require('./eas.json').build['development-isolated'].env)) console.log(k + '=' + v)" >> "$GITHUB_ENV"
@@ -136,6 +142,10 @@ jobs:
           xcodebuild -version
           npx expo prebuild --platform ios --no-install
           (cd ios && pod install)
+          # 手元の部品が 1 つでも抜けたまま「通った」と出さない
+          for SPEC in $(find modules -name '*.podspec'); do
+            grep -qE "^  - $(basename "$SPEC" .podspec) \(" ios/Podfile.lock || { echo "入っていない部品：$SPEC"; exit 1; }
+          done
           WS=$(ls -d ios/*.xcworkspace | head -1)
           LOG="$RUNNER_TEMP/app.log"
           # 誤りが 1 つ出ても続ける（1 回で全部の誤りを見る）。-sdk は付けない（中に入る Watch アプリまで iPhone の sdk で作ろうとする）
