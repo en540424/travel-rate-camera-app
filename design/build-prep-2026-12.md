@@ -112,7 +112,7 @@ Apple のチーム ID は書かなくてよい見込み：plugin は「無い」
 | App Group の登録で落ちた | Apple Developer の画面で `group.com.estep.travelratecamera.dev` を作り、4 つの ID に付ける（Human） |
 | Swift のコンパイルで落ちた | §2 が抜けている。EAS で直しながら試さない |
 | iPhone には入るが Watch に入らない | expo.dev の Build の画面で、Watch の UDID が入っているかを見る。無ければ §3 の 3 → 4 の端末を選ぶ画面からやり直す（作り直しになる） |
-| 入れたら DEV旅レートが起動しない | 前の DEV の Build（EAS `35223105…`）を入れ直す。いつものアプリには影響が無い |
+| 入れたら DEV旅レートが起動しない | **消さずに**止めて知らせる（消すと、中の試しの旅行と記録も消える）。前の DEV の Build（EAS `35223105…`）は期限切れ（2026-12-15）で、入れ直せない見込み。直して組み立て直す。いつものアプリには影響が無い |
 | ウィジェット・Watch だけがおかしい | `eas.json` の `development-isolated` から `TABIRATE_APPLE_COMPANION` を外せば、前と同じ中身で作れる。その時は `build-scope.json` の印の一覧も一緒に直す |
 
 ## 6. 検証用と公開用を取り違えない決まり（決定 21）
