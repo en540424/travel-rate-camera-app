@@ -1,6 +1,7 @@
 # 次の検証用アプリ（ウィジェット・Apple Watch）を組み立てる手順（2026-12-26・準備の段）
 
-**2026-12-29：組み立てを始めると決まった（Human・2026-12-28）。** Mac の検査（§2）は GitHub の Mac で流している。組み立て（§3 の 4）はまだ。
+**2026-12-29：組み立てを始めると決まった（Human・2026-12-28）。** Mac の検査（§2）は GitHub の Mac で流した（合格）。
+**2026-12-30（Human）：今回は iPhone だけで組み立てる。** Apple Watch の登録と Watch の確認は後日。中身は変えない（ウィジェット・Watch アプリ・文字盤は入れたまま。署名に入れる端末が iPhone だけ）。流し方は §3 の 4-1、後日に Watch を足す時は §3 の 6。
 §3 の対話の命令は、Apple へのログイン（パスワードと 2 段階の確認）だけを Human が打つ。ログインの記録がこの PC に残った後の質問への返事は、Claude Code が流してよい（パスワードの欄が出たら止める）。
 
 - 作る物：いつものアプリの隣に並ぶ「DEV旅レート」（`com.estep.travelratecamera.dev`・profile `development-isolated`）。中にウィジェット 3 種類・Apple Watch アプリ・文字盤が入る（ほかに、全部の profile に入る部品：§9 の通知・§10 の端末の中だけの音声認識）
@@ -23,7 +24,7 @@ Apple Watch に入れるには、**組み立ての前に** Watch の UDID（端�
 | 2 | Claude Code | EAS の今月の残りの回数（`eas account:usage`） | iOS は 2 / 15（残り 13・2026-12-29 に見た。1 月 1 日に戻る。超えた分の料金 0） |
 | 3 | Claude Code | expo.dev の `development` に置いてよい変数の**名前**の一覧 → `scripts/build-prep/build-scope.json` の `expoDevNames.development`（無ければ `[]`）。値は書かない。**書いた後に commit・push する**（保存していない変更が在ると、道具が止める） | **0 個**（2026-12-29 に、値を画面に出さない形で名前だけを見た）→ `[]` と書いた |
 | 4 | Human | 組み立ての記録を残す所（番号・profile・commit） | EAS の一覧で足りる見込み |
-| 5 | Human | 入れる iPhone と Apple Watch（初代 Ultra 49mm・watchOS 10 以上）。**Watch の登録は、組み立ての前に必ず済ませる**（§3 の 3。後から足すと作り直しになり、回数がもう 1 回減る） | iPhone は登録済み（番号の終わり `001C`）。Watch は**未登録**（使う Mac は Mac mini） |
+| 5 | Human | 入れる iPhone と Apple Watch（初代 Ultra 49mm・watchOS 10 以上）。**Watch の登録は、組み立ての前に必ず済ませる**（§3 の 3。後から足すと作り直しになり、回数がもう 1 回減る） | iPhone は登録済み（番号の終わり `001C`）。Watch は**未登録**（使う Mac は Mac mini）。**2026-12-30：今回は Watch を登録しないで組み立てる**（Human）。後日に足す時は、作り直しか署名のやり直しが要る（§3 の 6） |
 | 6 | Human | `eas-cli` の版を 1 つに決め、登録から組み立てまで同じ版を使う。下の命令は `28.5.0`（2026-12-26 の最新。ここに書いた画面の動きも、この版の公開のソースで確かめた） | 流す日に確かめる |
 
 気をつける事：
@@ -77,7 +78,13 @@ Apple のチーム ID は書かなくてよい見込み：plugin は「無い」
    - 対話でない流し方では、Watch は選ばれない（profile を直さないか、直しても選ぶのは iPhone と iPad だけ）
    - Apple の会員になったばかり・更新したばかりの時は、新しい端末の処理に 24〜72 時間かかる事が在る（Expo の文書）
    - 出てくる名前がこの 4 つだけである事を見る：`com.estep.travelratecamera.dev`・`….dev.widgets`・`….dev.watchkitapp`・`….dev.watchkitapp.widgets`。**`.dev` の付かない名前が出たら、作らずに止める**
+   **4-1. iPhone だけで組み立てる時（2026-12-30 に、この形で流した）**
+   - 作れる理由（`eas-cli` 28.5.0 の公開のソース）：4 つの部品とも、同じ「iOS の内部配布（ad hoc）」の署名で、端末は 1 台以上在ればよい。Watch の番号が在るかは、どこも見ていない
+   - 先に `npx eas-cli@28.5.0 credentials -p ios` → `development-isolated` →「Build Credentials」→「All: Set up all the required credentials」で、**署名だけを用意する（組み立ての回数を使わない。処理は組み立てと同じ）**。iPhone には初めから印が付いているので、押さずに Enter（Space を押すと外れる）
+   - 前から在った `….dev` の署名は、App Group を付けた時に Apple の側で無効になり、自動で作り直された
+   - その後の `build` では、4 つとも「Would you like to reuse the profile?」に Yes
 5. 記録：EAS の番号・commit・「検証用・審査に出さない」
+6. **後日に Apple Watch を足す時**：3 の手順で Watch を登録 → 上の `credentials` の画面で、4 つの全部に iPhone と Watch の両方の印を付ける → もう一度 `build`（回数が 1 回減る）。組み立てずに署名だけをやり直す `eas build:resign` も在るが、部品が 4 つの物で通るかは確かめていない
 
 見込みの回数：**2〜4 回**（1 回目は署名・登録で落ち得る。落ちた回も数に入れて、§1 の 2 の残りと比べる）。2 回続けて同じ所で落ちたら止めて調べる。
 
@@ -99,6 +106,7 @@ Apple のチーム ID は書かなくてよい見込み：plugin は「無い」
 | 起きた事 | する事 |
 |---|---|
 | EAS が設定を読む所で止まる（`Failed to resolve plugin`） | 共有の `node_modules` で流している。組み立て用のフォルダーで `npm ci` |
+| 始めの `npm ci` で落ちた（`Missing: … from lock file`。2026-12-30 の 1 回目） | EAS は npm 10、この PC は npm 11 で、lock の読み方が違う。`npx npm@10.9.4 install --package-lock-only` で lock を直し、増えた物と版の変わった物を見る。`src/config/lock-eas-npm.test.mjs` が、同じ形を手元で見つける |
 | 署名・provisioning で落ちた | 同じ命令をもう一度、対話で。続くなら EAS の credentials の画面で 4 つ並ぶかを見る |
 | App Group の登録で落ちた | Apple Developer の画面で `group.com.estep.travelratecamera.dev` を作り、4 つの ID に付ける（Human） |
 | Swift のコンパイルで落ちた | §2 が抜けている。EAS で直しながら試さない |
