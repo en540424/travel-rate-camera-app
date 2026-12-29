@@ -2,7 +2,8 @@
 
 > **【2026-12-24】最初に読む事**
 > - すぐ下の Build `fa58940a`（`ba2153a`・2026-09-12）と「このBuild以外で確認しない」は、公開済みの版（Free・Pro）を確かめた時の記録。**GX・Pro+・データの削除などの新しい項目（#106 から後ろ）には当てはまらない**
-> - 開発専用のアプリの Build `35223105`（`7b3e80b`・2026-12-01）は、記録では成果物の期限が 2026-12-15。それより後に作った機能は入っていない
+> - **【2026-12-30】新しい DEV旅レートの Build は EAS `2402ff16`（`e0b39a1c`）。入れ方は下の「1. 方式」**
+> - 前の開発専用のアプリの Build `35223105`（`7b3e80b`・2026-12-01）は、記録では成果物の期限が 2026-12-15。それより後に作った機能は入っていない
 > - 新しい項目は、次の Build を作ってから、各項目の「前提」に従って確かめる。**Build を作るのは Human の GO が要る**（無料枠の回数があるため）。それまで結果の欄は「未実施」のまま
 
 **確認日**:
@@ -28,7 +29,8 @@
 > 項目番号は既存のまま。ここは順番と準備だけ。**ブラウザー（Web）で確認できたこと・Build を作ったことは、iPhone 実機の確認済みではない。**
 
 **1. 方式（2026-12-01 Human 決定）：既存のアプリはそのまま・開発専用のアプリ「DEV旅レート」を追加する**
-- **DEV 版の Build（作成済み・iPhone へは未インストール）**：EAS `35223105-c971-4fd3-85c3-957c553174c1`（プロファイル `development-isolated`・commit `7b3e80b`・2026-12-01 13:56 UTC FINISHED・成果物の期限 2026-12-15）。インストールのページ https://expo.dev/accounts/en540424/projects/travel-rate-camera-app/builds/35223105-c971-4fd3-85c3-957c553174c1 。成果物で確認：Bundle ID `com.estep.travelratecamera.dev`・表示名「DEV旅レート」・1.0.0 (1)・URL scheme に正式版のもの（`travelratecameraapp`）は無い・言語の宣言4つ・権限の説明文は日本語・DEV 版専用の ad hoc の配布の設定（登録済みの iPhone 1台）
+- **今の DEV 版の Build（2026-12-30・iPhone へはまだ入れていない）**：EAS `2402ff16-b8c6-4000-88fb-a2cdf1fe59f4`（プロファイル `development-isolated`・commit `e0b39a1c`・頁の期限 2027-01-12・署名の期限 2027-06-05）。入れるページ https://expo.dev/accounts/en540424/projects/travel-rate-camera-app/builds/2402ff16-b8c6-4000-88fb-a2cdf1fe59f4 。成果物で確認：ウィジェット・Watch アプリ・文字盤が入っている・4 つとも 1.0.0 (1)・署名に登録済みの iPhone 1 台・App Group・プッシュの印は無い・言語の宣言 13・共有メニューは無い。**Apple Watch は未登録なので、Watch には入らない（後日）**。前から入っている時は、消さずに上から入れる
+- 前の DEV 版の Build：EAS `35223105-c971-4fd3-85c3-957c553174c1`（プロファイル `development-isolated`・commit `7b3e80b`・2026-12-01 13:56 UTC FINISHED・成果物の期限 2026-12-15）。インストールのページ https://expo.dev/accounts/en540424/projects/travel-rate-camera-app/builds/35223105-c971-4fd3-85c3-957c553174c1 。成果物で確認：Bundle ID `com.estep.travelratecamera.dev`・表示名「DEV旅レート」・1.0.0 (1)・URL scheme に正式版のもの（`travelratecameraapp`）は無い・言語の宣言4つ・権限の説明文は日本語・DEV 版専用の ad hoc の配布の設定（登録済みの iPhone 1台）
 - DEV 版：Bundle ID `com.estep.travelratecamera.dev`・ホーム画面の名前「DEV旅レート」・EAS のプロファイル **`development-isolated`**。正式版（`com.estep.travelratecamera`）と**並べて入る**（置き換えない）
 - iOS はアプリごとに保存場所を分けるので、DEV 版は**空の状態から始まり**、正式版の旅行・記録・写真・設定・購入には触れない（App Groups・iCloud・Keychain の共有などは設定していない）。正式版のデータは DEV 版へ移らない
 - **前の Build `a5e411ce`（正式と同じ Bundle ID）は入れない**（入れると正式版を置き換える）。`development` のプロファイルも正式の Bundle ID のまま
@@ -50,7 +52,7 @@
 - AI 翻訳の音声は開発の Build で有効。`react-native-audio-api` を実機で動かすのは初めてなので、落ちたら記録して続ける
 
 **4. 起動のしかた**
-- PC で **`C:\Users\envie\trc-tier-foundation`**（branch `feat/i18n-multicurrency`）で **`npm run start:dev-isolated`**（DEV 版の設定で `expo start --dev-client` を起動する。別のフォルダ・別の branch で起動しない）
+- PC で **`C:\Users\envie\trc-build-prep`**（2026-12-30〜。前は `trc-tier-foundation`）で **`npm run start:dev-isolated`**（DEV 版の設定で `expo start --dev-client` を起動する。別のフォルダ・別の branch で起動しない）
 - iPhone と PC を同じ Wi-Fi に。**DEV 版を開いて、一覧から PC のサーバーを選ぶ**（QR は DEV 版だけの scheme にしてあるが、迷ったら一覧から選ぶ）。初回は「ローカルネットワーク」の許可を求められる（許可する）
 - **「No development servers found」と出た時（2026-12-01 の実例）**：PC の Wi-Fi が「パブリック」扱いだと、ファイアウォールが iPhone からの接続を止める（Node.js の許可はプライベートだけ）。自宅の Wi-Fi なら Windows の「設定 → ネットワークとインターネット → Wi-Fi → その Wi-Fi → ネットワーク プロファイルの種類」を「プライベート」にする（2026-12-01 に変更済み）。サーバーの一覧に出なくても、DEV 版の「Enter URL manually」に `http://<PC の Wi-Fi の IP>:8081`（2026-12-01 時点 `http://192.168.3.7:8081`）を入れればつながる
 - 初回の起動で Windows のファイアウォールの確認が出たら、プライベートネットワークで Node.js を許可する。PC のサーバーが出ない・つながらない時は `npm run start:dev-isolated -- --tunnel`（**Build の不具合と取り違えない**）
