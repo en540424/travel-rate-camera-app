@@ -29,7 +29,7 @@ test('Mac の検査：private にした repo（有料になる）と fork では
 
 test('Mac の検査：本体の段は `-destination` だけ（`-sdk` を付けると、中の Watch アプリも iPhone の sdk で作ろうとする）。誤りの行を、注意の行より先に出す', () => {
   const app = flow.slice(flow.indexOf('xcodebuild -workspace'));
-  assert.match(app, /-destination 'generic\/platform=iOS Simulator'/);
+  assert.match(app, /-destination 'generic\/platform=iOS' /); // 実機向け（EAS と同じ）
   assert.doesNotMatch(app, /-sdk\b/);
   // 誤りの行が 1 つも無い失敗でも、ログの終わりを出してから止まる
   assert.match(app, /head -n 80 \|\| true; tail -n 40 "\$LOG"; exit 1; \}/);
@@ -43,7 +43,12 @@ test('Mac の検査：本体の段は `-destination` だけ（`-sdk` を付け�
 test('Mac の検査：コンパイルする target の名前と sdk が、設定ファイルと同じ', () => {
   const built = [...flow.matchAll(/^\s*build (Tabirate\w+) (\w+)$/gm)].map((m) => [m[1], m[2]]);
   const names = ['widgets', 'watch-widgets', 'watch'].map((dir) => read(`targets/${dir}/expo-target.config.js`).match(/name: '(\w+)'/)[1]);
-  assert.deepEqual(built, [[names[0], 'iphonesimulator'], [names[1], 'watchsimulator'], [names[2], 'watchsimulator']]);
+  // シミュレーターと実機の両方（Apple Watch Ultra 初代は arm64_32 なので、シミュレーターだけでは足りない）
+  assert.deepEqual(built, [[names[0], 'iphonesimulator'], [names[1], 'watchsimulator'], [names[2], 'watchsimulator'], [names[0], 'iphoneos'], [names[1], 'watchos'], [names[2], 'watchos']]);
+  assert.ok(flow.includes(`Debug-watchos/${names[2]}.app/${names[2]}`));
+  // EAS の SDK 56 の既定（Xcode 26.4・17E202）と同じ版で組む。SDK を上げる時は、ここも見直す
+  assert.match(flow, /^ {2}DEVELOPER_DIR: \/Applications\/Xcode_26\.4\.1\.app\/Contents\/Developer$/m);
+  assert.match(JSON.parse(read('package.json')).dependencies.expo, /^[~^]?56\./);
   assert.match(flow, /TABIRATE_APPLE_TESTS/);
   // 共有メニューの印は、その仕事の 1 行だけで足す（ほかの仕事は、組み立てと同じ印のまま）
   const share = flow.slice(flow.indexOf('\n  share:\n'), flow.indexOf('\n  app:\n'));
@@ -56,8 +61,8 @@ test('Mac の検査：コンパイルする target の名前と sdk が、設定
 test('Mac の検査：失敗を合格に見せる道が無い（続ける設定・段ごとの条件・終わりの番号を捨てる所・0 件の試験・抜けた部品）', () => {
   assert.doesNotMatch(flow, /continue-on-error|^ {6,}if:|^ {6}- if:|\bset \+e\b|\bexit 0\b/m);
   // 失敗を数える所は 2 つ（始めの 0 と、落ちた時の 1）。終わりはその値で止まる
-  assert.deepEqual([...flow.matchAll(/FAILED=(\S+)/g)].map((m) => m[1]), ['0', '1']);
-  assert.match(flow, /^ {10}build TabirateWatch watchsimulator\n {10}exit "\$FAILED"$/m);
+  assert.deepEqual([...flow.matchAll(/FAILED=(\S+)/g)].map((m) => m[1]), ['0', '1', '1']);
+  assert.match(flow, /^ {10}case " \$ARCHS_BUILT " in \*" arm64_32 "\*\) ;; \*\) echo "[^"]+"; FAILED=1 ;; esac\n {10}exit "\$FAILED"$/m);
   // 失敗を見ない「|| true」は、画面に行を出すだけの所（head の後）だけ
   for (const line of flow.split('\n').filter((l) => l.includes('|| true'))) assert.match(line, /head -n \d+ \|\| true/);
   const scripts = flow.split(/^ {6}- /m).filter((step) => /run: \|\n/.test(step));
