@@ -38,6 +38,8 @@ export async function makeSettingsEnv(scn = {}, options = {}) {
     '@/components/domain/ProPlusSearchButton': { ProPlusSearchButton: () => null },
     // 旅行タブの Pro+ の区画（UX-02 U8b）は印だけ（中身は trip-tab-plus-render.test.mjs）
     '@/components/proplus/trip-tab-plus': comps('TripTabPlus'),
+    // Pro+ の旅行ホーム（PP-01）は印だけ（中身は plus-home-render.test.mjs）
+    '@/components/proplus/plus-home': comps('PlusHome'),
     '@/components/ui': comps('SettingRow', 'SettingSection'),
     '@/components/domain/ActiveTripSwitchSheet': comps('ActiveTripSwitchSheet'),
     // 「AIの同意」の行（H-X87）は為替の比べの外（行の出し分けは hx87-ai-consents.test.mjs）。何も描かない

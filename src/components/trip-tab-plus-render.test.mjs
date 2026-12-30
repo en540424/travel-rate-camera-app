@@ -181,6 +181,8 @@ async function mount(o = {}) {
     '@/components/domain/SettingsGearButton': { SettingsGearButton: none },
     '@/components/domain/ProPlusSearchButton': search,
     '@/components/proplus/trip-tab-plus': { TripTabPlus: () => { log.sections += 1; return h(plus.TripTabPlus); } },
+    // 下の `useTrips` は旅行なし＝契約中でも今の見せ方（区画の守りを残す）。新しいホームは plus-home-render.test.mjs
+    '@/components/proplus/plus-home': { PlusHome: () => assert.fail('この試験では旅行ホームを置かない') },
     '@/hooks/use-active-trip-switch': { useActiveTripSwitch: () => ({ trips: [], setShowSwitch: none }) },
     '@/hooks/use-active-trip-rate': { useActiveTripRate: () => null },
     '@/hooks/use-fx-actions': { useFxEntryVisible: () => false },

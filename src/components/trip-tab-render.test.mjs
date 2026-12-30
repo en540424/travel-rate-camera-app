@@ -95,6 +95,30 @@ test('U8b 公開の門が開：Pro+ の区画は 1 つ。無料・Pro × 旅行�
   }
 });
 
+test('PP-01 旅行ホームを置くのは、契約中（`full`）で終了していない使用中の旅行がある時だけ。「旅行とレート」の節は同じ', async () => {
+  const ended = { ...tripRow(), archived_at: '2026-12-01T00:00:00.000Z' };
+  for (const [proPlusAccess, trip, home] of [
+    ['full', tripRow(), true], ['full', ended, false], ['full', null, false],
+    ['read_only', tripRow(), false], ['upsell', tripRow(), false], ['hidden', tripRow(), false],
+  ]) {
+    const label = `${proPlusAccess}/${trip === null ? 'なし' : trip.archived_at === null ? '使用中' : '終了'}`;
+    const app = await open({ plan: 'pro', trip, proPlusAccess });
+    const plusHome = find(app.s.tree, 'PlusHome');
+    equal(plusHome.length, home ? 1 : 0, label);
+    equal(find(app.s.tree, 'TripTabPlus').length, !home && proPlusAccess !== 'hidden' ? 1 : 0, label);
+    equal(find(app.s.tree, 'SettingsGearButton').length, home ? 0 : 1, label);
+    deepEqual(find(app.s.tree, 'SettingSection').map((n) => n.props.title), [ja('settings.section.tripRate')], label);
+    if (home) {
+      equal(plusHome[0].props.trip.id, trip.id);
+      // 切り替えは、今と同じシートを開く
+      plusHome[0].props.onSwitch();
+      await app.s.settle();
+      equal(find(app.s.tree, 'ActiveTripSwitchSheet')[0].props.visible, true);
+    }
+    app.s.unmount();
+  }
+});
+
 test('U6 使用中の旅行を切り替えた直後の「旅行の記録」は、新しい旅行の id で開く', async () => {
   const first = tripRow();
   const second = tripRow({ id: 2, name: '台北' });

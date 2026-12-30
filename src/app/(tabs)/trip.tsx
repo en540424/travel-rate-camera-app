@@ -1,5 +1,6 @@
 /**
  * 「旅行」タブ（UX-02 U6・U7a）。現在の旅行のカード・切り替えと、旅行とレートの行。右上の歯車で設定（下タブの外）を開く。
+ * Pro+ の契約中で、使用中の旅行が終了していない時は、上の部分が Pro+ の旅行ホーム（`PlusHome`）に替わる（PP-01）。
  */
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef } from 'react';
@@ -12,12 +13,13 @@ import { ActiveTripSwitchSheets } from '@/components/domain/ActiveTripSwitchShee
 import { CurrentTripCard } from '@/components/domain/CurrentTripCard';
 import { ProPlusSearchButton } from '@/components/domain/ProPlusSearchButton';
 import { SettingsGearButton } from '@/components/domain/SettingsGearButton';
+import { PlusHome } from '@/components/proplus/plus-home';
 import { TripTabPlus } from '@/components/proplus/trip-tab-plus';
 import { useActiveTripSwitch } from '@/hooks/use-active-trip-switch';
 import { useActiveTripRate } from '@/hooks/use-active-trip-rate';
 import { useFxEntryVisible } from '@/hooks/use-fx-actions';
 import { useHistory } from '@/hooks/use-history';
-import { useProPlusEntryVisible } from '@/hooks/use-proplus';
+import { useProPlusAccess, useProPlusEntryVisible } from '@/hooks/use-proplus';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { useTrips } from '@/hooks/use-trips';
 import { useT } from '@/i18n';
@@ -39,6 +41,7 @@ export default function TripScreen() {
   // （`useFxActions()` は中で `useTrips()` を呼ぶので使わない：入口が出ない時の DB の読みを W-10b 以前と同じにする）
   const fxEntryVisible = useFxEntryVisible();
   const proPlusEntryVisible = useProPlusEntryVisible();
+  const proPlusAccess = useProPlusAccess();
   const { activeTrip, loadTrips, switchTrip, endCurrentAndSwitchTrip, isReadOnlyTrip } = useTrips();
   const t = useT();
   const rateLabels = useRateLabels();
@@ -60,19 +63,28 @@ export default function TripScreen() {
   const { trips, setShowSwitch } = tripSwitch;
   const homeCurrency = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
 
+  // 今の見せ方。`PlusHome` も、出せない時はこれをそのまま返す
+  const classic = (
+    <>
+      <View style={styles.titleRow}>
+        <ThemedText style={styles.title} accessibilityRole="header">{t('tabs.trip')}</ThemedText>
+        <ProPlusSearchButton />
+        <SettingsGearButton />
+      </View>
+
+      <CurrentTripCard activeTrip={activeTrip} budgetTotals={budgetTotals} resolvedRate={resolvedRate} onSwitch={() => setShowSwitch(true)} />
+
+      {proPlusEntryVisible && <TripTabPlus />}
+    </>
+  );
+
   return (
     <View style={styles.screen}>
       <SafeAreaView style={styles.safe} edges={['top']}>
         <ScrollView ref={scrollRef} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-          <View style={styles.titleRow}>
-            <ThemedText style={styles.title} accessibilityRole="header">{t('tabs.trip')}</ThemedText>
-            <ProPlusSearchButton />
-            <SettingsGearButton />
-          </View>
-
-          <CurrentTripCard activeTrip={activeTrip} budgetTotals={budgetTotals} resolvedRate={resolvedRate} onSwitch={() => setShowSwitch(true)} />
-
-          {proPlusEntryVisible && <TripTabPlus />}
+          {proPlusAccess === 'full' && activeTrip != null && activeTrip.archived_at == null
+            ? <PlusHome classic={classic} trip={activeTrip} onSwitch={() => setShowSwitch(true)} />
+            : classic}
 
           <SettingSection title={t('settings.section.tripRate')}>
             <SettingRow
