@@ -28,6 +28,7 @@ import { useAppLanguage, useT, type TypedTranslator } from '@/i18n';
 import { REGION_FORMAT } from '@/i18n/region-format';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
 import { parseRouteTripId, screenTripId, type RouteTripId } from '@/lib/proplus/opened-trip-core';
+import { beforeDeparture } from '@/lib/proplus/plus-home-core';
 import { dayFlowTrip } from '@/lib/proplus/schedule-day-flow-core';
 import { buildTodayFlow, todayFlowDate, withTodayFlow } from '@/lib/proplus/today-flow-core';
 import { buildTripHubScreen } from '@/lib/proplus/trip-hub-screen-core';
@@ -138,13 +139,14 @@ function TodayFlowSlot({ hub, date, t, language, fallback }: {
   const input = useHubPlusInput({ tripId, trip, today, now });
   // 端末の時刻帯はこの中で読む（`TripHubBody` と同じ理由）
   const flow = useMemo(
-    () => (sections === null ? null : buildTodayFlow({
+    // 旅行ホームがまだ「出発前」の間は出さない（同じ決めを使う）
+    () => (sections === null || (hub.base.kind === 'trip' && beforeDeparture(hub.base, now, deviceTimeZone())) ? null : buildTodayFlow({
       input, sections, deviceTz: deviceTimeZone(), t,
       eventTime: (e) => formatEventTimeLocal(e, t, REGION_FORMAT.clock, language),
       untilText: (e, day) => continuingUntil(e, day, t, REGION_FORMAT.clock, language),
       clockText: (local, zone) => formatEventTimeLocal({ allDay: false, startsLocal: local, endsLocal: null, tz: zone, endsTz: null }, t, REGION_FORMAT.clock, language),
     })),
-    [input, sections, t, language],
+    [input, sections, hub.base, now, t, language],
   );
   return flow === null ? fallback : <TodayFlowSection flow={flow} />;
 }

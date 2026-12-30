@@ -10,7 +10,6 @@ import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { ProPlusSearchButton } from '@/components/domain/ProPlusSearchButton';
 import { SettingsGearButton } from '@/components/domain/SettingsGearButton';
 import { ThemedText } from '@/components/themed-text';
-import { useT } from '@/i18n';
 import type { HomeIcon, PlusHome, PlusHomeBudget, PlusHomeButton, PlusHomeCard, PlusHomeHero, PlusHomeHref } from '@/lib/proplus/plus-home-core';
 import { color, radius, shadow } from '@/theme/tokens';
 
@@ -74,7 +73,6 @@ function DarkButton({ button, icon, primary = false, onPress }: { button: { labe
 }
 
 export function HeroCard({ hero, open, onMap }: { hero: PlusHomeHero; open: Open; onMap: (place: { mapUrl: string }) => void }) {
-  const t = useT();
   const go = (b: PlusHomeButton) => () => open(b.href);
 
   if (hero.kind === 'next') {
@@ -111,7 +109,7 @@ export function HeroCard({ hero, open, onMap }: { hero: PlusHomeHero; open: Open
           <Pressable
             key={row.id}
             accessibilityRole="button"
-            accessibilityLabel={t('proplus.ui.listJoin', { a: row.title, b: row.sub })}
+            accessibilityLabel={row.a11y}
             onPress={() => open(row.href)}
             style={(state) => [styles.ongoing, pressed(state)]}>
             <ThemedText style={styles.ongoingTitle}>{row.title}</ThemedText>
@@ -153,7 +151,6 @@ export function HeroCard({ hero, open, onMap }: { hero: PlusHomeHero; open: Open
 }
 
 export function BudgetCard({ budget, open }: { budget: PlusHomeBudget; open: Open }) {
-  const t = useT();
   const { href, bar } = budget;
   const body = (
     <>
@@ -164,7 +161,7 @@ export function BudgetCard({ budget, open }: { budget: PlusHomeBudget; open: Ope
           : <ThemedText style={styles.budgetText}>{budget.value}</ThemedText>}
       </View>
       {bar !== null && (
-        <View accessible accessibilityLabel={bar.a11y} style={styles.budgetBar}>
+        <View style={styles.budgetBar}>
           <View style={[styles.barFill, { width: `${bar.ratio * 100}%` }]} />
         </View>
       )}
@@ -181,12 +178,9 @@ export function BudgetCard({ budget, open }: { budget: PlusHomeBudget; open: Ope
       {budget.rate.map((line) => <ThemedText key={line} style={styles.rate}>{line}</ThemedText>)}
     </>
   );
-  if (href === null) return <View style={styles.budget}>{body}</View>;
-  // 押せる形は 1 つの押す物になるので、中の文を全部名前に入れる
-  const a11y = [budget.heading, budget.value, ...budget.stats.map((s) => `${s.label} ${s.value}`), ...budget.rate]
-    .reduce((a, b) => t('proplus.ui.listJoin', { a, b }));
+  if (href === null) return <View accessible accessibilityLabel={budget.a11y} style={styles.budget}>{body}</View>;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={a11y} onPress={() => open(href)} style={(state) => [styles.budget, pressed(state)]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={budget.a11y} onPress={() => open(href)} style={(state) => [styles.budget, pressed(state)]}>
       {body}
     </Pressable>
   );

@@ -14,7 +14,7 @@ globalThis.__DEV__ = false;
 register('./ts-resolve-hook.mjs', import.meta.url);
 
 const REAL = {};
-for (const spec of ['@/lib/proplus/trip-hub-core', '@/lib/proplus/trip-hub-screen-core', '@/lib/proplus/opened-trip-core', '@/lib/proplus/screen-flow-core', '@/lib/proplus/schedule-nav-core', '@/lib/proplus/schedule-day-flow-core', '@/lib/proplus/today-flow-core', '@/utils/locale-date-core']) {
+for (const spec of ['@/lib/proplus/trip-hub-core', '@/lib/proplus/trip-hub-screen-core', '@/lib/proplus/opened-trip-core', '@/lib/proplus/screen-flow-core', '@/lib/proplus/schedule-nav-core', '@/lib/proplus/schedule-day-flow-core', '@/lib/proplus/today-flow-core', '@/lib/proplus/plus-home-core', '@/utils/locale-date-core']) {
   REAL[spec] = await import(new URL(`../../${spec.slice(2)}.ts`, import.meta.url));
 }
 const { EMPTY_PROPLUS_STATE_V2 } = await import('./proplus-v2-core.ts');
@@ -30,7 +30,7 @@ const tripRow = (id, over = {}) => ({
   auto_rate_date: null, auto_rate_provider: null, auto_rate_fetched_at: null, ...over,
 });
 
-async function mount({ gate = null, params = {}, access = 'full', activeTripId = 7, data = EMPTY_PROPLUS_STATE_V2, fail = false, over = {}, loadStatus = { status: 'ok' }, saveUnknown = false, readOnlyTrip = false, settled = true, deep = false, screenText, sectionsText, flowMarker = false, noFlow = false, regions = [], regionsFailed = false } = {}) {
+async function mount({ gate = null, deviceTz = 'Asia/Tokyo', params = {}, access = 'full', activeTripId = 7, data = EMPTY_PROPLUS_STATE_V2, fail = false, over = {}, loadStatus = { status: 'ok' }, saveUnknown = false, readOnlyTrip = false, settled = true, deep = false, screenText, sectionsText, flowMarker = false, noFlow = false, regions = [], regionsFailed = false } = {}) {
   const world = { params, access, activeTripId, data, fail, deleted: new Set() };
   const log = { pushes: [], press: new Map(), reads: [], switches: [], notices: [] };
   const trips = new Map([[7, tripRow(7, over)], [8, tripRow(8, over)], [9, tripRow(9, { archived_at: '2026-01-01' })]]);
@@ -58,7 +58,7 @@ async function mount({ gate = null, params = {}, access = 'full', activeTripId =
     '@/hooks/use-proplus': { useProPlusAccess: () => world.access, useRightsSettled: () => true, useRightsState: () => 'settled' },
     '@/hooks/use-purchases': { useIsPro: () => true },
     '@/hooks/use-trip-reader': { useTripReader: () => ({ readAllTrips: ALL_TRIPS }) },
-    '@/lib/proplus/device-services': { deviceTimeZone: () => 'Asia/Tokyo' },
+    '@/lib/proplus/device-services': { deviceTimeZone: () => deviceTz },
     '@/stores/deleted-trips-store': { useDeletedTripsStore: (sel) => sel({ ids: world.deleted }) },
     '@/stores/fx-store': { useStaleConfirmed: () => false },
     '@/stores/proplus-store': { useProPlusStore: (sel) => sel({ data: world.data, loadStatus, deleteIncomplete: false, saveUnknown }) },
@@ -101,7 +101,7 @@ async function mount({ gate = null, params = {}, access = 'full', activeTripId =
     '@/lib/trip-regions-flag': { TRIP_REGIONS_ACTIVE: true },
     '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' },
     '@/i18n/region-format': { REGION_FORMAT: { clock: '24h' } },
-    '@/lib/proplus/device-services': { deviceTimeZone: () => 'Asia/Tokyo' },
+    '@/lib/proplus/device-services': { deviceTimeZone: () => deviceTz },
     '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: activeTrip() }) },
     '@/theme/tokens': { color: {}, radius: {}, spacing: {} },
   };
@@ -524,6 +524,7 @@ test('今日の流れは、使用中の旅行の旅行中（日付なしを含�
     ほかの旅行: { ...during, params: { tripId: '8' } },
     終了した旅行: { ...during, params: { tripId: '9' } },
     出発前: { over: { started_at: '2026-12-20', ended_at: '2026-12-22' }, data: during.data },
+    端末ではまだ出発前: { over: { started_at: '2026-12-08', ended_at: '2026-12-10' }, data: during.data, deviceTz: 'America/Los_Angeles' },
     終了日の後: { over: { started_at: '2026-12-01', ended_at: '2026-12-03' }, data: during.data },
     読めない保存: { ...during, loadStatus: { status: 'blocked', reason: 'newer_version' } },
   };

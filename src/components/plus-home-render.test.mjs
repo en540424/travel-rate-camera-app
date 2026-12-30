@@ -387,7 +387,7 @@ test('旅行中の押せる物は、全部が行き先を持つ。地図のボ�
   await app.close();
 });
 
-test('読み上げの名前：ホームの押せる物は全部が名前を持ち、カード・次の予定・予算の棒は中の文をまとめて読む', async () => {
+test('読み上げの名前：ホームの押せる物は全部が名前を持ち、カード・次の予定・予算は中の文をまとめて読む', async () => {
   // ホームの外（今の「旅行とレート」の行・切り替えなどの SettingRow）は名前を渡さない
   const outside = new Set([
     ...['settings.row.tripList', 'settings.row.rateSetup', 'fx.settings.title', 'nav.tripRecords', 'nav.tripCreate', 'trip.action.edit', 'settings.hero.switch', 'proplus.assist.title'].map((k) => t(k)),
@@ -404,7 +404,7 @@ test('読み上げの名前：ホームの押せる物は全部が名前を持�
     [t('proplus.tripHome.next.label'), t('proplus.tripHome.next.left.hours', { hours: 2 }), '11:00', '予定a', '王宮'],
     [t('proplus.lists.shopping.title'), t('proplus.tripHome.card.toBuy', { count: 1 }), '品s'],
   ].map((parts) => parts.reduce((a, b) => t('proplus.ui.listJoin', { a, b })))) assert.ok(names.includes(name), `${name}\n${names.join(' / ')}`);
-  assert.ok(app.log.viewNames.has(t('proplus.tripHome.budget.used', { percent: 2 })), [...app.log.viewNames].join(' / '));
+  assert.ok([...app.log.viewNames].some((x) => x.startsWith(t('history.summary.remainingBudget')) && x.includes(t('proplus.tripHome.budget.used', { percent: 2 }))), [...app.log.viewNames].join(' / '));
   await app.close();
 });
 

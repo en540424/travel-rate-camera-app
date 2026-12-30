@@ -10,6 +10,7 @@ register('./ts-resolve-hook.mjs', import.meta.url);
 const { buildPlusHome } = await import('./plus-home-core.ts');
 const { buildTripHubBase, buildTripHubPlus } = await import('./trip-hub-core.ts');
 const { EMPTY_PROPLUS_STATE_V2 } = await import('./proplus-v2-core.ts');
+const { todayInTimeZone, tripTimeZone } = await import('./schedule-nav-core.ts');
 const { continuingUntil, formatClockTime, formatEventTimeLocal } = await import('../../utils/locale-date-core.ts');
 const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
 const { APP_LANGUAGES, createTranslator } = await import('../../i18n/i18n-core.ts');
@@ -53,7 +54,10 @@ function home(o = {}) {
   const clock = o.clock ?? '24h';
   const state = o.data ?? data();
   const now = o.now ?? NOW;
-  const date = o.today ?? TODAY;
+  const deviceTz = o.deviceTz ?? 'Asia/Tokyo';
+  // `realToday`：画面と同じ決め方（今に一番近い予定の時刻帯の今日）
+  const tz = o.realToday ? tripTimeZone({ events: state.events, tripId: 7, nowMs: now.getTime(), deviceTz }) : 'Asia/Tokyo';
+  const date = o.realToday ? todayInTimeZone(now.getTime(), tz) : TODAY;
   const trip = { status: 'ready', tripId: 7, row: row(o.over) };
   const base = buildTripHubBase({
     tripId: 7, trip, totals: o.totals ?? { status: 'ready', tripId: 7, totals: TOTALS }, activeTripId: 7,
@@ -61,10 +65,10 @@ function home(o = {}) {
   });
   const plus = buildTripHubPlus({
     access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, state, tripId: 7, trip,
-    today: { date, tz: 'Asia/Tokyo' }, now, endedTrips: o.endedTrips ?? { status: 'ready', ids: new Set() },
+    today: { date, tz }, now, endedTrips: o.endedTrips ?? { status: 'ready', ids: new Set() },
   });
   return buildPlusHome({
-    base, plus, data: state, now, deviceTz: o.deviceTz ?? 'Asia/Tokyo', consult: o.consult ?? false, t: tr,
+    base, plus, data: state, now, deviceTz, consult: o.consult ?? false, t: tr,
     rateLabels: { noConversion: tr('converter.rateUnset'), rateUnset: tr('converter.rateUnset') },
     eventTime: (e) => formatEventTimeLocal(e, tr, clock, lang), untilText: (e, d) => continuingUntil(e, d, tr, clock, lang),
     clockText: (local) => formatClockTime(Number(local.slice(11, 13)), Number(local.slice(14, 16)), clock, lang, tr),
@@ -102,6 +106,35 @@ test('時期：旅行中は「◯日目」と予算が濃いカードの下・�
     assert.equal(unknown.budgetPlace, 'afterHero');
   }
   assert.equal(home({ over: { ended_at: null } }).header.badge.text, '旅行中 2日目');
+});
+
+test('時期は端末の日付で決める：現地の時刻帯の予定だけでも、「あと◯日」と切り替わりがずれない', () => {
+  const at = (iso, tz, over = {}) => one([ev('hotel', '2026-12-11T15:00', { tz, title: 'ホテル' })], { now: new Date(iso), realToday: true, over: BEFORE, ...over });
+  // 現地が遅い（ニューヨーク）：当日の朝は、現地がまだ前の日でも旅行中 1 日目
+  const west = at('2026-12-11T07:00:00+09:00', 'America/New_York');
+  assert.equal(west.header.badge.text, '旅行中 1日目');
+  assert.deepEqual([west.hero.kind, west.hero.time, west.hero.title], ['next', '15:00', 'ホテル']);
+  assert.equal(card(west, 'guide').main, '今日 あと1件');
+  // 予定が無い時に足す日は、端末の今日
+  const added = one([ev('hotel', '2026-12-12T15:00', { tz: 'America/New_York' })], { now: new Date('2026-12-11T07:00:00+09:00'), realToday: true, over: BEFORE });
+  assert.equal(added.hero.add.href.params.date, '2026-12-11');
+  assert.match(card(added, 'guide').lines[0], /^明日 15:00/);
+  assert.equal(at('2026-12-01T08:00:00+09:00', 'America/New_York').hero.days, 'あと10日');
+  // 現地が早い（オークランド）：前の日の夜は、現地が当日でも出発前
+  const east = at('2026-12-10T21:00:00+09:00', 'Pacific/Auckland');
+  assert.deepEqual([east.header.badge.text, east.hero.kind, east.hero.days], ['出発前', 'countdown', 'あと1日']);
+  // 端末の側が遅い：端末がニューヨーク・行き先が東京
+  assert.equal(at('2026-12-01T20:00:00-05:00', 'Asia/Tokyo', { deviceTz: 'America/New_York' }).hero.days, 'あと10日');
+});
+
+test('日付変更線をこえる便の途中：日付が前の日へ戻る次の予定も出す（月日つき）', () => {
+  const events = [
+    ev('fly', '2026-12-10T22:00', { endsLocal: '2026-12-10T10:00', endsTz: 'Pacific/Honolulu', kind: 'transport' }),
+    ev('hotel', '2026-12-10T15:00', { tz: 'Pacific/Honolulu', title: 'ホテル' }),
+  ];
+  const h = one(events, { now: new Date('2026-12-11T00:30:00+09:00'), realToday: true, over: { started_at: '2026-12-10', ended_at: '2026-12-14' } });
+  assert.deepEqual([h.hero.kind, h.hero.time, h.hero.title], ['next', '12/10 15:00', 'ホテル']);
+  assert.equal(card(h, 'guide').main, '今日 あと1件');
 });
 
 test('濃いカード：今日の一番近い予定。見出し・時刻・題・行き先・読み上げ', () => {
@@ -298,16 +331,19 @@ test('予算：残りと棒と内訳。超えたら棒は 1 で止まり、読�
   assert.equal(b.heading, '残り予算');
   assert.equal(b.value, '¥48,800');
   assert.equal(b.big, true);
-  assert.deepEqual(b.bar, { ratio: 1200 / 50000, a11y: '予算の2%を使いました' });
+  assert.deepEqual(b.bar, { ratio: 1200 / 50000 });
+  assert.equal(b.a11y, '残り予算・¥48,800・予算の2%を使いました・購入済み 2 ¥1,200・候補 3 ¥800・予算 ¥50,000');
   assert.deepEqual(b.stats, [
     { label: '購入済み 2', value: '¥1,200', tone: 'purchased' }, { label: '候補 3', value: '¥800', tone: 'candidate' }, { label: '予算', value: '¥50,000', tone: 'plain' },
   ]);
   assert.deepEqual(b.rate, []);
   assert.equal(b.href, null);
-  assert.deepEqual(home({ over: { budget_jpy: 1000 } }).budget.bar, { ratio: 1, a11y: '予算の120%を使いました' });
+  const over = home({ over: { budget_jpy: 1000 } }).budget;
+  assert.deepEqual(over.bar, { ratio: 1 });
+  assert.match(over.a11y, /予算の120%を使いました/);
   // 0.29 * 100 は 28.999… になるので、掛けてから割る
-  const part = home({ totals: { status: 'ready', tripId: 7, totals: { ...TOTALS, purchasedTotalJpy: 14500 } } }).budget.bar;
-  assert.equal(part.a11y, '予算の29%を使いました');
+  const part = home({ totals: { status: 'ready', tripId: 7, totals: { ...TOTALS, purchasedTotalJpy: 14500 } } }).budget;
+  assert.match(part.a11y, /予算の29%を使いました/);
 });
 
 test('予算：未設定・読み込み中・読めないを分け、0 円にしない', () => {
