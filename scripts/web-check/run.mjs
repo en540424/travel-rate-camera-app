@@ -12,7 +12,7 @@ import {
 import { APP_LANGUAGES, DICTIONARIES, exportCommit, exportShapes, toolCommit, translate } from './load.mjs';
 import { SCREENS, UNSUPPORTED } from './screens.mjs';
 import { AI_WORDS, SHAPES, shapeRows } from './shapes.mjs';
-import { USER_TEXTS, buildSeed } from './seed.mjs';
+import { USER_TEXTS, buildSeed, fixedTime } from './seed.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const TIME_ZONE = 'Asia/Tokyo';
@@ -40,7 +40,7 @@ try {
 } catch (e) {
   stop(e.message);
 }
-if (!args.dist || !args.out) stop('使い方: node scripts/web-check/run.mjs --dist <書き出した場所> --out <結果を置く場所> [--lang ja,en] [--width 320,393] [--group proplus,core,states|all] [--screens notes,lists] [--part 1/3] [--shots] [--limit-ms 55000] [--shape P0|P1|P2|P3|PR]');
+if (!args.dist || !args.out) stop('使い方: node scripts/web-check/run.mjs --dist <書き出した場所> --out <結果を置く場所> [--lang ja,en] [--width 320,393] [--group proplus,core,states,home|all] [--screens notes,lists] [--part 1/3] [--shots] [--limit-ms 55000] [--shape P0|P1|P2|P3|PR]');
 const DIST = path.resolve(args.dist);
 const OUT = path.resolve(args.out);
 if (!fs.existsSync(path.join(DIST, 'index.html'))) stop(`書き出しが無い: ${path.join(DIST, 'index.html')}`);
@@ -343,8 +343,8 @@ function shapeFields({ screen, seen, shown, textOf, t }) {
   };
 }
 
-/** 見本を localStorage に入れた context（言語×幅×見本ごと） */
-async function openContext(lang, width, seed, external) {
+/** 見本を localStorage に入れた context（言語×幅×見本×時計ごと） */
+async function openContext(lang, width, seed, external, clock) {
   const context = await browser.newContext({ viewport: { width, height: 852 }, locale: BROWSER_LOCALES[lang], timezoneId: TIME_ZONE });
   // 後に足した route が先に効く：外への通信は止めて数え、見本を入れる空のページだけ自分で返す
   await context.route('**/*', (route) => {
@@ -358,6 +358,8 @@ async function openContext(lang, width, seed, external) {
   await first.goto(`${BASE}/__seed`);
   await first.evaluate((s) => { localStorage.clear(); for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); }, seed.storage);
   await first.close();
+  // 今の時刻だけを固定する（タイマーは動いたまま）
+  if (clock) await context.clock.setFixedTime(fixedTime(today, clock));
   return context;
 }
 
@@ -377,14 +379,14 @@ try {
       for (const screen of screens) {
         // 1 回を `--limit-ms` の中で終える：次の 1 画面が収まらなさそうなら止める（残りは「未実施」）
         if (rows.length > 0 && Date.now() - startedAll + slowest > args.limitMs) { stopped = true; break; }
-        // 見本の種類が変わる時は context を作り直す（前の見本の localStorage を残さない）
+        // 見本の種類か時計が変わる時は context を作り直す（前の見本の localStorage と時計を残さない）
         const variant = screen.seed ?? 'full';
-        const kind = screen.freshProPlus ? `${variant}+fresh` : variant;
+        const kind = `${screen.freshProPlus ? `${variant}+fresh` : variant}@${screen.clock ?? ''}`;
         if (kind !== seeded) {
           await context?.close();
           const seed = buildSeed(today, variant);
           if (screen.freshProPlus) delete seed.storage['travelrate:proplus_v2'];
-          context = await openContext(lang, width, seed, external);
+          context = await openContext(lang, width, seed, external, screen.clock);
           seeded = kind;
         }
         const row = await look(context, lang, width, screen, external);

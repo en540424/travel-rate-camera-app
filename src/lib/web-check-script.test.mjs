@@ -11,7 +11,7 @@ import { commitOf, fingerprint, APP_LANGUAGES, DICTIONARIES, PROPLUS_LIMITS, res
 import { SCREENS, UNSUPPORTED } from '../../scripts/web-check/screens.mjs';
 import { SHAPES, shapeRows } from '../../scripts/web-check/shapes.mjs';
 import { VARIANTS, applyPatch } from '../../scripts/web-check/variants.mjs';
-import { USER_TEXTS, NAMES, SEED_VARIANTS, buildSeed } from '../../scripts/web-check/seed.mjs';
+import { HOME_EVENT_ID, HOME_TRIP_NAME, USER_TEXTS, NAMES, SEED_VARIANTS, buildSeed, fixedTime } from '../../scripts/web-check/seed.mjs';
 
 const files = routeFiles(readdirSync(new URL('../app/', import.meta.url), { recursive: true }));
 const none = { missing: [], extra: [], duplicate: [], both: [] };
@@ -158,7 +158,7 @@ test('終了コード：全部合格 0・未実施や別の書き出しの混ざ
 
 test('命令の一覧：言語×組で 1 行（幅はまとめる）・どれも run.mjs の引数として読める', () => {
   const lines = commandLines({ dist: 'd d', out: 'o', langs: ['ja', 'de'], widths: [320, 393], groups: GROUPS });
-  equal(lines.length, 6);
+  equal(lines.length, 8);
   for (const line of lines) {
     const argv = [...line.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]).slice(2);
     const got = parseArgs(argv, opts);
@@ -331,4 +331,122 @@ test('形の引数と合否：--shape は全部の組が既定・出てはいけ
   deepEqual(problemsOf({ ...row, forbidden: ['Pro+'] }), ['forbidden']);
   deepEqual(problemsOf({ ...row, forbidden: [] }), []);
   deepEqual(reviewOf({ ...row, deadEnd: true, editableInputs: ['名前'] }), ['(押せる物が無い)', '(書き込める入力欄: 名前)']);
+});
+
+// Pro+ の旅行ホームの見本（`--group home`）。`load.mjs` の解決フックの後で、本物の核を読む
+const { buildPlusHome } = await import('./proplus/plus-home-core.ts');
+const { buildTripHubBase, buildTripHubPlus } = await import('./proplus/trip-hub-core.ts');
+const { newReminderDraft, previewReminderFire } = await import('./proplus/reminders-screen-core.ts');
+const { todayInTimeZone, tripTimeZone } = await import('./proplus/schedule-nav-core.ts');
+const { continuingUntil, formatClockTime, formatEventTimeLocal } = await import('../utils/locale-date-core.ts');
+
+const HOME_DAY = new Date(2026, 11, 24);
+const homeRows = SCREENS.filter((s) => s.group === 'home');
+const DEVICE_TZ = 'Asia/Tokyo';
+
+/** 画面の表の時計で、見本を本物の核に通す */
+function homeOf(variant) {
+  const seed = buildSeed(HOME_DAY, variant);
+  const clocks = new Set(homeRows.filter((s) => s.seed === variant).map((s) => s.clock));
+  equal(clocks.size, 1, `${variant} の時計は 1 つ`);
+  const now = fixedTime(HOME_DAY, [...clocks][0]);
+  const [row] = seed.trips;
+  const state = seed.proplus;
+  const tz = tripTimeZone({ events: state.events, tripId: row.id, nowMs: now.getTime(), deviceTz: DEVICE_TZ });
+  const date = todayInTimeZone(now.getTime(), tz);
+  const bought = seed.history.filter((r) => r.is_purchased === 1);
+  const rest = seed.history.filter((r) => r.is_purchased === 0);
+  const sum = (rows) => rows.reduce((n, r) => n + r.jpy_amount, 0);
+  const trip = { status: 'ready', tripId: row.id, row };
+  const base = buildTripHubBase({
+    tripId: row.id, trip, activeTripId: row.id, recordable: true, today: date, now, staleConfirmed: false,
+    totals: { status: 'ready', tripId: row.id, totals: { purchasedCount: bought.length, candidateCount: rest.length, purchasedTotalJpy: sum(bought), candidateTotalJpy: sum(rest) } },
+  });
+  const plus = buildTripHubPlus({
+    access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, state, tripId: row.id, trip,
+    today: { date, tz }, now, endedTrips: { status: 'ready', ids: new Set() },
+  });
+  const t = (key, params) => translate(DICTIONARIES, 'ja', key, params);
+  const home = buildPlusHome({
+    base, plus, data: state, now, deviceTz: DEVICE_TZ, consult: false, t,
+    rateLabels: { noConversion: t('converter.rateUnset'), rateUnset: t('converter.rateUnset') },
+    eventTime: (e) => formatEventTimeLocal(e, t, '24h', 'ja'), untilText: (e, d) => continuingUntil(e, d, t, '24h', 'ja'),
+    clockText: (local) => formatClockTime(Number(local.slice(11, 13)), Number(local.slice(14, 16)), '24h', 'ja', t),
+  });
+  return { seed, home, now, card: (key) => home.cards.find((c) => c.key === key) };
+}
+
+test('旅行ホームの組：時計は HH:MM で、見本の「今日」のその時刻（日本時間）・形ごとの点検は P1 だけ', () => {
+  for (const s of homeRows) match(s.clock, /^([01]\d|2[0-3]):[0-5]\d$/, s.name);
+  for (const s of SCREENS.filter((x) => x.group !== 'home')) equal(s.clock, undefined, s.name);
+  equal(fixedTime(HOME_DAY, '00:05').toISOString(), '2026-12-23T15:05:00.000Z');
+  for (const shape of Object.keys(SHAPES)) {
+    const { rows, skipped } = shapeRows(shape, SCREENS);
+    const names = (list) => list.filter((r) => homeRows.some((h) => h.name === r.name)).map((r) => r.name);
+    deepEqual([names(rows).length, names(skipped).length], shape === 'P1' ? [homeRows.length, 0] : [0, homeRows.length], shape);
+  }
+});
+
+test('旅行中の見本：13:20 は次の予定がマッサージ（地図・15:00 の通知）・3日目・帰国前 0/3', () => {
+  const { seed, home, card } = homeOf('homeDuring');
+  equal(home.header.name, HOME_TRIP_NAME);
+  equal(home.header.badge.text, '旅行中 3日目');
+  equal(home.hero.kind, 'next');
+  deepEqual([home.hero.title, home.hero.time, home.hero.until, home.hero.remind.label], ['マッサージ', '15:30', '〜16:30', '15:00に知らせます']);
+  ok(home.hero.sub.includes('駅前のモールの3階'));
+  ok(home.hero.map !== null);
+  deepEqual([card('packing').main, card('packing').lines], ['帰国前 0/3', ['出発前の分は全部済み']]);
+  const mineRows = (rows) => rows.filter((r) => r.tripId !== null).length;
+  deepEqual(
+    [seed.proplus.places.length, seed.proplus.notes.length, mineRows(seed.proplus.listItems.filter((x) => x.listKind === 'shopping')), seed.proplus.listItems.filter((x) => x.tripId === null).length],
+    [5, 4, 3, 2],
+  );
+  deepEqual(['pdf', 'image', 'url'].map((kind) => seed.proplus.attachments.filter((a) => a.kind === kind).length), [1, 3, 2]);
+  deepEqual([seed.history.filter((r) => r.is_purchased === 1).length, seed.history.filter((r) => r.is_purchased === 0).length], [4, 3]);
+});
+
+test('夜の見本：中身は旅行中と同じで、21:30 は今日の予定がもう無い', () => {
+  deepEqual(buildSeed(HOME_DAY, 'homeEvening'), buildSeed(HOME_DAY, 'homeDuring'));
+  const { home } = homeOf('homeEvening');
+  deepEqual([home.hero.kind, home.hero.title, home.hero.ongoing], ['none', '今日の予定はもうありません', []]);
+});
+
+test('出発前の見本：あと3日・出発の便・持ち物 8/11・予定の無い日が 1 日', () => {
+  const { seed, home, card } = homeOf('homeBefore');
+  deepEqual([home.header.badge.text, home.hero.kind, home.hero.days, home.hero.packing.value], ['出発前', 'countdown', 'あと3日', '8/11件チェック済み']);
+  ok(home.hero.departure.includes('23:00') && home.hero.departure.includes('羽田 → バンコク'), home.hero.departure);
+  ok(card('guide').lines.includes('予定の無い日 1日'), card('guide').lines.join());
+  const count = (rows) => rows.length;
+  deepEqual(
+    [count(seed.proplus.events), count(seed.proplus.attachments), count(seed.proplus.listItems.filter((x) => x.listKind === 'shopping')), count(seed.proplus.places), count(seed.proplus.notes)],
+    [12, 4, 6, 5, 2],
+  );
+});
+
+test('長い見本：旅行中の形のまま・長い名前は上限の中で、省略を数えない文を含む', () => {
+  const { seed, home } = homeOf('homeLong');
+  equal(home.header.name, NAMES.liveTrip.long);
+  equal(home.hero.kind, 'next');
+  ok(home.hero.title.startsWith(NAMES.event.long));
+  equal(seed.trips[0].budget_jpy, 12345678);
+  const during = buildSeed(HOME_DAY, 'homeDuring');
+  for (const key of ['places', 'events', 'notes', 'listItems', 'reminders', 'attachments']) ok(seed.proplus[key].length > during.proplus[key].length, key);
+  ok(seed.history.length > during.history.length);
+  for (const r of [...seed.proplus.events, ...seed.proplus.listItems, ...seed.proplus.notes, ...seed.proplus.reminders, ...seed.proplus.attachments]) {
+    ok([...r.title].length <= PROPLUS_LIMITS.listItemTitleMax && USER_TEXTS.some((n) => r.title.includes(n)), r.title);
+  }
+  for (const p of seed.proplus.places) ok([...p.name].length <= 60, p.name);
+});
+
+test('予定を渡したリマインダーの追加の行：その予定が選ばれ、行が待つ時刻に鳴る見込みになる', () => {
+  const screen = homeRows.find((s) => s.name === 'reminders-edit-event');
+  equal(screen.query.eventId, HOME_EVENT_ID);
+  const { proplus, trips } = buildSeed(HOME_DAY, screen.seed);
+  const now = fixedTime(HOME_DAY, screen.clock);
+  const tripId = trips[0].id;
+  const draft = newReminderDraft({ state: proplus, tripId, defaults: { todayYmd: '2026-12-24', deviceTz: DEVICE_TZ }, eventId: screen.query.eventId });
+  ok(screen.expect.includes(draft.title));
+  const preview = previewReminderFire({ draft, state: proplus, tripId, now });
+  equal(preview.kind, 'fire');
+  ok(screen.expect.includes(preview.fire.time), preview.fire.time);
 });

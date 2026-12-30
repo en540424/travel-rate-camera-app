@@ -1,9 +1,10 @@
 // 開いて見る画面の表。`src/app/` の全部の画面が「見る」（`SCREENS`）か「開けない」（`UNSUPPORTED`）の片方に無いと台本が落ちる（`core.mjs` の `screenMismatch`）
 // - file：`src/app/proplus/<file>.tsx`（`root: true` の行は `src/app/<file>.tsx`）。1 つのファイルを別の引数で何度も開く時は name を分ける
 // - group：`--group` の組。seed：見本の種類（省くと `full`。`seed.mjs`）
+// - clock：端末の時刻帯の今日の `HH:MM` で時計（今の時刻）を固定する。省くと本物の時計
 // - titleKey：`_layout.tsx` の題（その言語で出るまで待つ）。下タブの画面は題が無いので null
 // - expect：出ているはずの物。文字列＝見本の文、{ key, params }＝その言語の辞書の文
-import { ENDED_TRIP_ID, IDS, LIVE_TRIP_ID, NAMES } from './seed.mjs';
+import { ENDED_TRIP_ID, HOME_EVENT_ID, HOME_TRIP_NAME, IDS, LIVE_TRIP_ID, NAMES } from './seed.mjs';
 
 const live = { tripId: String(LIVE_TRIP_ID) };
 const ended = { tripId: String(ENDED_TRIP_ID) };
@@ -114,10 +115,30 @@ const STATES = [
   { ...top('trip-list', 'tripList.title', [k('tripList.new')]), name: 'trip-list-notrip', seed: 'noTrip' },
 ];
 
+// Pro+ の旅行ホーム（design/pp01-plus-home-design-2026-12.md）。時計を固定して、時期と時刻ごとの形を見る
+const at = (clock, seed, row) => ({ ...row, seed, clock });
+const homeTab = (name, seed, clock, expect) => at(clock, seed, tab(name, 'trip', [...expect, k('settings.section.tripRate')]));
+const during = [k('proplus.tripHome.next.label'), k('proplus.tripHome.heading.during')];
+const hub = (name, seed, clock, tripName) => at(clock, seed, state(name, 'trip-hub', seed, live, 'proplus.hub.title', [tripName, k('proplus.todayFlow.byDay')]));
+
+const HOME = [
+  homeTab('home-during', 'homeDuring', '13:20', [HOME_TRIP_NAME, 'マッサージ', ...during]),
+  hub('hub-during', 'homeDuring', '13:20', HOME_TRIP_NAME),
+  // 題は固定の 'Pro+'（辞書のキーでない）。Web では自動で開かないので、直に開く
+  at('13:20', 'homeDuring', state('welcome', 'welcome', 'homeDuring', {}, null, [k('proplus.welcome.title')])),
+  // 「18:30」は、渡した予定（19:00）の 30 分前の見込み。予定が選ばれていないと出ない
+  at('13:20', 'homeDuring', state('reminders-edit-event', 'reminders-edit', 'homeDuring', { ...live, eventId: HOME_EVENT_ID }, 'proplus.reminders.edit.title', ['夕食の予約', '18:30', k('proplus.reminders.field.event')])),
+  homeTab('home-evening', 'homeEvening', '21:30', [HOME_TRIP_NAME, k('proplus.tripHome.none.over'), k('proplus.tripHome.heading.during')]),
+  hub('hub-evening', 'homeEvening', '21:30', HOME_TRIP_NAME),
+  homeTab('home-before', 'homeBefore', '10:00', [HOME_TRIP_NAME, k('proplus.tripHome.before.label'), k('proplus.tripHome.heading.before'), k('proplus.tripHome.before.note')]),
+  homeTab('home-long', 'homeLong', '13:20', [NAMES.liveTrip.long, NAMES.event.long, ...during]),
+  hub('hub-long', 'homeLong', '13:20', NAMES.liveTrip.long),
+];
+
 const inGroup = (group, rows) => rows.map((s) => ({ ...s, group }));
 
 /** 全部の組。`proplus` の 24 行は名前と順を変えない（`--part` の分けと、前の結果との比べがずれる） */
-export const SCREENS = [...inGroup('proplus', PROPLUS), ...inGroup('core', CORE), ...inGroup('states', STATES)];
+export const SCREENS = [...inGroup('proplus', PROPLUS), ...inGroup('core', CORE), ...inGroup('states', STATES), ...inGroup('home', HOME)];
 
 /** Web では開かない画面（合格に数えない。結果には別に出す）。`root` の無い行は `proplus/` の下 */
 export const UNSUPPORTED = [

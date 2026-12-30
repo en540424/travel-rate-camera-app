@@ -26,6 +26,11 @@ export const NAMES = {
 /** 利用者が入れる文として省略を数えない物：長い見本だけ（`short`・`ended`・`daily` は短いので、省略されたら要確認に出す） */
 export const USER_TEXTS = Object.values(NAMES).map((n) => n.long);
 
+/** 旅行ホームの見本（画像を人に見せる）の短い旅行名 */
+export const HOME_TRIP_NAME = 'バンコク 2027';
+/** 旅行ホームの見本で、予定を渡してリマインダーを追加する行の予定（リマインダーがまだ無い物） */
+export const HOME_EVENT_ID = 'ev-home-dinner';
+
 /** 画面の台本が開く行の id */
 export const IDS = { place: 'pl-long', event: 'ev-long', note: 'nt-long', list: 'li-pack-long', reminder: 'rm-long', attachment: 'at-long' };
 
@@ -33,9 +38,14 @@ const pad = (n) => String(n).padStart(2, '0');
 
 /**
  * 見本の種類：`full`（既定。データがある）・`owners`（予定・メモ・項目に添付を足した `full`。PP-07）・
- * `empty`（旅行はあるが、記録と Pro+ のデータが無い）・`noTrip`（旅行が 1 つも無い）
+ * `empty`（旅行はあるが、記録と Pro+ のデータが無い）・`noTrip`（旅行が 1 つも無い）。
+ * `home…` は Pro+ の旅行ホーム用：`homeDuring`（3日目）・`homeEvening`（中身は同じ。画面の表の時計だけ夜）・`homeBefore`（出発の3日前）・
+ * `homeLong`（`homeDuring` の形で、名前が長く・額が大きく・件数が多い）
  */
-export const SEED_VARIANTS = ['full', 'owners', 'empty', 'noTrip'];
+export const SEED_VARIANTS = ['full', 'owners', 'empty', 'noTrip', 'homeDuring', 'homeEvening', 'homeBefore', 'homeLong'];
+
+/** 画面の表の `clock`（`HH:MM`）→ 見本の「今日」のその時刻。`today` は `run.mjs` の時刻帯（Asia/Tokyo）の壁時計を持つ Date */
+export const fixedTime = (today, clock) => new Date(`${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}T${clock}:00+09:00`);
 
 export function buildSeed(now = new Date(), variant = 'full') {
   if (!SEED_VARIANTS.includes(variant)) throw new Error(`知らない見本の種類: ${variant}`);
@@ -55,6 +65,7 @@ export function buildSeed(now = new Date(), variant = 'full') {
     id, currency: 'USD', foreign_amount: 12, jpy_amount: 1800, rate_used: 150, trip_id: tripId, memo, image_uri: null,
     is_purchased: 0, purchased_at: null, category: null, entry_date: null, created_at: `${day(-1)} 01:0${id}:00`, updated_at: stamp, ...o,
   });
+  if (variant.startsWith('home')) return homeSeed({ variant, day, stamp, base, trip, record });
   const trips = [
     trip(LIVE_TRIP_ID, { name: NAMES.liveTrip.long, is_active: 1, started_at: day(-1), ended_at: day(6) }),
     trip(ENDED_TRIP_ID, { name: NAMES.endedTrip.long, started_at: day(-60), ended_at: day(-55), archived_at: `${day(-50)} 00:00:00` }),
@@ -116,11 +127,12 @@ export function buildSeed(now = new Date(), variant = 'full') {
         .map(([id, type, ownerId, title]) => ({ ...attachment(id, title.long), owner: { type, id: ownerId } })),
     ],
   } : proplus;
+  return pack(state, variant === 'noTrip' ? [] : trips, blank ? [] : history, { USD: 150 });
+}
+
+function pack(state, tripRows, historyRows, rates) {
   const check = V2.assertSerializableV2(state);
   if (!check.ok) throw new Error(`見本の Pro+ のデータが形の検査を通らない: ${check.reason}`);
-  const tripRows = variant === 'noTrip' ? [] : trips;
-  const historyRows = blank ? [] : history;
-
   return {
     proplus: state,
     trips: tripRows,
@@ -128,9 +140,126 @@ export function buildSeed(now = new Date(), variant = 'full') {
     storage: {
       'travelrate:trips': JSON.stringify(tripRows),
       'travelrate:history': JSON.stringify(historyRows),
-      'travelrate:rates': JSON.stringify({ USD: 150 }),
+      'travelrate:rates': JSON.stringify(rates),
       'travelrate:home_currency_v1': 'JPY',
       'travelrate:proplus_v2': JSON.stringify(state),
     },
   };
+}
+
+// 旅行ホームの見本。予定の時刻帯は、台本の端末と同じ Asia/Tokyo（違うと、固定した時計とずれて時刻帯の注記も出る）
+function homeSeed({ variant, day, stamp, base, trip, record }) {
+  const before = variant === 'homeBefore';
+  const long = variant === 'homeLong';
+  const tripId = LIVE_TRIP_ID;
+  const rate = 4.3;
+  /** `homeLong` は長い見本の文に番号を付ける（`USER_TEXTS` を含むので、省略は利用者の文の扱い） */
+  const name = (short, kind, n) => (long ? `${NAMES[kind].long}（${n}）` : short);
+  const many = (count, make) => Array.from({ length: count }, (_, i) => make(i + 1));
+
+  const event = (id, kind, title, date, start, end = null, o = {}) => ({
+    ...base(id), tripId, kind, title, startsLocal: `${day(date)}T${start}`, endsLocal: end === null ? null : `${day(date)}T${end}`,
+    tz: 'Asia/Tokyo', allDay: false, placeId: null, memo: '', ...o,
+  });
+  const place = (id, title, o = {}) => ({ ...base(id), tripId, name: title, lat: 13.7563, lng: 100.5018, coordSource: 'manual', applePlaceId: null, memo: '', ...o });
+  const item = (id, listKind, title, sortKey, o = {}) => ({
+    ...base(id), listKind, tripId, title, quantity: 1, category: null, phase: listKind === 'packing' ? 'before_departure' : null,
+    checked: false, checkedAt: null, placeId: null, memo: '', sortKey, sourceItemId: null, ...o,
+  });
+  const packed = { checked: true, checkedAt: `${day(-10)}T00:00:00.000Z` };
+  const note = (id, title, sortKey) => ({ ...base(id), tripId, eventId: null, title, body: title, pinned: false, sortKey });
+  const reminder = (id, title, target, trigger) => ({ ...base(id), tripId, target, title, trigger, enabled: true, doneAt: null });
+  const onEvent = (id, title, eventId, offsetMinutes) => reminder(id, title, { type: 'event', eventId }, { kind: 'relative', offsetMinutes });
+  const at = (id, title, date, time) => reminder(id, title, { type: 'none' }, { kind: 'absolute', atLocal: `${day(date)}T${time}`, tz: 'Asia/Tokyo' });
+  const attachment = (id, kind, title) => ({
+    ...base(id), tripId, owner: { type: 'trip' }, kind, title,
+    ...(kind === 'url'
+      ? { relPath: null, url: `https://example.com/${id}`, mime: null, byteSize: null }
+      : { relPath: `attachments/${id}.${kind === 'pdf' ? 'pdf' : 'jpg'}`, url: null, mime: kind === 'pdf' ? 'application/pdf' : 'image/jpeg', byteSize: 120000 }),
+  });
+  const spend = (id, title, amount, purchased) => record(id, tripId, title, {
+    currency: 'THB', foreign_amount: amount, jpy_amount: Math.round(amount * rate), rate_used: rate,
+    is_purchased: purchased ? 1 : 0, purchased_at: purchased ? stamp : null, created_at: `${day(-1)} 01:${pad(id)}:00`,
+  });
+
+  const places = [
+    place('pl-home-massage', name('駅前マッサージ', 'place', 1), { memo: name('駅前のモールの3階', 'place', 2), mapUrl: 'https://maps.app.goo.gl/webcheckSample' }),
+    ...['ワット・ポー', '週末の市場', '川沿いの食堂', '駅前のモール'].map((title, i) => place(`pl-home-${i}`, name(title, 'place', i + 3))),
+  ];
+  const events = before
+    ? [
+      event('ev-home-meet', 'other', '羽田空港に集合', 3, '20:30'),
+      event('ev-home-flight', 'transport', '羽田 → バンコク', 3, '23:00'),
+      // 連泊（4日目〜6日目）。最後の日（7日目）は予定の無い日
+      event('ev-home-hotel', 'reservation', 'ホテルに連泊', 4, '14:00', null, { endsLocal: `${day(6)}T11:00` }),
+      ...[
+        ['sightseeing', '王宮と寺院めぐり', 4, '10:00'], ['meal', '昼ごはん', 4, '12:30'], ['shopping', '夜市', 4, '18:00'],
+        ['shopping', 'ショッピングモール', 5, '11:00'], ['reservation', 'マッサージ', 5, '14:00'], ['meal', '夕食の予約', 5, '19:00'],
+        ['shopping', '週末の市場', 6, '12:00'], ['shopping', 'お土産選び', 6, '15:00'], ['meal', '川沿いの夕食', 6, '18:30'],
+      ].map(([kind, title, date, start], i) => event(`ev-home-${i}`, kind, title, date, start)),
+    ]
+    : [
+      event('ev-home-lunch', 'meal', name('昼ごはん', 'event', 1), 0, '11:30', '12:30'),
+      event('ev-home-massage', 'reservation', name('マッサージ', 'event', 2), 0, '15:30', '16:30', { placeId: 'pl-home-massage' }),
+      event(HOME_EVENT_ID, 'meal', name('夕食の予約', 'event', 3), 0, '19:00', '20:30'),
+      event('ev-home-market', 'shopping', name('週末の市場', 'event', 4), 1, '10:00'),
+      ...(long ? many(12, (n) => event(`ev-home-more-${n}`, 'sightseeing', name('', 'event', n + 4), n % 3, `${pad(16 + (n % 4))}:45`)) : []),
+    ];
+  const listItems = before
+    ? [
+      ...['パスポート', '変換プラグ', '常備薬', '航空券の控え', '海外旅行保険', 'モバイルバッテリー', '着替え', '洗面用具', '日焼け止め', '虫よけ', 'サンダル']
+        .map((title, i) => item(`li-home-pack-${i}`, 'packing', title, i + 1, i < 8 ? packed : {})),
+      ...['タイシルク', 'ドライマンゴー', 'ハーブの軟こう', 'お香', 'ナンプラー', 'コーヒー豆'].map((title, i) => item(`li-home-shop-${i}`, 'shopping', title, i + 1)),
+    ]
+    : [
+      ...['パスポート', '変換プラグ', '常備薬'].map((title, i) => item(`li-home-pack-${i}`, 'packing', name(title, 'packing', i + 1), i + 1, packed)),
+      ...['お土産を詰める', '充電器をしまう', 'パスポートの確認']
+        .map((title, i) => item(`li-home-return-${i}`, 'packing', name(title, 'packing', i + 4), i + 4, { phase: 'before_return' })),
+      ...['ドライマンゴー', 'タイシルク', 'ハーブの軟こう'].map((title, i) => item(`li-home-shop-${i}`, 'shopping', name(title, 'shopping', i + 1), i + 1)),
+      ...['歯みがき粉', '洗剤'].map((title, i) => item(`li-home-daily-${i}`, 'shopping', name(title, 'shopping', i + 4), i + 4, { tripId: null })),
+      ...(long ? many(20, (n) => item(`li-home-more-${n}`, n % 2 ? 'shopping' : 'packing', name('', n % 2 ? 'shopping' : 'packing', n + 6), n + 6)) : []),
+    ];
+  const state = {
+    ...V2.EMPTY_PROPLUS_STATE_V2,
+    places: [...places, ...(long ? many(20, (n) => place(`pl-home-more-${n}`, name('', 'place', n + 6))) : [])],
+    events,
+    listItems,
+    notes: [
+      ...(before ? ['持っていく薬', '両替の目安'] : ['ホテルの Wi-Fi', 'タクシーの頼み方', '両替の目安', '帰りの集合時刻'])
+        .map((title, i) => note(`nt-home-${i}`, name(title, 'note', i + 1), i + 1)),
+      ...(long ? many(12, (n) => note(`nt-home-more-${n}`, name('', 'note', n + 4), n + 4)) : []),
+    ],
+    reminders: before
+      ? [
+        onEvent('rm-home-flight', '空港へ向かう', 'ev-home-flight', 180),
+        at('rm-home-passport', 'パスポートの確認', 1, '20:00'),
+        at('rm-home-checkin', 'オンラインチェックイン', 2, '23:00'),
+      ]
+      : [
+        onEvent('rm-home-massage', name('マッサージへ向かう', 'reminder', 1), 'ev-home-massage', 30),
+        at('rm-home-exchange', name('両替', 'reminder', 2), 0, '17:00'),
+        ...(long ? many(10, (n) => at(`rm-home-more-${n}`, name('', 'reminder', n + 2), 1, `${pad(8 + n)}:00`)) : []),
+      ],
+    attachments: [
+      ...(before
+        ? [['pdf', '航空券'], ['image', 'ホテルの予約'], ['url', '空港の案内'], ['url', '寺院の服装の決まり']]
+        : [['pdf', '航空券'], ['image', 'ホテルの予約'], ['image', '地図の写し'], ['image', '食堂のメニュー'], ['url', '空港の案内'], ['url', 'マッサージの予約']])
+        .map(([kind, title], i) => attachment(`at-home-${i}`, kind, name(title, 'attachment', i + 1))),
+      ...(long ? many(12, (n) => attachment(`at-home-more-${n}`, 'url', name('', 'attachment', n + 6))) : []),
+    ],
+  };
+  const history = before
+    ? [spend(1, 'タイシルクのストール', 890, false), spend(2, 'ハーブの軟こう', 250, false)]
+    : [
+      ...[['昼ごはん', 450], ['タクシー', 320], ['寺院の入場料', 600], ['ドライマンゴー', 890]]
+        .map(([title, amount], i) => spend(i + 1, name(title, 'record', i + 1), long ? amount * 2000 : amount, true)),
+      ...[['タイシルクのストール', 1500], ['お香', 280], ['コーヒー豆', 520]]
+        .map(([title, amount], i) => spend(i + 5, name(title, 'record', i + 5), long ? amount * 2000 : amount, false)),
+      ...(long ? many(20, (n) => spend(n + 7, name('', 'record', n + 7), 12345, n % 2 === 0)) : []),
+    ];
+  const trips = [trip(tripId, {
+    name: long ? NAMES.liveTrip.long : HOME_TRIP_NAME, base_currency: 'THB', manual_rate: rate, budget_jpy: long ? 12345678 : 60000, is_active: 1,
+    started_at: day(before ? 3 : -2), ended_at: day(before ? 7 : 2),
+  })];
+  return pack(state, trips, history, { THB: rate });
 }

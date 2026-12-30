@@ -43,6 +43,8 @@ const TRIP_HUB_CONTROLS = WRITE_CONTROLS.filter((key) => key !== 'common.edit');
 
 const PUBLIC_WEB_SKIP = { 'fx-settings': 'Web の本番（__DEV__ でない）では為替の自動取得の入口を隠し、画面は空（実機は別）' };
 
+const HOME_SKIP = '新しい旅行ホーム・今日の流れ・案内は Pro+ の契約中だけ（P1 で見る。ほかの形の旅行タブは core の trip の行）';
+
 const isProPlusScreen = (s) => !s.root;
 const readOnly = k('proplus.ui.access.readOnly');
 const upsell = k('proplus.ui.access.upsell');
@@ -159,7 +161,7 @@ export function shapeRows(shape, screens) {
   const rows = [];
   const skipped = [];
   for (const s of screens) {
-    const skip = PUBLIC_WEB_SKIP[s.name];
+    const skip = PUBLIC_WEB_SKIP[s.name] ?? (s.group === 'home' && shape !== 'P1' ? HOME_SKIP : undefined);
     const o = skip ? { skip } : rule(s);
     if (o.skip) {
       skipped.push({ name: s.name, reason: o.skip });
