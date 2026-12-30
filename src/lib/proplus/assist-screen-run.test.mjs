@@ -409,6 +409,18 @@ test('最初の画面 → 質問 → 端末の答え → AI に聞く → 確認
   assert.equal(s.log.guard.active, false);
 });
 
+test('「今日」は一番近い予定の時刻帯のまま：出発の日の朝でも、画面と送る本文が同じ時刻帯（旅行ホームの決め方をここへ持ち込まない）', async () => {
+  // 端末（東京）は 12/28＝開始日。予定のホノルルは、まだ 12/27
+  const events = [{ ...event('h', '前の日の予定', '2026-12-27T21:00'), tz: 'Pacific/Honolulu' }, { ...event('i', '開始日の予定', '2026-12-28T21:00'), tz: 'Pacific/Honolulu' }];
+  const s = await mount({ data: { ...DATA(), events }, consented: true });
+  await ask(s, '今日の予定は？');
+  assert.ok(s.has('前の日の予定') && !s.has('開始日の予定'), s.text());
+  await s.tap(t('proplus.assist.offer.button'));
+  await s.tap(t('proplus.assist.send'));
+  // 本文の日付は送る瞬間の時計で決まるので、時刻帯を見る
+  assert.equal(s.log.sent[0].req.trip.tz, 'Pacific/Honolulu');
+});
+
 test('外からのリンクの「破棄」（戻す処理）：答えの段でも送信中でも、最初の画面に戻り、次は聞かない', async () => {
   let release = null;
   const s = await mount();

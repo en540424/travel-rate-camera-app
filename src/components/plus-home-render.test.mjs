@@ -86,8 +86,8 @@ async function mount(o = {}) {
   const tripOf = new Map([7, 8].map((id) => [id, { id, name: `旅行${id}`, archived_at: archived }]));
   const trips = create(() => ({ activeTrip: activeTripId === null ? null : tripOf.get(activeTripId) }));
 
-  const Text = ({ children, style, numberOfLines }) => {
-    log.texts.set(textOf(children), { size: style?.fontSize, lines: numberOfLines });
+  const Text = ({ children, style, numberOfLines, adjustsFontSizeToFit }) => {
+    log.texts.set(textOf(children), { size: (Array.isArray(style) ? style[0] : style)?.fontSize, lines: numberOfLines, fit: adjustsFontSizeToFit });
     return h('text', null, children, '\n');
   };
   // カードの並びの 1 行（高さをそろえる入れ物）と、1 行に 1 つの額だけに印を付ける
@@ -431,18 +431,30 @@ test('予算が未設定の時だけ、予算のカードが旅行の編集へ�
   await set.close();
 });
 
-test('長い「あと◯日」は字を小さくして折り返し、桁の多い額・大きい文字は 1 行に 1 つ（どちらも省略しない）', async () => {
-  const long = 'Mancano 12 giorni';
-  for (const [days, size] of [['あと12日', 40], ['12 days to go', 28], [long, 28]]) {
+test('長い「あと◯日」は字を小さくして折り返す。桁の多い額・大きい文字は 1 行に 1 つで、額は折らずに縮める。補足は 3 行', async () => {
+  for (const [days, size] of [['Noch 3 Tage', 40], ['Noch 12 Tage', 28], ['Mancano 12 giorni', 28]]) {
     const app = await mount({ trip: { started_at: '2026-12-20', ended_at: '2026-12-23' }, words: { 'proplus.tripHome.before.days': days } });
-    assert.deepEqual(app.log.texts.get(days), { size, lines: undefined }, days);
+    assert.deepEqual(app.log.texts.get(days), { size, lines: undefined, fit: undefined }, days);
     await app.close();
   }
-  for (const [o, count] of [[{}, 0], [{ trip: { budget_jpy: 999999 } }, 0], [{ trip: { budget_jpy: 12345678 } }, 3], [{ fontScale: 1.35 }, 3]]) {
+  for (const [o, count] of [[{}, 0], [{ trip: { budget_jpy: 999999 } }, 0], [{ trip: { budget_jpy: 1000000 } }, 3], [{ fontScale: 1.35 }, 3]]) {
     const app = await mount(o);
-    assert.equal(app.text().split('(段)').length - 1, count, JSON.stringify(o));
+    const texts = [...app.log.texts].filter(([text]) => text.startsWith('¥'));
+    assert.equal(app.text().split('(段)').length - 1, count, JSON.stringify([o, texts]));
+    for (const [text, { lines, fit }] of texts) assert.deepEqual([lines, fit], [1, true], text);
+    assert.equal(app.log.texts.get('品s').lines, 3);
     await app.close();
   }
+});
+
+test('出発の日が来たかは端末の日付で見る（一番近い予定が、まだ前の日の国でも旅行中の並び）', async () => {
+  const app = await mount({
+    trip: { started_at: '2026-12-08', ended_at: '2026-12-12' },
+    state: data({ events: [event('h', '2026-12-08T15:00', { kind: 'lodging', tz: 'America/New_York' })] }),
+  });
+  assert.ok(app.text().includes(t('proplus.tripHome.badge.day', { day: 1 })), app.text());
+  assert.ok(!app.text().includes(t('proplus.tripHome.before.label')), app.text());
+  await app.close();
 });
 
 test('読み込み中は、見出しと「読み込み中…」だけ。今の一覧は一瞬も描かない（旅行の切り替えの間も）', async () => {

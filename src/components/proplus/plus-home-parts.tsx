@@ -1,6 +1,6 @@
 /**
  * Pro+ の旅行ホームを描くだけの部品。値と文は `lib/proplus/plus-home-core.ts` が決め、行き先の扱いは `plus-home.tsx` が持つ。
- * 文は折り返す（切るのは旅行名の 2 行と、カードの補足の 2 行だけ）。大きい時刻・日数・額は 1 行に縮める。
+ * 文は折り返す（切るのは旅行名の 2 行と、カードの補足の 3 行だけ）。時刻と額は 1 行に縮める（数字の途中で折らない）。
  * 本文（押すと先へ）の中にボタンを入れない（iOS の読み上げで中のボタンが消える）。
  */
 import { SymbolView } from 'expo-symbols';
@@ -36,7 +36,7 @@ const TONES = {
 const STAT_COLORS = { purchased: color.purchasedText, candidate: color.candidateText, plain: color.text } as const;
 
 /** 幅 320 で、大きい字のまま 1 行に収まる長さ */
-const DAYS_BIG_MAX = 12;
+const DAYS_BIG_MAX = 11;
 /** 幅 320 で、3 つ並べても切れない額の長さ */
 const STAT_ROW_MAX = 9;
 
@@ -181,7 +181,7 @@ export function BudgetCard({ budget, open }: { budget: PlusHomeBudget; open: Ope
           {budget.stats.map((s) => (
             <View key={s.tone} style={stacked ? styles.statStacked : styles.stat}>
               <ThemedText style={styles.statLabel}>{s.label}</ThemedText>
-              <ThemedText style={[styles.statValue, { color: STAT_COLORS[s.tone] }]}>{s.value}</ThemedText>
+              <ThemedText style={[styles.statValue, { color: STAT_COLORS[s.tone] }]} numberOfLines={1} adjustsFontSizeToFit>{s.value}</ThemedText>
             </View>
           ))}
         </View>
@@ -325,7 +325,7 @@ const styles = StyleSheet.create({
   stat: { flexGrow: 1, flexBasis: 72 },
   statStacked: { width: '100%', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 8 },
   statLabel: { fontSize: 11, lineHeight: 15, color: color.body },
-  statValue: { fontSize: 14, lineHeight: 20, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  statValue: { flexShrink: 1, fontSize: 14, lineHeight: 20, fontWeight: '700', fontVariant: ['tabular-nums'] },
   rate: { fontSize: 13, lineHeight: 19, color: color.body, fontVariant: ['tabular-nums'] },
 
   headingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },

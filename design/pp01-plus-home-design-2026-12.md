@@ -170,7 +170,7 @@ const classic = (<>今の題の行・CurrentTripCard・TripTabPlus</>);
 
 - `PlusHome` は `useTripHub(activeTripId)`・`useProPlusDataOnFocus()`・`canConsult`。§2 の「今の見せ方」の時は `classic` をそのまま返す
 - 並び：見出し（旅行名・バッジ・期間と通貨／右に虫眼鏡 `ProPlusSearchButton` と歯車 `SettingsGearButton`）→ 知らせ（`useProPlusSimulated`・`useDevPlanNoticeText`・`PRO_PLUS_QA`・保存の結果が不明・`ShareInboxNotice`）→ 濃いカード →（旅行中：予算）→ 見出し＋Pro+ の印 → 2 列のカード → 横長の行 →（出発前：予算・案内）→ そのほかの機能 → iOS 以外の `AiTranslateEntry`
-- 2 列：幅 320pt・文字の大きさの設定が大きい時に切れない事を先にする。カードは高さを固定しない（同じ行は高さを揃える）。**文字の大きさが大きい時（`fontScale` ≥ 1.35）は 1 列**。題・主の文は折り返す（`numberOfLines` で切らない。補足だけ 2 行まで）
+- 2 列：幅 320pt・文字の大きさの設定が大きい時に切れない事を先にする。カードは高さを固定しない（同じ行は高さを揃える）。**文字の大きさが大きい時（`fontScale` ≥ 1.35）は 1 列**。題・主の文は折り返す（`numberOfLines` で切らない。補足だけ 3 行まで）。「あと◯日」は長い言語で字を小さくする。予算の 3 つの額は、桁が多い時・文字が大きい時に 1 行に 1 つ（額は 1 行に縮める）
 - 押せる物は 44pt 以上・`accessibilityRole="button"`・`accessibilityLabel`
 - 額と時刻は `tabular-nums`。大きい時刻は `adjustsFontSizeToFit`
 
