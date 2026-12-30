@@ -242,6 +242,7 @@ export const FIXED = [
   ['FRANKFURTER_RATES_URL', 'src/config/fx.ts', "'https://api.frankfurter.dev/v2/rates'"],
   ['AI_VOICE_HALF_DUPLEX', GATEWAY, 'true'],
   ['ASSIST_GATE_OPEN', 'src/config/assist-gate.ts', 'SHOW_AI_ASSISTANT || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA'],
+  ['ITINERARY_GATE_OPEN', 'src/config/itinerary-gate.ts', 'SHOW_ITINERARY_IMPORT || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA'],
   ['RESOLVED_AI_GATEWAY_URL', RESOLVED, 'AI_GATEWAY_URL ?? DEV_GATEWAY_URL_OVERRIDE ?? QA_GATEWAY_URL_OVERRIDE'],
   // 値札の読み取りの入口の通貨。`OPEN_SPEC_CURRENCIES` を通さずに直接足すと公開の範囲が変わる
   ['OCR_PRICE_READING_CURRENCIES', 'src/utils/extract-prices.ts', "[ 'USD', 'KRW', 'TWD', 'THB', 'EUR', 'GBP', 'JPY', ...OPEN_SPEC_CURRENCIES, ]"],

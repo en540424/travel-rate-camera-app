@@ -202,7 +202,7 @@ const WITH_CORE_KEY = {
   [`${A}lists-edit.tsx`]: 'noTripMessageKey(true)',
   [`${A}reminders-edit.tsx`]: 'noTripMessageKey(true)',
 };
-const WITHOUT_KEY = [`${A}schedule.tsx`, `${A}event-edit.tsx`, `${A}attachments-add.tsx`, `${A}attachments-detail.tsx`, `${A}notes-edit.tsx`, `${A}import.tsx`, `${A}trip-hub.tsx`, `${A}assist.tsx`];
+const WITHOUT_KEY = [`${A}schedule.tsx`, `${A}event-edit.tsx`, `${A}attachments-add.tsx`, `${A}attachments-detail.tsx`, `${A}notes-edit.tsx`, `${A}import.tsx`, `${A}trip-hub.tsx`, `${A}assist.tsx`, `${A}welcome.tsx`];
 const SCREEN_FILES = [...Object.keys(WITH_CORE_KEY), ...WITHOUT_KEY];
 const COMPONENT = 'src/components/proplus/no-trip-guide.tsx';
 const CORE = 'src/lib/proplus/no-trip-guide-core.ts';
@@ -210,8 +210,9 @@ const CORE = 'src/lib/proplus/no-trip-guide-core.ts';
 // 期待の変更の理由（PP-09-B）：「貼り付けて追加」（`import.tsx`）も旅行が要る画面なので、同じ案内の部品を使う（12 → 13）
 // PP-01 の旅行ハブ（`trip-hub.tsx`）の「使用中の旅行が無い」も同じ案内の部品（13 → 14）
 // PP-09 の「AI に相談」（`assist.tsx`）も同じ（14 → 15）
-test('15画面の noTrip の枝は共通の部品 NoTripGuide を使う（core の文のキーを持つ画面は messageKey で渡し、持たない画面は渡さない）。古い1ボタンの道・古い文のキーは残らない', () => {
-  assert.equal(SCREEN_FILES.length, 15);
+// Pro+ の案内（`welcome.tsx`）を直に開いた時も同じ（15 → 16）
+test('16画面の noTrip の枝は共通の部品 NoTripGuide を使う（core の文のキーを持つ画面は messageKey で渡し、持たない画面は渡さない）。古い1ボタンの道・古い文のキーは残らない', () => {
+  assert.equal(SCREEN_FILES.length, 16);
   for (const f of SCREEN_FILES) {
     const code = codeOf(f);
     assert.match(code, /import \{ NoTripGuide \} from '@\/components\/proplus\/no-trip-guide';/, f);

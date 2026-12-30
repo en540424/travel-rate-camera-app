@@ -596,3 +596,26 @@ test('添付（画像）：打って消してから写真を選んでいる途�
   equal(v.files(), before, '切れた後に届いた追加は書けない');
   await v.r.unmount();
 });
+
+test('リマインダーの追加：経路の eventId の予定を選んだ形で開く。eventId が替わったら前の下書きも入力の印も残さない', async () => {
+  const title = t('proplus.reminders.field.title');
+  const v = await screen('reminders-edit', { eventId: 'e1' });
+  equal(v.value(title), '予定の名前');
+  // 何も打っていなければ、切れた時にフォームは残らない（初めの形が基準）
+  await v.set({ access: 'read_only' });
+  equal(v.inputs.size, 0, '初めの形のまま');
+  await v.set({ access: 'full' });
+  await v.type(title, '書きかけ');
+  await v.set({ params: { eventId: 'none' } });
+  equal(v.value(title), '', '別の eventId は作り直し');
+  await v.set({ access: 'read_only' });
+  equal(v.inputs.size, 0, '前の下書きの印は持ち越さない');
+  await v.r.unmount();
+});
+
+test('リマインダーの追加：選んだ予定のまま保存すると、その予定の 30 分前になる', async () => {
+  const v = await screen('reminders-edit', { eventId: 'e1' });
+  await v.press(ADD);
+  deepEqual(v.live('reminders').map((r) => [r.title, r.target.eventId, r.trigger.kind, r.trigger.offsetMinutes]), [['予定の名前', 'e1', 'relative', 30]]);
+  await v.r.unmount();
+});

@@ -10,6 +10,7 @@
  * - H-X25 5-B：経路の引数 `tripId` があれば、追加はその旅行（終了した旅行でもよい。使用中の旅行・「終了」は変えない）。形が違う・消えた旅行は「旅行が見つかりません」
  *   （使用中の旅行へ落とさない）。使用中と違う旅行へ追加する時は、上に「旅行『…』を開いています」。旅行の行は読むだけ（`useOpenedTrip`）。
  *   **終了した旅行のリマインダーは追加・編集できるが、鳴らない**（D7）ので、そのフォームの旅行が終了している時は「鳴りません」と案内する（判定は 5-A の `endedTripIdsOf` と同じ1つ）
+ * - 経路の引数 `eventId`（追加だけ）：その予定を選んだ形で開く（`newReminderDraft`）
  * - **対象（予定・項目）が消えたリマインダーは、画面が「対象なし」へ直さない**。選び直すまで保存を押せない（削除・完了は押せる）
  */
 import { useLocalSearchParams } from 'expo-router';
@@ -52,6 +53,13 @@ const KEYBOARD_BAR_ID = 'proplus-reminders-edit';
 
 /** データの読み込みが終わってからフォームを作る（読み込み前の空の値で初期化して、保存で上書きしないため） */
 export default function ReminderEditScreen() {
+  const { id, eventId } = useLocalSearchParams<{ id?: string; eventId?: string | string[] }>();
+  const eventKey = id === undefined && typeof eventId === 'string' ? eventId : '';
+  // 追加の初めの予定が替わったら、下書き・入力の印・旅行の固定ごと作り直す（前の下書きを残さない）
+  return <ReminderEditBody key={eventKey} eventId={eventKey} />;
+}
+
+function ReminderEditBody({ eventId }: { eventId: string }) {
   const t = useT();
   const access = useProPlusAccess();
   const { id, tripId: tripParam } = useLocalSearchParams<{ id?: string; tripId?: string | string[] }>();
@@ -125,6 +133,7 @@ export default function ReminderEditScreen() {
         <ReminderEditForm
           key={`${id ?? 'new'}:${settledPin.key}`}
           reminderId={id ?? null}
+          eventId={eventId}
           mode={state.mode}
           tripId={state.tripId}
           editable={state.editable}
@@ -140,6 +149,8 @@ export default function ReminderEditScreen() {
 
 type FormProps = {
   reminderId: string | null;
+  /** 追加の初めに選ぶ予定（経路の引数。無ければ空） */
+  eventId: string;
   mode: 'create' | 'edit';
   /** このフォームのリマインダーの旅行（追加は開いた時の旅行・編集はそのリマインダー自身の旅行） */
   tripId: number;
@@ -153,7 +164,7 @@ type FormProps = {
   onTyped: (dirty: boolean) => void;
 };
 
-function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice, banner, flow, onTyped }: FormProps) {
+function ReminderEditForm({ reminderId, eventId, mode, tripId, editable, actions, notice, banner, flow, onTyped }: FormProps) {
   const t = useT();
   const access = useProPlusAccess();
   const { data, saveUnknown } = useProPlusData();
@@ -164,7 +175,7 @@ function ReminderEditForm({ reminderId, mode, tripId, editable, actions, notice,
   const [defaults] = useState<ReminderDefaults>(() => ({ todayYmd: localYmd(new Date()), deviceTz: deviceTimeZone() }));
   // 開いた時の値（編集：そのリマインダー。対象が消えていても、そのまま）。以後、リマインダーの有無には依らない（削除の保存の間に一度「無い」になる）
   const [original, setOriginal] = useState<ReminderDraft | null>(() => openReminderDraft({ reminderId, state: data, defaults }));
-  const [draft, setDraft] = useState<ReminderDraft>(() => original ?? newReminderDraft({ state: data, tripId, defaults }));
+  const [draft, setDraft] = useState<ReminderDraft>(() => original ?? newReminderDraft({ state: data, tripId, defaults, eventId }));
   // 開いた時の形（追加で「何も打っていない」かを比べる）
   const [blank] = useState(draft);
   // いちばん新しい下書き。描き直しを挟まずに入力が続いても、印は古い下書きと比べない

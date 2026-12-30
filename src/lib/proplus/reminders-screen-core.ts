@@ -556,13 +556,20 @@ export function selectedTargetChoice(draft: Pick<ReminderDraft, 'targetType' | '
 }
 
 /** 追加の初期の下書き。相対に使える予定（終日でない）がその旅行にあれば相対、無ければ絶対 */
-export function newReminderDraft(args: { state: Pick<ProPlusStateV2, 'events'>; tripId: number; defaults: ReminderDefaults }): ReminderDraft {
+export function newReminderDraft(args: {
+  state: Pick<ProPlusStateV2, 'events'>; tripId: number; defaults: ReminderDefaults;
+  /** 経路の引数（外から来る値）。その旅行の相対に使える予定に一致した時だけ、その予定を選んで題を入れる */
+  eventId?: unknown;
+}): ReminderDraft {
   const { state, tripId, defaults } = args;
-  const relative = reminderEventChoices(state.events, tripId, true).length > 0;
+  const choices = reminderEventChoices(state.events, tripId, true);
+  const relative = choices.length > 0;
+  const chosen = choices.find((c) => c.id === args.eventId);
   return {
-    title: '',
+    // 切るのは核と同じコードポイント単位
+    title: chosen === undefined ? '' : Array.from(trimmed(chosen.title)).slice(0, PROPLUS_LIMITS.reminderTitleMax).join(''),
     targetType: relative ? 'event' : 'none',
-    targetId: null,
+    targetId: chosen?.id ?? null,
     trigger: relative ? 'relative' : 'absolute',
     amountText: DEFAULT_RELATIVE_AMOUNT_TEXT,
     unit: 'minute',

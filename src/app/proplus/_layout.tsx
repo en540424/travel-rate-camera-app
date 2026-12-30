@@ -36,6 +36,7 @@ export default function ProPlusLayout() {
             : {}),
         })}>
         <Stack.Screen name="index" options={{ title: 'Pro+' }} />
+        <Stack.Screen name="welcome" options={{ title: 'Pro+' }} />
         <Stack.Screen name="trip-hub" options={{ title: t('proplus.hub.title') }} />
         <Stack.Screen name="map" options={{ title: t('proplus.feature.map.title') }} />
         <Stack.Screen name="place-edit" options={{ title: t('nav.proplus.place') }} />
