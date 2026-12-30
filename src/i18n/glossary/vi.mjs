@@ -71,8 +71,8 @@ export default {
     { ja: '(?<!明るい|良い)場所', allow: ['địa điểm'] },
     // 「予定」。機能名の「旅行の予定」は次の行で別に見る。予定1件＝Sự kiện、機能名＝Lịch trình
     // 「その旅行の予定」「{app}の旅行の予定」は予定1件を指す（en の add events for it／Trip event と同じ）ので「予定」の側で見る
-    { ja: '(?<!(?<!その|[}]の)旅行の)予定', allow: ['sự kiện'] },
-    { ja: '(?<!その|[}]の)旅行の予定', allow: ['lịch trình'] },
+    { ja: '(?<!(?<!その|[}]の)旅行の)予定|予定(?=はもう)', allow: ['sự kiện'] },
+    { ja: '(?<!その|[}]の)旅行の予定(?!はもう)', allow: ['lịch trình'] },
     { ja: '買い物マップ', allow: ['bản đồ mua sắm'] },
     { ja: '写真', allow: ['ảnh'] },
     // Google カレンダー＝固有名の Google Calendar

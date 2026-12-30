@@ -1573,6 +1573,7 @@ export const vi: Record<MessageKey, DictValue> = {
   // 旅行ホーム（Pro+ の旅行タブ）・今日の流れ・Pro+ になった時の案内（design/pp01-plus-home-design-2026-12.md）
   'proplus.tripHome.badge.day': 'Chuyến đi: ngày {day}',
   'proplus.tripHome.next.label': 'Sự kiện tiếp theo · Hôm nay',
+  'proplus.tripHome.next.day': '{weekday}, {date} {time}',
   'proplus.tripHome.next.left.minutes': 'Còn {minutes} phút',
   'proplus.tripHome.next.left.hours': 'Còn {hours} giờ',
   'proplus.tripHome.next.left.hoursMinutes': 'Còn {hours} giờ {minutes} phút',
@@ -1581,7 +1582,7 @@ export const vi: Record<MessageKey, DictValue> = {
   'proplus.tripHome.reminded': 'Sẽ nhắc lúc {time}',
   'proplus.tripHome.none.over': 'Hôm nay không còn sự kiện nào',
   'proplus.tripHome.none.today': 'Hôm nay không có sự kiện',
-  'proplus.tripHome.none.rest': 'Hôm nay không còn sự kiện nào sắp bắt đầu',
+  'proplus.tripHome.none.trip': 'Chuyến đi này không còn sự kiện nào',
   'proplus.tripHome.addEvent': 'Thêm sự kiện',
   'proplus.tripHome.budget.used': 'Đã dùng {percent}% ngân sách',
   'proplus.tripHome.heading.during': 'Dùng cho chuyến đi này',

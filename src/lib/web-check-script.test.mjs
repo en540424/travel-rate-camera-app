@@ -405,10 +405,13 @@ test('旅行中の見本：13:20 は次の予定がマッサージ（地図・15
   deepEqual([seed.history.filter((r) => r.is_purchased === 1).length, seed.history.filter((r) => r.is_purchased === 0).length], [4, 3]);
 });
 
-test('夜の見本：中身は旅行中と同じで、21:30 は今日の予定がもう無い', () => {
+test('夜の見本：中身は旅行中と同じで、21:30 の次は明日。ほかの 2 つは、次が明後日・この後の予定が無い', () => {
   deepEqual(buildSeed(HOME_DAY, 'homeEvening'), buildSeed(HOME_DAY, 'homeDuring'));
-  const { home } = homeOf('homeEvening');
-  deepEqual([home.hero.kind, home.hero.title, home.hero.ongoing], ['none', '今日の予定はもうありません', []]);
+  const next = (variant) => { const { hero } = homeOf(variant).home; return [hero.kind, hero.title, hero.time, hero.left, hero.remind.label]; };
+  deepEqual(next('homeEvening'), ['next', '週末の市場', '明日 10:00', 'あと12時間30分', '09:30に知らせる']);
+  deepEqual(next('homeLater'), ['next', '週末の市場', '12/26（土）10:00', null, '09:30に知らせる']);
+  const { home } = homeOf('homeOver');
+  deepEqual([home.hero.kind, home.hero.title, home.hero.ongoing], ['none', 'この旅行の予定はもうありません', []]);
 });
 
 test('出発前の見本：あと3日・出発の便・持ち物 8/11・予定の無い日が 1 日', () => {

@@ -4,6 +4,7 @@
  * 値の決めは `trip-hub-core.ts`、期間と通貨の組・レートの文・行き先は `buildTripHubScreen` の出来た物を使う。
  */
 import type { TypedTranslator } from '@/i18n';
+import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 
 import { formatHomeAmount, type RateLabels } from '../../utils/format';
 import { shiftDateKey } from '../../utils/history-date-core';
@@ -29,6 +30,8 @@ const ONGOING_MAX = 3;
 const TITLES_MAX = 3;
 /** これより長い期間の旅行は「予定の無い日」を数えない */
 const FREE_DAYS_SPAN_MAX = 90;
+/** 始まりがこれより先の予定は「あと◯時間」を出さない（日付で分かる） */
+const LEFT_HOURS_MAX = 24;
 
 export type PlusHomeHref =
   | HubHref
@@ -55,14 +58,17 @@ export type PlusHomeButton = { label: string; a11y: string | null; href: PlusHom
 export type HomeIcon = 'schedule' | 'shopping' | 'map' | 'packing' | 'reminder' | 'note' | 'attachment' | 'records';
 
 export type PlusHomeHero =
-  /** 今日のこれからの一番近い予定 */
+  /** 次の予定（日をまたいで一番近い物。選び方は `trip-hub-core.ts` と同じ） */
   | {
-    kind: 'next'; label: string; left: string | null; time: string; until: string | null; title: string; sub: string; a11y: string; href: PlusHomeHref;
+    kind: 'next'; label: string; left: string | null; time: string;
+    /** 時刻だけの時に真（今日の予定）。日付か「終日」が付く時は偽 */
+    big: boolean;
+    until: string | null; title: string; sub: string; a11y: string; href: PlusHomeHref;
     /** 地図のリンクが在る場所だけ */
     map: { label: string; a11y: string; place: { mapUrl: string } } | null;
     remind: PlusHomeButton | null;
   }
-  /** 今日のこれからの予定が無い。`ongoing`＝いま行われている・続いている・今日の終日の予定 */
+  /** 次の予定が旅行の終わりまで 1 件も無い。`ongoing`＝いま行われている・続いている予定 */
   | { kind: 'none'; title: string; ongoing: { id: string; title: string; sub: string; a11y: string; href: PlusHomeHref }[]; add: PlusHomeButton; paste: PlusHomeButton }
   /** 出発前 */
   | {
@@ -76,7 +82,8 @@ export type PlusHomeBudget = {
   /** 額の時だけ真 */
   big: boolean;
   bar: { ratio: number } | null;
-  stats: { label: string; value: string; tone: 'purchased' | 'candidate' | 'plain' }[];
+  /** `failed`＝読めなかった（`value` は額でなく文） */
+  stats: { label: string; value: string; failed: boolean; tone: 'purchased' | 'candidate' | 'plain' }[];
   rate: string[];
   /** 見出し・額・使った割合・件数と額を 1 つに読む */
   a11y: string;
@@ -108,8 +115,10 @@ type Ctx = PlusHomeInput & {
   today: { date: string; tz: string };
   /** この旅行の生きている予定 */
   events: TripEvent[];
-  /** 今日の、これから始まる時刻つきの予定（始まる順） */
+  /** これから始まる時刻つきの予定（始まる順。明日から後も入る） */
   upcoming: TripEvent[];
+  /** 濃いカードに出す次の予定 */
+  next: TripEvent | undefined;
   href: (key: HubDestination['key']) => HubDestination['href'] | undefined;
 };
 
@@ -140,10 +149,10 @@ function whenText(c: Ctx, local: string, date: string): string {
   return local.slice(0, 10) === date ? time : `${c.t('date.monthDayShort', { month: local.slice(5, 7), day: local.slice(8, 10) })} ${time}`;
 }
 
-/** 日付変更線をこえる便の途中は、これから始まる予定の日付が今日より前になる。日付が今日までの、まだ始まっていない物を全部拾う。同じ時刻の順は予定の画面（`groupEventsByDay`）と同じ */
-function upcomingOf(events: readonly TripEvent[], today: string, now: Date): TripEvent[] {
+/** まだ始まっていないかは実際の時刻で決める（日付変更線をこえる便の途中は、次の予定の日付が今日より前になる）。同じ時刻の順は予定の画面（`groupEventsByDay`）と同じ */
+function upcomingOf(events: readonly TripEvent[], now: Date): TripEvent[] {
   return events
-    .flatMap((e) => { const ms = e.allDay || e.startsLocal.slice(0, 10) > today ? null : startMs(e); return ms !== null && ms > now.getTime() ? [{ e, ms }] : []; })
+    .flatMap((e) => { const ms = e.allDay ? null : startMs(e); return ms !== null && ms > now.getTime() ? [{ e, ms }] : []; })
     .sort((a, b) => a.ms - b.ms || a.e.startsLocal.localeCompare(b.e.startsLocal) || String(a.e.title ?? '').localeCompare(String(b.e.title ?? '')))
     .map(({ e }) => e);
 }
@@ -159,12 +168,13 @@ function untilPart(c: Ctx, e: TripEvent): string | null {
 }
 
 function leftText(c: Ctx, e: TripEvent): string | null {
-  const start = startMs(e);
+  const start = e.allDay ? null : startMs(e);
   if (start === null || start <= c.now.getTime()) return null;
   // 切り上げてから分ける（59 分 30 秒は「あと1時間」）
   const total = Math.ceil((start - c.now.getTime()) / 60_000);
   const hours = Math.floor(total / 60);
   const minutes = total % 60;
+  if (hours >= LEFT_HOURS_MAX) return null;
   if (hours === 0) return c.t('proplus.tripHome.next.left.minutes', { minutes });
   return minutes === 0 ? c.t('proplus.tripHome.next.left.hours', { hours }) : c.t('proplus.tripHome.next.left.hoursMinutes', { hours, minutes });
 }
@@ -183,10 +193,21 @@ function remindButton(c: Ctx, e: TripEvent): PlusHomeButton | null {
     })
     .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id))[0];
   if (set) return button(set.at, 'proplus.tripHome.reminded', { pathname: '/proplus/reminders-edit', params: { id: set.id } });
-  const start = startMs(e);
+  // 終日の予定には「何分前」を付けられない（リマインダーの追加の画面も受け取らない）
+  const start = e.allDay ? null : startMs(e);
   const at = start === null ? null : start - Number(DEFAULT_RELATIVE_AMOUNT_TEXT) * 60_000;
   if (at === null || at <= c.now.getTime()) return null;
   return button(at, 'proplus.tripHome.remind', { pathname: '/proplus/reminders-edit', params: { tripId: c.id, eventId: e.id } });
+}
+
+/** 濃いカードの時刻。今日でなければ「明日 10:00」「3/14（日）09:00」 */
+function heroTime(c: Ctx, e: TripEvent): string {
+  const { t, today } = c;
+  const date = e.startsLocal.slice(0, 10);
+  const time = startText(c, e);
+  if (date === today.date) return time;
+  if (date === shiftDateKey(today.date, 1)) return t('proplus.tripHome.card.tomorrow', { time });
+  return t('proplus.tripHome.next.day', { date: formatMonthDayShort(date, t), weekday: t(WEEKDAY_SHORT_KEYS[new Date(date).getUTCDay()]), time });
 }
 
 function nextHero(c: Ctx, e: TripEvent): PlusHomeHero {
@@ -194,18 +215,18 @@ function nextHero(c: Ctx, e: TripEvent): PlusHomeHero {
   const place = c.data.places.find((p) => p.id === e.placeId && isLive(p));
   const mapUrl = place ? openableMapUrl(place) : null;
   const overlapped = c.plus.sections.overlaps.some((o) => o.spanning !== 'one' && o.ids.includes(e.id));
-  // 日付変更線をこえる便の途中の、前の日付の予定に「今日」と言わない
-  const label = t(e.startsLocal.slice(0, 10) === c.today.date ? 'proplus.tripHome.next.label' : 'proplus.todayFlow.next');
+  const isToday = e.startsLocal.slice(0, 10) === c.today.date;
+  const label = t(isToday ? 'proplus.tripHome.next.label' : 'proplus.todayFlow.next');
   const left = leftText(c, e);
-  const time = whenText(c, e.startsLocal, c.today.date);
-  const until = untilPart(c, e);
+  const time = heroTime(c, e);
+  const until = e.allDay ? null : untilPart(c, e);
   const title = e.title ?? '';
   const sub = join([
     place?.name ?? null, firstLine(place?.memo), firstLine(e.memo),
-    overlapped ? t('proplus.schedule.overlapRow') : null, eventZoneNote(e, c.deviceTz, t),
+    overlapped ? t('proplus.schedule.overlapRow') : null, e.allDay ? null : eventZoneNote(e, c.deviceTz, t),
   ], t);
   return {
-    kind: 'next', label, left, time, until, title, sub,
+    kind: 'next', label, left, time, big: isToday && !e.allDay, until, title, sub,
     a11y: join([label, left, time, until, title, sub], t),
     href: eventHref(c, e),
     map: place && mapUrl !== null
@@ -218,22 +239,18 @@ function nextHero(c: Ctx, e: TripEvent): PlusHomeHero {
 function noneHero(c: Ctx, byId: ReadonlyMap<string, TripEvent>): PlusHomeHero {
   const { t, today } = c;
   const s = c.plus.sections;
-  const starting = groupEventsByDay(c.events.filter((e) => e.startsLocal.slice(0, 10) === today.date))[0]?.events ?? [];
   const pick = (ids: readonly string[]) => ids.flatMap((id) => byId.get(id) ?? []);
   const row = (e: TripEvent, sub: string) => ({ id: e.id, title: e.title ?? '', sub, a11y: join([e.title ?? '', sub], t), href: eventHref(c, e) });
   // いまの予定の終わりの日が今日より前（日付変更線をこえる便）でも、日付ではなく時刻と地名で出す
   const endDay = (e: TripEvent) => { const end = (e.endsLocal ?? today.date).slice(0, 10); return end < today.date ? end : today.date; };
   const ongoing = [
     ...pick(s.todayNow).map((e) => row(e, c.untilText(e, endDay(e)))),
-    ...starting.filter((e) => e.allDay).map((e) => row(e, c.eventTime(e))),
     ...pick(s.continuingNow).map((e) => row(e, c.untilText(e, today.date))),
   ];
-  // 終わりの無い予定は「いま」に入らないので、仮の 1 時間が過ぎるまでは済んだと言わない
-  const unfinished = ongoing.length > 0 || starting.some((e) =>
-    (eventRange(hasUsableEnd(e) ? e : { ...e, endsLocal: null })?.end.getTime() ?? Infinity) > c.now.getTime());
-  const title = s.events === 0 ? t('proplus.schedule.empty.title')
-    : unfinished ? t('proplus.tripHome.none.rest')
-      : starting.length > 0 || c.events.some((e) => continuesInto(e, today.date)) ? t('proplus.tripHome.none.over') : t('proplus.tripHome.none.today');
+  // まだ済んでいない予定が在るのに「もうありません」と言わない。終わりの無い予定は「いま」に入らないので、仮の 1 時間が過ぎるまで
+  const unfinished = ongoing.length > 0 || c.events.some((e) => e.startsLocal.slice(0, 10) === today.date
+    && (eventRange(hasUsableEnd(e) ? e : { ...e, endsLocal: null })?.end.getTime() ?? Infinity) > c.now.getTime());
+  const title = t(s.events === 0 ? 'proplus.schedule.empty.title' : unfinished ? 'proplus.hub.noUpcoming' : 'proplus.tripHome.none.trip');
   return {
     kind: 'none',
     title,
@@ -296,11 +313,11 @@ function budgetOf(c: Ctx, before: boolean, rate: string[], edit: HubHref | null)
   const used = ready ? ready.purchased / ready.budget : 0;
   // 件数は読めた時だけ付ける（読み込み中・読めないを 0 件と言わない）
   const record = (kind: 'purchased' | 'candidate'): PlusHomeBudget['stats'][number] => (r.state === 'ready'
-    ? { label: t(`trip.stat.${kind}`, { count: r.value[`${kind}Count`] }), value: formatHomeAmount(r.value[`${kind}Total`], r.value.currency), tone: kind }
-    : { label: t(`converter.status.${kind}`), value: partText(r.state === 'failed' ? 'failed' : 'loading', t), tone: kind });
+    ? { label: t(`trip.stat.${kind}`, { count: r.value[`${kind}Count`] }), value: formatHomeAmount(r.value[`${kind}Total`], r.value.currency), failed: false, tone: kind }
+    : { label: t(`converter.status.${kind}`), value: partText(r.state === 'failed' ? 'failed' : 'loading', t), failed: r.state === 'failed', tone: kind });
   const stats: PlusHomeBudget['stats'] = [record('purchased'), record('candidate')];
   if (b.state !== 'none') {
-    stats.push({ label: t('tripCreated.summary.budget'), value: ready ? formatHomeAmount(ready.budget, ready.currency) : value, tone: 'plain' });
+    stats.push({ label: t('tripCreated.summary.budget'), value: ready ? formatHomeAmount(ready.budget, ready.currency) : value, failed: b.state === 'failed', tone: 'plain' });
   }
   const heading = t('history.summary.remainingBudget');
   // 棒は 0〜1 で止め、読み上げは実際の割合（超えた分も言う）
@@ -336,16 +353,17 @@ function card(c: Ctx, key: PlusHomeCard['key'], title: string, href: PlusHomeHre
 /** 0 件は「まだありません」、ほかは件数の文 */
 const orNone = (c: Ctx, count: number, text: () => string): string => (count === 0 ? c.t('proplus.tripHome.card.none') : text());
 
-/** 濃いカードの予定の次から 2 件（今日の残り → 明日から後） */
+/** 濃いカードに出した予定を除いて 2 件（今日の残り → 明日から後） */
 function guideDuring(c: Ctx): CardBody {
   const { t, today } = c;
   const s = c.plus.sections;
   const tomorrow = shiftDateKey(today.date, 1);
+  const rest = c.upcoming.filter((e) => e.startsLocal.slice(0, 10) <= today.date);
   const later = groupEventsByDay(c.events)
     .filter((d) => d.date > today.date)
     .flatMap((d) => d.events)
     // 時刻帯の違いで、日付は明日でも既に始まった予定がある
-    .filter((e) => e.allDay || (startMs(e) ?? 0) > c.now.getTime());
+    .filter((e) => e.allDay || c.upcoming.includes(e));
   const line = (e: TripEvent): string => {
     const date = e.startsLocal.slice(0, 10);
     const time = startText(c, e);
@@ -355,12 +373,12 @@ function guideDuring(c: Ctx): CardBody {
     return t('proplus.event.rowTitle', { time: when, title: e.title ?? '' });
   };
   // 件数は、開いた先の「今日の流れ」と同じ、今日の日付の予定だけ
-  const left = c.upcoming.filter((e) => e.startsLocal.slice(0, 10) === today.date).length;
+  const left = rest.filter((e) => e.startsLocal.slice(0, 10) === today.date).length;
   return {
     main: left > 0
       ? t('proplus.tripHome.card.eventsLeft', { count: left })
       : orNone(c, s.events, () => t('proplus.home.eventCount', { count: s.events })),
-    lines: [...c.upcoming.slice(1), ...later].slice(0, 2).map(line),
+    lines: [...rest, ...later].filter((e) => e !== c.next).slice(0, 2).map(line),
   };
 }
 
@@ -504,17 +522,20 @@ export function buildPlusHome(i: PlusHomeInput): PlusHome {
   // 「あと◯日」は端末の日付で数える。`today` が無いのは終了した旅行だけで、呼ぶ側はここへ来ない
   const today = before ? { date: todayInTimeZone(i.now.getTime(), i.deviceTz), tz: i.deviceTz } : plus.today!;
   const events = mine(i.data.events, tripId) as TripEvent[];
+  const upcoming = upcomingOf(events, i.now);
+  // 終日の候補が在れば、時刻つきの次より先（しおりの頭と同じ）
+  const allDayId = plus.sections.nextAllDay?.id;
   const c: Ctx = {
     ...i,
     tripId,
     id: String(tripId),
     today,
     events,
-    upcoming: upcomingOf(events, today.date, i.now),
+    upcoming,
+    next: events.find((e) => e.id === allDayId) ?? upcoming[0],
     href: (key) => destinations.find((d) => d.key === key)?.href,
   };
   const byId = new Map(c.events.map((e) => [e.id, e]));
-  const next = c.upcoming[0];
 
   const guide = card(c, 'guide', t('proplus.hub.title'), { pathname: '/proplus/trip-hub', params: { tripId: c.id } },
     before ? guideBefore(c, start!) : guideDuring(c));
@@ -539,7 +560,7 @@ export function buildPlusHome(i: PlusHomeInput): PlusHome {
           : null,
       meta: head.meta,
     },
-    hero: before ? countdownHero(c, start!) : next ? nextHero(c, next) : noneHero(c, byId),
+    hero: before ? countdownHero(c, start!) : c.next ? nextHero(c, c.next) : noneHero(c, byId),
     budget: budgetOf(c, before, section('money').rate, head.edit?.href ?? null),
     budgetPlace: before ? 'afterCards' : 'afterHero',
     heading: t(before ? 'proplus.tripHome.heading.before' : 'proplus.tripHome.heading.during'),

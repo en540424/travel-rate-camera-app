@@ -70,7 +70,7 @@ const textOf = (node) => (node == null || typeof node === 'boolean' ? '' : Array
 /** 旅行タブ（`text` を渡すと、その版の `trip.tsx`）を描く */
 async function mount(o = {}) {
   const {
-    plan = 'pro_plus', state = data(), gate = true, loadStatus = { status: 'ok' }, activeTripId = 7, trip = {}, archived = null, failRead = false, missing = false,
+    plan = 'pro_plus', state = data(), gate = true, loadStatus = { status: 'ok' }, activeTripId = 7, trip = {}, archived = null, failRead = false, failTotals = false, missing = false,
     saveUnknown = false, deleteIncomplete = false, qa = false, devPreview = false, planNotice = null, os = 'ios', fontScale = 1, seen = '1', slow = null, words = {}, readOnly = false,
   } = o;
   const log = { pushes: [], maps: [], kvReads: 0, cards: 0, sections: 0, switched: 0, viewNames: new Set(), texts: new Map() };
@@ -142,7 +142,7 @@ async function mount(o = {}) {
   });
   const readers = {
     readTrip: async (id) => { if (world.slow) await world.slow; if (failRead) throw new Error('x'); return missing ? null : tripRow(id, { archived_at: archived, ...trip }); },
-    readTotals: async () => ({ purchasedCount: 1, candidateCount: 2, purchasedTotalJpy: 1200, candidateTotalJpy: 800 }),
+    readTotals: async () => { if (failTotals) throw new Error('x'); return { purchasedCount: 1, candidateCount: 2, purchasedTotalJpy: 1200, candidateTotalJpy: 800 }; },
     readCategoryTotals: async () => null,
   };
   const row = ({ label, value, onPress }) => { press.set(label, { onPress, role: 'button' }); return h('row', null, `${label}=${value ?? ''}`, '\n'); };
@@ -412,8 +412,29 @@ test('読み上げの名前：ホームの押せる物は全部が名前を持�
   await app.close();
 });
 
-test('今日はもう無い：続いている予定・予定を足す・貼り付けて追加', async () => {
-  const app = await mount({ state: data({ events: [event('d', '2026-12-08T00:00', { allDay: true })] }) });
+test('今日の分が終わったら明日の予定。日付の付く時刻は小さい字で折り返し、ボタンも出す', async () => {
+  const past = event('p', '2026-12-08T07:00');
+  const app = await mount({ state: data({ events: [past, event('a', '2026-12-09T10:00')] }) });
+  assert.ok(app.text().includes(t('proplus.todayFlow.next')) && !app.text().includes(t('proplus.tripHome.next.label')), app.text());
+  assert.ok(!app.names().includes(t('proplus.tripHome.addEvent')), app.names().join(' / '));
+  assert.deepEqual(app.log.texts.get('明日 10:00'), { size: 26, lines: undefined, fit: undefined });
+  assert.deepEqual(await at(app, t('proplus.todayFlow.next')), to('/proplus/schedule', { date: '2026-12-09', event: 'a' }));
+  const remind = app.names().find((n) => n.includes(t('proplus.tripHome.remind', { time: '09:30' })));
+  assert.deepEqual(await app.tap(remind), [to('/proplus/reminders-edit', { tripId: '7', eventId: 'a' })]);
+  await app.close();
+  const later = await mount({ state: data({ events: [past, event('a', '2026-12-13T09:00')] }) });
+  assert.equal(later.log.texts.get('12/13（日）09:00').size, 26);
+  await later.close();
+  const today = await mount({});
+  assert.deepEqual(today.log.texts.get('11:00'), { size: 40, lines: 1, fit: true });
+  await today.close();
+});
+
+test('旅行の終わりまで次が無い：続いている予定・予定を足す・貼り付けて追加', async () => {
+  const over = await mount({ state: data({ events: [event('p', '2026-12-08T07:00')] }) });
+  assert.ok(over.text().includes(t('proplus.tripHome.none.trip')), over.text());
+  await over.close();
+  const app = await mount({ state: data({ events: [event('d', '2026-12-07', { allDay: true, endsLocal: '2026-12-09' })] }) });
   assert.ok((await at(app, '予定d')).pathname.startsWith('/proplus/'));
   assert.deepEqual(await at(app, t('proplus.tripHome.addEvent')), to('/proplus/event-edit', { tripId: '7', date: '2026-12-08' }));
   assert.deepEqual(await at(app, t('proplus.import.entry')), to('/proplus/import', { tripId: '7' }));
@@ -437,14 +458,23 @@ test('長い「あと◯日」は字を小さくして折り返す。桁の多�
     assert.deepEqual(app.log.texts.get(days), { size, lines: undefined, fit: undefined }, days);
     await app.close();
   }
-  for (const [o, count] of [[{}, 0], [{ trip: { budget_jpy: 999999 } }, 0], [{ trip: { budget_jpy: 1000000 } }, 3], [{ fontScale: 1.35 }, 3]]) {
+  for (const [o, count] of [[{}, 0], [{ trip: { budget_jpy: 999999 } }, 0], [{ trip: { budget_jpy: 1000000 } }, 3], [{ fontScale: 1.35 }, 3],
+    [{ trip: { target_currency: 'USD', budget_jpy: 9999 }, shown: '$9,999.00' }, 0], [{ trip: { target_currency: 'USD', budget_jpy: 10000 }, shown: '$10,000.00' }, 3]]) {
     const app = await mount(o);
-    const texts = [...app.log.texts].filter(([text]) => text.startsWith('¥'));
+    const texts = [...app.log.texts].filter(([text]) => /^[¥$]/.test(text));
+    if (o.shown) assert.ok(app.log.texts.has(o.shown), JSON.stringify(texts));
     assert.equal(app.text().split('(段)').length - 1, count, JSON.stringify([o, texts]));
     for (const [text, { lines, fit }] of texts) assert.deepEqual([lines, fit], [1, true], text);
     assert.equal(app.log.texts.get('品s').lines, 3);
     await app.close();
   }
+});
+
+test('合計を読めない時は 1 行に 1 つにして、文は縮めず折り返す', async () => {
+  const app = await mount({ failTotals: true });
+  assert.equal(app.text().split('(段)').length - 1, 3, app.text());
+  assert.deepEqual(app.log.texts.get(t('tripCsvExport.failed')), { size: 13, lines: undefined, fit: undefined });
+  await app.close();
 });
 
 test('閲覧のみの旅行には「旅行を編集」を出さない。ほかの入口は残る', async () => {

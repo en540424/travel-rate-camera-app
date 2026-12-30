@@ -47,8 +47,8 @@ export default {
     { ja: '相手の言語', allow: ['otra persona'] },
     { ja: '場所', allow: ['lugar'] },
     // 「旅行の予定」（機能名）は次の行で別に見る
-    { ja: '(?<!旅行の)予定', allow: ['evento'] },
-    { ja: '旅行の予定', allow: ['agenda'] },
+    { ja: '(?<!旅行の)予定|予定(?=はもう)', allow: ['evento'] },
+    { ja: '旅行の予定(?!はもう)', allow: ['agenda'] },
     { ja: '写真', allow: ['foto'] },
     { ja: 'カレンダー', allow: ['calendar'] },
     { ja: '契約', allow: ['suscri'] },
@@ -116,7 +116,7 @@ export default {
       'home.ocrPreview.keepPrevious': '「前の読み取りを残す」＝Conservar el anterior（代名詞）',
       'home.ocrPreview.useNew': '「新しい読み取りを使う」＝Usar el nuevo（代名詞）',
     },
-    '(?<!旅行の)予定': {
+    '(?<!旅行の)予定|予定(?=はもう)': {
       'proplus.event.delete.body': '「追加済みの予定は」＝Si ya lo agregaste（代名詞）',
     },
     'プラン': {

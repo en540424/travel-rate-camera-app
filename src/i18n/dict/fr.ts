@@ -1571,6 +1571,7 @@ export const fr: Record<MessageKey, DictValue> = {
   // 旅行ホーム（Pro+ の旅行タブ）・今日の流れ・Pro+ になった時の案内（design/pp01-plus-home-design-2026-12.md）
   'proplus.tripHome.badge.day': 'Voyage : jour {day}',
   'proplus.tripHome.next.label': 'Prochain événement · Aujourd’hui',
+  'proplus.tripHome.next.day': '{weekday} {date} {time}',
   'proplus.tripHome.next.left.minutes': 'Dans {minutes} min',
   'proplus.tripHome.next.left.hours': 'Dans {hours} h',
   'proplus.tripHome.next.left.hoursMinutes': 'Dans {hours} h {minutes} min',
@@ -1579,7 +1580,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'proplus.tripHome.reminded': 'Rappel prévu : {time}',
   'proplus.tripHome.none.over': 'Plus d’événement aujourd’hui',
   'proplus.tripHome.none.today': 'Aucun événement aujourd’hui',
-  'proplus.tripHome.none.rest': 'Aucun événement ne reste à commencer aujourd’hui',
+  'proplus.tripHome.none.trip': 'Plus d’événement pour ce voyage',
   'proplus.tripHome.addEvent': 'Nouvel événement',
   'proplus.tripHome.budget.used': '{percent} % du budget utilisé',
   'proplus.tripHome.heading.during': 'Pour ce voyage',

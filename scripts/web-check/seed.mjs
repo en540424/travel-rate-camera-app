@@ -39,10 +39,10 @@ const pad = (n) => String(n).padStart(2, '0');
 /**
  * 見本の種類：`full`（既定。データがある）・`owners`（予定・メモ・項目に添付を足した `full`。PP-07）・
  * `empty`（旅行はあるが、記録と Pro+ のデータが無い）・`noTrip`（旅行が 1 つも無い）。
- * `home…` は Pro+ の旅行ホーム用：`homeDuring`（3日目）・`homeEvening`（中身は同じ。画面の表の時計だけ夜）・`homeBefore`（出発の3日前）・
- * `homeLong`（`homeDuring` の形で、名前が長く・額が大きく・件数が多い）
+ * `home…` は Pro+ の旅行ホーム用：`homeDuring`（3日目）・`homeEvening`（中身は同じ。画面の表の時計だけ夜＝次は明日）・`homeLater`（夜で、次は明後日）・
+ * `homeOver`（夜で、この後の予定が無い）・`homeBefore`（出発の3日前）・`homeLong`（`homeDuring` の形で、名前が長く・額が大きく・件数が多い）
  */
-export const SEED_VARIANTS = ['full', 'owners', 'empty', 'noTrip', 'homeDuring', 'homeEvening', 'homeBefore', 'homeLong'];
+export const SEED_VARIANTS = ['full', 'owners', 'empty', 'noTrip', 'homeDuring', 'homeEvening', 'homeLater', 'homeOver', 'homeBefore', 'homeLong'];
 
 /** 画面の表の `clock`（`HH:MM`）→ 見本の「今日」のその時刻。`today` は `run.mjs` の時刻帯（Asia/Tokyo）の壁時計を持つ Date */
 export const fixedTime = (today, clock) => new Date(`${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}T${clock}:00+09:00`);
@@ -202,7 +202,7 @@ function homeSeed({ variant, day, stamp, base, trip, record }) {
       event('ev-home-lunch', 'meal', name('昼ごはん', 'event', 1), 0, '11:30', '12:30'),
       event('ev-home-massage', 'reservation', name('マッサージ', 'event', 2), 0, '15:30', '16:30', { placeId: 'pl-home-massage' }),
       event(HOME_EVENT_ID, 'meal', name('夕食の予約', 'event', 3), 0, '19:00', '20:30'),
-      event('ev-home-market', 'shopping', name('週末の市場', 'event', 4), 1, '10:00'),
+      ...(variant === 'homeOver' ? [] : [event('ev-home-market', 'shopping', name('週末の市場', 'event', 4), variant === 'homeLater' ? 2 : 1, '10:00')]),
       ...(long ? many(12, (n) => event(`ev-home-more-${n}`, 'sightseeing', name('', 'event', n + 4), n % 3, `${pad(16 + (n % 4))}:45`)) : []),
     ];
   const listItems = before

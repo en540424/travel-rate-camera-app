@@ -68,8 +68,8 @@ export default {
     { ja: '現在地', allow: ['position actuelle', 'ma position'] },
     { ja: '買い物マップ', allow: ['carte des achats'] },
     // 「予定」＝événement。機能名「旅行の予定」は programme。予定1件を指す文（「旅行の予定（{kind}）」「旅行の予定を登録」）は événement なので除く
-    { ja: '(?<!旅行の)予定', allow: ['événement'] },
-    { ja: '旅行の予定(?!（\\{kind\\}）|を登録)', allow: ['programme'] },
+    { ja: '(?<!旅行の)予定|予定(?=はもう)', allow: ['événement'] },
+    { ja: '旅行の予定(?!（\\{kind\\}）|を登録|はもう)', allow: ['programme'] },
     { ja: '写真', allow: ['photo'] },
     // 「Googleカレンダー」は固有名（Google Calendar のまま）
     { ja: '(?<!Google)カレンダー', allow: ['calendrier'] },
@@ -157,7 +157,7 @@ export default {
       'converter.saveState.label': '「保存する状態を選択」＝Mode d’enregistrement（ラベルの短い表記）',
       'voiceSelect.empty': '「選択できる音声がありません」＝Aucune voix disponible（形容詞で言い換え）',
     },
-    '(?<!旅行の)予定': {
+    '(?<!旅行の)予定|予定(?=はもう)': {
       'proplus.event.delete.body': '「追加済みの予定は」＝Si vous l’avez déjà ajouté（代名詞）',
     },
     '通訳': {

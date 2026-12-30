@@ -117,9 +117,11 @@ test('時期は端末の日付で決める：現地の時刻帯の予定だけ�
   assert.deepEqual([west.hero.kind, west.hero.time, west.hero.title], ['next', '15:00', 'ホテル']);
   assert.equal(card(west, 'guide').main, '今日 あと1件');
   // 予定が無い時に足す日は、端末の今日
-  const added = one([ev('hotel', '2026-12-12T15:00', { tz: 'America/New_York' })], { now: new Date('2026-12-11T07:00:00+09:00'), realToday: true, over: BEFORE });
-  assert.equal(added.hero.add.href.params.date, '2026-12-11');
-  assert.match(card(added, 'guide').lines[0], /^明日 15:00/);
+  const morning = { now: new Date('2026-12-11T07:00:00+09:00'), realToday: true, over: BEFORE };
+  assert.equal(one([ev('past', '2026-12-10T08:00', { tz: 'America/New_York' })], morning).hero.add.href.params.date, '2026-12-11');
+  const next = one([ev('hotel', '2026-12-12T15:00', { tz: 'America/New_York' }), ev('tour', '2026-12-12T18:00', { tz: 'America/New_York' })], morning);
+  assert.equal(next.hero.time, '明日 15:00');
+  assert.match(card(next, 'guide').lines[0], /^明日 18:00/);
   assert.equal(at('2026-12-01T08:00:00+09:00', 'America/New_York').hero.days, 'あと10日');
   // 現地が早い（オークランド）：前の日の夜は、現地が当日でも出発前
   const east = at('2026-12-10T21:00:00+09:00', 'Pacific/Auckland');
@@ -128,13 +130,13 @@ test('時期は端末の日付で決める：現地の時刻帯の予定だけ�
   assert.equal(at('2026-12-01T20:00:00-05:00', 'Asia/Tokyo', { deviceTz: 'America/New_York' }).hero.days, 'あと10日');
 });
 
-test('日付変更線をこえる便の途中：日付が前の日へ戻る次の予定も出す（月日つき）', () => {
+test('日付変更線をこえる便の途中：日付が前の日へ戻る次の予定も出す（日付つき）', () => {
   const events = [
     ev('fly', '2026-12-10T22:00', { endsLocal: '2026-12-10T10:00', endsTz: 'Pacific/Honolulu', kind: 'transport' }),
     ev('hotel', '2026-12-10T15:00', { tz: 'Pacific/Honolulu', title: 'ホテル' }),
   ];
   const h = one(events, { now: new Date('2026-12-11T00:30:00+09:00'), realToday: true, over: { started_at: '2026-12-10', ended_at: '2026-12-14' } });
-  assert.deepEqual([h.hero.kind, h.hero.label, h.hero.time, h.hero.title], ['next', '次の予定', '12/10 15:00', 'ホテル']);
+  assert.deepEqual([h.hero.kind, h.hero.label, h.hero.time, h.hero.title], ['next', '次の予定', '12/10（木）15:00', 'ホテル']);
   // 開いた先の「今日の流れ」に出ない予定を「今日 あと◯件」と数えない
   assert.equal(card(h, 'guide').main, '2件');
 });
@@ -152,7 +154,57 @@ test('同じ時刻の予定は、今日の流れ・予定の画面と同じ順�
 test('終日の予定だけの日：当日の朝に現地がまだ前の日でも「もうありません」と言わない', () => {
   const h = one([allDay('d', '2026-12-10', { endsLocal: '2026-12-12', tz: 'America/New_York', title: '周遊' })],
     { now: new Date('2026-12-11T07:00:00+09:00'), realToday: true, over: BEFORE });
-  assert.deepEqual([h.hero.title, h.hero.ongoing.map((x) => x.title)], [t('proplus.tripHome.none.rest'), ['周遊']]);
+  assert.deepEqual([h.hero.title, h.hero.ongoing.map((x) => x.title)], ['これから始まる予定はありません', ['周遊']]);
+});
+
+const evening = { now: new Date('2026-12-08T21:30:00+09:00') };
+const done = ev('done', '18:00', { endsLocal: `${TODAY}T20:00` });
+const top = (h) => [h.label, h.time, h.left, h.until, h.big];
+
+test('今日の分が終わっていても、日をまたいで次の予定を出す（明日・その先は日付と曜日）', () => {
+  const tomorrow = one([done, ev('a', '2026-12-09T10:00', { endsLocal: '2026-12-09T12:00' })], evening).hero;
+  assert.deepEqual(top(tomorrow), ['次の予定', '明日 10:00', 'あと12時間30分', '〜12:00', false]);
+  assert.deepEqual([tomorrow.title, tomorrow.href], ['予定a', { pathname: '/proplus/schedule', params: { date: '2026-12-09', event: 'a' } }]);
+  for (const part of ['次の予定', '明日 10:00', 'あと12時間30分', '予定a']) assert.ok(tomorrow.a11y.includes(part), part);
+  assert.deepEqual(top(one([done, ev('a', '2026-12-13T09:00')], evening).hero), ['次の予定', '12/13（日）09:00', null, null, false]);
+  // 今日の予定が 1 件も無い日・終了日より後の予定・日付の無い旅行でも同じ
+  assert.equal(one([ev('a', '2026-12-09T10:00')]).hero.time, '明日 10:00');
+  assert.equal(one([done, ev('a', '2026-12-20T10:00')], { ...evening, over: { ended_at: '2026-12-10' } }).hero.time, '12/20（日）10:00');
+  assert.equal(one([ev('a', '2026-12-13T09:00')], { over: { started_at: null, ended_at: null } }).hero.time, '12/13（日）09:00');
+  assert.equal(one([ev('a', '10:00')]).hero.big, true);
+  assert.equal(one([ev('a', '2026-12-13T09:00')], { lang: 'en', clock: '12h' }).hero.time, 'Sun, 12/13 9:00 AM');
+  // 年をまたぐ明日。知らせる時刻が予定の前の日なら月日を付ける
+  const newYear = one([ev('a', '2027-01-01T00:15')], { now: new Date('2026-12-31T21:00:00+09:00'), realToday: true, over: { started_at: '2026-12-30', ended_at: '2027-01-03' } }).hero;
+  assert.deepEqual([newYear.time, newYear.left, newYear.remind.label], ['明日 00:15', 'あと3時間15分', '12/31 23:45に知らせる']);
+});
+
+test('次の予定は実際の時刻が一番早い物（日付が明日でも、今日の遅い予定より先に始まる事がある）', () => {
+  // キリスィマスィ島の 12/9 00:30 は東京の 12/8 19:30
+  const h = one([ev('late', '23:00'), ev('k', '2026-12-09T00:30', { tz: 'Pacific/Kiritimati' })]);
+  assert.deepEqual([h.hero.title, h.hero.time, h.hero.left], ['予定k', '明日 00:30', 'あと10時間30分']);
+  assert.deepEqual(card(h, 'guide').lines, ['23:00　予定late']);
+});
+
+test('「あと」は 24 時間より先の予定に出さない', () => {
+  assert.equal(one([ev('a', '2026-12-09T08:59')]).hero.left, 'あと23時間59分');
+  assert.equal(one([ev('a', '2026-12-09T09:00')]).hero.left, null);
+});
+
+test('終日の予定も次の予定になる（選び方はしおりの頭と同じ）。「あと」・終わり・新しく知らせるボタンは出さない', () => {
+  const day = allDay('d', '2026-12-09', { endsLocal: '2026-12-11', tz: 'Asia/Bangkok', title: '周遊' });
+  const h = one([done, day, ev('a', '2026-12-10T10:00')], evening);
+  assert.deepEqual([...top(h.hero), h.hero.title, h.hero.sub, h.hero.remind], ['次の予定', '明日 終日', null, null, false, '周遊', '', null]);
+  assert.deepEqual(card(h, 'guide').lines, ['12/10 10:00　予定a']);
+  assert.equal(one([allDay('d', '2026-12-13')]).hero.time, '12/13（日）終日');
+  // 同じ日に時刻つきの予定が在れば、そちらが先
+  const same = one([allDay('d', '2026-12-09'), ev('a', '2026-12-09T10:00')]);
+  assert.equal(same.hero.title, '予定a');
+  assert.deepEqual(card(same, 'guide').lines, ['明日 終日　予定d']);
+  // ほかに次が無い時は、今日の終日
+  assert.deepEqual(top(one([allDay('d', TODAY)], evening).hero), ['次の予定・今日', '終日', null, null, false]);
+  // 前に付けたリマインダーは出す
+  const set = one([allDay('d', '2026-12-10')], { more: { reminders: [reminder('r', '2026-12-09T20:00', { target: { type: 'event', eventId: 'd' } })] } }).hero.remind;
+  assert.deepEqual([set.label, set.href.params], ['12/09 20:00に知らせます', { id: 'r' }]);
 });
 
 test('濃いカード：今日の一番近い予定。見出し・時刻・題・行き先・読み上げ', () => {
@@ -234,6 +286,12 @@ test('リマインダー：在れば一番早い物の時刻で編集へ・無�
   assert.equal(one(events, { more: { reminders: silent } }).hero.remind.label, '11:30に知らせる');
   assert.equal(one([ev('a', '09:20')]).hero.remind, null);
   assert.equal(one([ev('a', '09:30')]).hero.remind, null);
+  // 日をまたいだ予定でも同じ決まり
+  const next = one([ev('a', '2026-12-09T10:00')], evening).hero.remind;
+  assert.deepEqual([next.label, next.href.params], ['09:30に知らせる', { tripId: '7', eventId: 'a' }]);
+  const night = [ev('a', '2026-12-09T00:10')];
+  assert.equal(one(night, { now: new Date('2026-12-08T23:39:00+09:00') }).hero.remind.label, '12/08 23:40に知らせる');
+  assert.equal(one(night, { now: new Date('2026-12-08T23:40:00+09:00') }).hero.remind, null);
 });
 
 test('リマインダーの時刻は予定の時刻帯の壁時計。日が違えば月日を付ける', () => {
@@ -245,32 +303,27 @@ test('リマインダーの時刻は予定の時刻帯の壁時計。日が違�
   assert.equal(one([ev('a', '12:00')], { more: { reminders: [nextDay] } }).hero.remind.label, '12/09 08:00に知らせます');
 });
 
-test('無い時の題：予定 0 件・今日は全部済んだ・今日の予定が無い・続いている予定などが在る', () => {
-  const title = (events) => one(events).hero.title;
+test('次の予定が旅行の終わりまで無い時の題：予定 0 件・まだ済んでいない予定が在る・全部済んだ', () => {
+  const title = (events) => { const { hero } = one(events); assert.equal(hero.kind, 'none'); return hero.title; };
   assert.equal(title([]), '予定はまだありません');
-  assert.equal(title([ev('a', '07:00', { endsLocal: `${TODAY}T08:00` })]), '今日の予定はもうありません');
-  assert.equal(title([ev('a', '07:00')]), '今日の予定はもうありません');
-  // 今朝終わった前の日からの予定だけの日
-  assert.equal(title([ev('a', '2026-12-07T20:00', { endsLocal: `${TODAY}T08:00` })]), '今日の予定はもうありません');
-  assert.equal(title([ev('a', '2026-12-09T10:00')]), '今日の予定はありません');
-  assert.equal(title([ev('a', '08:00', { endsLocal: `${TODAY}T11:00` })]), '今日これから始まる予定はありません');
-  assert.equal(title([allDay('a', TODAY)]), '今日これから始まる予定はありません');
+  for (const events of [
+    [ev('a', '07:00', { endsLocal: `${TODAY}T08:00` })], [ev('a', '07:00')], [ev('a', '2026-12-07T10:00')], [allDay('a', '2026-12-07')],
+    [ev('a', '2026-12-07T20:00', { endsLocal: `${TODAY}T08:00` })],
+  ]) assert.equal(title(events), 'この旅行の予定はもうありません');
+  assert.equal(title([ev('a', '08:00', { endsLocal: `${TODAY}T11:00` })]), 'これから始まる予定はありません');
   // 終わりの無い予定は、仮の 1 時間が過ぎるまで済んだと言わない
-  assert.equal(title([ev('a', '08:30')]), '今日これから始まる予定はありません');
-  // 明日から後に予定が在っても無くても同じ題（今日の事だけを言う）
-  for (const later of [ev('z', '2026-12-09T10:00'), allDay('z', '2026-12-09')]) {
-    assert.equal(title([ev('a', '08:30'), later]), '今日これから始まる予定はありません');
-    assert.equal(title([allDay('a', TODAY), later]), '今日これから始まる予定はありません');
-  }
+  assert.equal(title([ev('a', '08:30')]), 'これから始まる予定はありません');
+  // 後に 1 件でも在れば、題でなくその予定を出す
+  for (const later of [ev('z', '2026-12-13T10:00'), allDay('z', '2026-12-13')]) assert.equal(one([ev('a', '07:00'), later]).hero.title, '予定z');
 });
 
-test('いま・終日・続いている予定の順に 3 件まで。予定を足すと貼り付けの行き先', () => {
+test('いま・続いている予定の順に 3 件まで。予定を足すと貼り付けの行き先', () => {
   const h = one([
-    ev('cont', '2026-12-07T20:00', { endsLocal: `${TODAY}T11:00` }), allDay('all', TODAY),
+    ev('cont', '2026-12-07T20:00', { endsLocal: `${TODAY}T11:00` }), ev('also', '08:30', { endsLocal: `${TODAY}T10:30` }),
     ev('now', '08:00', { endsLocal: `${TODAY}T10:00` }), allDay('stay', '2026-12-07', { endsLocal: '2026-12-09' }),
   ]).hero;
   assert.equal(h.kind, 'none');
-  assert.deepEqual(h.ongoing.map((x) => [x.id, x.sub]), [['now', '10:00まで'], ['all', '終日'], ['stay', '12/09まで']]);
+  assert.deepEqual(h.ongoing.map((x) => [x.id, x.sub]), [['now', '10:00まで'], ['also', '10:30まで'], ['stay', '12/09まで']]);
   assert.deepEqual(h.ongoing[0].href, { pathname: '/proplus/schedule', params: { date: TODAY, event: 'now' } });
   assert.deepEqual(h.add, { label: '予定を足す', a11y: null, href: { pathname: '/proplus/event-edit', params: { tripId: '7', date: TODAY } } });
   assert.deepEqual(h.paste, { label: '貼り付けて追加', a11y: null, href: tripParams('/proplus/import') });
@@ -291,12 +344,14 @@ test('しおり（旅行中）：今日の残りの件数と、濃いカード�
   assert.deepEqual(g.href, tripParams('/proplus/trip-hub'));
   assert.equal(g.a11y, ['旅のしおり', '今日 あと2件', '11:00　予定b', '明日 10:00　予定c'].join('・'));
 
-  const none = guide([ev('past', '07:00'), allDay('c', '2026-12-09'), ev('d', '2026-12-10T10:00')]);
-  assert.equal(none.main, '3件');
-  assert.deepEqual(none.lines, ['明日 終日　予定c', '12/10 10:00　予定d']);
+  // 今日の残りが無い時は全部の件数。濃いカードに出した明日の予定は繰り返さない
+  const none = guide([ev('past', '07:00'), ev('b', '2026-12-09T10:00'), allDay('c', '2026-12-10'), ev('d', '2026-12-10T10:00'), ev('e', '2026-12-11T10:00')]);
+  assert.equal(none.main, '5件');
+  assert.deepEqual(none.lines, ['12/10 終日　予定c', '12/10 10:00　予定d']);
   // 日付は明日でも、実際の時刻ではもう始まった予定は出さない
-  assert.deepEqual(guide([ev('k', '2026-12-09T00:30', { tz: 'Pacific/Kiritimati' })], {}).lines.length, 1);
-  assert.deepEqual(card(one([ev('k', '2026-12-09T00:30', { tz: 'Pacific/Kiritimati' })], { now: new Date('2026-12-08T20:00:00+09:00') }), 'guide').lines, []);
+  const k = ev('k', '2026-12-09T00:30', { tz: 'Pacific/Kiritimati' });
+  assert.deepEqual(guide([ev('a', '10:00'), k]).lines, ['明日 00:30　予定k']);
+  assert.deepEqual(card(one([ev('a', '21:00'), k], { now: new Date('2026-12-08T20:00:00+09:00') }), 'guide').lines, []);
   assert.equal(guide([]).main, 'まだありません');
 });
 
@@ -352,7 +407,7 @@ test('予算：残りと棒と内訳。超えたら棒は 1 で止まり、読�
   assert.deepEqual(b.bar, { ratio: 1200 / 50000 });
   assert.equal(b.a11y, '残り予算・¥48,800・予算の2%を使いました・購入済み 2 ¥1,200・候補 3 ¥800・予算 ¥50,000');
   assert.deepEqual(b.stats, [
-    { label: '購入済み 2', value: '¥1,200', tone: 'purchased' }, { label: '候補 3', value: '¥800', tone: 'candidate' }, { label: '予算', value: '¥50,000', tone: 'plain' },
+    { label: '購入済み 2', value: '¥1,200', failed: false, tone: 'purchased' }, { label: '候補 3', value: '¥800', failed: false, tone: 'candidate' }, { label: '予算', value: '¥50,000', failed: false, tone: 'plain' },
   ]);
   assert.deepEqual(b.rate, []);
   assert.equal(b.href, null);

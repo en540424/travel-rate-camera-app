@@ -1571,6 +1571,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   // 旅行ホーム（Pro+ の旅行タブ）・今日の流れ・Pro+ になった時の案内（design/pp01-plus-home-design-2026-12.md）
   'proplus.tripHome.badge.day': '旅行第{day}天',
   'proplus.tripHome.next.label': '下一個行程 · 今天',
+  'proplus.tripHome.next.day': '{date}（{weekday}）{time}',
   'proplus.tripHome.next.left.minutes': '{minutes}分鐘後',
   'proplus.tripHome.next.left.hours': '{hours}小時後',
   'proplus.tripHome.next.left.hoursMinutes': '{hours}小時{minutes}分鐘後',
@@ -1579,7 +1580,7 @@ export const zhHant: Record<MessageKey, DictValue> = {
   'proplus.tripHome.reminded': '將於{time}提醒',
   'proplus.tripHome.none.over': '今天沒有其他行程了',
   'proplus.tripHome.none.today': '今天沒有行程',
-  'proplus.tripHome.none.rest': '今天沒有即將開始的行程',
+  'proplus.tripHome.none.trip': '本次旅行沒有其他行程了',
   'proplus.tripHome.addEvent': '新增行程',
   'proplus.tripHome.budget.used': '已使用預算的{percent}%',
   'proplus.tripHome.heading.during': '本次旅行使用',

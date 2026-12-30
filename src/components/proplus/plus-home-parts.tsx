@@ -92,7 +92,9 @@ export function HeroCard({ hero, open, onMap }: { hero: PlusHomeHero; open: Open
             {hero.left !== null && <ThemedText style={styles.heroLeft}>{hero.left}</ThemedText>}
           </View>
           <View style={styles.timeRow}>
-            <ThemedText style={styles.time} numberOfLines={1} adjustsFontSizeToFit>{hero.time}</ThemedText>
+            {hero.big
+              ? <ThemedText style={styles.time} numberOfLines={1} adjustsFontSizeToFit>{hero.time}</ThemedText>
+              : <ThemedText style={styles.timeDated}>{hero.time}</ThemedText>}
             {hero.until !== null && <ThemedText style={styles.until}>{hero.until}</ThemedText>}
           </View>
           <ThemedText style={styles.heroTitle}>{hero.title}</ThemedText>
@@ -161,8 +163,8 @@ export function HeroCard({ hero, open, onMap }: { hero: PlusHomeHero; open: Open
 export function BudgetCard({ budget, open }: { budget: PlusHomeBudget; open: Open }) {
   const { href, bar } = budget;
   const large = useLargeText();
-  // 桁の多い額・大きい文字は 3 つ並べると切れるので、1 行に 1 つ
-  const stacked = large || budget.stats.some((s) => s.value.length > STAT_ROW_MAX);
+  // 桁の多い額・大きい文字・読めなかった時の文は 3 つ並べると切れるので、1 行に 1 つ
+  const stacked = large || budget.stats.some((s) => s.failed || s.value.length > STAT_ROW_MAX);
   const body = (
     <>
       <View style={styles.split}>
@@ -181,7 +183,9 @@ export function BudgetCard({ budget, open }: { budget: PlusHomeBudget; open: Ope
           {budget.stats.map((s) => (
             <View key={s.tone} style={stacked ? styles.statStacked : styles.stat}>
               <ThemedText style={styles.statLabel}>{s.label}</ThemedText>
-              <ThemedText style={[styles.statValue, { color: STAT_COLORS[s.tone] }]} numberOfLines={1} adjustsFontSizeToFit>{s.value}</ThemedText>
+              {s.failed
+                ? <ThemedText style={styles.statFailed}>{s.value}</ThemedText>
+                : <ThemedText style={[styles.statValue, { color: STAT_COLORS[s.tone] }]} numberOfLines={1} adjustsFontSizeToFit>{s.value}</ThemedText>}
             </View>
           ))}
         </View>
@@ -289,6 +293,8 @@ const styles = StyleSheet.create({
   heroLeft: { fontSize: 12, lineHeight: 17, color: color.darkSub },
   timeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: 8 },
   time: { ...white, flexShrink: 1, fontSize: 40, lineHeight: 48, fontVariant: ['tabular-nums'] },
+  // 日付や「終日」が付く時は、縮めずに折り返す
+  timeDated: { ...white, flexShrink: 1, fontSize: 26, lineHeight: 34, fontVariant: ['tabular-nums'] },
   until: { fontSize: 16, lineHeight: 26, color: color.card, fontVariant: ['tabular-nums'] },
   heroTitle: { ...white, fontSize: 19, lineHeight: 26 },
   heroSub: { fontSize: 13, lineHeight: 19, color: color.darkSub },
@@ -326,6 +332,7 @@ const styles = StyleSheet.create({
   statStacked: { width: '100%', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 8 },
   statLabel: { fontSize: 11, lineHeight: 15, color: color.body },
   statValue: { flexShrink: 1, fontSize: 14, lineHeight: 20, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  statFailed: { flexShrink: 1, fontSize: 13, lineHeight: 19, color: color.body },
   rate: { fontSize: 13, lineHeight: 19, color: color.body, fontVariant: ['tabular-nums'] },
 
   headingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },

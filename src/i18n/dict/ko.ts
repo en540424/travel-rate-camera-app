@@ -1571,6 +1571,7 @@ export const ko: Record<MessageKey, DictValue> = {
   // 旅行ホーム（Pro+ の旅行タブ）・今日の流れ・Pro+ になった時の案内（design/pp01-plus-home-design-2026-12.md）
   'proplus.tripHome.badge.day': '여행 {day}일째',
   'proplus.tripHome.next.label': '다음 일정 · 오늘',
+  'proplus.tripHome.next.day': '{date} ({weekday}) {time}',
   'proplus.tripHome.next.left.minutes': '{minutes}분 후',
   'proplus.tripHome.next.left.hours': '{hours}시간 후',
   'proplus.tripHome.next.left.hoursMinutes': '{hours}시간 {minutes}분 후',
@@ -1579,7 +1580,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'proplus.tripHome.reminded': '{time}에 알려 드립니다',
   'proplus.tripHome.none.over': '오늘 남은 일정이 없습니다',
   'proplus.tripHome.none.today': '오늘 일정이 없습니다',
-  'proplus.tripHome.none.rest': '오늘 새로 시작하는 일정은 더 없습니다',
+  'proplus.tripHome.none.trip': '이 여행에 남은 일정이 없습니다',
   'proplus.tripHome.addEvent': '일정 추가',
   'proplus.tripHome.budget.used': '예산의 {percent}%를 사용했습니다',
   'proplus.tripHome.heading.during': '이번 여행에서 사용',

@@ -64,9 +64,9 @@ export default {
     { ja: '場所', allow: ['tempat'] },
     { ja: '現在地', allow: ['lokasi saat ini', 'lokasi perangkat saat ini', 'lokasi saya'] },
     { ja: '買い物マップ', allow: ['peta belanja'] },
-    { ja: '(?<!旅行の)予定', allow: ['acara'] },
+    { ja: '(?<!旅行の)予定|予定(?=はもう)', allow: ['acara'] },
     // 機能名「旅行の予定」は jadwal perjalanan。予定1件を指す文（「旅行の予定（{kind}）」「旅行の予定を登録」）は acara なので除く
-    { ja: '旅行の予定(?!（\{kind\}）|を登録)', allow: ['jadwal perjalanan'] },
+    { ja: '旅行の予定(?!（\{kind\}）|を登録|はもう)', allow: ['jadwal perjalanan'] },
     { ja: '写真', allow: ['foto'] },
     // 「Googleカレンダー」は固有名（Google Calendar のまま）
     { ja: '(?<!Google)カレンダー', allow: ['kalender'] },
@@ -119,7 +119,7 @@ export default {
     '通訳': {
       'aiTranslation.closed.sessionLimit': '「1回の通訳の長さの上限」＝batas durasi per sesi（sesi で言い換え。en と同じ）',
     },
-    '(?<!旅行の)予定': {
+    '(?<!旅行の)予定|予定(?=はもう)': {
       'proplus.event.delete.body': '「追加済みの予定は」＝Jika sudah ditambahkan（主語の省略）',
     },
     '写真': {

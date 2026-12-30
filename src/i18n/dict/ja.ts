@@ -1574,6 +1574,7 @@ export const ja = {
   // 旅行ホーム（Pro+ の旅行タブ）・今日の流れ・Pro+ になった時の案内（design/pp01-plus-home-design-2026-12.md）
   'proplus.tripHome.badge.day': '旅行中 {day}日目',
   'proplus.tripHome.next.label': '次の予定・今日',
+  'proplus.tripHome.next.day': '{date}（{weekday}）{time}',
   'proplus.tripHome.next.left.minutes': 'あと{minutes}分',
   'proplus.tripHome.next.left.hours': 'あと{hours}時間',
   'proplus.tripHome.next.left.hoursMinutes': 'あと{hours}時間{minutes}分',
@@ -1582,7 +1583,7 @@ export const ja = {
   'proplus.tripHome.reminded': '{time}に知らせます',
   'proplus.tripHome.none.over': '今日の予定はもうありません',
   'proplus.tripHome.none.today': '今日の予定はありません',
-  'proplus.tripHome.none.rest': '今日これから始まる予定はありません',
+  'proplus.tripHome.none.trip': 'この旅行の予定はもうありません',
   'proplus.tripHome.addEvent': '予定を足す',
   'proplus.tripHome.budget.used': '予算の{percent}%を使いました',
   'proplus.tripHome.heading.during': 'この旅行で使う',

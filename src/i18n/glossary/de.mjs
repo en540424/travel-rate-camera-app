@@ -70,8 +70,8 @@ export default {
     { ja: '現在地', allow: ['standort'] },
     { ja: '買い物マップ', allow: ['einkaufskarte'] },
     // 「予定」＝Termin。機能名「旅行の予定」は Reiseplan。予定1件を指す文（「旅行の予定（{kind}）」「旅行の予定を登録」）は Termin なので除く
-    { ja: '(?<!旅行の)予定', allow: ['termin'] },
-    { ja: '旅行の予定(?!（\\{kind\\}）|を登録)', allow: ['reiseplan'] },
+    { ja: '(?<!旅行の)予定|予定(?=はもう)', allow: ['termin'] },
+    { ja: '旅行の予定(?!（\\{kind\\}）|を登録|はもう)', allow: ['reiseplan'] },
     { ja: '写真', allow: ['foto'] },
     // 「Googleカレンダー」は固有名（Google Kalender）
     { ja: 'カレンダー', allow: ['kalender'] },
@@ -149,7 +149,7 @@ export default {
     '通訳': {
       'aiTranslation.closed.sessionLimit': '「1回の通訳の長さの上限」＝Limit für die Dauer pro Sitzung（Sitzung で言い換え。en と同じ）',
     },
-    '(?<!旅行の)予定': {
+    '(?<!旅行の)予定|予定(?=はもう)': {
       'proplus.event.delete.body': '「追加済みの予定は」＝Wenn du ihn schon … hinzugefügt hast（代名詞）',
     },
     '無料版': {

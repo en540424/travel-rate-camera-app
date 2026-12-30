@@ -48,8 +48,8 @@ export default {
     { ja: '相手の言語', allow: ['interlocutore'] },
     // 「明るい場所」「電波の良い場所」は where の意味（posto・dove）なので除く
     { ja: '(?<!明るい|良い)場所', allow: ['luogo', 'luoghi'] },
-    { ja: '(?<!旅行の)予定', allow: ['evento', 'event'] },
-    { ja: '旅行の予定', allow: ['programma'] },
+    { ja: '(?<!旅行の)予定|予定(?=はもう)', allow: ['evento', 'event'] },
+    { ja: '旅行の予定(?!はもう)', allow: ['programma'] },
     { ja: '写真', allow: ['foto'] },
     { ja: 'カレンダー', allow: ['calendar'] },
     { ja: '契約', allow: ['abbon'] },
@@ -123,7 +123,7 @@ export default {
       'home.ocrPreview.keepPrevious': '「前の読み取りを残す」＝Tieni la precedente（代名詞）',
       'home.ocrPreview.useNew': '「新しい読み取りを使う」＝Usa la nuova（代名詞）',
     },
-    '(?<!旅行の)予定': {
+    '(?<!旅行の)予定|予定(?=はもう)': {
       'proplus.event.delete.body': '「追加済みの予定は」＝Se l’hai già aggiunto（代名詞）',
     },
     'プラン': {

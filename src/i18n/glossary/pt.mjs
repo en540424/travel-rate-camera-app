@@ -50,8 +50,8 @@ export default {
     // 「明るい場所」「電波の良い場所」は where の意味（lugar・onde）なので除く
     { ja: '(?<!明るい|良い)場所', allow: ['local', 'locai'] },
     // 「旅行の予定」（機能名）は次の行で別に見る
-    { ja: '(?<!旅行の)予定', allow: ['evento'] },
-    { ja: '旅行の予定', allow: ['agenda'] },
+    { ja: '(?<!旅行の)予定|予定(?=はもう)', allow: ['evento'] },
+    { ja: '旅行の予定(?!はもう)', allow: ['agenda'] },
     { ja: '写真', allow: ['foto'] },
     // Google カレンダーの pt-BR の公式名は Google Agenda
     { ja: 'カレンダー', allow: ['calendário', 'google agenda'] },
@@ -130,7 +130,7 @@ export default {
     '読み取': {
       'camera.scan': 'ボタンの短い表記「Ler」（動詞の原形1語）',
     },
-    '(?<!旅行の)予定': {
+    '(?<!旅行の)予定|予定(?=はもう)': {
       'proplus.event.delete.body': '「追加済みの予定は」＝Se você já o adicionou（代名詞）',
     },
     'プラン': {

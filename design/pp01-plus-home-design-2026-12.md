@@ -1,6 +1,7 @@
 # Pro+ の旅行ホームの作り直し（PP-01・PP-02）設計書
 
 - 元の決定：Human（えんさん）2026-12-30。Vault の索引 §4 と PP 正本に番号を付けて残す（原典は Vault `05 Sources/`）
+- **直し（Human 2026-12-31）**：「次の予定」は日をまたいで出す（H-X58 のとおり。「今日の分だけ」は指示文の書き違い）。§4-2・§4-5・§10 に反映済み
 - 見た目の元：claude.ai の Design 作品「旅レートカメラ Pro+ 旅行ホームの案」（案A・案B の今日の流れ・案内）。**色・角・余白・部品は `src/theme/tokens.ts` と今の部品**を使い、新しい色を作らない
 - 前の設計：`pp01-hub-screen-and-pp02-day-flow-design-2026-12.md`・`ux01-information-architecture-2026-12.md`・`ux02-five-tabs-plan-2026-12.md`
 
@@ -65,12 +66,12 @@ export type PlusHomeButton = { label: string; a11y: string | null; href: HubHref
 export type HomeIcon = 'schedule' | 'shopping' | 'map' | 'packing' | 'reminder' | 'note' | 'attachment' | 'records';
 
 export type PlusHomeHero =
-  /** 今日のこれからの一番近い予定 */
-  | { kind: 'next'; label: string; left: string | null; time: string; until: string | null; title: string; sub: string; a11y: string; href: HubHref;
+  /** 次の予定（日をまたいで一番近い物）。`big`＝時刻だけの時に真（日付か「終日」が付く時は偽） */
+  | { kind: 'next'; label: string; left: string | null; time: string; big: boolean; until: string | null; title: string; sub: string; a11y: string; href: HubHref;
       /** 地図のリンクが在る場所だけ（`openableMapUrl` を通る物） */
       map: { label: string; a11y: string; place: { mapUrl: string } } | null;
       remind: PlusHomeButton | null }
-  /** 今日のこれからの予定が無い。`ongoing`＝いま行われている・続いている・今日の終日の予定（最大 3 件） */
+  /** 次の予定が旅行の終わりまで 1 件も無い。`ongoing`＝いま行われている・続いている予定（最大 3 件） */
   | { kind: 'none'; title: string; ongoing: { id: string; title: string; sub: string; a11y: string; href: HubHref }[]; add: PlusHomeButton; paste: PlusHomeButton }
   /** 出発前 */
   | { kind: 'countdown'; label: string; days: string; departure: string | null; departureHref: HubHref | null;
@@ -81,7 +82,7 @@ export type PlusHomeBudget = {
   value: string;               // 額・「予算未設定」・読み込み中・読めない
   big: boolean;                // 額の時だけ真
   bar: { ratio: number } | null;   // 旅行中で、予算が在って読めた時だけ
-  stats: { label: string; value: string; tone: 'purchased' | 'candidate' | 'plain' }[];  // 旅行中だけ
+  stats: { label: string; value: string; failed: boolean; tone: 'purchased' | 'candidate' | 'plain' }[];  // 旅行中だけ
   rate: string[];              // 出発前だけ（`hubRateLines`。国内・未設定の文も）
   a11y: string;                // 見出し・額・使った割合・件数と額を 1 つに読む
   href: HubHref | null;        // 予算未設定の時だけ旅行の編集
@@ -113,16 +114,18 @@ export function buildPlusHome(i: PlusHomeInput): PlusHome;
 - バッジ：`during`＝`badge.day`（`plus.today.date` − 開始日 ＋1。出発の日に `plus.today` がまだ前の日の間は端末の日付）、`before`＝`proplus.lists.phase.before_departure`（live は偽）、`unknown`＝null
 
 ### 4-2 濃いカード（旅行中・`unknown`）
-1. 今日までの日付の、まだ始まっていない時刻つきの予定（`upcomingOf`）が在れば先頭 → `next`。日付が今日でない物（日付変更線をこえる便の途中）は、見出しを「次の予定」にして月日を付ける
-   - `left`＝始まりの**絶対時刻** − `now`。切り上げの分。60 分未満「あと◯分」・ちょうどの時間「あと◯時間」・ほか「あと◯時間◯分」
-   - `time`＝始まりだけの文。`until`＝使える終わり（`hasUsableEnd`）が在る時だけ「〜16:30」：`eventTime(e)`（始まり〜終わり）と同じ終わりの表し方（日またぎ・時刻帯の違いを落とさない）
+1. 次の予定が在れば → `next`。**選び方はしおりの頭（`trip-hub-core.ts`。H-X58）と同じ**：始まりの実際の時刻が一番早い時刻つきの予定。それより前の日（明日以降）に始まる終日の予定が在れば、そちら。時刻つきの次が無ければ、今日以降の一番早い終日。終了日より後の日付の予定も入る（旅行に入れた予定が在るのに「もうありません」と言わない）。同じ時刻の順だけは、今日の流れと同じ「題の順」
+   - 見出し：今日の日付なら「次の予定・今日」、ほかは「次の予定」
+   - `left`＝始まりの**絶対時刻** − `now`。切り上げの分。60 分未満「あと◯分」・ちょうどの時間「あと◯時間」・ほか「あと◯時間◯分」。24 時間以上先と終日は出さない
+   - `time`＝始まりだけの文。今日でなければ「明日 10:00」、その先（と、日付変更線をこえる便の途中の前の日）は「3/14（日）09:00」。終日は「終日」。時刻だけの時は大きい字の 1 行、日付か「終日」が付く時は小さい字で折り返す
+   - `until`＝使える終わり（`hasUsableEnd`）が在る時だけ「〜16:30」：`eventTime(e)`（始まり〜終わり）と同じ終わりの表し方（日またぎ・時刻帯の違いを落とさない）
    - `sub`＝場所の名前・場所のメモの 1 行目・予定のメモの 1 行目（在る物だけ・重なりの印と時刻帯の注記も落とさない）
    - `href`＝`scheduleHref`（今の次の予定と同じ行き先）
    - `map`＝場所が生きていて `openableMapUrl(place)` が在る時だけ
-   - `remind`：この予定に付いた、鳴る（`isReminderActive`）これから鳴るリマインダーが在れば、一番早い物の時刻で「{time}に知らせます」→ その編集へ。無ければ、始まりの `DEFAULT_RELATIVE_AMOUNT_TEXT` 分前（既定 30）の時刻で「{time}に知らせる」→ `/proplus/reminders-edit?tripId=…&eventId=…`。その時刻をもう過ぎていれば null。時刻は予定の時刻帯の壁時計
-2. 無ければ `none`
-   - 題：この旅行の予定が 0 件＝`proplus.schedule.empty.title`／いま・続き・終日が在る＝`none.rest`（「今日これから始まる予定はありません」）／今日の予定が在って全部済んだ＝`none.over`（「今日の予定はもうありません」）／今日の予定が 0 件＝`none.today`
-   - `ongoing`＝いま（`todayNow`）→ 今日が始まりの終日 → 続いている予定（`continuingNow`）の順に 3 件まで（題と「〜まで」・終日）。**済んでいない予定が在るのに「もうありません」と言わない**
+   - `remind`：この予定に付いた、鳴る（`isReminderActive`）これから鳴るリマインダーが在れば、一番早い物の時刻で「{time}に知らせます」→ その編集へ。無ければ、始まりの `DEFAULT_RELATIVE_AMOUNT_TEXT` 分前（既定 30）の時刻で「{time}に知らせる」→ `/proplus/reminders-edit?tripId=…&eventId=…`。その時刻をもう過ぎていれば null。時刻は予定の時刻帯の壁時計。日をまたいだ予定でも同じ。終日の予定には新しく足すボタンを出さない（前に付けた物は出す）
+2. 次の予定が 1 件も無ければ `none`
+   - 題：この旅行の予定が 0 件＝`proplus.schedule.empty.title`（「予定はまだありません」）／まだ済んでいない予定が在る（いま・続いている・終わりの無い予定の仮の 1 時間）＝`proplus.hub.noUpcoming`（「これから始まる予定はありません」）／ほか＝`none.trip`（「この旅行の予定はもうありません」）
+   - `ongoing`＝いま（`todayNow`）→ 続いている予定（`continuingNow`）の順に 3 件まで（題と「〜まで」）。**済んでいない予定が在るのに「もうありません」と言わない**
    - ボタン：`予定を足す` → `/proplus/event-edit?tripId=…&date=今日`、`貼り付けて追加` → `/proplus/import?tripId=…`
 
 ### 4-3 濃いカード（出発前）
@@ -138,7 +141,7 @@ export function buildPlusHome(i: PlusHomeInput): PlusHome;
 
 | カード | 主の文 | 補足 |
 |---|---|---|
-| しおり（旅行中）→ `/proplus/trip-hub` | 今日の日付の、まだ始まっていない予定が 1 件以上＝`eventsLeft`。0 で予定が在る＝全部の件数。0 件＝`card.none` | 濃いカードに出た予定の**次から** 2 件。明日＝「明日 10:00 題」・その先＝「3/13 10:00 題」・終日は「終日」 |
+| しおり（旅行中）→ `/proplus/trip-hub` | 今日の日付の、まだ始まっていない予定が 1 件以上＝`eventsLeft`。0 で予定が在る＝全部の件数。0 件＝`card.none` | 濃いカードに出た予定を**除いて** 2 件（今日の残り → 明日から後）。明日＝「明日 10:00 題」・その先＝「3/13 10:00 題」・終日は「終日」 |
 | しおり（出発前） | 全部の件数 | 「1日目：題・題」、`freeDays`（開始日〜終了日のうち、始まる予定も続く予定も無い日。終了日が無い・90 日を超える期間なら出さない） |
 | 買い物リスト | 登録 0＝`card.none`、ほか `toBuy` | 未購入の題を 3 件まで（`listItemsOf` の順）。日常が在れば `proplus.hub.shoppingDaily`（**足さない**） |
 | 買い物マップ／行きたい場所 | 0＝`card.none`、ほか `saved` | 新しい順に場所の名前 2 件。出発前は「買い物マップで見る」 |
@@ -170,7 +173,7 @@ const classic = (<>今の題の行・CurrentTripCard・TripTabPlus</>);
 
 - `PlusHome` は `useTripHub(activeTripId)`・`useProPlusDataOnFocus()`・`canConsult`。§2 の「今の見せ方」の時は `classic` をそのまま返す
 - 並び：見出し（旅行名・バッジ・期間と通貨／右に虫眼鏡 `ProPlusSearchButton` と歯車 `SettingsGearButton`）→ 知らせ（`useProPlusSimulated`・`useDevPlanNoticeText`・`PRO_PLUS_QA`・保存の結果が不明・`ShareInboxNotice`）→ 濃いカード →（旅行中：予算）→ 見出し＋Pro+ の印 → 2 列のカード → 横長の行 →（出発前：予算・案内）→ そのほかの機能 → iOS 以外の `AiTranslateEntry`
-- 2 列：幅 320pt・文字の大きさの設定が大きい時に切れない事を先にする。カードは高さを固定しない（同じ行は高さを揃える）。**文字の大きさが大きい時（`fontScale` ≥ 1.35）は 1 列**。題・主の文は折り返す（`numberOfLines` で切らない。補足だけ 3 行まで）。「あと◯日」は長い言語で字を小さくする。予算の 3 つの額は、桁が多い時・文字が大きい時に 1 行に 1 つ（額は 1 行に縮める）
+- 2 列：幅 320pt・文字の大きさの設定が大きい時に切れない事を先にする。カードは高さを固定しない（同じ行は高さを揃える）。**文字の大きさが大きい時（`fontScale` ≥ 1.35）は 1 列**。題・主の文は折り返す（`numberOfLines` で切らない。補足だけ 3 行まで）。「あと◯日」は長い言語で字を小さくする。予算の 3 つの額は、桁が多い時・文字が大きい時・読めなかった時に 1 行に 1 つ（額は 1 行に縮める。読めなかった時の文は縮めずに折り返す）
 - 押せる物は 44pt 以上・`accessibilityRole="button"`・`accessibilityLabel`
 - 額と時刻は `tabular-nums`。大きい時刻は `adjustsFontSizeToFit`
 
@@ -216,18 +219,18 @@ export function buildTodayFlow(i): TodayFlow | null;   // 流れが作れない�
 
 - 核：時期・時計・時刻帯・日またぎ・終わりなし・0 件・読み込み中・読めない・予算超え・日常の買い物を足さない・13 言語で空の文が無い
 - 画面：`full` だけが新しいホーム。`free`・`pro`・`read_only`・`upsell`・`hidden` は 1 文字も変わらない。今の行き先（予定・リマインダー・持ち物・買い物・日常の買い物・メモ・添付・地図・記録・AI に相談・検索・設定・編集・切り替え・旅行管理・レート・為替・新しい旅行）が全部届く
-- Web 点検：見本に「出発前」「旅行中（後ろに予定あり）」「今日はもう無い」を足し、13 言語 × 幅 320・393
+- Web 点検：見本に「出発前」「旅行中（後ろに予定あり）」「次は明日」「次は明後日」「この後の予定が無い」を足し、13 言語 × 幅 320・393
 
 ## 10. 前の決定との違い（報告に書く）
 
-- H-X58：「次の予定は日をまたいで出す」→ 濃いカードは**今日の**次だけ。明日からの予定はしおりのカードに出す。「今日」の欄は旅行タブから無くなり、しおりの「今日の流れ」になる
+- H-X58：「今日」の欄は旅行タブから無くなり、しおりの「今日の流れ」になる。「次の予定」を今日の分だけにしたのは指示文の書き違いで、2026-12-31 に H-X58（日をまたいで出す）へ戻した
 - H-X05 案A：契約が切れた人は今の見せ方に戻る（中身の行・入口は今のまま）
 - 発注書の「終了した旅行は H-X45 どおり」：H-X45 は無料版の人が終了した旅行へ記録を足さない決め。終了した旅行の表示の決めは H-X58・前の設計書 §2-1。指示（今のまま）はそのまま守る
 
 ## 11. 独立検品（Opus・2026-12-30）の始末
 
 - 直した：時期と「あと◯日」のずれ（§2）／日付変更線をこえる便の途中で次の予定が消える（日付が今日までの、まだ始まっていない予定を全部拾う。日付が違えば月日を付ける）／予算のカードの読み上げを 1 つにまとめる／設計書と実装の文の違い
-- 決めどおりで変えない：後の予定が在る日は、いま行われている予定と終日の予定をホームに出さない（しおりの「今日の流れ」に出る）／終了日の無い旅行は「◯日目」が増え続ける／始まりまで 30 分を切った予定に「知らせる」は出ない
+- 決めどおりで変えない：次の予定が在る間は、いま行われている予定と今日の終日の予定をホームに出さない（しおりの「今日の流れ」に出る）／終了日の無い旅行は「◯日目」が増え続ける／始まりまで 30 分を切った予定に「知らせる」は出ない
 - 旅程の読み取りの門（`SHOW_ITINERARY_IMPORT`）を公開で開ける時に見直す：案内の「予約メールを貼るだけ」は門だけを見て、AI の対応地域は見ない（対応していない地域の人には言い過ぎになる）
 - 直しの確認の検品（同日）の始末：出発の日の前後で、ホームとしおりが違う「今日」を見ていた → 「今日」を 1 か所で決める形へ（§2）／同じ時刻の予定の順を、今日の流れと同じ「題の順」に／「今日 あと◯件」は今日の日付の予定だけ（日付変更線の途中の、前の日付の予定は濃いカードだけに出す。今日の流れには出ない）
 - 決めどおりで変えない（続き）：旅行の切り替えのシートが開いている間に案内が下で開く道（見えるのはシートを閉じた後。実機で確かめる＝`TEST_CHECKLIST.md` #247）／過ぎた予定の `eventId` を直に渡すと、その予定を選んだ形で開く（ホームのボタンからは届かない）

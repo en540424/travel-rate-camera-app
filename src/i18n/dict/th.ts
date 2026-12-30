@@ -1571,6 +1571,7 @@ export const th: Record<MessageKey, DictValue> = {
   // 旅行ホーム（Pro+ の旅行タブ）・今日の流れ・Pro+ になった時の案内（design/pp01-plus-home-design-2026-12.md）
   'proplus.tripHome.badge.day': 'ทริปวันที่ {day}',
   'proplus.tripHome.next.label': 'กำหนดการถัดไป · วันนี้',
+  'proplus.tripHome.next.day': '{weekday} {date} {time}',
   'proplus.tripHome.next.left.minutes': 'อีก {minutes} นาที',
   'proplus.tripHome.next.left.hours': 'อีก {hours} ชม.',
   'proplus.tripHome.next.left.hoursMinutes': 'อีก {hours} ชม. {minutes} นาที',
@@ -1579,7 +1580,7 @@ export const th: Record<MessageKey, DictValue> = {
   'proplus.tripHome.reminded': 'จะเตือนตอน {time}',
   'proplus.tripHome.none.over': 'วันนี้ไม่มีกำหนดการเหลือแล้ว',
   'proplus.tripHome.none.today': 'วันนี้ไม่มีกำหนดการ',
-  'proplus.tripHome.none.rest': 'วันนี้ไม่มีกำหนดการที่จะเริ่มต่อจากนี้',
+  'proplus.tripHome.none.trip': 'ทริปนี้ไม่มีกำหนดการเหลือแล้ว',
   'proplus.tripHome.addEvent': 'เพิ่มกำหนดการ',
   'proplus.tripHome.budget.used': 'ใช้งบประมาณไปแล้ว {percent}%',
   'proplus.tripHome.heading.during': 'ใช้ในทริปนี้',

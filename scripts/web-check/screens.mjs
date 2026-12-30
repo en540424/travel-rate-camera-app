@@ -128,7 +128,9 @@ const HOME = [
   at('13:20', 'homeDuring', state('welcome', 'welcome', 'homeDuring', {}, null, [k('proplus.welcome.title')])),
   // 「18:30」は、渡した予定（19:00）の 30 分前の見込み。予定が選ばれていないと出ない
   at('13:20', 'homeDuring', state('reminders-edit-event', 'reminders-edit', 'homeDuring', { ...live, eventId: HOME_EVENT_ID }, 'proplus.reminders.edit.title', ['夕食の予約', '18:30', k('proplus.reminders.field.event')])),
-  homeTab('home-evening', 'homeEvening', '21:30', [HOME_TRIP_NAME, k('proplus.tripHome.none.over'), k('proplus.tripHome.heading.during')]),
+  homeTab('home-evening', 'homeEvening', '21:30', [HOME_TRIP_NAME, '週末の市場', k('proplus.todayFlow.next'), k('proplus.tripHome.heading.during')]),
+  homeTab('home-later', 'homeLater', '21:30', [HOME_TRIP_NAME, '週末の市場', k('proplus.todayFlow.next'), k('proplus.tripHome.heading.during')]),
+  homeTab('home-over', 'homeOver', '21:30', [HOME_TRIP_NAME, k('proplus.tripHome.none.trip'), k('proplus.tripHome.addEvent'), k('proplus.tripHome.heading.during')]),
   hub('hub-evening', 'homeEvening', '21:30', HOME_TRIP_NAME),
   homeTab('home-before', 'homeBefore', '10:00', [HOME_TRIP_NAME, k('proplus.tripHome.before.label'), k('proplus.tripHome.heading.before'), k('proplus.tripHome.before.note')]),
   homeTab('home-long', 'homeLong', '13:20', [NAMES.liveTrip.long, NAMES.event.long, ...during]),
