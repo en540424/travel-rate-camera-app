@@ -71,7 +71,7 @@ const textOf = (node) => (node == null || typeof node === 'boolean' ? '' : Array
 async function mount(o = {}) {
   const {
     plan = 'pro_plus', state = data(), gate = true, loadStatus = { status: 'ok' }, activeTripId = 7, trip = {}, archived = null, failRead = false, missing = false,
-    saveUnknown = false, deleteIncomplete = false, qa = false, devPreview = false, planNotice = null, os = 'ios', fontScale = 1, seen = '1', slow = null, words = {},
+    saveUnknown = false, deleteIncomplete = false, qa = false, devPreview = false, planNotice = null, os = 'ios', fontScale = 1, seen = '1', slow = null, words = {}, readOnly = false,
   } = o;
   const log = { pushes: [], maps: [], kvReads: 0, cards: 0, sections: 0, switched: 0, viewNames: new Set(), texts: new Map() };
   const press = new Map();
@@ -129,7 +129,7 @@ async function mount(o = {}) {
   });
   const shared = load('hooks/use-trip-hub-shared.ts', {
     ...common,
-    '@/config/feature-flags': flags, '@/config/limits': { isTripReadOnly: () => false },
+    '@/config/feature-flags': flags, '@/config/limits': { isTripReadOnly: () => readOnly },
     '@/hooks/use-now': { useNow: () => NOW },
     '@/hooks/use-proplus': useProplus,
     '@/hooks/use-purchases': { useIsPro: () => true },
@@ -445,6 +445,14 @@ test('長い「あと◯日」は字を小さくして折り返す。桁の多�
     assert.equal(app.log.texts.get('品s').lines, 3);
     await app.close();
   }
+});
+
+test('閲覧のみの旅行には「旅行を編集」を出さない。ほかの入口は残る', async () => {
+  const app = await mount({ readOnly: true });
+  assert.ok(app.text().includes(t('proplus.tripHome.heading.during')), app.text());
+  assert.ok(!app.names().includes(t('trip.action.edit')), app.names().join(' / '));
+  assert.ok(app.names().includes(t('settings.hero.switch')));
+  await app.close();
 });
 
 test('出発の日が来たかは端末の日付で見る（一番近い予定が、まだ前の日の国でも旅行中の並び）', async () => {
