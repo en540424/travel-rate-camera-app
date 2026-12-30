@@ -279,7 +279,8 @@ async function look(context, lang, width, screen, external) {
       return need.every((n) => all.includes(n)) && !all.includes(loading);
     }, { need: wanted.map(plain), loading: plain(t('proplus.ui.loading')) }, { timeout: SCREEN_TIMEOUT_MS }).catch((e) => { if (e.name === 'TimeoutError') timedOut = true; });
     // Web の入力欄だけが持つ「中身に合わせた最小の幅」を外す（実機の並べ方〈Yoga〉には無く、`flex: 1` の欄は親の幅まで縮む）。アプリが決めた最小の幅は class なので残る
-    await page.addStyleTag({ content: 'input, textarea { min-width: 0 }' });
+    // 行末の全角の括弧の空白を詰めるのも Chromium だけ（実機の文字組みには無い。詰めた分が「はみ出し」に数えられる）
+    await page.addStyleTag({ content: 'input, textarea { min-width: 0 } * { text-spacing-trim: space-all }' });
     await page.waitForTimeout(300);
     const headerTitle = screen.titleKey === null ? null : t(screen.titleKey).replace(/\s+/g, ' ').trim();
     seen = await page.evaluate(measure, { headerTitle, headerBottom: headerTitle === null ? 0 : HEADER_BOTTOM, backBottom: HEADER_BOTTOM, wanted, withControls: shape !== null });
