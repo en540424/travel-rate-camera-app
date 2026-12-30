@@ -35,6 +35,13 @@ const TONES = {
 
 const STAT_COLORS = { purchased: color.purchasedText, candidate: color.candidateText, plain: color.text } as const;
 
+/** 幅 320 で、大きい字のまま 1 行に収まる長さ */
+const DAYS_BIG_MAX = 12;
+/** 幅 320 で、3 つ並べても切れない額の長さ */
+const STAT_ROW_MAX = 9;
+
+const useLargeText = () => useWindowDimensions().fontScale >= 1.35;
+
 const pressed = ({ pressed: down }: { pressed: boolean }) => (down ? styles.pressed : null);
 
 export function HomeHeader({ name, badge = null, meta = '' }: { name: string; badge?: PlusHome['header']['badge']; meta?: string }) {
@@ -129,7 +136,8 @@ export function HeroCard({ hero, open, onMap }: { hero: PlusHomeHero; open: Open
     <View style={styles.hero}>
       <View>
         <ThemedText style={styles.heroLabel}>{hero.label}</ThemedText>
-        <ThemedText style={styles.days} numberOfLines={1} adjustsFontSizeToFit>{hero.days}</ThemedText>
+        {/* 長い言語（Mancano 3 giorni など）は小さくして折り返す（「…」で切らない） */}
+        <ThemedText style={hero.days.length > DAYS_BIG_MAX ? styles.daysLong : styles.days}>{hero.days}</ThemedText>
       </View>
       {departure !== null && (departureHref === null ? <ThemedText style={styles.departure}>{departure}</ThemedText> : (
         <Pressable accessibilityRole="button" accessibilityLabel={departure} onPress={() => open(departureHref)} style={(state) => [styles.tap, pressed(state)]}>
@@ -152,6 +160,9 @@ export function HeroCard({ hero, open, onMap }: { hero: PlusHomeHero; open: Open
 
 export function BudgetCard({ budget, open }: { budget: PlusHomeBudget; open: Open }) {
   const { href, bar } = budget;
+  const large = useLargeText();
+  // 桁の多い額・大きい文字は 3 つ並べると切れるので、1 行に 1 つ
+  const stacked = large || budget.stats.some((s) => s.value.length > STAT_ROW_MAX);
   const body = (
     <>
       <View style={styles.split}>
@@ -168,9 +179,9 @@ export function BudgetCard({ budget, open }: { budget: PlusHomeBudget; open: Ope
       {budget.stats.length > 0 && (
         <View style={styles.stats}>
           {budget.stats.map((s) => (
-            <View key={s.tone} style={styles.stat}>
+            <View key={s.tone} style={stacked ? styles.statStacked : styles.stat}>
               <ThemedText style={styles.statLabel}>{s.label}</ThemedText>
-              <ThemedText style={[styles.statValue, { color: STAT_COLORS[s.tone] }]} numberOfLines={1} adjustsFontSizeToFit>{s.value}</ThemedText>
+              <ThemedText style={[styles.statValue, { color: STAT_COLORS[s.tone] }]}>{s.value}</ThemedText>
             </View>
           ))}
         </View>
@@ -207,7 +218,7 @@ function IconBox({ icon, tone }: { icon: HomeIcon; tone: keyof typeof TONES }) {
 
 /** 2 列。文字の大きさの設定が大きい時は 1 列。同じ行の 2 枚は高さがそろう */
 export function CardGrid({ cards, open }: { cards: PlusHomeCard[]; open: Open }) {
-  const columns = useWindowDimensions().fontScale >= 1.35 ? 1 : 2;
+  const columns = useLargeText() ? 1 : 2;
   const lines = Array.from({ length: Math.ceil(cards.length / columns) }, (_, n) => cards.slice(n * columns, (n + 1) * columns));
   return (
     <View style={styles.grid}>
@@ -220,7 +231,7 @@ export function CardGrid({ cards, open }: { cards: PlusHomeCard[]; open: Open })
                 <ThemedText style={styles.cardTitle}>{c.title}</ThemedText>
               </View>
               <ThemedText style={styles.cardMain}>{c.main}</ThemedText>
-              {c.lines.map((text, n) => <ThemedText key={`${n}:${text}`} style={styles.cardLine} numberOfLines={2}>{text}</ThemedText>)}
+              {c.lines.map((text, n) => <ThemedText key={`${n}:${text}`} style={styles.cardLine} numberOfLines={3}>{text}</ThemedText>)}
               {c.ratio !== null && (
                 <View style={styles.bar}>
                   <View style={[styles.barFill, { width: `${c.ratio * 100}%` }]} />
@@ -291,6 +302,7 @@ const styles = StyleSheet.create({
   ongoing: { minHeight: 44, justifyContent: 'center' },
   ongoingTitle: { ...white, fontSize: 14, lineHeight: 20 },
   days: { ...white, fontSize: 40, lineHeight: 48, fontVariant: ['tabular-nums'] },
+  daysLong: { ...white, fontSize: 28, lineHeight: 36, fontVariant: ['tabular-nums'] },
   tap: { minHeight: 44, justifyContent: 'center' },
   departure: { fontSize: 14, lineHeight: 20, color: color.card },
   packing: { backgroundColor: color.productShutter, borderRadius: 14, padding: 14, gap: 8 },
@@ -311,6 +323,7 @@ const styles = StyleSheet.create({
   stats: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   // 幅 320 でも 3 つが 1 行に並ぶ幅
   stat: { flexGrow: 1, flexBasis: 72 },
+  statStacked: { width: '100%', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 8 },
   statLabel: { fontSize: 11, lineHeight: 15, color: color.body },
   statValue: { fontSize: 14, lineHeight: 20, fontWeight: '700', fontVariant: ['tabular-nums'] },
   rate: { fontSize: 13, lineHeight: 19, color: color.body, fontVariant: ['tabular-nums'] },
