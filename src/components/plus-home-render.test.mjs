@@ -71,9 +71,9 @@ const textOf = (node) => (node == null || typeof node === 'boolean' ? '' : Array
 async function mount(o = {}) {
   const {
     plan = 'pro_plus', state = data(), gate = true, loadStatus = { status: 'ok' }, activeTripId = 7, trip = {}, archived = null, failRead = false, missing = false,
-    saveUnknown = false, deleteIncomplete = false, qa = false, devPreview = false, planNotice = null, os = 'ios', fontScale = 1, seen = '1', slow = null,
+    saveUnknown = false, deleteIncomplete = false, qa = false, devPreview = false, planNotice = null, os = 'ios', fontScale = 1, seen = '1', slow = null, words = {},
   } = o;
-  const log = { pushes: [], maps: [], kvReads: 0, cards: 0, sections: 0, switched: 0, viewNames: new Set() };
+  const log = { pushes: [], maps: [], kvReads: 0, cards: 0, sections: 0, switched: 0, viewNames: new Set(), texts: new Map() };
   const press = new Map();
   const world = { slow };
   const purchases = create(() => ({ ...RIGHTS, planTier: plan, isPro: plan !== 'free' }));
@@ -86,11 +86,14 @@ async function mount(o = {}) {
   const tripOf = new Map([7, 8].map((id) => [id, { id, name: `旅行${id}`, archived_at: archived }]));
   const trips = create(() => ({ activeTrip: activeTripId === null ? null : tripOf.get(activeTripId) }));
 
-  const Text = ({ children }) => h('text', null, children, '\n');
-  // カードの並びの 1 行（高さをそろえる入れ物）だけに印を付ける
+  const Text = ({ children, style, numberOfLines }) => {
+    log.texts.set(textOf(children), { size: style?.fontSize, lines: numberOfLines });
+    return h('text', null, children, '\n');
+  };
+  // カードの並びの 1 行（高さをそろえる入れ物）と、1 行に 1 つの額だけに印を付ける
   const View = ({ children, style, accessibilityLabel }) => {
     if (accessibilityLabel !== undefined) log.viewNames.add(accessibilityLabel);
-    return h('view', null, style?.alignItems === 'stretch' ? '(行)' : null, children);
+    return h('view', null, style?.alignItems === 'stretch' ? '(行)' : style?.width === '100%' ? '(段)' : null, children);
   };
   const Pressable = ({ children, onPress, accessibilityLabel, accessibilityRole }) => {
     const name = accessibilityLabel ?? textOf(children);
@@ -106,7 +109,8 @@ async function mount(o = {}) {
   };
   const router = { push: (x) => log.pushes.push(x), navigate: (x) => log.pushes.push(x) };
   const tokens = { color: {}, radius: {}, spacing: {}, shadow: { raised: {} } };
-  const i18n = { useT: () => t, useAppLanguage: () => 'ja' };
+  const say = (key, ...rest) => words[key] ?? t(key, ...rest);
+  const i18n = { useT: () => say, useAppLanguage: () => 'ja' };
   const flags = { SHOW_PRO: true, SHOW_PRO_PLUS: gate, DEV_PRO_PLUS_PREVIEW: devPreview, PRO_PLUS_QA: qa, SHOW_AI_ASSISTANT: true };
   const common = { ...REAL, 'react-native': rn, 'expo-router': { router, useFocusEffect, useIsFocused: () => true }, 'expo-symbols': { SymbolView: () => null }, '@/theme/tokens': tokens, '@/i18n': i18n };
 
@@ -425,6 +429,20 @@ test('予算が未設定の時だけ、予算のカードが旅行の編集へ�
   const set = await mount({});
   assert.ok(!set.names().some((n) => n.startsWith(t('history.summary.remainingBudget'))));
   await set.close();
+});
+
+test('長い「あと◯日」は字を小さくして折り返し、桁の多い額・大きい文字は 1 行に 1 つ（どちらも省略しない）', async () => {
+  const long = 'Mancano 12 giorni';
+  for (const [days, size] of [['あと12日', 40], ['12 days to go', 28], [long, 28]]) {
+    const app = await mount({ trip: { started_at: '2026-12-20', ended_at: '2026-12-23' }, words: { 'proplus.tripHome.before.days': days } });
+    assert.deepEqual(app.log.texts.get(days), { size, lines: undefined }, days);
+    await app.close();
+  }
+  for (const [o, count] of [[{}, 0], [{ trip: { budget_jpy: 999999 } }, 0], [{ trip: { budget_jpy: 12345678 } }, 3], [{ fontScale: 1.35 }, 3]]) {
+    const app = await mount(o);
+    assert.equal(app.text().split('(段)').length - 1, count, JSON.stringify(o));
+    await app.close();
+  }
 });
 
 test('読み込み中は、見出しと「読み込み中…」だけ。今の一覧は一瞬も描かない（旅行の切り替えの間も）', async () => {
