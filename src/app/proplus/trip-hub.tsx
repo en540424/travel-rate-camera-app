@@ -70,7 +70,7 @@ function TripHubBody({ route, activeTripId, introHidden, onHideIntro, onRetry, o
   const rateLabels = useRateLabels();
   const settled = useRightsSettled(); // 済むまでは契約中の人も紹介の対象に見えるので、紹介の場所に確認中・失敗の帯を出す
   // 形が違う引数は 0（どの旅行でもない＝何も読まない）
-  const hub = useTripHub(route.kind === 'invalid' ? 0 : screenTripId(route, activeTripId));
+  const hub = useTripHub(route.kind === 'invalid' ? 0 : screenTripId(route, activeTripId), { departureByDevice: true });
   // 予定の題などを引く。Pro+ の保存を読み込んでいなければ、ここで読み込む
   const { data, loadStatus, deleteIncomplete } = useProPlusData();
   const consult = canConsult(hub.access, loadStatus, deleteIncomplete);

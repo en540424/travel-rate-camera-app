@@ -341,18 +341,19 @@ test('「今日」は予定の時刻帯で 1 回だけ決め、時期と Pro+ �
   assert.equal(upsell.base.phase, 'after');
 });
 
-test('出発の日の境目：契約中の使用中の旅行だけ、時期と Pro+ の部分の「今日」を端末の日付で決める', async () => {
+test('出発の日の境目：旅行ホームとしおりの、契約中の使用中の旅行だけ、時期と Pro+ の部分の「今日」を端末の日付で決める', async () => {
   const s = await seeded();
   // NOW は端末（東京）の 12/23。ホノルルはまだ 12/22
   await s.db.runAsync("UPDATE trips SET started_at = '2026-12-23', ended_at = '2026-12-26' WHERE id = ?", s.a);
   const data = stateFor(s.a);
   data.events = [{ ...data.events[0], tz: 'Pacific/Honolulu', startsLocal: '2026-12-23T15:00' }];
   const activeTrip = await s.row(s.a);
-  const full = await settle(mount({ db: s.db, env: { data, activeTrip } }), s.a, undefined);
+  const home = { departureByDevice: true };
+  const full = await settle(mount({ db: s.db, env: { data, activeTrip } }), s.a, home);
   assert.deepEqual([full.plus.today, full.base.phase], [{ date: '2026-12-23', tz: 'Asia/Tokyo' }, 'during']);
-  const others = { 契約切れ: { data, activeTrip, access: 'read_only' }, ほかの旅行を使用中: { data, activeTrip: await s.row(s.b) } };
+  const others = { 契約切れ: { data, activeTrip, access: 'read_only' }, ほかの旅行を使用中: { data, activeTrip: await s.row(s.b) }, 'AI に相談': { data, activeTrip } };
   for (const [name, env] of Object.entries(others)) {
-    const hub = await settle(mount({ db: s.db, env }), s.a, undefined);
+    const hub = await settle(mount({ db: s.db, env }), s.a, name === 'AI に相談' ? undefined : home);
     assert.deepEqual([hub.plus.today.date, hub.base.phase], ['2026-12-22', 'before'], name);
   }
 });

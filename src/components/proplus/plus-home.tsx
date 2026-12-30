@@ -42,7 +42,7 @@ export function PlusHome({ classic, trip, onSwitch }: { classic: ReactNode; trip
   const simulated = useProPlusSimulated();
   const devPlanNotice = useDevPlanNoticeText();
   const openMapLink = useOpenMapLink();
-  const { base, plus, access } = useTripHub(trip.id);
+  const { base, plus, access } = useTripHub(trip.id, { departureByDevice: true });
   const { data, loadStatus, deleteIncomplete } = useProPlusDataOnFocus();
   const consult = canConsult(access, loadStatus, deleteIncomplete);
   const home = useMemo(

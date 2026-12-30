@@ -144,7 +144,7 @@ function whenText(c: Ctx, local: string, date: string): string {
 function upcomingOf(events: readonly TripEvent[], today: string, now: Date): TripEvent[] {
   return events
     .flatMap((e) => { const ms = e.allDay || e.startsLocal.slice(0, 10) > today ? null : startMs(e); return ms !== null && ms > now.getTime() ? [{ e, ms }] : []; })
-    .sort((a, b) => a.ms - b.ms || a.e.startsLocal.localeCompare(b.e.startsLocal) || (a.e.title ?? '').localeCompare(b.e.title ?? ''))
+    .sort((a, b) => a.ms - b.ms || a.e.startsLocal.localeCompare(b.e.startsLocal) || String(a.e.title ?? '').localeCompare(String(b.e.title ?? '')))
     .map(({ e }) => e);
 }
 
@@ -269,7 +269,7 @@ function countdownHero(c: Ctx, start: string): PlusHomeHero {
   return {
     kind: 'countdown',
     label: t('proplus.tripHome.before.label'),
-    days: t('proplus.tripHome.before.days', { count: daysBetween(c.today.date, start) }),
+    days: t('proplus.tripHome.before.days', { count: Math.max(1, daysBetween(c.today.date, start)) }),
     departure: departure ? t('proplus.event.rowTitle', { time: `${day} ${startText(c, departure)}`, title: departure.title ?? '' }) : day,
     departureHref: departure ? eventHref(c, departure) : null,
     packing: {

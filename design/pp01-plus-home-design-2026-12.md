@@ -19,7 +19,7 @@
 
 ## 2. 旅行の時期と見せ方
 
-`base.phase`（`trip-hub-core`）で決める。ただし**出発前か旅行中かの切り替わりと「あと◯日」は端末の日付**で決める（独立検品 1・2026-12-30）：旅行の「今日」は今に一番近い予定の時刻帯なので、現地の時刻帯のホテルだけを先に入れると、家に居る間は 1 日ずれる。決めるのは 1 か所（`departureToday`。`use-trip-hub-shared.ts` が、契約中の使用中の旅行にだけ当てる）：開始日が来たかが端末の日付と食い違う間だけ、端末の「今日」を使う。ホーム・しおりの全部の節・「今日の流れ」・「AI に相談」が同じ値を見る。終了日の後の判断・旅行の途中の「今日」・日付の無い旅行は今のまま
+`base.phase`（`trip-hub-core`）で決める。ただし**出発前か旅行中かの切り替わりと「あと◯日」は端末の日付**で決める（独立検品 1・2026-12-30）：旅行の「今日」は今に一番近い予定の時刻帯なので、現地の時刻帯のホテルだけを先に入れると、家に居る間は 1 日ずれる。決めるのは 1 か所（`departureToday`。`use-trip-hub-shared.ts` が、旅行ホームとしおり〈`departureByDevice`〉の、契約中の使用中の旅行にだけ当てる）：開始日が来たかが端末の日付と食い違う間だけ、端末の「今日」を使う。ホーム・しおりの全部の節・「今日の流れ」が同じ値を見る。終了日の後の判断・旅行の途中の「今日」・日付の無い旅行は今のまま
 
 | 時期 | 見せ方 |
 |---|---|
@@ -71,7 +71,7 @@ export type PlusHomeHero =
       map: { label: string; a11y: string; place: { mapUrl: string } } | null;
       remind: PlusHomeButton | null }
   /** 今日のこれからの予定が無い。`ongoing`＝いま行われている・続いている・今日の終日の予定（最大 3 件） */
-  | { kind: 'none'; title: string; ongoing: { id: string; title: string; sub: string; href: HubHref }[]; add: PlusHomeButton; paste: PlusHomeButton }
+  | { kind: 'none'; title: string; ongoing: { id: string; title: string; sub: string; a11y: string; href: HubHref }[]; add: PlusHomeButton; paste: PlusHomeButton }
   /** 出発前 */
   | { kind: 'countdown'; label: string; days: string; departure: string | null; departureHref: HubHref | null;
       packing: { heading: string; value: string | null; ratio: number; left: string | null; a11y: string; href: HubHref } };
@@ -83,6 +83,7 @@ export type PlusHomeBudget = {
   bar: { ratio: number } | null;   // 旅行中で、予算が在って読めた時だけ
   stats: { label: string; value: string; tone: 'purchased' | 'candidate' | 'plain' }[];  // 旅行中だけ
   rate: string[];              // 出発前だけ（`hubRateLines`。国内・未設定の文も）
+  a11y: string;                // 見出し・額・使った割合・件数と額を 1 つに読む
   href: HubHref | null;        // 予算未設定の時だけ旅行の編集
 };
 
@@ -230,3 +231,5 @@ export function buildTodayFlow(i): TodayFlow | null;   // 流れが作れない�
 - 旅程の読み取りの門（`SHOW_ITINERARY_IMPORT`）を公開で開ける時に見直す：案内の「予約メールを貼るだけ」は門だけを見て、AI の対応地域は見ない（対応していない地域の人には言い過ぎになる）
 - 直しの確認の検品（同日）の始末：出発の日の前後で、ホームとしおりが違う「今日」を見ていた → 「今日」を 1 か所で決める形へ（§2）／同じ時刻の予定の順を、今日の流れと同じ「題の順」に／「今日 あと◯件」は今日の日付の予定だけ（日付変更線の途中の、前の日付の予定は濃いカードだけに出す。今日の流れには出ない）
 - 決めどおりで変えない（続き）：旅行の切り替えのシートが開いている間に案内が下で開く道（見えるのはシートを閉じた後。実機で確かめる＝`TEST_CHECKLIST.md` #247）／過ぎた予定の `eventId` を直に渡すと、その予定を選んだ形で開く（ホームのボタンからは届かない）
+- 直しの確認の検品 2 回目（同日）の始末：「AI に相談」は、送る本文の「今日」（旅行の「今日」）と食い違わないように、今までの決め方へ戻した。予定の画面・「AI に相談」・ウィジェット・Watch は旅行の「今日」のままなので、**出発の日の前後の数時間だけ、旅行ホームと違う日を今日と見る事が在る**（「日ごとに見る」は日付を渡すので合う）
+- 残す（小さい）：しおりの頭の「次の予定」は、同じ時刻に 2 件在る時だけ id の順（`trip-hub-core.ts`。今までのまま）。今日の流れとホームは題の順

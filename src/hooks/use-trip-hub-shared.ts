@@ -45,6 +45,8 @@ export type TripHubReaders = {
 export type TripHubOptions = {
   /** 分類別の合計を聞かれているか（聞かれた時だけ読む） */
   categories?: boolean;
+  /** 旅行ホームと旅のしおりだけ真：契約中の、使用中の旅行で、出発の日が来たかを端末の日付で見る（`departureToday`）。「AI に相談」は、送る本文の「今日」と揃えるため付けない */
+  departureByDevice?: boolean;
 };
 
 /** `idle`＝聞かれていない・`locked`＝Pro の機能（無料、または `SHOW_PRO` が偽。分析の画面と同じ境目。読まない）・`none`＝旅行が無い・消えた */
@@ -176,8 +178,7 @@ export function useTripHubFrom(readers: TripHubReaders, tripId: number | null | 
   // 端末の時刻帯はこの中で読む：引数の無い呼び出しを描画の直下に置くと、React Compiler が最初の 1 回だけの計算にする（端末の時刻帯が変わっても古いまま）
   const tz = useMemo(() => tripTimeZone({ events, tripId: id, nowMs, deviceTz: deviceTimeZone() }), [events, id, nowMs]);
   const date = todayInTimeZone(nowMs, tz);
-  // 契約中の、使用中の旅行だけ、出発の日が来たかを端末の日付で見る
-  const homeStart = access === 'full' && row != null && row.archived_at === null && row.id === activeTrip?.id ? row.started_at : null;
+  const homeStart = options.departureByDevice === true && access === 'full' && row != null && row.archived_at === null && row.id === activeTrip?.id ? row.started_at : null;
   const today = useMemo(() => departureToday({ date, tz }, homeStart, nowMs, deviceTimeZone()), [date, tz, homeStart, nowMs]);
 
   const recordingTripId = activeTrip != null && activeTrip.archived_at == null ? activeTrip.id : null;

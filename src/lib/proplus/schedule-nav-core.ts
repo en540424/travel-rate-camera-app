@@ -211,7 +211,7 @@ export function todayInTimeZone(nowMs: number, tz: string | null | undefined): s
 /**
  * 契約中の、使用中の旅行の「今日」。旅行の「今日」は一番近い予定の時刻帯で決まるので、現地の時刻帯のホテルだけを先に入れると、
  * 家に居る間は、出発の日が来たかが 1 日ずれる。**開始日が来たかが端末の日付と食い違う間だけ**、端末の「今日」を使う。
- * 旅行ホーム・旅のしおり・「今日の流れ」は、この 1 つの値を見る（別々に決めると、同じ瞬間に違う日を出す）
+ * 旅行ホーム・旅のしおり・「今日の流れ」は、この 1 つの値を見る（別々に決めると、同じ瞬間に違う日を出す）。予定の画面・「AI に相談」・ウィジェットは旅行の「今日」のまま
  */
 export function departureToday(
   today: { date: string; tz: string }, startDate: string | null | undefined, nowMs: number, deviceTz: string,

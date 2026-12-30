@@ -96,7 +96,7 @@ async function mount({ gate = null, deviceTz = 'Asia/Tokyo', params = {}, access
     '@/hooks/use-now': { useNow: () => NOW },
     '@/hooks/use-trip-hub-shared': shared,
     '@/components/ui/PrimaryButton': { PrimaryButton: ({ title, onPress }) => { press(title, onPress); return h('button', null, title); } },
-    '@/hooks/use-trip-hub': { useTripHub: (id) => shared.useTripHubFrom(readers, id) },
+    '@/hooks/use-trip-hub': { useTripHub: (id, options) => shared.useTripHubFrom(readers, id, options) },
     '@/hooks/use-trip-regions': { useTripRegions: () => ({ codes: regions, failed: regionsFailed }) },
     '@/lib/trip-regions-flag': { TRIP_REGIONS_ACTIVE: true },
     '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' },

@@ -69,7 +69,7 @@ function home(o = {}) {
     today, now, endedTrips: o.endedTrips ?? { status: 'ready', ids: new Set() },
   });
   return buildPlusHome({
-    base, plus, data: state, now, deviceTz, consult: o.consult ?? false, t: tr,
+    base, plus, data: state, now: o.drawnAt ?? now, deviceTz, consult: o.consult ?? false, t: tr,
     rateLabels: { noConversion: tr('converter.rateUnset'), rateUnset: tr('converter.rateUnset') },
     eventTime: (e) => formatEventTimeLocal(e, tr, clock, lang), untilText: (e, d) => continuingUntil(e, d, tr, clock, lang),
     clockText: (local) => formatClockTime(Number(local.slice(11, 13)), Number(local.slice(14, 16)), clock, lang, tr),
@@ -139,8 +139,14 @@ test('日付変更線をこえる便の途中：日付が前の日へ戻る次�
   assert.equal(card(h, 'guide').main, '2件');
 });
 
+test('日付が変わる瞬間：値の計算より描画の時計が先に進んでも「あと0日」と言わない', () => {
+  assert.equal(home({ now: new Date('2026-12-10T23:59:59+09:00'), drawnAt: new Date('2026-12-11T00:00:00+09:00'), realToday: true, over: BEFORE }).hero.days, 'あと1日');
+});
+
 test('同じ時刻の予定は、今日の流れ・予定の画面と同じ順（題の順）で次を決める', () => {
   assert.equal(one([ev('a', '10:30', { title: 'う' }), ev('b', '10:30', { title: 'い' })]).hero.title, 'い');
+  // 壊れた題でも落ちない
+  assert.equal(one([ev('a', '10:30', { title: 5 }), ev('b', '10:30', { title: null })]).hero.kind, 'next');
 });
 
 test('終日の予定だけの日：当日の朝に現地がまだ前の日でも「もうありません」と言わない', () => {
