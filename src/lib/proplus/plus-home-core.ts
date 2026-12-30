@@ -18,7 +18,7 @@ import { isLive, type AttachmentKind, type ProPlusStateV2 } from './proplus-v2-c
 import { DEFAULT_RELATIVE_AMOUNT_TEXT, reminderFireView } from './reminders-screen-core';
 import { formatDayLabel, scheduleHref, todayInTimeZone } from './schedule-nav-core';
 import {
-  continuesInto, endZone, eventRange, eventZoneNote, groupEventsByDay, hasUsableEnd, localToDate, timeZoneNote, wallTextAt, zoneName,
+  continuesInto, endZone, eventRange, eventZoneNote, groupEventsByDay, hasUsableEnd, isValidTimeZone, localToDate, timeZoneNote, wallTextAt, zoneName,
   type TripEvent,
 } from './trip-events-core';
 import { hubDestinations, type HubDestination, type TripHubBase, type TripHubPlus } from './trip-hub-core';
@@ -30,7 +30,7 @@ const ONGOING_MAX = 3;
 const TITLES_MAX = 3;
 /** これより長い期間の旅行は「予定の無い日」を数えない */
 const FREE_DAYS_SPAN_MAX = 90;
-/** 始まりがこれより先の予定は「あと◯時間」を出さない（日付で分かる） */
+/** 今日の日付でない予定は、始まりがこれより先なら「あと◯時間」を出さない（日付で分かる） */
 const LEFT_HOURS_MAX = 24;
 
 export type PlusHomeHref =
@@ -174,15 +174,17 @@ function leftText(c: Ctx, e: TripEvent): string | null {
   const total = Math.ceil((start - c.now.getTime()) / 60_000);
   const hours = Math.floor(total / 60);
   const minutes = total % 60;
-  if (hours >= LEFT_HOURS_MAX) return null;
+  if (hours >= LEFT_HOURS_MAX && e.startsLocal.slice(0, 10) !== c.today.date) return null;
   if (hours === 0) return c.t('proplus.tripHome.next.left.minutes', { minutes });
   return minutes === 0 ? c.t('proplus.tripHome.next.left.hours', { hours }) : c.t('proplus.tripHome.next.left.hoursMinutes', { hours, minutes });
 }
 
 function remindButton(c: Ctx, e: TripEvent): PlusHomeButton | null {
   const date = e.startsLocal.slice(0, 10);
+  // 終日の予定は、時刻帯が読めなくても次の予定になる
+  const tz = isValidTimeZone(e.tz) ? e.tz : c.today.tz;
   const button = (at: number, key: 'proplus.tripHome.remind' | 'proplus.tripHome.reminded', href: PlusHomeHref): PlusHomeButton => {
-    const label = c.t(key, { time: whenText(c, wallTextAt(at, e.tz), date) });
+    const label = c.t(key, { time: whenText(c, wallTextAt(at, tz), date) });
     return { label, a11y: join([e.title ?? '', label], c.t), href };
   };
   const set = mine(c.data.reminders, c.tripId)
@@ -248,8 +250,11 @@ function noneHero(c: Ctx, byId: ReadonlyMap<string, TripEvent>): PlusHomeHero {
     ...pick(s.continuingNow).map((e) => row(e, c.untilText(e, today.date))),
   ];
   // まだ済んでいない予定が在るのに「もうありません」と言わない。終わりの無い予定は「いま」に入らないので、仮の 1 時間が過ぎるまで
-  const unfinished = ongoing.length > 0 || c.events.some((e) => e.startsLocal.slice(0, 10) === today.date
-    && (eventRange(hasUsableEnd(e) ? e : { ...e, endsLocal: null })?.end.getTime() ?? Infinity) > c.now.getTime());
+  // （日付が変わった後も・時刻帯の違いで日付が今日でなくても同じ）。終わりが読めない予定は、今日の物だけ済んでいないとみなす
+  const unfinished = ongoing.length > 0 || c.events.some((e) => {
+    const end = eventRange(hasUsableEnd(e) ? e : { ...e, endsLocal: null })?.end.getTime();
+    return end === undefined ? e.startsLocal.slice(0, 10) === today.date : end > c.now.getTime();
+  });
   const title = t(s.events === 0 ? 'proplus.schedule.empty.title' : unfinished ? 'proplus.hub.noUpcoming' : 'proplus.tripHome.none.trip');
   return {
     kind: 'none',
@@ -359,15 +364,17 @@ function guideDuring(c: Ctx): CardBody {
   const s = c.plus.sections;
   const tomorrow = shiftDateKey(today.date, 1);
   const rest = c.upcoming.filter((e) => e.startsLocal.slice(0, 10) <= today.date);
+  // 今日の終日が次の予定の時（時刻つきの残りは無い）は、今日のほかの終日も並べる
+  const from = c.next?.allDay && c.next.startsLocal.slice(0, 10) === today.date ? today.date : tomorrow;
   const later = groupEventsByDay(c.events)
-    .filter((d) => d.date > today.date)
+    .filter((d) => d.date >= from)
     .flatMap((d) => d.events)
     // 時刻帯の違いで、日付は明日でも既に始まった予定がある
     .filter((e) => e.allDay || c.upcoming.includes(e));
   const line = (e: TripEvent): string => {
     const date = e.startsLocal.slice(0, 10);
     const time = startText(c, e);
-    const when = date <= today.date ? whenText(c, e.startsLocal, today.date)
+    const when = date === today.date ? time
       : date === tomorrow ? t('proplus.tripHome.card.tomorrow', { time })
         : `${formatMonthDayShort(date, t)} ${time}`;
     return t('proplus.event.rowTitle', { time: when, title: e.title ?? '' });

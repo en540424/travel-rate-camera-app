@@ -73,7 +73,7 @@ async function mount(o = {}) {
     plan = 'pro_plus', state = data(), gate = true, loadStatus = { status: 'ok' }, activeTripId = 7, trip = {}, archived = null, failRead = false, failTotals = false, missing = false,
     saveUnknown = false, deleteIncomplete = false, qa = false, devPreview = false, planNotice = null, os = 'ios', fontScale = 1, seen = '1', slow = null, words = {}, readOnly = false,
   } = o;
-  const log = { pushes: [], maps: [], kvReads: 0, cards: 0, sections: 0, switched: 0, viewNames: new Set(), texts: new Map() };
+  const log = { pushes: [], maps: [], kvReads: 0, cards: 0, sections: 0, switched: 0, viewNames: new Set(), texts: new Map(), lines: [] };
   const press = new Map();
   const world = { slow };
   const purchases = create(() => ({ ...RIGHTS, planTier: plan, isPro: plan !== 'free' }));
@@ -87,6 +87,7 @@ async function mount(o = {}) {
   const trips = create(() => ({ activeTrip: activeTripId === null ? null : tripOf.get(activeTripId) }));
 
   const Text = ({ children, style, numberOfLines, adjustsFontSizeToFit }) => {
+    log.lines.push({ text: textOf(children), lines: numberOfLines, fit: adjustsFontSizeToFit });
     log.texts.set(textOf(children), { size: (Array.isArray(style) ? style[0] : style)?.fontSize, lines: numberOfLines, fit: adjustsFontSizeToFit });
     return h('text', null, children, '\n');
   };
@@ -473,7 +474,9 @@ test('長い「あと◯日」は字を小さくして折り返す。桁の多�
 test('合計を読めない時は 1 行に 1 つにして、文は縮めず折り返す', async () => {
   const app = await mount({ failTotals: true });
   assert.equal(app.text().split('(段)').length - 1, 3, app.text());
-  assert.deepEqual(app.log.texts.get(t('tripCsvExport.failed')), { size: 13, lines: undefined, fit: undefined });
+  const failed = app.log.lines.filter((x) => x.text === t('tripCsvExport.failed'));
+  // 見出しの右・購入済み・候補・予算と、この旅行の記録の行
+  assert.ok(failed.length >= 5 && failed.every((x) => x.lines === undefined && x.fit === undefined), JSON.stringify(failed));
   await app.close();
 });
 

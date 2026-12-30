@@ -1580,7 +1580,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'proplus.tripHome.reminded': 'Rappel prévu : {time}',
   'proplus.tripHome.none.over': 'Plus d’événement aujourd’hui',
   'proplus.tripHome.none.today': 'Aucun événement aujourd’hui',
-  'proplus.tripHome.none.trip': 'Plus d’événement pour ce voyage',
+  'proplus.tripHome.none.trip': 'Aucun autre événement pour ce voyage',
   'proplus.tripHome.addEvent': 'Nouvel événement',
   'proplus.tripHome.budget.used': '{percent} % du budget utilisé',
   'proplus.tripHome.heading.during': 'Pour ce voyage',
