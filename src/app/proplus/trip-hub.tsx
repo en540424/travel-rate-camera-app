@@ -2,28 +2,34 @@
  * 旅のしおり（PP-01 の旅行ハブ。設計書 design/pp01-hub-screen-and-pp02-day-flow-design-2026-12.md §1・§2）。
  * 並び・行き先・文は `lib/proplus/trip-hub-screen-core.ts` が決め、この画面は返った物を描くだけ。値は `useTripHub`。
  * 経路の引数 `tripId` があればその旅行（終了した旅行でもよい）。形が違えば「旅行が見つかりません」（使用中の旅行へ落とさない）。
+ * 使用中の旅行の旅行中は、契約中なら「今日」の節を「今日の流れ」（`today-flow`）に替える（出す条件と置き場所は `lib/proplus/today-flow-core.ts`）。
  * この画面は何も書かない（旅行の切り替えは `TripHubSwitch`＝今の切り替えのシート）。「×」で閉じた紹介は、画面を開いている間だけ覚える。
  */
 import { useLocalSearchParams } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { ScrollView } from 'react-native';
 
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Notice, pp } from '@/components/proplus/proplus-ui';
+import { TodayFlowSection } from '@/components/proplus/today-flow';
 import { tripHubRenderers } from '@/components/proplus/trip-hub-sections';
 import { TripHubSwitch } from '@/components/proplus/trip-hub-switch';
 import { ThemedText } from '@/components/themed-text';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { canConsult } from '@/config/assist-gate';
+import { useNow } from '@/hooks/use-now';
 import { useProPlusData, useRightsSettled } from '@/hooks/use-proplus';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { useTripHub } from '@/hooks/use-trip-hub';
+import { useHubPlusInput, type TripHub } from '@/hooks/use-trip-hub-shared';
 import { useTripRegions } from '@/hooks/use-trip-regions';
-import { useAppLanguage, useT } from '@/i18n';
+import { useAppLanguage, useT, type TypedTranslator } from '@/i18n';
 import { REGION_FORMAT } from '@/i18n/region-format';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
 import { parseRouteTripId, screenTripId, type RouteTripId } from '@/lib/proplus/opened-trip-core';
+import { dayFlowTrip } from '@/lib/proplus/schedule-day-flow-core';
+import { buildTodayFlow, todayFlowDate, withTodayFlow } from '@/lib/proplus/today-flow-core';
 import { buildTripHubScreen } from '@/lib/proplus/trip-hub-screen-core';
 import { TRIP_REGIONS_ACTIVE } from '@/lib/trip-regions-flag';
 import { useTripStore } from '@/stores/trip-store';
@@ -83,6 +89,8 @@ function TripHubBody({ route, activeTripId, introHidden, onHideIntro, onRetry, o
   // 節ごとの描画は部品（旅行タブと同じ物）
   const { navRow, section } = tripHubRenderers({ t, hub, settled, onHideIntro, onSwitch });
 
+  const flowDate = todayFlowDate(hub.access, hub.base, hub.plus);
+
   return (
     <ScrollView style={pp.screen} contentContainerStyle={pp.content}>
       {(screen.kind === 'trip' || screen.kind === 'noTrip') && (
@@ -106,7 +114,37 @@ function TripHubBody({ route, activeTripId, introHidden, onHideIntro, onRetry, o
         </>
       )}
       {screen.kind === 'trip' && regionsFailed && <ThemedText style={pp.muted}>{t('tripRegions.loadFailed')}</ThemedText>}
-      {screen.kind === 'trip' && screen.sections.map(section)}
+      {screen.kind === 'trip' && (flowDate === null ? screen.sections.map(section) : withTodayFlow(screen.sections).map((s) => {
+        if (s.kind !== 'todayFlow') return section(s);
+        // 流れが作れない間は、今の「今日」の節のまま
+        const today = screen.sections.find((x) => x.kind === 'today');
+        return <TodayFlowSlot key="todayFlow" hub={hub} date={flowDate} t={t} language={language} fallback={today ? section(today) : null} />;
+      }))}
     </ScrollView>
   );
+}
+
+/** 「今日の流れ」を出す時だけ置く（ほかの時は、読み取りも時計も増やさない） */
+function TodayFlowSlot({ hub, date, t, language, fallback }: {
+  hub: TripHub; date: string; t: TypedTranslator; language: ReturnType<typeof useAppLanguage>; fallback: ReactNode;
+}) {
+  const now = useNow();
+  const tripId = hub.base.kind === 'trip' ? hub.base.trip.id : null;
+  const tz = hub.plus.kind === 'ready' ? hub.plus.today?.tz ?? '' : '';
+  const sections = hub.plus.kind === 'ready' ? hub.plus.sections : null;
+  const trip = useMemo(() => dayFlowTrip(tripId, false), [tripId]);
+  const today = useMemo(() => ({ date, tz }), [date, tz]);
+  // 終了した旅行の一覧は、ハブの中の読み取りとは別にもう 1 回読む（`useTripHub` はこの入力を返さない。通知の枠の計算に要る）
+  const input = useHubPlusInput({ tripId, trip, today, now });
+  // 端末の時刻帯はこの中で読む（`TripHubBody` と同じ理由）
+  const flow = useMemo(
+    () => (sections === null ? null : buildTodayFlow({
+      input, sections, deviceTz: deviceTimeZone(), t,
+      eventTime: (e) => formatEventTimeLocal(e, t, REGION_FORMAT.clock, language),
+      untilText: (e, day) => continuingUntil(e, day, t, REGION_FORMAT.clock, language),
+      clockText: (local, zone) => formatEventTimeLocal({ allDay: false, startsLocal: local, endsLocal: null, tz: zone, endsTz: null }, t, REGION_FORMAT.clock, language),
+    })),
+    [input, sections, t, language],
+  );
+  return flow === null ? fallback : <TodayFlowSection flow={flow} />;
 }

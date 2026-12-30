@@ -14,7 +14,7 @@ globalThis.__DEV__ = false;
 register('./ts-resolve-hook.mjs', import.meta.url);
 
 const REAL = {};
-for (const spec of ['@/lib/proplus/trip-hub-core', '@/lib/proplus/trip-hub-screen-core', '@/lib/proplus/opened-trip-core', '@/lib/proplus/screen-flow-core', '@/lib/proplus/schedule-nav-core', '@/utils/locale-date-core']) {
+for (const spec of ['@/lib/proplus/trip-hub-core', '@/lib/proplus/trip-hub-screen-core', '@/lib/proplus/opened-trip-core', '@/lib/proplus/screen-flow-core', '@/lib/proplus/schedule-nav-core', '@/lib/proplus/schedule-day-flow-core', '@/lib/proplus/today-flow-core', '@/utils/locale-date-core']) {
   REAL[spec] = await import(new URL(`../../${spec.slice(2)}.ts`, import.meta.url));
 }
 const { EMPTY_PROPLUS_STATE_V2 } = await import('./proplus-v2-core.ts');
@@ -30,10 +30,10 @@ const tripRow = (id, over = {}) => ({
   auto_rate_date: null, auto_rate_provider: null, auto_rate_fetched_at: null, ...over,
 });
 
-async function mount({ gate = null, params = {}, access = 'full', activeTripId = 7, data = EMPTY_PROPLUS_STATE_V2, fail = false, over = {}, loadStatus = { status: 'ok' }, saveUnknown = false, readOnlyTrip = false, settled = true, deep = false, screenText, sectionsText, regions = [], regionsFailed = false } = {}) {
+async function mount({ gate = null, params = {}, access = 'full', activeTripId = 7, data = EMPTY_PROPLUS_STATE_V2, fail = false, over = {}, loadStatus = { status: 'ok' }, saveUnknown = false, readOnlyTrip = false, settled = true, deep = false, screenText, sectionsText, flowMarker = false, noFlow = false, regions = [], regionsFailed = false } = {}) {
   const world = { params, access, activeTripId, data, fail, deleted: new Set() };
   const log = { pushes: [], press: new Map(), reads: [], switches: [], notices: [] };
-  const trips = new Map([[7, tripRow(7, over)], [9, tripRow(9, { archived_at: '2026-01-01' })]]);
+  const trips = new Map([[7, tripRow(7, over)], [8, tripRow(8, over)], [9, tripRow(9, { archived_at: '2026-01-01' })]]);
   const readers = {
     readTrip: async (id) => { log.reads.push(id); if (world.fail) throw new Error('x'); return trips.get(id) ?? null; },
     readTotals: async () => ({ purchasedCount: 1, candidateCount: 0, purchasedTotalJpy: 100, candidateTotalJpy: 0 }),
@@ -93,6 +93,9 @@ async function mount({ gate = null, params = {}, access = 'full', activeTripId =
     '@/components/ui/SettingRow': { SettingRow: ({ label, value, onPress }) => { press(label, onPress); return h('row', null, `${label}=${value ?? ''}`); } },
     '@/hooks/use-proplus': { useRightsSettled: () => settled, useRightsState: () => (settled ? 'settled' : 'checking'), useProPlusData: () => ({ data: world.data, loadStatus, deleteIncomplete: false }) },
     '@/hooks/use-rate-labels': { useRateLabels: () => labels },
+    '@/hooks/use-now': { useNow: () => NOW },
+    '@/hooks/use-trip-hub-shared': shared,
+    '@/components/ui/PrimaryButton': { PrimaryButton: ({ title, onPress }) => { press(title, onPress); return h('button', null, title); } },
     '@/hooks/use-trip-hub': { useTripHub: (id) => shared.useTripHubFrom(readers, id) },
     '@/hooks/use-trip-regions': { useTripRegions: () => ({ codes: regions, failed: regionsFailed }) },
     '@/lib/trip-regions-flag': { TRIP_REGIONS_ACTIVE: true },
@@ -102,9 +105,13 @@ async function mount({ gate = null, params = {}, access = 'full', activeTripId =
     '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: activeTrip() }) },
     '@/theme/tokens': { color: {}, radius: {}, spacing: {} },
   };
+  if (noFlow) stubs['@/lib/proplus/today-flow-core'] = { ...REAL['@/lib/proplus/today-flow-core'], buildTodayFlow: () => null };
   if (deep) Object.assign(stubs, recordingStubs(press));
   // 節ごとの描画の部品は本物（画面と同じ代役で読む）
   stubs['@/components/proplus/trip-hub-sections'] = load('components/proplus/trip-hub-sections.tsx', stubs, sectionsText);
+  stubs['@/components/proplus/today-flow'] = flowMarker
+    ? { TodayFlowSection: () => h('rec', null, FLOW_MARK) }
+    : load('components/proplus/today-flow.tsx', stubs);
   const screen = load('app/proplus/trip-hub.tsx', stubs, screenText).default;
   const app = await render(h(screen));
   await flush();
@@ -128,12 +135,16 @@ function recordingStubs(press) {
     '@/components/proplus/proplus-ui': { pp: names('pp'), AccessNotice: rec('AccessNotice'), Notice: rec('Notice'), LinkRow: pressed('LinkRow', 'title', 'onPress') },
     '@/components/themed-text': { ThemedText: rec('ThemedText') },
     '@/components/ui/SecondaryButton': { SecondaryButton: pressed('SecondaryButton', 'title', 'onPress') },
+    '@/components/ui/PrimaryButton': { PrimaryButton: pressed('PrimaryButton', 'title', 'onPress') },
     '@/components/ui/SectionCard': { SectionCard: rec('SectionCard') },
     '@/components/ui/SettingRow': { SettingRow: pressed('SettingRow', 'label', 'onPress') },
     '@/theme/tokens': { color: names('color'), radius: names('radius'), spacing: names('spacing') },
   };
 }
 const NOW = new Date('2026-12-08T00:00:00.000Z');
+const FLOW_MARK = '(今日の流れ)';
+/** 「今日の流れ」の見出しの右の押す物（流れが出ている印） */
+const BY_DAY = `${t('proplus.todayFlow.byDay')} ›`;
 const ALL_TRIPS = async () => [];
 const lastSwitch = (s) => s.log.switches.at(-1);
 
@@ -164,15 +175,18 @@ const listItem = (id, listKind, over) => ({
   id, listKind, tripId: 7, title: id, quantity: null, category: null, phase: null, checked: false, checkedAt: null, placeId: null, memo: '', sortKey: 1, sourceItemId: null, ...meta, ...over,
 });
 
-test('旅行中：主役の次の予定・次に鳴る・今日の予定の行と件数の行を押すと、その旅行の行き先へ', async () => {
+test('旅行中：主役の次の予定・次に鳴る・今日の流れの予定の行と「日ごとに見る」を押すと、その旅行の行き先へ', async () => {
   const reminder = { id: 'r', tripId: 7, target: { type: 'none' }, title: '集合', trigger: { kind: 'absolute', atLocal: '2026-12-08T12:00', tz: 'Asia/Tokyo' }, enabled: true, doneAt: null, ...meta };
   const s = await mount({ over: { started_at: '2026-12-07', ended_at: '2026-12-10' }, data: { ...EMPTY_PROPLUS_STATE_V2, events: [event], reminders: [reminder] } });
   const find = (part) => { const name = [...s.log.press.keys()].find((k) => part(k)); assert.ok(name, [...s.log.press.keys()].join(' / ')); return name; };
-  const rowTitle = t('proplus.event.rowTitle', { time: '13:00', title: '寺院' });
+  const rowTitle = find((k) => k.startsWith(t('proplus.todayFlow.next')) && k.includes('13:00') && k.includes('寺院'));
   await s.tap(find((k) => k.startsWith(t('proplus.hub.next', { date: t('date.today') }))));
   await s.tap(find((k) => k.includes('集合')));
   await s.tap(rowTitle);
-  await s.tap(t('proplus.hub.todayCount', { count: 1 }));
+  await s.tap(BY_DAY);
+  // 「今日」の節は「今日の流れ」に替わる（二重に出さない）
+  assert.equal(s.log.press.has(t('proplus.hub.todayCount', { count: 1 })), false);
+  assert.equal(s.log.press.has(t('proplus.event.rowTitle', { time: '13:00', title: '寺院' })), false);
   assert.deepEqual(s.log.pushes, [
     { pathname: '/proplus/schedule', params: { date: '2026-12-08', event: 'a' } },
     { pathname: '/proplus/reminders', params: { tripId: '7' } },
@@ -328,7 +342,7 @@ test('切り替え：止められたら上限のシート・読めなければ�
 
 const BASE_SCREEN = execFileSync('git', ['show', '8cc0017a:src/app/proplus/trip-hub.tsx'], { encoding: 'utf8' });
 
-test('節ごとの描画を部品にしても、直す前（8cc0017a）と同じ描画：部品・属性・見た目の値・文・順が全部同じ', async () => {
+test('節ごとの描画を部品にしても、直す前（8cc0017a）と同じ描画：部品・属性・見た目の値・文・順が全部同じ（今日の流れを出す時は、今日の節だけが替わる）', async () => {
   const reminder = { id: 'r', tripId: 7, target: { type: 'none' }, title: '集合', trigger: { kind: 'absolute', atLocal: '2026-12-08T12:00', tz: 'Asia/Tokyo' }, enabled: true, doneAt: null, ...meta };
   const data = {
     ...EMPTY_PROPLUS_STATE_V2, events: [event], reminders: [reminder],
@@ -350,11 +364,18 @@ test('節ごとの描画を部品にしても、直す前（8cc0017a）と同じ
     読み込みの失敗: { fail: true },
     見つからない: { params: { tripId: 'abc' } },
   };
+  // 使用中の旅行が旅行中か日付なしで契約中の場面だけ、「今日」の節が「今日の流れ」に替わる（PP-01 §6）。ほかは 1 文字も変わらない
+  const withFlow = ['旅行中', '予定なし', '閲覧のみの旅行', '保存が不明'];
+  // 直す前の画面は節を画面の中で描くので、その「今日」の節を描かない形にして比べる
+  const noToday = BASE_SCREEN.replace(/case 'today':\r?\n/, "case 'today':\n        return null;\n");
+  assert.notEqual(noToday, BASE_SCREEN);
   const seen = new Set();
   for (const [name, options] of Object.entries(cases)) {
-    const before = await mount({ ...options, deep: true, screenText: BASE_SCREEN });
-    const after = await mount({ ...options, deep: true });
-    assert.equal(after.text(), before.text(), name);
+    const flow = withFlow.includes(name);
+    const before = await mount({ ...options, deep: true, screenText: flow ? noToday : BASE_SCREEN });
+    const after = await mount({ ...options, deep: true, flowMarker: true });
+    assert.equal(after.text().includes(FLOW_MARK), flow, name);
+    assert.equal(after.text().replace(`${FLOW_MARK}|`, ''), before.text(), name);
     assert.deepEqual([...after.log.press.keys()], [...before.log.press.keys()], name);
     for (const [, kind] of after.text().matchAll(/<(\w+) /g)) seen.add(kind);
   }
@@ -487,6 +508,49 @@ test('確認が済んでいない間：Pro+ の紹介の場所は黙って消さ
   assert.ok(!before.text().includes(t('proplus.hub.upsell')), before.text());
   const after = await mount({ access: 'upsell' });
   assert.ok(after.text().includes(t('proplus.hub.upsell')) && !after.text().includes('(blocked:'), after.text());
+});
+
+test('今日の流れは、使用中の旅行の旅行中（日付なしを含む）の契約中だけ。ほかは今の画面のまま', async () => {
+  const during = { over: { started_at: '2026-12-07', ended_at: '2026-12-10' }, data: { ...EMPTY_PROPLUS_STATE_V2, events: [event] } };
+  for (const options of [during, {}, { ...during, params: { tripId: '7' } }]) {
+    const s = await mount(options);
+    assert.equal(s.log.press.has(BY_DAY), true);
+    assert.equal(s.log.press.has(t('proplus.tripHome.addEvent')), true);
+  }
+  const off = {
+    契約切れ: { ...during, access: 'read_only' },
+    紹介: { ...during, access: 'upsell' },
+    公開の門が閉: { ...during, access: 'hidden' },
+    ほかの旅行: { ...during, params: { tripId: '8' } },
+    終了した旅行: { ...during, params: { tripId: '9' } },
+    出発前: { over: { started_at: '2026-12-20', ended_at: '2026-12-22' }, data: during.data },
+    終了日の後: { over: { started_at: '2026-12-01', ended_at: '2026-12-03' }, data: during.data },
+    読めない保存: { ...during, loadStatus: { status: 'blocked', reason: 'newer_version' } },
+  };
+  for (const [name, options] of Object.entries(off)) {
+    const s = await mount(options);
+    assert.match(s.text(), /旅行[789]/, name);
+    assert.equal(s.log.press.has(BY_DAY), false, name);
+    assert.equal(s.log.press.has(t('proplus.tripHome.addEvent')), false, name);
+  }
+  // 契約切れの旅行中は、今の「今日」の節のまま
+  assert.equal((await mount(off.契約切れ)).log.press.has(t('proplus.hub.todayCount', { count: 1 })), true);
+});
+
+test('流れが作れない（null）時は、今の「今日」の節のまま', async () => {
+  const s = await mount({ noFlow: true, over: { started_at: '2026-12-07', ended_at: '2026-12-10' }, data: { ...EMPTY_PROPLUS_STATE_V2, events: [event] } });
+  assert.equal(s.log.press.has(t('proplus.hub.todayCount', { count: 1 })), true);
+  assert.equal(s.log.press.has(BY_DAY), false);
+});
+
+test('今日の流れの下のボタン：予定を足す・貼り付けて追加は、この旅行へ', async () => {
+  const s = await mount({ over: { started_at: '2026-12-07', ended_at: '2026-12-10' } });
+  await s.tap(t('proplus.tripHome.addEvent'));
+  await s.tap(t('proplus.import.entry'));
+  assert.deepEqual(s.log.pushes, [
+    { pathname: '/proplus/event-edit', params: { tripId: '7', date: '2026-12-08' } },
+    { pathname: '/proplus/import', params: { tripId: '7' } },
+  ]);
 });
 
 test('行く国・地域：名前と期間の行に、表示言語の名前で出す。無ければ何も足さない', async () => {
