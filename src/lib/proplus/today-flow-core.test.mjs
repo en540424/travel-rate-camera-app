@@ -72,21 +72,21 @@ test('済み・今・次・その後：終わりの時刻ちょうどは済み�
     'ended:done', 'assumedDone:done', 'assumedNow:now', 'starting:now', '今', 'next:next', 'same:later', 'later:later',
   ]);
   const done = row(f, 'ended');
-  assert.deepEqual(done.sub.slice(0, 2), [t('proplus.todayFlow.done'), until('13:20')]);
+  assert.ok(done.sub.startsWith(t('proplus.ui.listJoin', { a: t('proplus.todayFlow.done'), b: until('13:20') })), done.sub);
   assert.ok(done.a11y.startsWith(t('proplus.todayFlow.done')) && done.a11y.includes('09:00') && done.a11y.includes('予定ended'), done.a11y);
   // 「済み」を二重に読まない
   assert.equal(done.a11y.split(t('proplus.todayFlow.done')).length, 2);
   assert.ok(row(f, 'next').a11y.startsWith(t('proplus.todayFlow.next')), row(f, 'next').a11y);
   assert.equal(row(f, 'assumedNow').time, '12:21');
   // 終わりなしは「〜まで」を出さない
-  assert.equal(row(f, 'assumedNow').sub.some((x) => x.includes('まで')), false);
+  assert.equal(row(f, 'assumedNow').sub.includes('まで'), false);
 });
 
 test('時刻帯の違い：分け方は絶対時刻で決め、時刻帯の注記を落とさない', () => {
   // バンコク 11:00〜12:00 ＝ 日本 13:00〜14:00
   const f = build({ events: [ev('bkk', '11:00', { end: '12:00', tz: 'Asia/Bangkok' })] });
   assert.equal(row(f, 'bkk').state, 'now');
-  assert.ok(row(f, 'bkk').sub.includes(t('proplus.event.timeZoneNote', { tz: 'Asia/Bangkok' })), row(f, 'bkk').sub.join());
+  assert.ok(row(f, 'bkk').sub.includes(t('proplus.event.timeZoneNote', { tz: 'Asia/Bangkok' })), row(f, 'bkk').sub);
   assert.equal(build({ events: [ev('bkk', '11:00', { end: '12:00', tz: 'Asia/Bangkok' })], now: '14:00' }).rows.find((r) => r.id === 'bkk').state, 'done');
 });
 
@@ -110,7 +110,7 @@ test('リマインダー：今日の行がある予定に付いた物は補足�
   ];
   const f = build({ events, reminders });
   assert.deepEqual(shape(f), ['R past 済', '今', 'R solo', 'a:next', 'R tmr']);
-  assert.ok(row(f, 'a').sub.includes(reminded('14:30')), row(f, 'a').sub.join());
+  assert.ok(row(f, 'a').sub.includes(reminded('14:30')), row(f, 'a').sub);
   // 鳴り終わった物に「知らせます」と言わない
   assert.equal(row(f, 'a').sub.includes(reminded('09:00')), false);
   assert.equal(row(f, 'solo').sub, t('proplus.reminders.title'));
@@ -146,9 +146,9 @@ test('続いている予定と終日：先頭に出し、「〜まで」を出�
 test('今の節が出していた事を落とさない：重なりの印・場所・次の日に終わる予定・日付変更線をこえる便', () => {
   const places = [{ id: 'p', tripId: 1, name: '駅前', ...stamp }];
   const f = build({ events: [ev('a', '14:00', { end: '16:00', placeId: 'p' }), ev('b', '15:00', { end: '17:00' }), ev('night', '23:00', { end: '2026-12-09T07:00', kind: 'transport' })], places });
-  assert.ok(row(f, 'a').sub.includes('駅前') && row(f, 'a').sub.includes(t('proplus.schedule.overlapRow')), row(f, 'a').sub.join());
+  assert.ok(row(f, 'a').sub.includes('駅前') && row(f, 'a').sub.includes(t('proplus.schedule.overlapRow')), row(f, 'a').sub);
   // 次の日に終わる予定は月日も分かる
-  assert.equal(row(f, 'night').sub[0], formatEventTimeLocal(ev('night', '23:00', { end: '2026-12-09T07:00' }), t, '24h', 'ja'));
+  assert.ok(row(f, 'night').sub.startsWith(formatEventTimeLocal(ev('night', '23:00', { end: '2026-12-09T07:00' }), t, '24h', 'ja')), row(f, 'night').sub);
   // 出発は 12/9 の 10:00（オークランド）・到着は 12/8 の 17:00（ホノルル）：今日が始まりでも続きでもないが、いま飛んでいる
   const flight = ev('flight', '2026-12-09T10:00', { end: '2026-12-08T20:00', tz: 'Pacific/Auckland', endsTz: 'Pacific/Honolulu', kind: 'transport' });
   // ホノルルの 12/8 13:00（出発の 2 時間後）

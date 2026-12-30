@@ -15,7 +15,7 @@ import { listNotes } from './proplus-notes-core';
 import { isReminderActive, reminderFireAt } from './proplus-reminders-core';
 import { isLive, type AttachmentKind, type ProPlusStateV2 } from './proplus-v2-core';
 import { DEFAULT_RELATIVE_AMOUNT_TEXT, reminderFireView } from './reminders-screen-core';
-import { formatDayLabel, scheduleHref } from './schedule-nav-core';
+import { formatDayLabel, scheduleHref, todayInTimeZone } from './schedule-nav-core';
 import {
   continuesInto, endZone, eventRange, eventZoneNote, groupEventsByDay, hasUsableEnd, localToDate, timeZoneNote, wallTextAt, zoneName,
   type TripEvent,
@@ -140,22 +140,11 @@ function whenText(c: Ctx, local: string, date: string): string {
   return local.slice(0, 10) === date ? time : `${c.t('date.monthDayShort', { month: local.slice(5, 7), day: local.slice(8, 10) })} ${time}`;
 }
 
-/**
- * 出発前か。開始日が来たかは**端末の日付**で見る：旅行の「今日」は一番近い予定の時刻帯で決まるので、
- * 現地の時刻帯のホテルだけを先に入れると、家に居る間の「あと◯日」と切り替わりが 1 日ずれる。
- */
-export function beforeDeparture(base: PlusHomeInput['base'], now: Date, deviceTz: string): boolean {
-  const start = base.trip.startDate;
-  return start !== null && (base.phase === 'before' || base.phase === 'during') && deviceDate(now, deviceTz) < start;
-}
-
-const deviceDate = (now: Date, deviceTz: string): string => wallTextAt(now.getTime(), deviceTz).slice(0, 10);
-
-/** 日付変更線をこえる便の途中は、これから始まる予定の日付が今日より前になる。日付が今日までの、まだ始まっていない物を全部拾う */
+/** 日付変更線をこえる便の途中は、これから始まる予定の日付が今日より前になる。日付が今日までの、まだ始まっていない物を全部拾う。同じ時刻の順は予定の画面（`groupEventsByDay`）と同じ */
 function upcomingOf(events: readonly TripEvent[], today: string, now: Date): TripEvent[] {
   return events
     .flatMap((e) => { const ms = e.allDay || e.startsLocal.slice(0, 10) > today ? null : startMs(e); return ms !== null && ms > now.getTime() ? [{ e, ms }] : []; })
-    .sort((a, b) => a.ms - b.ms || a.e.id.localeCompare(b.e.id))
+    .sort((a, b) => a.ms - b.ms || a.e.startsLocal.localeCompare(b.e.startsLocal) || (a.e.title ?? '').localeCompare(b.e.title ?? ''))
     .map(({ e }) => e);
 }
 
@@ -205,7 +194,8 @@ function nextHero(c: Ctx, e: TripEvent): PlusHomeHero {
   const place = c.data.places.find((p) => p.id === e.placeId && isLive(p));
   const mapUrl = place ? openableMapUrl(place) : null;
   const overlapped = c.plus.sections.overlaps.some((o) => o.spanning !== 'one' && o.ids.includes(e.id));
-  const label = t('proplus.tripHome.next.label');
+  // 日付変更線をこえる便の途中の、前の日付の予定に「今日」と言わない
+  const label = t(e.startsLocal.slice(0, 10) === c.today.date ? 'proplus.tripHome.next.label' : 'proplus.todayFlow.next');
   const left = leftText(c, e);
   const time = whenText(c, e.startsLocal, c.today.date);
   const until = untilPart(c, e);
@@ -364,9 +354,11 @@ function guideDuring(c: Ctx): CardBody {
         : `${formatMonthDayShort(date, t)} ${time}`;
     return t('proplus.event.rowTitle', { time: when, title: e.title ?? '' });
   };
+  // 件数は、開いた先の「今日の流れ」と同じ、今日の日付の予定だけ
+  const left = c.upcoming.filter((e) => e.startsLocal.slice(0, 10) === today.date).length;
   return {
-    main: c.upcoming.length > 0
-      ? t('proplus.tripHome.card.eventsLeft', { count: c.upcoming.length })
+    main: left > 0
+      ? t('proplus.tripHome.card.eventsLeft', { count: left })
       : orNone(c, s.events, () => t('proplus.home.eventCount', { count: s.events })),
     lines: [...c.upcoming.slice(1), ...later].slice(0, 2).map(line),
   };
@@ -508,9 +500,9 @@ export function buildPlusHome(i: PlusHomeInput): PlusHome {
   const destinations = hubDestinations(tripId, 'full');
 
   const start = base.trip.startDate;
-  const before = beforeDeparture(base, i.now, i.deviceTz);
-  // 出発前と、出発の日に旅行の「今日」がまだ前の日の間は、端末の日付（`beforeDeparture` と同じ理由）。`today` が無いのは終了した旅行だけで、呼ぶ側はここへ来ない
-  const today = before || base.phase === 'before' ? { date: deviceDate(i.now, i.deviceTz), tz: i.deviceTz } : plus.today!;
+  const before = base.phase === 'before';
+  // 「あと◯日」は端末の日付で数える。`today` が無いのは終了した旅行だけで、呼ぶ側はここへ来ない
+  const today = before ? { date: todayInTimeZone(i.now.getTime(), i.deviceTz), tz: i.deviceTz } : plus.today!;
   const events = mine(i.data.events, tripId) as TripEvent[];
   const c: Ctx = {
     ...i,

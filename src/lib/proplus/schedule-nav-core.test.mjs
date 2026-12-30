@@ -887,3 +887,22 @@ test('地図の部品の範囲（mapCanvasRegion・検品の中1）：場所の�
   }
   assert.ok(wrapped > 100, `日付変更線を回る組が十分に含まれる（${wrapped}）`);
 });
+
+test('契約中の旅行の「今日」：開始日が来たかが端末の日付と食い違う間だけ、端末の今日を使う', () => {
+  const at = (iso, tz, start, deviceTz = 'Asia/Tokyo') => {
+    const ms = Date.parse(iso);
+    return N.departureToday({ date: N.todayInTimeZone(ms, tz), tz }, start, ms, deviceTz);
+  };
+  const tokyo = (date) => ({ date, tz: 'Asia/Tokyo' });
+  // 現地が遅い：当日の 0:00 から 14:00 までは端末の今日。現地も当日になったら現地の今日
+  assert.deepEqual(at('2026-03-09T23:59:59+09:00', 'America/New_York', '2026-03-10'), { date: '2026-03-09', tz: 'America/New_York' });
+  assert.deepEqual(at('2026-03-10T00:00:00+09:00', 'America/New_York', '2026-03-10'), tokyo('2026-03-10'));
+  assert.deepEqual(at('2026-03-10T12:59:59+09:00', 'America/New_York', '2026-03-10'), tokyo('2026-03-10'));
+  assert.deepEqual(at('2026-03-10T13:00:00+09:00', 'America/New_York', '2026-03-10'), { date: '2026-03-10', tz: 'America/New_York' });
+  // 現地が早い：前の日の夜は、現地が当日でも端末の前の日
+  assert.deepEqual(at('2026-03-09T21:00:00+09:00', 'Pacific/Auckland', '2026-03-10'), tokyo('2026-03-09'));
+  assert.deepEqual(at('2026-03-10T00:00:00+09:00', 'Pacific/Auckland', '2026-03-10'), { date: '2026-03-10', tz: 'Pacific/Auckland' });
+  // 旅行の途中・開始日が無い旅行は、旅行の今日のまま
+  assert.deepEqual(at('2026-03-12T08:00:00+09:00', 'America/New_York', '2026-03-10'), { date: '2026-03-11', tz: 'America/New_York' });
+  for (const start of [null, undefined]) assert.deepEqual(at('2026-03-10T07:00:00+09:00', 'America/New_York', start), { date: '2026-03-09', tz: 'America/New_York' });
+});

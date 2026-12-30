@@ -208,6 +208,19 @@ export function todayInTimeZone(nowMs: number, tz: string | null | undefined): s
   return localDateIn(nowMs, typeof tz === 'string' && isValidTimeZone(tz) ? tz : 'UTC');
 }
 
+/**
+ * 契約中の、使用中の旅行の「今日」。旅行の「今日」は一番近い予定の時刻帯で決まるので、現地の時刻帯のホテルだけを先に入れると、
+ * 家に居る間は、出発の日が来たかが 1 日ずれる。**開始日が来たかが端末の日付と食い違う間だけ**、端末の「今日」を使う。
+ * 旅行ホーム・旅のしおり・「今日の流れ」は、この 1 つの値を見る（別々に決めると、同じ瞬間に違う日を出す）
+ */
+export function departureToday(
+  today: { date: string; tz: string }, startDate: string | null | undefined, nowMs: number, deviceTz: string,
+): { date: string; tz: string } {
+  if (startDate == null) return today;
+  const date = todayInTimeZone(nowMs, deviceTz);
+  return (today.date < startDate) === (date < startDate) ? today : { date, tz: deviceTz };
+}
+
 // ─── 選んだ日 ─────────────────────────────────────────────────────────────────────
 
 export type DaySelection = { kind: 'all' } | { kind: 'day'; date: string };

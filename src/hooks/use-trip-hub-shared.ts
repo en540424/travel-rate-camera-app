@@ -23,7 +23,7 @@ import { useTripReader } from '@/hooks/use-trip-reader';
 import type { ProPlusAccess } from '@/lib/proplus/proplus-access-core';
 import type { ProPlusStateV2 } from '@/lib/proplus/proplus-v2-core';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
-import { todayInTimeZone, tripTimeZone } from '@/lib/proplus/schedule-nav-core';
+import { departureToday, todayInTimeZone, tripTimeZone } from '@/lib/proplus/schedule-nav-core';
 import {
   buildDayDigest, buildTripHubBase, buildTripHubPlus, hubEndedTripsOf,
   type DayDigestResult, type HubEndedTrips, type HubPlusInput, type HubTotalsLoad, type HubTripLoad, type HubTripRow,
@@ -176,7 +176,9 @@ export function useTripHubFrom(readers: TripHubReaders, tripId: number | null | 
   // 端末の時刻帯はこの中で読む：引数の無い呼び出しを描画の直下に置くと、React Compiler が最初の 1 回だけの計算にする（端末の時刻帯が変わっても古いまま）
   const tz = useMemo(() => tripTimeZone({ events, tripId: id, nowMs, deviceTz: deviceTimeZone() }), [events, id, nowMs]);
   const date = todayInTimeZone(nowMs, tz);
-  const today = useMemo(() => ({ date, tz }), [date, tz]);
+  // 契約中の、使用中の旅行だけ、出発の日が来たかを端末の日付で見る
+  const homeStart = access === 'full' && row != null && row.archived_at === null && row.id === activeTrip?.id ? row.started_at : null;
+  const today = useMemo(() => departureToday({ date, tz }, homeStart, nowMs, deviceTimeZone()), [date, tz, homeStart, nowMs]);
 
   const recordingTripId = activeTrip != null && activeTrip.archived_at == null ? activeTrip.id : null;
   const activeTripId = activeTrip?.id ?? null;

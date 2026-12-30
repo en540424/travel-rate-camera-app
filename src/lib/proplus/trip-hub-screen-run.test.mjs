@@ -538,6 +538,19 @@ test('今日の流れは、使用中の旅行の旅行中（日付なしを含�
   assert.equal((await mount(off.契約切れ)).log.press.has(t('proplus.hub.todayCount', { count: 1 })), true);
 });
 
+test('出発の日の境目：旅行ホームと同じ日付で、流れも今の「今日」の節も切り替わる', async () => {
+  // 今（NOW）は東京の 12/8。端末がロサンゼルスなら、まだ 12/7：予定の「今日」の節も出さない
+  const data = { ...EMPTY_PROPLUS_STATE_V2, events: [event] };
+  const over = { started_at: '2026-12-08', ended_at: '2026-12-10' };
+  const early = await mount({ over, data, deviceTz: 'America/Los_Angeles' });
+  assert.equal([...early.log.press.keys()].some((x) => x.includes(t('proplus.hub.todayCount', { count: 1 }))), false);
+  // 予定がロサンゼルスだけでも、端末（東京）が当日なら流れを出す
+  const west = { ...EMPTY_PROPLUS_STATE_V2, events: [{ ...event, tz: 'America/Los_Angeles', startsLocal: '2026-12-08T15:00', endsLocal: null }] };
+  const s = await mount({ over, data: west });
+  assert.equal(s.log.press.has(BY_DAY), true);
+  assert.ok(s.text().includes(t('proplus.hub.today', { date: (await import('./schedule-nav-core.ts')).formatDayLabel('2026-12-08', t) })), s.text());
+});
+
 test('流れが作れない（null）時は、今の「今日」の節のまま', async () => {
   const s = await mount({ noFlow: true, over: { started_at: '2026-12-07', ended_at: '2026-12-10' }, data: { ...EMPTY_PROPLUS_STATE_V2, events: [event] } });
   assert.equal(s.log.press.has(t('proplus.hub.todayCount', { count: 1 })), true);

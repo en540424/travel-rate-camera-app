@@ -10,7 +10,7 @@ register('./ts-resolve-hook.mjs', import.meta.url);
 const { buildPlusHome } = await import('./plus-home-core.ts');
 const { buildTripHubBase, buildTripHubPlus } = await import('./trip-hub-core.ts');
 const { EMPTY_PROPLUS_STATE_V2 } = await import('./proplus-v2-core.ts');
-const { todayInTimeZone, tripTimeZone } = await import('./schedule-nav-core.ts');
+const { departureToday, todayInTimeZone, tripTimeZone } = await import('./schedule-nav-core.ts');
 const { continuingUntil, formatClockTime, formatEventTimeLocal } = await import('../../utils/locale-date-core.ts');
 const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
 const { APP_LANGUAGES, createTranslator } = await import('../../i18n/i18n-core.ts');
@@ -55,17 +55,18 @@ function home(o = {}) {
   const state = o.data ?? data();
   const now = o.now ?? NOW;
   const deviceTz = o.deviceTz ?? 'Asia/Tokyo';
-  // `realToday`：画面と同じ決め方（今に一番近い予定の時刻帯の今日）
+  // `realToday`：画面と同じ決め方（今に一番近い予定の時刻帯の今日 → `departureToday`）
   const tz = o.realToday ? tripTimeZone({ events: state.events, tripId: 7, nowMs: now.getTime(), deviceTz }) : 'Asia/Tokyo';
-  const date = o.realToday ? todayInTimeZone(now.getTime(), tz) : TODAY;
   const trip = { status: 'ready', tripId: 7, row: row(o.over) };
+  const today = o.realToday
+    ? departureToday({ date: todayInTimeZone(now.getTime(), tz), tz }, trip.row.started_at, now.getTime(), deviceTz) : { date: TODAY, tz };
   const base = buildTripHubBase({
     tripId: 7, trip, totals: o.totals ?? { status: 'ready', tripId: 7, totals: TOTALS }, activeTripId: 7,
-    recordable: o.recordable ?? true, today: date, now, staleConfirmed: false,
+    recordable: o.recordable ?? true, today: today.date, now, staleConfirmed: false,
   });
   const plus = buildTripHubPlus({
     access: 'full', loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, state, tripId: 7, trip,
-    today: { date, tz }, now, endedTrips: o.endedTrips ?? { status: 'ready', ids: new Set() },
+    today, now, endedTrips: o.endedTrips ?? { status: 'ready', ids: new Set() },
   });
   return buildPlusHome({
     base, plus, data: state, now, deviceTz, consult: o.consult ?? false, t: tr,
@@ -133,8 +134,19 @@ test('日付変更線をこえる便の途中：日付が前の日へ戻る次�
     ev('hotel', '2026-12-10T15:00', { tz: 'Pacific/Honolulu', title: 'ホテル' }),
   ];
   const h = one(events, { now: new Date('2026-12-11T00:30:00+09:00'), realToday: true, over: { started_at: '2026-12-10', ended_at: '2026-12-14' } });
-  assert.deepEqual([h.hero.kind, h.hero.time, h.hero.title], ['next', '12/10 15:00', 'ホテル']);
-  assert.equal(card(h, 'guide').main, '今日 あと1件');
+  assert.deepEqual([h.hero.kind, h.hero.label, h.hero.time, h.hero.title], ['next', '次の予定', '12/10 15:00', 'ホテル']);
+  // 開いた先の「今日の流れ」に出ない予定を「今日 あと◯件」と数えない
+  assert.equal(card(h, 'guide').main, '2件');
+});
+
+test('同じ時刻の予定は、今日の流れ・予定の画面と同じ順（題の順）で次を決める', () => {
+  assert.equal(one([ev('a', '10:30', { title: 'う' }), ev('b', '10:30', { title: 'い' })]).hero.title, 'い');
+});
+
+test('終日の予定だけの日：当日の朝に現地がまだ前の日でも「もうありません」と言わない', () => {
+  const h = one([allDay('d', '2026-12-10', { endsLocal: '2026-12-12', tz: 'America/New_York', title: '周遊' })],
+    { now: new Date('2026-12-11T07:00:00+09:00'), realToday: true, over: BEFORE });
+  assert.deepEqual([h.hero.title, h.hero.ongoing.map((x) => x.title)], [t('proplus.tripHome.none.rest'), ['周遊']]);
 });
 
 test('濃いカード：今日の一番近い予定。見出し・時刻・題・行き先・読み上げ', () => {

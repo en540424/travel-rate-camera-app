@@ -21,7 +21,7 @@ export type TodayFlowButton = { label: string; a11y: string | null; href: TodayF
 
 export type TodayFlowRow =
   | { kind: 'allDay' | 'continuing'; id: string; time: string; title: string; sub: string; a11y: string; href: TodayFlowHref }
-  | { kind: 'event'; id: string; state: 'done' | 'now' | 'next' | 'later'; time: string; title: string; sub: string[]; a11y: string; href: TodayFlowHref }
+  | { kind: 'event'; id: string; state: 'done' | 'now' | 'next' | 'later'; time: string; title: string; sub: string; a11y: string; href: TodayFlowHref }
   | { kind: 'reminder'; id: string; time: string; title: string; sub: string; done: boolean; a11y: string; href: TodayFlowHref }
   | { kind: 'gap'; key: string; text: string }
   | { kind: 'nowLine'; text: string };
@@ -126,7 +126,7 @@ export function buildTodayFlow(i: TodayFlowInput): TodayFlow | null {
     const mark = state === 'done' ? t('proplus.todayFlow.done') : state === 'next' ? t('proplus.todayFlow.next') : null;
     return {
       kind: 'event', id: e.id, state, time, title,
-      sub: state === 'done' ? [t('proplus.todayFlow.done'), ...rest] : rest,
+      sub: join([state === 'done' ? t('proplus.todayFlow.done') : null, ...rest]),
       a11y: join([mark, time, title, ...rest]), href: href(e),
     };
   };

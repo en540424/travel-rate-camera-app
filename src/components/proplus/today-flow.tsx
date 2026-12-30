@@ -35,7 +35,6 @@ export function TodayFlowSection({ flow }: { flow: TodayFlow }) {
     const state = r.kind === 'event' ? r.state : r.kind === 'reminder' && r.done ? 'done' : null;
     const done = state === 'done';
     const upcoming = state === 'next' || state === 'later';
-    const sub = r.kind === 'event' ? r.sub : r.sub === '' ? [] : [r.sub];
     return (
       <Pressable
         key={`${r.kind}-${r.id}`}
@@ -46,7 +45,7 @@ export function TodayFlowSection({ flow }: { flow: TodayFlow }) {
         <ThemedText style={[styles.time, upcoming && styles.timeUpcoming, done && styles.done]}>{r.time}</ThemedText>
         <View style={styles.body}>
           <ThemedText style={[styles.title, upcoming && styles.titleUpcoming, state === 'now' && styles.titleNow, done && styles.done]}>{r.title}</ThemedText>
-          {sub.map((text, n) => <ThemedText key={`${n}:${text}`} style={styles.sub}>{text}</ThemedText>)}
+          {r.sub !== '' && <ThemedText style={styles.sub}>{r.sub}</ThemedText>}
         </View>
       </Pressable>
     );
