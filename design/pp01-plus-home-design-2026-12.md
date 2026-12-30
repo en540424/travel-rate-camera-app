@@ -19,7 +19,7 @@
 
 ## 2. 旅行の時期と見せ方
 
-`base.phase`（`trip-hub-core`）で決める。
+`base.phase`（`trip-hub-core`）で決める。ただし**出発前か旅行中かの切り替わりと「あと◯日」は端末の日付**で決める（`beforeDeparture`。独立検品 1・2026-12-30）：旅行の「今日」は今に一番近い予定の時刻帯なので、現地の時刻帯のホテルだけを先に入れると、家に居る間は 1 日ずれる。しおりの「今日の流れ」も同じ決めで出す。終了日の後の判断と、旅行中の「今日」は今のまま
 
 | 時期 | 見せ方 |
 |---|---|
@@ -109,7 +109,7 @@ export function buildPlusHome(i: PlusHomeInput): PlusHome;
 
 ### 4-1 見出し
 - `meta`＝期間・通貨の組（`trip-hub-screen-core` の `headOf` と同じ決め。国内は `rateSetup.hero.domestic`）
-- バッジ：`during`＝`badge.day`（`plus.today.date` − 開始日 ＋1。端末の日付で数えない）、`before`＝`proplus.lists.phase.before_departure`（live は偽）、`unknown`＝null
+- バッジ：`during`＝`badge.day`（`plus.today.date` − 開始日 ＋1。出発の日に `plus.today` がまだ前の日の間は端末の日付）、`before`＝`proplus.lists.phase.before_departure`（live は偽）、`unknown`＝null
 
 ### 4-2 濃いカード（旅行中・`unknown`）
 1. `todayUpcoming` が在れば先頭 → `next`
@@ -120,7 +120,7 @@ export function buildPlusHome(i: PlusHomeInput): PlusHome;
    - `map`＝場所が生きていて `openableMapUrl(place)` が在る時だけ
    - `remind`：この予定に付いた、鳴る（`isReminderActive`）これから鳴るリマインダーが在れば、一番早い物の時刻で「{time}に知らせます」→ その編集へ。無ければ、始まりの `DEFAULT_RELATIVE_AMOUNT_TEXT` 分前（既定 30）の時刻で「{time}に知らせる」→ `/proplus/reminders-edit?tripId=…&eventId=…`。その時刻をもう過ぎていれば null。時刻は予定の時刻帯の壁時計
 2. 無ければ `none`
-   - 題：この旅行の予定が 0 件＝`proplus.schedule.empty.title`／いま・続き・終日が在る＝`proplus.hub.noUpcoming`／今日の予定が在って全部済んだ＝`none.over`（「今日の予定はもうありません」）／今日の予定が 0 件＝`none.today`
+   - 題：この旅行の予定が 0 件＝`proplus.schedule.empty.title`／いま・続き・終日が在る＝`none.rest`（「今日これから始まる予定はありません」）／今日の予定が在って全部済んだ＝`none.over`（「今日の予定はもうありません」）／今日の予定が 0 件＝`none.today`
    - `ongoing`＝`todayNow` → `todayAllDay` → `continuingNow` の順に 3 件まで（題と「〜まで」・終日）。**済んでいない予定が在るのに「もうありません」と言わない**
    - ボタン：`予定を足す` → `/proplus/event-edit?tripId=…&date=今日`、`貼り付けて追加` → `/proplus/import?tripId=…`
 
@@ -198,7 +198,7 @@ export function buildTodayFlow(i): TodayFlow | null;   // 流れが作れない�
 
 ## 7. Pro+ になった時の案内 `/proplus/welcome`
 
-- 出す時：旅行タブが前面・`full`・権利の確認が済んだ（`useRightsSettled`）・使用中の旅行が在る・Pro+ の保存が読めた・印を**読めて**まだ見ていない。旅行タブの外からは出さない（入力の途中の画面を覆わない）
+- 出す時：旅行タブが前面・`full`・権利の確認が済んだ（`useRightsSettled`）・新しいホームを出せる（終了日の後など、今の見せ方の人の 1 回きりの印を使わない）・Pro+ の保存が読めた・印を**読めて**まだ見ていない。旅行タブの外からは出さない（入力の途中の画面を覆わない）
 - 印は**開いた時に**付ける（閉じ方に依らない）。印が読めない・書けない時は出さない
 - 保存：kv `proplus_welcome_seen_v1`（`'1'`）。`storage-registry-core.ts` に `gate`（全データ削除で消える）。Web は自動では出さない（道 `/proplus/welcome` を直に開けば見える）
 - 中身：札・題・本文（今の旅行の名前）・3 行・「ほかにも使えるもの」・「旅行ホームを見る」・「あとで」（どちらも旅行タブへ戻る）
@@ -222,3 +222,9 @@ export function buildTodayFlow(i): TodayFlow | null;   // 流れが作れない�
 - H-X58：「次の予定は日をまたいで出す」→ 濃いカードは**今日の**次だけ。明日からの予定はしおりのカードに出す。「今日」の欄は旅行タブから無くなり、しおりの「今日の流れ」になる
 - H-X05 案A：契約が切れた人は今の見せ方に戻る（中身の行・入口は今のまま）
 - 発注書の「終了した旅行は H-X45 どおり」：H-X45 は無料版の人が終了した旅行へ記録を足さない決め。終了した旅行の表示の決めは H-X58・前の設計書 §2-1。指示（今のまま）はそのまま守る
+
+## 11. 独立検品（Opus・2026-12-30）の始末
+
+- 直した：時期と「あと◯日」のずれ（§2）／日付変更線をこえる便の途中で次の予定が消える（日付が今日までの、まだ始まっていない予定を全部拾う。日付が違えば月日を付ける）／予算のカードの読み上げを 1 つにまとめる／設計書と実装の文の違い
+- 決めどおりで変えない：後の予定が在る日は、いま行われている予定と終日の予定をホームに出さない（しおりの「今日の流れ」に出る）／終了日の無い旅行は「◯日目」が増え続ける／始まりまで 30 分を切った予定に「知らせる」は出ない
+- 旅程の読み取りの門（`SHOW_ITINERARY_IMPORT`）を公開で開ける時に見直す：案内の「予約メールを貼るだけ」は門だけを見て、AI の対応地域は見ない（対応していない地域の人には言い過ぎになる）
