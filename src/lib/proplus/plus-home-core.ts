@@ -250,10 +250,10 @@ function noneHero(c: Ctx, byId: ReadonlyMap<string, TripEvent>): PlusHomeHero {
     ...pick(s.continuingNow).map((e) => row(e, c.untilText(e, today.date))),
   ];
   // まだ済んでいない予定が在るのに「もうありません」と言わない。終わりの無い予定は「いま」に入らないので、仮の 1 時間が過ぎるまで
-  // （日付が変わった後も・時刻帯の違いで日付が今日でなくても同じ）。終わりが読めない予定は、今日の物だけ済んでいないとみなす
+  // （日付が変わった後も・時刻帯の違いで日付が今日でなくても同じ）。終わりが読めない予定は、今日から後の物だけ済んでいないとみなす
   const unfinished = ongoing.length > 0 || c.events.some((e) => {
     const end = eventRange(hasUsableEnd(e) ? e : { ...e, endsLocal: null })?.end.getTime();
-    return end === undefined ? e.startsLocal.slice(0, 10) === today.date : end > c.now.getTime();
+    return end === undefined ? e.startsLocal.slice(0, 10) >= today.date : end > c.now.getTime();
   });
   const title = t(s.events === 0 ? 'proplus.schedule.empty.title' : unfinished ? 'proplus.hub.noUpcoming' : 'proplus.tripHome.none.trip');
   return {

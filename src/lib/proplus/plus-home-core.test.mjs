@@ -208,6 +208,8 @@ test('終日の予定も次の予定になる（選び方はしおりの頭と�
   // ほかに次が無い時は、今日の終日
   assert.deepEqual(top(one([allDay('d', TODAY)], evening).hero), ['次の予定・今日', '終日', null, null, false]);
   assert.deepEqual(card(one([allDay('d', TODAY), allDay('e', TODAY), allDay('f', '2026-12-09'), allDay('old', '2026-12-07')], evening), 'guide').lines, ['終日　予定e', '明日 終日　予定f']);
+  // 明日の終日が濃いカードの時は、今日の終日へ戻らない
+  assert.deepEqual(card(one([allDay('d', TODAY), allDay('e', '2026-12-09'), ev('a', '2026-12-10T10:00')], evening), 'guide').lines, ['12/10 10:00　予定a']);
   // 前に付けたリマインダーは出す
   const set = one([allDay('d', '2026-12-10')], { more: { reminders: [reminder('r', '2026-12-09T20:00', { target: { type: 'event', eventId: 'd' } })] } }).hero.remind;
   assert.deepEqual([set.label, set.href.params], ['12/09 20:00に知らせます', { id: 'r' }]);
@@ -326,9 +328,9 @@ test('次の予定が旅行の終わりまで無い時の題：予定 0 件・�
   assert.deepEqual([midnight('2026-12-08T00:10:00+09:00'), midnight('2026-12-08T00:30:00+09:00')], ['これから始まる予定はありません', 'この旅行の予定はもうありません']);
   // 時刻帯の違いで日付が明日の、もう始まった予定
   assert.equal(one([ev('k', '2026-12-09T00:30', { tz: 'Pacific/Kiritimati' })], { now: new Date('2026-12-08T20:00:00+09:00') }).hero.title, 'これから始まる予定はありません');
-  // 終わりが読めない予定は、今日の物だけ
+  // 終わりが読めない予定は、今日から後の物だけ
   const unread = (date) => title([ev('a', `${date}T07:00`, { tz: 'Foo/Bar' })]);
-  assert.deepEqual([unread(TODAY), unread('2026-12-07')], ['これから始まる予定はありません', 'この旅行の予定はもうありません']);
+  assert.deepEqual([unread(TODAY), unread('2026-12-10'), unread('2026-12-07')], ['これから始まる予定はありません', 'これから始まる予定はありません', 'この旅行の予定はもうありません']);
   // 後に 1 件でも在れば、題でなくその予定を出す
   for (const later of [ev('z', '2026-12-13T10:00'), allDay('z', '2026-12-13')]) assert.equal(one([ev('a', '07:00'), later]).hero.title, '予定z');
 });
