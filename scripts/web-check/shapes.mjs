@@ -45,6 +45,8 @@ const PUBLIC_WEB_SKIP = { 'fx-settings': 'Web の本番（__DEV__ でない）�
 
 const HOME_SKIP = '新しい旅行ホーム・今日の流れ・案内は Pro+ の契約中だけ（P1 で見る。ほかの形の旅行タブは core の trip の行）';
 
+const COLORS_SKIP = '配色の組は、契約中（P1）と Pro+ のデータが無い形（P3・PR）で見る';
+
 const isProPlusScreen = (s) => !s.root;
 const readOnly = k('proplus.ui.access.readOnly');
 const upsell = k('proplus.ui.access.upsell');
@@ -113,6 +115,11 @@ function p2(s) {
 /** P3・PR：無料か Pro で、Pro+ のデータが無い。案内だけ。`freshProPlus`＝Pro+ を使った事が無い（保存のキー自体を作らない。空の状態を書くと「ファイルがある」扱いでデータ削除の行が出る） */
 function upsellOnly(s) {
   if (s.seed === 'owners') return { skip: '添付の持ち主はデータがある時だけ' };
+  if (s.group === 'colors') {
+    // 旅行と記録は在る。予定は Pro+ だけなので「予定 ◯件」の行は出ない
+    const plans = s.expect.filter((e) => e.key === 'calendar.dayPlans');
+    return { freshProPlus: true, expect: without(s.expect, plans), forbid: plans, forbidControls: ['calendar.proPlus.add'] };
+  }
   if (!isProPlusScreen(s)) {
     if (s.name === 'history' || s.name === 'analytics') return { skip: 'データなしの同じ画面は states の -empty で見る' };
     const add = {
@@ -161,7 +168,7 @@ export function shapeRows(shape, screens) {
   const rows = [];
   const skipped = [];
   for (const s of screens) {
-    const skip = PUBLIC_WEB_SKIP[s.name] ?? (s.group === 'home' && shape !== 'P1' ? HOME_SKIP : undefined);
+    const skip = PUBLIC_WEB_SKIP[s.name] ?? (s.group === 'home' && shape !== 'P1' ? HOME_SKIP : s.group === 'colors' && ['P0', 'P2'].includes(shape) ? COLORS_SKIP : undefined);
     const o = skip ? { skip } : rule(s);
     if (o.skip) {
       skipped.push({ name: s.name, reason: o.skip });

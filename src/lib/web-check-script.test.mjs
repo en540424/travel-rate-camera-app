@@ -158,7 +158,7 @@ test('終了コード：全部合格 0・未実施や別の書き出しの混ざ
 
 test('命令の一覧：言語×組で 1 行（幅はまとめる）・どれも run.mjs の引数として読める', () => {
   const lines = commandLines({ dist: 'd d', out: 'o', langs: ['ja', 'de'], widths: [320, 393], groups: GROUPS });
-  equal(lines.length, 8);
+  equal(lines.length, 2 * GROUPS.length);
   for (const line of lines) {
     const argv = [...line.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]).slice(2);
     const got = parseArgs(argv, opts);

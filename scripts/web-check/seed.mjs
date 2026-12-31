@@ -31,6 +31,10 @@ export const HOME_TRIP_NAME = 'バンコク 2027';
 /** 旅行ホームの見本で、予定を渡してリマインダーを追加する行の予定（リマインダーがまだ無い物） */
 export const HOME_EVENT_ID = 'ev-home-dinner';
 
+/** 配色の見本（`--group colors`）の使用中の旅行と、写真の無い記録の名前 */
+export const COLOR_TRIP_NAME = 'バンコク 2027';
+export const COLOR_RECORD_NAME = 'タイシルクのストール';
+
 /** 画面の台本が開く行の id */
 export const IDS = { place: 'pl-long', event: 'ev-long', note: 'nt-long', list: 'li-pack-long', reminder: 'rm-long', attachment: 'at-long' };
 
@@ -39,10 +43,11 @@ const pad = (n) => String(n).padStart(2, '0');
 /**
  * 見本の種類：`full`（既定。データがある）・`owners`（予定・メモ・項目に添付を足した `full`。PP-07）・
  * `empty`（旅行はあるが、記録と Pro+ のデータが無い）・`noTrip`（旅行が 1 つも無い）。
+ * `colors` は配色（H-X98）用：全部のカテゴリー・候補と購入済み・期間のある旅行 4 つ（2 つは色が無い＝読む時に補う）・同じ日に予定と買い物。
  * `home…` は Pro+ の旅行ホーム用：`homeDuring`（3日目）・`homeEvening`（中身は同じ。画面の表の時計だけ夜＝次は明日）・`homeLater`（夜で、次は明後日）・
  * `homeOver`（夜で、この後の予定が無い）・`homeBefore`（出発の3日前）・`homeLong`（`homeDuring` の形で、名前が長く・額が大きく・件数が多い）
  */
-export const SEED_VARIANTS = ['full', 'owners', 'empty', 'noTrip', 'homeDuring', 'homeEvening', 'homeLater', 'homeOver', 'homeBefore', 'homeLong'];
+export const SEED_VARIANTS = ['full', 'owners', 'empty', 'noTrip', 'homeDuring', 'homeEvening', 'homeLater', 'homeOver', 'homeBefore', 'homeLong', 'colors'];
 
 /** 画面の表の `clock`（`HH:MM`）→ 見本の「今日」のその時刻。`today` は `run.mjs` の時刻帯（Asia/Tokyo）の壁時計を持つ Date */
 export const fixedTime = (today, clock) => new Date(`${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}T${clock}:00+09:00`);
@@ -66,6 +71,7 @@ export function buildSeed(now = new Date(), variant = 'full') {
     is_purchased: 0, purchased_at: null, category: null, entry_date: null, created_at: `${day(-1)} 01:0${id}:00`, updated_at: stamp, ...o,
   });
   if (variant.startsWith('home')) return homeSeed({ variant, day, stamp, base, trip, record });
+  if (variant === 'colors') return colorsSeed({ day, base, trip, record });
   const trips = [
     trip(LIVE_TRIP_ID, { name: NAMES.liveTrip.long, is_active: 1, started_at: day(-1), ended_at: day(6) }),
     trip(ENDED_TRIP_ID, { name: NAMES.endedTrip.long, started_at: day(-60), ended_at: day(-55), archived_at: `${day(-50)} 00:00:00` }),
@@ -145,6 +151,49 @@ function pack(state, tripRows, historyRows, rates) {
       'travelrate:proplus_v2': JSON.stringify(state),
     },
   };
+}
+
+// 配色の見本。旅行の色は「作った順」（created_at）で決まるので、作った日をずらす。2 つは色を持たない（Web の読み取りが補う）
+function colorsSeed({ day, base, trip, record }) {
+  const rate = 4.3;
+  const made = (n) => ({ created_at: `${day(n)} 00:00:00`, updated_at: `${day(n)} 00:00:00` });
+  const past = (id, name, from, to, o = {}) => trip(id, { name, started_at: day(from), ended_at: day(to), archived_at: `${day(to + 1)} 00:00:00`, ...made(from - 20), ...o });
+  const trips = [
+    past(ENDED_TRIP_ID, 'ホノルルの休日', -75, -70),
+    past(ENDED_TRIP_ID + 1, 'ソウル 週末', -40, -38, { base_currency: 'KRW', manual_rate: 0.11 }),
+    past(ENDED_TRIP_ID + 2, '台北 食べ歩き', -12, -9, { base_currency: 'TWD', manual_rate: 4.7, color: 'forest' }),
+    trip(LIVE_TRIP_ID, { name: COLOR_TRIP_NAME, base_currency: 'THB', manual_rate: rate, budget_jpy: 60000, is_active: 1, started_at: day(-2), ended_at: day(3), color: 'sunset', ...made(-5) }),
+  ];
+  const buy = (id, date, title, category, amount, purchased, tripId = LIVE_TRIP_ID, currency = 'THB', r = rate) => record(id, tripId, title, {
+    currency, foreign_amount: amount, jpy_amount: Math.round(amount * r), rate_used: r, category,
+    is_purchased: purchased ? 1 : 0, purchased_at: purchased ? `${day(date)} 03:00:00` : null, created_at: `${day(date)} 03:${pad(id)}:00`,
+  });
+  const history = [
+    buy(1, 0, '屋台のガパオライス', 'food', 320, true),
+    buy(2, 0, COLOR_RECORD_NAME, 'souvenir', 1500, false),
+    buy(3, 0, 'トゥクトゥク', 'transport', 280, true),
+    buy(4, 0, 'ムエタイの観戦', 'entertainment', 1200, true),
+    buy(5, -1, 'リネンのシャツ', 'clothing', 890, true),
+    buy(6, -1, '日焼け止め', 'other', 260, true),
+    buy(7, -1, 'ドライマンゴー', 'souvenir', 450, true),
+    buy(8, -2, '空港の両替の手数料', null, 150, true),
+    buy(9, -2, '川沿いの夕食', 'food', 780, true),
+    buy(10, -10, '夜市の小籠包', 'food', 600, true, ENDED_TRIP_ID + 2, 'TWD', 4.7),
+    buy(11, -11, '九份へのバス', 'transport', 420, true, ENDED_TRIP_ID + 2, 'TWD', 4.7),
+    buy(12, -39, '韓国のり', 'souvenir', 24000, true, ENDED_TRIP_ID + 1, 'KRW', 0.11),
+    buy(13, -72, 'アロハシャツ', 'clothing', 68, true, ENDED_TRIP_ID, 'USD', 150),
+  ];
+  const event = (id, kind, title, date, time) => ({
+    ...base(id), tripId: LIVE_TRIP_ID, kind, title, startsLocal: `${day(date)}T${time}`, endsLocal: null, tz: 'Asia/Tokyo', allDay: false, placeId: null, memo: '',
+  });
+  const state = {
+    ...V2.EMPTY_PROPLUS_STATE_V2,
+    events: [
+      event('ev-color-1', 'sightseeing', '王宮と寺院めぐり', 0, '10:00'), event('ev-color-2', 'meal', '夕食の予約', 0, '19:00'),
+      event('ev-color-3', 'shopping', '週末の市場', 1, '11:00'), event('ev-color-4', 'transport', '空港へ', 3, '15:00'),
+    ],
+  };
+  return pack(state, trips, history, { THB: rate, TWD: 4.7, KRW: 0.11, USD: 150 });
 }
 
 // 旅行ホームの見本。予定の時刻帯は、台本の端末と同じ Asia/Tokyo（違うと、固定した時計とずれて時刻帯の注記も出る）

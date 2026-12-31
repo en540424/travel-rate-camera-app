@@ -273,6 +273,8 @@ async function look(context, lang, width, screen, external) {
     await page.goto(`${BASE}${pathname}${query ? `?${query}` : ''}`, { waitUntil: 'load', timeout: SCREEN_TIMEOUT_MS * 2 });
     // Web の翻訳の画面は開いた直後に何度も読み直す。読み直しの途中で測らない
     while (screen.settle && Date.now() - loadedAt < SETTLE_MS && Date.now() - started < SCREEN_TIMEOUT_MS * 2) await page.waitForTimeout(200);
+    // 押してから見る画面（カレンダーの今日の升）：読み上げの名前にその言語の文が入った最初の物を押す
+    if (screen.press) await page.locator(`[aria-label*=${JSON.stringify(t(screen.press.key))}]`).first().click({ timeout: SCREEN_TIMEOUT_MS });
     // 最初の描画は必ず日本語なので、その言語の文が出て「読み込み中」が消えるまで待つ。時間切れは下の `missing` に出る
     await page.waitForFunction(({ need, loading }) => {
       const all = [document.body.innerText, ...[...document.querySelectorAll('input, textarea')].flatMap((el) => [el.value, el.placeholder])].join(' ').replace(/\s+/g, ' ').toLowerCase();

@@ -2,9 +2,10 @@
 // - file：`src/app/proplus/<file>.tsx`（`root: true` の行は `src/app/<file>.tsx`）。1 つのファイルを別の引数で何度も開く時は name を分ける
 // - group：`--group` の組。seed：見本の種類（省くと `full`。`seed.mjs`）
 // - clock：端末の時刻帯の今日の `HH:MM` で時計（今の時刻）を固定する。省くと本物の時計
+// - press：開いた後に押す物（読み上げの名前に入る辞書の文）。省くと何も押さない
 // - titleKey：`_layout.tsx` の題（その言語で出るまで待つ）。下タブの画面は題が無いので null
 // - expect：出ているはずの物。文字列＝見本の文、{ key, params }＝その言語の辞書の文
-import { ENDED_TRIP_ID, HOME_EVENT_ID, HOME_TRIP_NAME, IDS, LIVE_TRIP_ID, NAMES } from './seed.mjs';
+import { COLOR_RECORD_NAME, COLOR_TRIP_NAME, ENDED_TRIP_ID, HOME_EVENT_ID, HOME_TRIP_NAME, IDS, LIVE_TRIP_ID, NAMES } from './seed.mjs';
 
 const live = { tripId: String(LIVE_TRIP_ID) };
 const ended = { tripId: String(ENDED_TRIP_ID) };
@@ -137,10 +138,23 @@ const HOME = [
   hub('hub-long', 'homeLong', '13:20', NAMES.liveTrip.long),
 ];
 
+// 配色（design/app-colors-design-2026-12.md・H-X98）。全部のカテゴリーの札・旅行の色・期間の塗り・予定と買い物の点が出る見本
+const colored = (row) => ({ ...row, name: `colors-${row.name}`, seed: 'colors' });
+const COLORS = [
+  tab('trip', 'trip', [COLOR_TRIP_NAME, k('settings.section.tripRate')]),
+  tab('converter', 'converter', [COLOR_TRIP_NAME, k('converter.title.convert')]),
+  tab('history', '(records)/history/index', [COLOR_TRIP_NAME, COLOR_RECORD_NAME, k('category.food'), k('category.uncategorized'), k('history.summary.remainingBudget')]),
+  tab('calendar', '(records)/calendar/index', [COLOR_TRIP_NAME, COLOR_RECORD_NAME, k('calendar.legend.trip'), k('calendar.legend.purchase'), k('calendar.dayPlans', { count: 2 })], { press: k('date.today') }),
+  tab('analytics', '(records)/analytics', [k('analytics.chartTitle.year'), k('category.souvenir')]),
+  top('trip-create', 'nav.tripCreate', [k('trip.color.label'), k('trip.color.sakura')]),
+  top('trip-edit', 'trip.action.edit', [k('trip.color.label'), k('trip.color.sunset')], { query: { id: String(LIVE_TRIP_ID) } }),
+  top('trip-list', 'tripList.title', [COLOR_TRIP_NAME, k('tripList.new')]),
+].map(colored);
+
 const inGroup = (group, rows) => rows.map((s) => ({ ...s, group }));
 
 /** 全部の組。`proplus` の 24 行は名前と順を変えない（`--part` の分けと、前の結果との比べがずれる） */
-export const SCREENS = [...inGroup('proplus', PROPLUS), ...inGroup('core', CORE), ...inGroup('states', STATES), ...inGroup('home', HOME)];
+export const SCREENS = [...inGroup('proplus', PROPLUS), ...inGroup('core', CORE), ...inGroup('states', STATES), ...inGroup('home', HOME), ...inGroup('colors', COLORS)];
 
 /** Web では開かない画面（合格に数えない。結果には別に出す）。`root` の無い行は `proplus/` の下 */
 export const UNSUPPORTED = [
