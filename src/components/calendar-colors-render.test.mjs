@@ -217,14 +217,20 @@ test('予定の点・件数・行・凡例は、見られる人で読み込め�
 test('予定の行：件数を出し、記録が無い日でも押すとしおりのその日へ。予定の無い日は出さない', async () => {
   await draw({ events: [plan('a', 1, '2026-06-05'), plan('b', 2, '2026-06-05'), plan('c', 2, '2026-06-11')] });
   await select(5);
-  let row = planRow();
-  deepEqual([row.accessibilityRole, row.accessibilityLabel, flat(row.style).minHeight], ['button', '予定 2件', 44]);
-  row.onPress();
+  // 2 つの旅行に予定が在る日は、旅行ごとの行（件数は開いた先と同じ）と旅行名
+  const planRows = () => pressables.filter((p) => flat(p.style).backgroundColor === featureColor.schedule.soft);
+  const [active, other] = planRows().slice(-2);
+  deepEqual([active.accessibilityRole, active.accessibilityLabel, flat(active.style).minHeight], ['button', `予定 1件 ${TAIPEI.name}`, 44]);
+  equal(other.accessibilityLabel, `予定 1件 ${PARIS.name}`);
+  active.onPress();
+  other.onPress();
   await select(11);
-  row = planRow();
+  const row = planRow();
+  equal(row.accessibilityLabel, '予定 1件', '1 つの旅行だけなら旅行名を添えない');
   row.onPress();
   deepEqual(pushed, [
     { pathname: '/proplus/schedule', params: { date: '2026-06-05' } },
+    { pathname: '/proplus/schedule', params: { date: '2026-06-05', tripId: '2' } },
     { pathname: '/proplus/schedule', params: { date: '2026-06-11', tripId: '2' } },
   ]);
   const before = pressables.length;
@@ -240,6 +246,7 @@ test('買い物の行：写真の無い記録はカテゴリーの四角。札�
   const count = (list, type) => list.filter((e) => e.type === type).length;
   deepEqual(parts.map((p) => [count(p, CategoryTile), count(p, Photo), count(p, CategoryBadge)]), [[1, 0, 1], [0, 1, 1]]);
   equal(parts[1].find((e) => e.type === CategoryBadge).props.category, null);
+  deepEqual(parts.map((p) => p.find((e) => e.type === CategoryBadge).props.withIcon), [false, true], '写真が在る行は、札の中にカテゴリーのアイコン');
   const toggles = parts.map((p) => p.find((e) => e.type === Pressable && flat(e.props.style).paddingHorizontal === 8));
   deepEqual(toggles.map((e) => flat(e.props.style).backgroundColor), [statusColor.purchased.badgeBg, statusColor.candidate.badgeBg]);
 });

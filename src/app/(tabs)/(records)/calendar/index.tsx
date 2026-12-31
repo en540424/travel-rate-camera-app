@@ -26,7 +26,7 @@ import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import { canViewProPlusData } from '@/lib/proplus/proplus-access-core';
 import { color, featureColor, onTripBase, onTripSoft, radius, shadow, statusColor, tripPalette, typography } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
-import { calendarBands, legendTrip, planDayParams, planTripIdsByDay } from '@/utils/calendar-marks-core';
+import { calendarBands, legendTrip, planDayRows, planTripIdsByDay } from '@/utils/calendar-marks-core';
 import { formatHomeAmount, formatPlainAmount, formatTripRate } from '@/utils/format';
 import { buildMonthGrid, type MonthCell, weekdayColumns } from '@/utils/locale-date-core';
 import { joinSymbolAndAmount } from '@/utils/money-core';
@@ -176,7 +176,7 @@ export default function CalendarScreen() {
     [showPlans, proPlusData, cells],
   );
   const periodLegend = legendTrip(bands, activeTripId);
-  const selectedPlans = selectedDate ? plans.get(selectedDate) : undefined;
+  const selectedPlans = selectedDate ? planDayRows(selectedDate, plans.get(selectedDate) ?? [], tripMap.values(), activeTripId) : [];
   // 選んだ日の丸：期間の中ならその旅行の色・外なら使用中の旅行の色・旅行が無ければ濃い緑（白い数字が読める方）
   const selectedTrip = (selectedDate ? bands.get(selectedDate)?.trip : undefined)
     ?? (activeTrip ? (tripMap.get(activeTrip.id) ?? activeTrip) : null);
@@ -505,17 +505,26 @@ export default function CalendarScreen() {
                   {t('calendar.selectedDay', { date: formatDateLabel(selectedDate, t) })}
                 </ThemedText>
 
-                {selectedPlans && (
+                {selectedPlans.map((plan) => {
+                  const label = t('calendar.dayPlans', { count: plan.count });
+                  // 2 つ以上の旅行に予定が在る日だけ、どの旅行の予定かを添える
+                  const planTrip = selectedPlans.length > 1 ? plan.trip?.name : undefined;
+                  return (
                   <Pressable
-                    onPress={() => router.push({ pathname: '/proplus/schedule', params: planDayParams(selectedDate, selectedPlans, tripMap.values(), activeTripId) })}
+                    key={plan.tripId}
+                    onPress={() => router.push({ pathname: '/proplus/schedule', params: plan.params })}
                     accessibilityRole="button"
-                    accessibilityLabel={t('calendar.dayPlans', { count: selectedPlans.length })}
+                    accessibilityLabel={planTrip === undefined ? label : `${label} ${planTrip}`}
                     style={({ pressed }) => [styles.planRow, pressed && styles.pressed]}>
                     <SymbolView name={{ ios: 'calendar', android: 'calendar_month', web: 'calendar_month' }} tintColor={featureColor.schedule.onSoft} size={18} />
-                    <ThemedText style={[styles.planRowText, styles.planRowLabel]}>{t('calendar.dayPlans', { count: selectedPlans.length })}</ThemedText>
+                    <View style={styles.planRowLabel}>
+                      <ThemedText style={styles.planRowText}>{label}</ThemedText>
+                      {planTrip !== undefined && <ThemedText style={styles.planRowTrip}>{planTrip}</ThemedText>}
+                    </View>
                     <ThemedText style={styles.planRowText}>›</ThemedText>
                   </Pressable>
-                )}
+                  );
+                })}
 
                 {selectedRows.length === 0 ? (
                   <View style={styles.emptyRow}>
@@ -689,7 +698,7 @@ export default function CalendarScreen() {
                                       </View>
                                     </View>
 
-                                    <CategoryBadge category={item.category} />
+                                    <CategoryBadge category={item.category} withIcon={!!item.image_uri} />
 
                                     {/* 下段：メモ（あれば左〜中央）＋削除（常に右端）を同じ行に置く。
                                         メモが無くても削除だけのための余白を作らないよう、この行自体は
@@ -1072,6 +1081,7 @@ const styles = StyleSheet.create({
   },
   planRowText: { fontSize: 14, fontWeight: '700', color: featureColor.schedule.onSoft },
   planRowLabel: { flex: 1 },
+  planRowTrip: { fontSize: 12, lineHeight: 17, color: featureColor.schedule.onSoft },
 
   // ── 旅行グループ ──
   tripGroup: { gap: 10 },

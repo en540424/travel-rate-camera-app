@@ -1,4 +1,4 @@
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, type DimensionValue } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { tripColorOf } from '@/config/trip-colors';
@@ -9,7 +9,7 @@ import { onTripBase, radius, tripPalette } from '@/theme/tokens';
 export interface TripTagProps {
   /** 省略すると使用中の旅行。`null` は何も描かない */
   trip?: { id: number; name: string; color?: string | null } | null;
-  maxWidth?: number;
+  maxWidth?: DimensionValue;
   /** 旅行名の代わりに出す文（旅行名を含む物）。読み上げもこの文になる */
   label?: string;
 }

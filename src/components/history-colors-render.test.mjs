@@ -69,7 +69,7 @@ async function mount({ trip = { id: 1, name: '台北', color: 'sea', base_curren
   };
   const themed = { '@/components/themed-text': { ThemedText: Text } };
   const i18n = { '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' } };
-  const badge = read('components/domain/CategoryBadge.tsx', { 'react-native': rn, ...themed, ...i18n, '@/config/categories': categories, '@/theme/tokens': tokens });
+  const badge = read('components/domain/CategoryBadge.tsx', { 'expo-symbols': { SymbolView: host('symbol') }, '@/components/domain/category-icons': read('components/domain/category-icons.ts', {}), 'react-native': rn, ...themed, ...i18n, '@/config/categories': categories, '@/theme/tokens': tokens });
   const status = read('components/domain/StatusBadge.tsx', { 'react-native': rn, ...themed, ...i18n, '@/components/domain/CategoryBadge': badge, '@/theme/tokens': tokens });
   const tile = read('components/domain/CategoryTile.tsx', {
     'react-native': rn,
@@ -335,7 +335,7 @@ test('守りを壊すと落ちる', async () => {
     [() => checkFilters, [CARD, "segmentTextActive: { fontWeight: '700' }", 'segmentTextActive: {}']],
     [() => checkBadges, [CARD, '<CategoryBadge category={item.category} />', '']],
     [() => checkPhotos, [CARD, "item.image_uri ? undefined : t('history.noPhoto')", 'undefined']],
-    [() => checkTag, ['components/domain/RecordsHeader.tsx', '<TripTag />', '<TripTag />\n          <TripTag />']],
+    [() => checkTag, ['components/domain/RecordsHeader.tsx', '{!tagBelow && <TripTag />}', '<TripTag />\n          <TripTag />']],
   ];
   notEqual(broken.length, 0);
   for (const [check, edit] of broken) {

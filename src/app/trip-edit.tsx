@@ -70,6 +70,8 @@ export default function TripEditScreen() {
   const [name, setName] = useState('');
   // 旅行の色：選ぶまでは保存済みを出す。書くのは「保存」の時だけ
   const [pickedTripColor, setPickedTripColor] = useState<TripColorId | null>(null);
+  /** この画面で書けた色。保存の途中で画面に残った後、読み直す前の旅行の色と比べないため */
+  const writtenTripColorRef = useRef<TripColorId | null>(null);
   const [currency, setCurrency] = useState<CurrencyCode>('USD');
   const [rate, setRate] = useState('');
   const [budget, setBudget] = useState('');
@@ -417,6 +419,17 @@ export default function TripEditScreen() {
         else Alert.alert(t('trip.alert.saveFailed.title'), fxLine({ key: edited.noticeKey }), [{ text: t('common.ok') }]);
         return;
       }
+      // 色は旅行の行のすぐ後に書く：この後のレートの失敗は「名前・予算・期間などの変更は保存しました」と知らせるので、色だけ残さない
+      let colorFailed = false;
+      if (pickedTripColor !== null && pickedTripColor !== (writtenTripColorRef.current ?? trip?.color)) {
+        try {
+          colorFailed = !(await setTripColor(id, pickedTripColor));
+          if (!colorFailed) writtenTripColorRef.current = pickedTripColor;
+        } catch (err) {
+          colorFailed = true;
+          console.warn('[trip-edit color error]', err);
+        }
+      }
       // 旅行の行は保存できた。行く国・地域は待たない・失敗しても止めない
       if (TRIP_REGIONS_ACTIVE && pickedRegions !== null) {
         void tripRegionsStore.save(id, pickedRegions).then((saved) => {
@@ -449,16 +462,8 @@ export default function TripEditScreen() {
       }
       // 予備のレート表（1単位あたりの円）は基準通貨が円の旅行の時だけ書く（設計書 §6・S1）
       if ((!autoTrip || manualEntry) && homeCurrency === 'JPY' && cur !== homeCurrency && r > 0) await saveRate(cur, r);
-      // 色は、ほかの保存が通った後に書く。失敗は色だけの事として知らせ、残り（切り替え・戻る）は続ける
-      if (pickedTripColor !== null && pickedTripColor !== savedTripColor) {
-        let colorSaved = false;
-        try {
-          colorSaved = await setTripColor(id, pickedTripColor);
-        } catch (err) {
-          console.warn('[trip-edit color error]', err);
-        }
-        if (!colorSaved) Alert.alert(t('trip.color.label'), t('trip.alert.saveFailed.title'), [{ text: t('common.ok') }]);
-      }
+      // 色だけの失敗として知らせ、残り（切り替え・戻る）は続ける
+      if (colorFailed) Alert.alert(t('trip.color.label'), t('trip.alert.saveFailed.title'), [{ text: t('common.ok') }]);
       if (makeActive && activeTrip?.id !== id) {
         const result = await switchTrip(id);
         if (result.blocked) {

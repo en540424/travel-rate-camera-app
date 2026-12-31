@@ -84,14 +84,21 @@ export function planTripIdsByDay(events: readonly TripEvent[], dateKeys: readonl
   return out;
 }
 
+export type PlanDayRow<T> = { tripId: number; trip: T | null; count: number; params: { date: string; tripId?: string } };
+
 /**
- * 予定の行から旅のしおりへ渡す値。しおりは `tripId` が無ければ使用中の旅行を出すので、
- * その日の予定が使用中の旅行に無い時だけ、予定の在る旅行の `tripId` を足す
+ * その日の予定の行。しおりは 1 つの旅行の予定だけを出すので、旅行ごとに 1 行にして、件数を開いた先と合わせる。
+ * 並びは使用中の旅行・新しい旅行の順。しおりは `tripId` が無ければ使用中の旅行を出すので、ほかの旅行の時だけ `tripId` を足す
  */
-export function planDayParams<T extends CalendarTrip>(
+export function planDayRows<T extends CalendarTrip>(
   date: string, tripIds: readonly number[], trips: Iterable<T>, activeTripId: number | null,
-): { date: string; tripId?: string } {
-  if (activeTripId !== null && tripIds.includes(activeTripId)) return { date };
-  const id = orderTrips(trips, activeTripId).find((t) => tripIds.includes(t.id))?.id ?? tripIds[0];
-  return id === undefined ? { date } : { date, tripId: String(id) };
+): PlanDayRow<T>[] {
+  const known = orderTrips(trips, activeTripId).filter((t) => tripIds.includes(t.id));
+  const ids = new Set([...known.map((t) => t.id), ...tripIds]);
+  return [...ids].map((tripId) => ({
+    tripId,
+    trip: known.find((t) => t.id === tripId) ?? null,
+    count: tripIds.filter((id) => id === tripId).length,
+    params: tripId === activeTripId ? { date } : { date, tripId: String(tripId) },
+  }));
 }

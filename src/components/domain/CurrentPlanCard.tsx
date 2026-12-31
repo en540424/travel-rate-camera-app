@@ -1,13 +1,14 @@
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { ColorIcon } from '@/components/domain/ColorIcon';
 import { ThemedText } from '@/components/themed-text';
 import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_PRO_PLUS } from '@/config/feature-flags';
 import { FREE_LIMITS } from '@/config/limits';
 import { usePlanTier, usePurchases, useProPlanDetails } from '@/hooks/use-purchases';
 import { useT } from '@/i18n';
 import { contractPeriod } from '@/lib/proplus/proplus-purchase-core';
-import { color, radius, shadow } from '@/theme/tokens';
+import { color, radius, settingIconColor, shadow } from '@/theme/tokens';
 
 /** Pro+ の画面の入口が在る版か。閉じている版では、Pro+ の人にも使える物だけ（Pro の文）を書く */
 const PRO_PLUS_OPEN = SHOW_PRO_PLUS || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA;
@@ -86,6 +87,7 @@ export function CurrentPlanCard() {
         accessibilityLabel={accessibilityLabel}
         style={({ pressed }) => [styles.card, pressed && canNavigate && styles.cardPressed]}>
         <View style={styles.titleRow}>
+          <ColorIcon name={{ ios: 'crown.fill', android: 'workspace_premium', web: 'workspace_premium' }} background={settingIconColor.plan} />
           <ThemedText style={styles.appName}>{t('app.name')}</ThemedText>
           {isPro && (
             <View style={styles.proTag}>
@@ -148,6 +150,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   appName: {
+    flexShrink: 1,
     fontSize: 17,
     fontWeight: '700',
     color: '#FFFFFF',

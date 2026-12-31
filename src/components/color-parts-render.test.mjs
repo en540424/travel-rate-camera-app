@@ -51,7 +51,7 @@ const icons = load('components/domain/category-icons.ts');
 const { ColorIcon } = load('components/domain/ColorIcon.tsx', stubs);
 const { TripTag } = load('components/domain/TripTag.tsx', stubs);
 const { CategoryTile } = load('components/domain/CategoryTile.tsx', { ...stubs, '@/components/domain/category-icons': icons });
-const badge = load('components/domain/CategoryBadge.tsx', stubs);
+const badge = load('components/domain/CategoryBadge.tsx', { ...stubs, '@/components/domain/category-icons': icons });
 const { CategoryBadge } = badge;
 const { StatusBadge } = load('components/domain/StatusBadge.tsx', { ...stubs, '@/components/domain/CategoryBadge': badge });
 const { TripColorField } = load('components/domain/TripColorField.tsx', stubs);
@@ -129,6 +129,10 @@ test('CategoryBadge：名前を出し、知らない値は「未分類」', asyn
     await draw(h(CategoryBadge, { category: value }));
     equal(view.text(), word);
     deepEqual([flat(all('view')[0].style).backgroundColor, flat(all('text')[0].style).color], [categoryColor[id].soft, categoryColor[id].onSoft]);
+    equal(all('symbol').length, 0);
+    await draw(h(CategoryBadge, { category: value, withIcon: true }));
+    equal(view.text(), word);
+    deepEqual(all('symbol').map((s) => [s.name, s.tintColor]), [[icons.CATEGORY_ICONS[id], categoryColor[id].onSoft]]);
   }
 });
 

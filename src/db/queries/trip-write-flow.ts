@@ -176,7 +176,8 @@ export function createDbTripOps(db: SQLiteDatabase, store: TripStoreDeps) {
   /** 旅行の色（列の無い版 7 の DB では false）。L は変わらない */
   async function setTripColor(id: number, color: TripColorId): Promise<boolean> {
     const changed = await setTripColorInDb(db, id, color);
-    await reload(id, false);
+    // 色はもう書けている。読み直しの失敗を「保存できませんでした」にせず、もう一度だけ読む
+    await reload(id, false).catch(() => reload(id, false)).catch((error) => console.warn('[trip color reload]', error));
     return changed;
   }
 

@@ -90,7 +90,7 @@ function world(a, lang, old) {
       },
     },
     '@/components/ui': { GhostButton: button, PrimaryButton: button },
-    '@/components/domain/DevPlanSection': { DevPlanNotice: () => null },
+    '@/components/domain/DevPlanSection': { DevPlanNotice: () => null }, '@/components/domain/ColorIcon': { ColorIcon: () => null },
     '@/components/proplus/plan-compare': { ProPlusPlanCallout: () => h('text', null, 'CALLOUT'), compareRowLabel: (_, label) => label },
     '@/config/external-links': { EXTERNAL_LINKS: {} },
     // closed＝公開の設定で Pro+ の画面が閉じている版
@@ -100,7 +100,7 @@ function world(a, lang, old) {
     '@/hooks/use-purchases': hooks,
     '@/i18n': { useT: () => t },
     '@/lib/plan-tier': planTierModule,
-    '@/theme/tokens': { color: new Proxy({}, { get: (_, k) => k }), radius: {}, shadow: {} },
+    '@/theme/tokens': { color: new Proxy({}, { get: (_, k) => k }), radius: {}, settingIconColor: {}, shadow: {} },
     '@/utils/history-date-core': historyDate,
   };
   // `/pro` は公開の門が閉の版の画面を見る（UX-02 U10。門が開の時はプランの画面＝`plans-screen-render`）。閉の時、直前までの版の案内は何も描かない
@@ -171,7 +171,10 @@ test('無料と Pro：現在のプラン・Pro の画面・復元の知らせは
       for (const state of STATES) {
         const a = { ...base, ...state };
         const where = `${lang} ${JSON.stringify(a)}`;
-        deepEqual(await card(a, lang), await card(a, lang, true), where);
+        // カードの頭に金の四角が並ぶので、アプリ名だけ縮められる（H-X98）。ほかは同じ
+        const oldCard = await card(a, lang, true);
+        oldCard.styles[1] = { flexShrink: 1, ...oldCard.styles[1] };
+        deepEqual(await card(a, lang), oldCard, where);
         const { titles, ...now } = await proScreen(a, lang);
         const { titles: oldTitles, ...old } = await proScreen(a, lang, true);
         deepEqual(now, old, where);
@@ -399,7 +402,7 @@ function realWorld(customerInfo, { restoreTo = null, lang = 'ja' } = {}) {
     'react-native': rn,
     '@/components/themed-text': { ThemedText: host('text') },
     '@/components/ui': ui,
-    '@/components/domain/DevPlanSection': { DevPlanNotice: () => null },
+    '@/components/domain/DevPlanSection': { DevPlanNotice: () => null }, '@/components/domain/ColorIcon': { ColorIcon: () => null },
     '@/components/proplus/plan-compare': { ProPlusPlanCallout: () => null, compareRowLabel: (_, label) => label, PlanComparisonTable: () => null, ProPlusFeatureList: () => null },
     '@/config/external-links': { EXTERNAL_LINKS: {} },
     '@/config/feature-flags': { SHOW_PRO: true, SHOW_PRO_PLUS: true, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false },
@@ -413,7 +416,7 @@ function realWorld(customerInfo, { restoreTo = null, lang = 'ja' } = {}) {
     '@/lib/plan-change-core': changeCore,
     '@/lib/plan-tier': planTierModule,
     '@/lib/proplus/proplus-purchase-core': purchaseCore,
-    '@/theme/tokens': { color: {}, radius: {}, shadow: {} },
+    '@/theme/tokens': { color: {}, radius: {}, settingIconColor: {}, shadow: {} },
     '@/utils/history-date-core': historyDate,
   };
   const draw = async (path, pick = (m) => m.default) => {

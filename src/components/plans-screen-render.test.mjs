@@ -102,7 +102,7 @@ function world(a, lang, { open, old = false } = {}) {
     useProPlusOffering: () => ({ isConfigured: true, isInitialized: a.initialized, state: a.price ? 'loaded' : 'error', monthly: pkg, annual: pkg, refresh: async () => {} }),
   };
   const i18n = { useT: () => t };
-  const theme = { color: new Proxy({}, { get: (_, key) => key }), radius: {}, shadow: {} };
+  const theme = { color: new Proxy({}, { get: (_, key) => key }), radius: {}, settingIconColor: {}, shadow: {} };
   const rightsState = { isInitialized: a.initialized, isLoading: a.loading, customerInfo: a.info ? {} : null, isConfigured: true };
   const proPlus = load('hooks/use-proplus.ts', {
     'expo-router': {},
@@ -166,7 +166,7 @@ function world(a, lang, { open, old = false } = {}) {
   };
   const plans = () => load('app/proplus/plans.tsx', stubs, source('app/proplus/plans.tsx'));
   const pro = () => load('app/pro.tsx', old ? stubs : { ...stubs, './proplus/plans': plans() }, source('app/pro.tsx'));
-  const card = () => load('components/domain/CurrentPlanCard.tsx', { ...common, '@/lib/proplus/proplus-purchase-core': purchaseCore });
+  const card = () => load('components/domain/CurrentPlanCard.tsx', { ...common, '@/components/domain/ColorIcon': { ColorIcon: () => null }, '@/lib/proplus/proplus-purchase-core': purchaseCore });
   return { t, presses, pushed, styles, titles, opened, pro, plans, card };
 }
 

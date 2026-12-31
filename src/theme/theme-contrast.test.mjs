@@ -79,3 +79,23 @@ test('翻訳・状態の札・下タブ', () => {
 test('設定の四角の白いアイコンは 3:1 以上', () => {
   for (const [id, background] of Object.entries(settingIconColor)) atLeast(3, WHITE, background, id);
 });
+
+test('色の値は Human の決定（2026-12-31・H-X98）のまま', () => {
+  const pairs = (table) => Object.fromEntries(Object.entries(table).map(([id, c]) => [id, `${c.strong} ${c.soft}`]));
+  deepEqual(pairs(featureColor), {
+    schedule: '#0A766E #E7F5F2', shopping: '#9A6516 #FBF1DE', map: '#1F6FA8 #E6F1F9', packing: '#5E7019 #F1F4E1',
+    reminder: '#B4472F #FBEDEA', note: '#6650A8 #F0ECFA', attachment: '#4A5875 #EDF0F5', translation: '#3F55B8 #ECEFFB',
+  });
+  deepEqual(pairs(categoryColor), {
+    food: '#B4472F #FBEDEA', souvenir: '#9A6516 #FBF1DE', clothing: '#6650A8 #F0ECFA', transport: '#1F6FA8 #E6F1F9',
+    entertainment: '#A63E64 #FBECF2', other: '#4A5875 #EDF0F5', none: '#4A5875 #EDF0F5',
+  });
+  // グラフの塗りは、お土産だけ明るい琥珀。ほかは濃い色と同じ
+  for (const [id, c] of Object.entries(categoryColor)) equal(c.chart, id === 'souvenir' ? '#E0A53B' : c.strong, id);
+  deepEqual(Object.fromEntries(Object.entries(tripPalette).map(([id, c]) => [id, c.base])), {
+    sea: '#1F6FA8', sunset: '#B84E28', forest: '#2E7D57', sakura: '#B8466F', night: '#3B4790', sand: '#8A672A',
+  });
+  equal(tripPalette.sea.soft, '#DCEBF6');
+  deepEqual(translationColor, { border: '#D4DBF5', ink: '#1E2A66' });
+  deepEqual([color.primary, color.primaryDark, color.tabActivePill, color.tabInactive], ['#0E9488', '#0A766E', '#D9F0EA', '#3E4652']);
+});

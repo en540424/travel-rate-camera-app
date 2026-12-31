@@ -38,7 +38,7 @@ const pick = async (screen, id) => {
 
 /* ───────── 作る画面 ───────── */
 
-async function create({ plan = 'free', trips = [], loaded = true, limit = false, auto = null } = {}) {
+async function create({ plan = 'free', trips = [], loaded = true, limit = false, auto = null, colorSaved = true } = {}) {
   const env = await makeEnv({ screen: 'trip-edit', trip: tripRow(), plan });
   env.React.useReducer = (reducer, init) => {
     const [value, set] = env.React.useState(init);
@@ -49,8 +49,8 @@ async function create({ plan = 'free', trips = [], loaded = true, limit = false,
   const useTrips = {
     activeTrip: null,
     hasAnyTripData: async () => true,
-    createTrip: async (...args) => { sent.push(['create', ...args]); return limit ? null : { id: 9 }; },
-    endCurrentAndCreateTrip: async (...args) => { sent.push(['end', ...args]); return { id: 10 }; },
+    createTrip: async (...args) => { sent.push(['create', ...args]); return limit ? null : { id: 9, color: colorSaved ? args[6] : null }; },
+    endCurrentAndCreateTrip: async (...args) => { sent.push(['end', ...args]); return { id: 10, color: colorSaved ? args[6] : null }; },
     editTrip: async () => ({ ok: true }),
   };
   const fxc = {
@@ -123,6 +123,16 @@ test('作成：触らなければ見えている色を渡す。一覧が届く�
   equal(b.sent[0][7], null);
 });
 
+test('作成：選んだ色だけが書けなかった時は「旅行の色／保存できませんでした」を出して、作成は続ける。触っていなければ出さない', async () => {
+  for (const [picked, colorSaved, alerts] of [['sand', false, 1], ['sand', true, 0], [null, false, 0]]) {
+    const a = await create({ colorSaved });
+    if (picked) await pick(a.screen, picked);
+    await a.submit();
+    deepEqual(alertsOf(a.env), alerts ? [colorFailed(a.env)] : []);
+    ok(a.env.log.router.length > 0, '作成の後の画面へ進む');
+  }
+});
+
 /* ───────── 編集の画面 ───────── */
 
 async function edit(scn = {}) {
@@ -162,16 +172,16 @@ test('編集：色を変えない（選び直して元に戻した時も）保�
   deepEqual(b.env.log.setTripColor, []);
 });
 
-test('編集：色を書くのは、旅行とレートの保存の後', async () => {
+test('編集：色を書くのは旅行の行の保存のすぐ後（レートの前）', async () => {
   const { env, screen, save } = await edit();
   let before = null;
   env.tripOps.setTripColor = async () => { before = [env.log.editTrip.length, env.log.saveRate.length]; return true; };
   await pick(screen, 'sand');
   await save();
-  deepEqual(before, [1, 1]);
+  deepEqual(before, [1, 0]);
 });
 
-test('編集：ほかの保存が失敗した時は色を書かない（断られた・投げた・手入力への切り替えの失敗）', async () => {
+test('編集：旅行の行の保存が失敗した時（断られた・投げた）は色を書かない。レートだけの失敗では、行と一緒に色も保存済み', async () => {
   const refused = await edit({ trips: { editOutcome: { ok: false, reason: 'not_found' } } });
   const thrown = await edit();
   thrown.env.tripOps.editTrip = async () => { throw new Error('edit failed'); };
@@ -181,7 +191,7 @@ test('編集：ほかの保存が失敗した時は色を書かない（断ら�
   for (const a of [refused, thrown, manual]) {
     await pick(a.screen, 'sand');
     await a.save();
-    deepEqual(a.env.log.setTripColor, []);
+    deepEqual(a.env.log.setTripColor, a === manual ? [{ id: 1, value: 'sand' }] : []);
     ok(!a.env.log.router.includes('back'));
     equal(a.env.log.alerts.length, 1);
   }
@@ -208,6 +218,30 @@ test('編集：切り替えが無料版の上限で止まっても、色は保�
   await save();
   deepEqual(env.log.setTripColor, [{ id: 1, value: 'sand' }]);
   deepEqual(env.log.router, []);
+});
+
+test('編集：色を書いた後の失敗で画面に残っても、元の色へ戻して保存できる', async () => {
+  const { env, screen, save } = await edit({ trip: tripRow({ color: 'forest', is_active: 0 }), activeTripRow: tripRow({ id: 99 }) });
+  const switchTrip = env.tripOps.switchTrip;
+  env.tripOps.switchTrip = async () => { throw new Error('switch failed'); };
+  await pick(screen, 'sand');
+  await screen.press(env.t('tripEdit.active.title'));
+  await save();
+  deepEqual(env.log.router, []);
+  await save();
+  deepEqual(env.log.setTripColor.map((x) => x.value), ['sand'], '同じ色をもう一度は書かない');
+  env.tripOps.switchTrip = switchTrip;
+  await pick(screen, 'forest');
+  await save();
+  deepEqual(env.log.setTripColor.map((x) => x.value), ['sand', 'forest']);
+  deepEqual(env.log.router, ['back']);
+});
+
+test('編集：色が空の行では、仮の色と同じ色を選んでも書く', async () => {
+  const { env, screen, save } = await edit({ trip: tripRow({ id: 1, color: null }) });
+  await pick(screen, COLORS.tripColorOf({ id: 1 }));
+  await save();
+  deepEqual(env.log.setTripColor, [{ id: 1, value: COLORS.tripColorOf({ id: 1 }) }]);
 });
 
 test('編集：閲覧のみの旅行には欄を出さない', async () => {

@@ -149,6 +149,7 @@ test('CurrentPlanCard：取得に失敗した時だけ外側を 1 つの要素�
   for (const failed of [true, false]) {
     const k = kit();
     const { CurrentPlanCard } = k.part('components/domain/CurrentPlanCard.tsx', {
+      '@/components/domain/ColorIcon': { ColorIcon: () => null },
       'expo-router': { router: {} },
       '@/config/feature-flags': { SHOW_PRO_PLUS: false, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false },
       '@/config/limits': { FREE_LIMITS: { saves: 1, trips: 1 } },

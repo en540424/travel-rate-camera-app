@@ -290,6 +290,9 @@ export default function TripCreateScreen() {
         return;
       }
 
+      // 選んだ色だけが書けなかった時（旅行は出来ている）
+      if (pickedTripColor !== null && trip.color !== pickedTripColor) Alert.alert(t('trip.color.label'), t('trip.alert.saveFailed.title'), [{ text: t('common.ok') }]);
+
       // 行く国・地域。空でも書く（使い回した id に、前の旅行の国を残さない）。待たない・失敗しても旅行の作成は止めない
       if (TRIP_REGIONS_ACTIVE) {
         void tripRegionsStore.save(trip.id, regions).then((saved) => {

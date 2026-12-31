@@ -97,10 +97,12 @@ test('予定の件数は、しおりの日ごとの画面（始まる予定＋�
   equal(plans.has(d(14)), false);
 });
 
-test('予定の行の行き先：使用中の旅行に予定があれば日付だけ。無ければ予定の在る旅行（新しい順）の tripId を足す', () => {
+test('予定の行：旅行ごとに 1 行・件数はその旅行の分だけ。使用中の旅行が先で日付だけ、ほかの旅行は新しい順で tripId を足す', () => {
   const trips = [trip(1, null, null), trip(2, null, null), trip(3, null, null)];
-  deepEqual(C.planDayParams(d(1), [2, 1], trips, 1), { date: d(1) });
-  deepEqual(C.planDayParams(d(1), [1, 2], trips, 3), { date: d(1), tripId: '2' });
-  deepEqual(C.planDayParams(d(1), [1], trips, null), { date: d(1), tripId: '1' });
-  deepEqual(C.planDayParams(d(1), [7], trips, 3), { date: d(1), tripId: '7' });
+  const rows = (ids, active) => C.planDayRows(d(1), ids, trips, active).map((r) => [r.tripId, r.trip?.id ?? null, r.count, r.params]);
+  deepEqual(rows([2, 1, 2], 1), [[1, 1, 1, { date: d(1) }], [2, 2, 2, { date: d(1), tripId: '2' }]]);
+  deepEqual(rows([1, 2], 3), [[2, 2, 1, { date: d(1), tripId: '2' }], [1, 1, 1, { date: d(1), tripId: '1' }]]);
+  deepEqual(rows([1], null), [[1, 1, 1, { date: d(1), tripId: '1' }]]);
+  deepEqual(rows([7, 7], 3), [[7, null, 2, { date: d(1), tripId: '7' }]]);
+  deepEqual(rows([], 1), []);
 });

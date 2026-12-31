@@ -62,21 +62,28 @@ const search = load('components/domain/ProPlusSearchButton.tsx', {
 });
 /** 題の右の旅行の札（本物の `TripTag`）。使用中の旅行は試験が替える（始めは無し） */
 const trip = { current: null };
+/** 描いた札 */
+const tags = [];
+function TagView(props) {
+  tags.push(props);
+  return h('v', null, props.children);
+}
 const tag = load('components/domain/TripTag.tsx', {
-  'react-native': { StyleSheet: rn.StyleSheet, View: Host },
+  'react-native': { StyleSheet: rn.StyleSheet, View: TagView },
   '@/components/themed-text': { ThemedText },
   '@/config/trip-colors': load('config/trip-colors.ts'),
   '@/i18n': { useT: () => (key) => translate(DICTIONARIES, language.current, key) },
   '@/stores/trip-store': { useTripStore: (select) => select({ activeTrip: trip.current }) },
   '@/theme/tokens': load('theme/tokens.ts'),
 });
+const fontScale = { current: 1 };
 const { RecordsHeader } = load('components/domain/RecordsHeader.tsx', {
   '@/components/domain/TripTag': tag,
   '@/components/domain/ProPlusSearchButton': search,
   '@/components/domain/SettingsGearButton': gear,
   'expo-router': expoRouter,
   'expo-router/react-navigation': reactNavigation,
-  'react-native': { StyleSheet: rn.StyleSheet, TouchableOpacity, View: Host },
+  'react-native': { StyleSheet: rn.StyleSheet, TouchableOpacity, useWindowDimensions: () => ({ width: 320, height: 640, fontScale: fontScale.current }), View: Host },
   '@/components/themed-text': { ThemedText },
   '@/i18n': { useT: () => (key) => translate(DICTIONARIES, language.current, key) },
   '@/theme/tokens': load('theme/tokens.ts'),
@@ -98,6 +105,10 @@ afterEach(async () => {
   gears.clear();
   searches.clear();
   rights.current = 'hidden';
+  trip.current = null;
+  tags.length = 0;
+  fontScale.current = 1;
+  texts.clear();
 });
 
 const facePage = (face) =>
@@ -193,6 +204,19 @@ test('見え方と読み上げ：題は header・区切りは tab で高さを�
     const text = texts.get(word(part));
     deepEqual([text.numberOfLines, text.adjustsFontSizeToFit, text.minimumFontScale], [1, true, 0.8]);
     deepEqual([flat(text.style).color, flat(text.style).fontWeight], active ? [color.text, '700'] : [color.muted, '600']);
+  }
+});
+
+test('旅行の札：ふつうの大きさでは題と虫眼鏡の間、文字が大きい時は題の下の行（幅を全部使う）。どちらも 1 つだけ', async () => {
+  trip.current = { id: 1, name: 'バンコク 2027', color: 'sunset' };
+  for (const [scale, maxWidth] of [[1, 160], [1.19, 160], [1.2, '100%'], [2, '100%']]) {
+    fontScale.current = scale;
+    await start();
+    deepEqual([...new Set(tags.map((p) => JSON.stringify([p.accessibilityLabel, p.style[1].maxWidth])))], [JSON.stringify(['現在の旅行 バンコク 2027', maxWidth])], `文字 ${scale} 倍`);
+    equal(app.text().split('バンコク 2027').length - 1, 1, `文字 ${scale} 倍`);
+    await app.close();
+    app = undefined;
+    tags.length = 0;
   }
 });
 

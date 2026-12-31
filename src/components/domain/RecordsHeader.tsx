@@ -4,7 +4,7 @@
  */
 import { useNavigation } from 'expo-router';
 import { TabActions } from 'expo-router/react-navigation';
-import { StyleSheet, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 
 import { ProPlusSearchButton } from '@/components/domain/ProPlusSearchButton';
 import { SettingsGearButton } from '@/components/domain/SettingsGearButton';
@@ -21,9 +21,13 @@ const FACES: { face: RecordsFace; labelKey: MessageKey }[] = [
   { face: 'analytics', labelKey: 'analytics.title' },
 ];
 
+/** 文字をこれより大きくすると、幅 320 では題と 2 つのボタンの間に旅行名が入らない */
+const TAG_BELOW_FONT_SCALE = 1.2;
+
 export function RecordsHeader({ face }: { face: RecordsFace }) {
   const t = useT();
   const navigation = useNavigation();
+  const tagBelow = useWindowDimensions().fontScale >= TAG_BELOW_FONT_SCALE;
 
   // 同じ面は先頭へ戻すだけ。違う面は、行き先を先頭にしてから替える（別の下タブを押した時と同じ）。
   // `router.navigate` は使わない（引数の `screen` が付いて、行き先で開いていた詳細が崩れる）
@@ -39,11 +43,16 @@ export function RecordsHeader({ face }: { face: RecordsFace }) {
           {t('tabs.records')}
         </ThemedText>
         <View style={styles.tripTagSlot}>
-          <TripTag />
+          {!tagBelow && <TripTag />}
         </View>
         <ProPlusSearchButton />
         <SettingsGearButton />
       </View>
+      {tagBelow && (
+        <View style={styles.tripTagRow}>
+          <TripTag maxWidth="100%" />
+        </View>
+      )}
       <View style={styles.segment} accessibilityRole="tablist">
         {FACES.map((item) => {
           const active = item.face === face;
@@ -84,6 +93,7 @@ const styles = StyleSheet.create({
   },
   // 幅の残りだけを使う（題より先に、札の方が縮んで「…」になる）
   tripTagSlot: { flex: 1, minWidth: 0, flexDirection: 'row', justifyContent: 'flex-end', overflow: 'hidden', marginHorizontal: 6 },
+  tripTagRow: { flexDirection: 'row' },
   segment: {
     flexDirection: 'row',
     backgroundColor: color.line2,
