@@ -85,7 +85,8 @@
     "app/(tabs)/(records)/calendar/index.tsx": [
       "Pressable accessibilityLabel={t('analytics.prev.month')}",
       "Pressable accessibilityLabel={t('analytics.next.month')}",
-      "Pressable accessibilityLabel={[ formatDateLabel(cell.dateKey, t), isToday ? t('date.today') : null, hasEntries ? t('count.records', { count: rows.length }) : null, hasCandidate ? t('converter.status.candidate') : null, hasPurchased ? t('converter.status.purchased') : null, ].filter(Boolean).join(', ')}",
+      "Pressable accessibilityLabel={[ formatDateLabel(cell.dateKey, t), isToday ? t('date.today') : null, hasEntries ? t('count.records', { count: rows.length }) : null, hasCandidate ? t('converter.status.candidate') : null, hasPurchased ? t('converter.status.purchased') : null, band ? `${t('calendar.legend.trip')} ${band.trip.name}` : null, planCount > 0 ? t('calendar.dayPlans', { count: planCount }) : null, hasEntries ? t('calendar.legend.purchase') : null, ].filter(Boolean).join(', ')}",
+      "Pressable accessibilityLabel={planTrip === undefined ? label : `${label} ${planTrip}`}",
       "Pressable accessibilityActions={[ ...(item.image_uri ? [{ name: 'photo', label: t('photoTranslation.zoom.a11y') }] : []), { name: 'status', label: isPurchased ? t('home.saveTarget.candidate') : t('home.saveTarget.purchased') }, { name: 'delete', label: t('common.delete') }, ]} onAccessibilityAction={({ nativeEvent: { actionName } }) => { if (actionName === 'photo') setPhotoModalUri(item.image_uri!); else if (actionName === 'status') togglePurchased(item.id, item.is_purchased ?? 0); else if (actionName === 'delete') handleDeleteItem(item); }}",
       "Pressable accessibilityLabel={t('photoTranslation.zoom.a11y')}"
     ],
