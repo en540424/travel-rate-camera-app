@@ -219,7 +219,7 @@ test('旅行の札：ふつうの大きさでは題と虫眼鏡の間、文字�
   for (const [scale, maxWidth] of [[1, 160], [1.19, 160], [1.2, '100%'], [2, '100%']]) {
     fontScale.current = scale;
     await start();
-    deepEqual([...new Set(tags.map((p) => JSON.stringify([p.accessibilityLabel, p.style[1].maxWidth])))], [JSON.stringify(['現在の旅行 バンコク 2027', maxWidth])], `文字 ${scale} 倍`);
+    deepEqual([...new Set(tags.map((p) => JSON.stringify([p.accessibilityLabel, p.style[1].maxWidth, p.style[0].alignSelf])))], [JSON.stringify(['現在の旅行 バンコク 2027', maxWidth, 'flex-start'])], `文字 ${scale} 倍`);
     equal(app.text().split('バンコク 2027').length - 1, 1, `文字 ${scale} 倍`);
     await app.close();
     app = undefined;
