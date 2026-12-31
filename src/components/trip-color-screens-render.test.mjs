@@ -237,6 +237,24 @@ test('編集：色を書いた後の失敗で画面に残っても、元の色�
   deepEqual(env.log.router, ['back']);
 });
 
+test('編集：色が書けないまま画面に残った時は、もう一度の保存で書き直す', async () => {
+  const { env, screen, save } = await edit({ trip: tripRow({ color: 'forest', is_active: 0 }), activeTripRow: tripRow({ id: 99 }) });
+  const { switchTrip } = env.tripOps;
+  const tried = [];
+  env.tripOps.setTripColor = async (_id, value) => { tried.push(value); return tried.length > 1; };
+  // 画面は描いた時の関数を持つので、差し替えずに中で切り替える
+  let broken = true;
+  env.tripOps.switchTrip = async (id) => { if (broken) throw new Error('switch failed'); return switchTrip(id); };
+  await pick(screen, 'sand');
+  await screen.press(env.t('tripEdit.active.title'));
+  await save();
+  deepEqual(env.log.router, []);
+  broken = false;
+  await save();
+  deepEqual(tried, ['sand', 'sand']);
+  deepEqual(env.log.router, ['back']);
+});
+
 test('編集：色が空の行では、仮の色と同じ色を選んでも書く', async () => {
   const { env, screen, save } = await edit({ trip: tripRow({ id: 1, color: null }) });
   await pick(screen, COLORS.tripColorOf({ id: 1 }));

@@ -131,7 +131,7 @@ test('記録の上の段：虫眼鏡は歯車の左。Pro+ の保存や契約が
       '@/components/domain/TripTag': { TripTag: () => null },
       'expo-router': { useNavigation: () => ({ dispatch() {} }) },
       'expo-router/react-navigation': { TabActions: {} },
-      'react-native': { StyleSheet: passStyle, TouchableOpacity: host('t'), View: host('view') },
+      'react-native': { StyleSheet: passStyle, TouchableOpacity: host('t'), useWindowDimensions: () => ({ fontScale: 1 }), View: host('view') },
       '@/components/themed-text': { ThemedText: host('text') },
       // 上の段が描かれるたびに 1 回だけ呼ばれる
       '@/i18n': { useT: () => ((headers += 1), t) },

@@ -148,8 +148,9 @@ test('Chip は上下 4 が既定（渡せば勝つ）・Row と LinkRow の本�
 test('CurrentPlanCard：取得に失敗した時だけ外側を 1 つの要素にせず、再試行に届く', async () => {
   for (const failed of [true, false]) {
     const k = kit();
+    const icons = [];
     const { CurrentPlanCard } = k.part('components/domain/CurrentPlanCard.tsx', {
-      '@/components/domain/ColorIcon': { ColorIcon: () => null },
+      '@/components/domain/ColorIcon': { ColorIcon: (p) => (icons.push(p), null) },
       'expo-router': { router: {} },
       '@/config/feature-flags': { SHOW_PRO_PLUS: false, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false },
       '@/config/limits': { FREE_LIMITS: { saves: 1, trips: 1 } },
@@ -161,6 +162,8 @@ test('CurrentPlanCard：取得に失敗した時だけ外側を 1 つの要素�
       },
     });
     await render(h(CurrentPlanCard));
+    // 題の頭の四角は、設定のプランの金（H-X98）
+    assert.deepEqual(icons.map((p) => [p.name.ios, p.background]), [['crown.fill', tokens.settingIconColor.plan]]);
     const [card, retry] = k.of('Pressable');
     assert.equal(card.accessible, !failed);
     assert.equal(retry?.accessibilityLabel, failed ? 'currentPlan.retry' : undefined);

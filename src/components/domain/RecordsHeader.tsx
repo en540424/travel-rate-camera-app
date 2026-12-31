@@ -48,11 +48,8 @@ export function RecordsHeader({ face }: { face: RecordsFace }) {
         <ProPlusSearchButton />
         <SettingsGearButton />
       </View>
-      {tagBelow && (
-        <View style={styles.tripTagRow}>
-          <TripTag maxWidth="100%" />
-        </View>
-      )}
+      {/* 旅行が無い時は何も描かないので、包む View を置かない（`gap` が 1 つ余分に付く） */}
+      {tagBelow && <TripTag maxWidth="100%" />}
       <View style={styles.segment} accessibilityRole="tablist">
         {FACES.map((item) => {
           const active = item.face === face;
@@ -93,7 +90,6 @@ const styles = StyleSheet.create({
   },
   // 幅の残りだけを使う（題より先に、札の方が縮んで「…」になる）
   tripTagSlot: { flex: 1, minWidth: 0, flexDirection: 'row', justifyContent: 'flex-end', overflow: 'hidden', marginHorizontal: 6 },
-  tripTagRow: { flexDirection: 'row' },
   segment: {
     flexDirection: 'row',
     backgroundColor: color.line2,

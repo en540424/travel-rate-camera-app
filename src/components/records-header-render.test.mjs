@@ -77,13 +77,19 @@ const tag = load('components/domain/TripTag.tsx', {
   '@/theme/tokens': load('theme/tokens.ts'),
 });
 const fontScale = { current: 1 };
+/** 上の段のいちばん外の View */
+const blocks = [];
+function HeaderView(props) {
+  if (props.style?.gap === 10) blocks.push(props);
+  return h(Host, props);
+}
 const { RecordsHeader } = load('components/domain/RecordsHeader.tsx', {
   '@/components/domain/TripTag': tag,
   '@/components/domain/ProPlusSearchButton': search,
   '@/components/domain/SettingsGearButton': gear,
   'expo-router': expoRouter,
   'expo-router/react-navigation': reactNavigation,
-  'react-native': { StyleSheet: rn.StyleSheet, TouchableOpacity, useWindowDimensions: () => ({ width: 320, height: 640, fontScale: fontScale.current }), View: Host },
+  'react-native': { StyleSheet: rn.StyleSheet, TouchableOpacity, useWindowDimensions: () => ({ width: 320, height: 640, fontScale: fontScale.current }), View: HeaderView },
   '@/components/themed-text': { ThemedText },
   '@/i18n': { useT: () => (key) => translate(DICTIONARIES, language.current, key) },
   '@/theme/tokens': load('theme/tokens.ts'),
@@ -107,6 +113,7 @@ afterEach(async () => {
   rights.current = 'hidden';
   trip.current = null;
   tags.length = 0;
+  blocks.length = 0;
   fontScale.current = 1;
   texts.clear();
 });
@@ -218,6 +225,14 @@ test('旅行の札：ふつうの大きさでは題と虫眼鏡の間、文字�
     app = undefined;
     tags.length = 0;
   }
+});
+
+test('文字が大きい時も、旅行が無ければ題と区切りの間に空の段を残さない（札は包まずに置く）', async () => {
+  fontScale.current = 2;
+  await start();
+  const rows = React.Children.toArray(blocks.at(-1).children);
+  deepEqual(rows.map((row) => row.type), [HeaderView, tag.TripTag, HeaderView]);
+  equal(tags.length, 0);
 });
 
 test('UX-02 U7a：3 つの面の題の右に歯車。2 回押しても設定は 1 枚で、戻ると同じ面', async () => {

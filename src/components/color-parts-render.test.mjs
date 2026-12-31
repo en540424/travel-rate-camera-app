@@ -133,6 +133,7 @@ test('CategoryBadge：名前を出し、知らない値は「未分類」', asyn
     await draw(h(CategoryBadge, { category: value, withIcon: true }));
     equal(view.text(), word);
     deepEqual(all('symbol').map((s) => [s.name, s.tintColor]), [[icons.CATEGORY_ICONS[id], categoryColor[id].onSoft]]);
+    equal(all('view').filter(hidden).length, 1, 'アイコンは読み上げない');
   }
 });
 

@@ -19,7 +19,12 @@ export function CategoryBadge({ category, withIcon = false }: CategoryBadgeProps
   const { soft, onSoft } = categoryColor[id];
   return (
     <View style={[badgeStyles.badge, withIcon && badgeStyles.withIcon, { backgroundColor: soft }]}>
-      {withIcon && <SymbolView name={CATEGORY_ICONS[id]} tintColor={onSoft} size={13} />}
+      {withIcon && (
+        // 隣の名前と同じ意味なので読み上げない
+        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <SymbolView name={CATEGORY_ICONS[id]} tintColor={onSoft} size={13} />
+        </View>
+      )}
       <ThemedText style={[badgeStyles.text, { color: onSoft }]}>{t(categoryLabelKey(category))}</ThemedText>
     </View>
   );

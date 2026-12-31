@@ -34,6 +34,7 @@ export function TripTag({ trip, maxWidth = 160, label }: TripTagProps) {
 }
 
 const styles = StyleSheet.create({
-  tag: { flexShrink: 1, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill },
+  // 縦に並べた所でも、旅行名の長さの分だけの幅にする
+  tag: { alignSelf: 'flex-start', flexShrink: 1, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill },
   text: { fontSize: 12.5, lineHeight: 18, fontWeight: '700', color: onTripBase.text },
 });

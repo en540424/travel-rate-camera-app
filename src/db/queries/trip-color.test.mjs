@@ -360,6 +360,30 @@ test('native の setTripColor：書いて読み直し、使用中の旅行なら
   equal(await api.setTripColor(999, 'sand'), false);
 });
 
+test('native の setTripColor：書けた後の読み直しの失敗は、もう一度だけ読む。続けて読めなくても「書けた」を返す', async () => {
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    for (const failures of [1, 2]) {
+      const db = await v8Db();
+      const { api, state } = await nativeHook(db);
+      const { id } = await api.createTrip('a', 0, 'USD', 1, 'JPY', null, 'sea');
+      const read = db.getFirstAsync.bind(db);
+      let left = failures;
+      db.getFirstAsync = async (...args) => {
+        if (left > 0) { left--; throw new Error('disk I/O error'); }
+        return read(...args);
+      };
+      equal(await api.setTripColor(id, 'night'), true);
+      equal(left, 0);
+      deepEqual(await colors(db), ['night']);
+      equal(state.activeTrip.color, failures === 1 ? 'night' : 'sea');
+    }
+  } finally {
+    console.warn = warn;
+  }
+});
+
 /* ───────────── Web ───────────── */
 
 function fakeStorage(initial = {}) {
