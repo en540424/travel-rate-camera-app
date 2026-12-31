@@ -1,16 +1,16 @@
 /**
- * W-04（N-2）：同じ接続の上で3者以上の移行が重なっても、「版 8 なのに11列が欠けた DB」が**残らない**こと（残っても次の起動で必ず直ること）。
- * （H-X18 で列が 11 → 13 になった。部分集合は 2048 → 8192 通り）
+ * W-04（N-2）：同じ接続の上で3者以上の移行が重なっても、「版 8 なのに v8 の列が欠けた DB」が**残らない**こと（残っても次の起動で必ず直ること）。
+ * （H-X18 で列が 11 → 13、旅行の色で 14 になった。部分集合は 2048 → 8192 → 16384 通り）
  *
  * `withTransactionAsync` は排他ではない（BEGIN → 処理 → COMMIT。同じ接続の別の処理の BEGIN の失敗の後始末の ROLLBACK が、
  * 別の処理の transaction を消し得る）。移行を1つずつにまとめても（同じ db の物は1本にする・版を書く前後に列を確かめる）、
  * 別の db の物が3つ以上重なる・他の処理の BEGIN→ROLLBACK が挟まる・版を書いた後に落ちる、の組み合わせで「版 8 なのに列が欠けた」DB が
- * 1/6,000 の割合で残った（独立検品）。そこで、**版 8 を「列が揃っている証拠」と信じず**、守りが開いている時は版 8 でも11列を確かめ、
+ * 1/6,000 の割合で残った（独立検品）。そこで、**版 8 を「列が揃っている証拠」と信じず**、守りが開いている時は版 8 でも全部の列を確かめ、
  * 欠けていれば足し直す（`schema.ts` の `migrateToV8`。守りを外した後も残す）。このファイルはそれを、文ごとに順番を決める仕組み（scheduler）で攻める。
  *
  * 各文の直前が「門」。門を開ける順を (1) 乱数（種つき）(2) 指定の点への生の文（ROLLBACK／BEGIN／COMMIT）の注入 (3) 途中で落ちる（それ以降は進めない）
  * で全部決める。毎回の最後に「アプリが閉じた＝開いたままの transaction は捨てられる」状態にしてから、次の起動（新しい接続の物）を走らせ、
- * 版 8・11列が揃うこと・既存の値が変わらないことを確かめる。
+ * 版 8・全部の列が揃うこと・既存の値が変わらないことを確かめる。
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { register } from 'node:module';
@@ -20,6 +20,7 @@ globalThis.__DEV__ = false;
 register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
 const { openExpoSqliteCompat } = await import('../../tools/store-assets/engine/fixtures/expo-sqlite-node.mjs');
 const S = await import('./schema.ts');
+const { assignMissingTripColors } = await import('./queries/trip-color.ts');
 const { V8_COLUMNS } = S;
 
 const V8_PAIRS = V8_COLUMNS.map((sql) => {
@@ -45,8 +46,8 @@ async function within(promise, ms, message) {
   }
 }
 const STUCK = '次の起動の移行が終わらない：落ちた移行の promise を待っている（使い回しの鍵が db ごとでない）';
-/** 各テストの上限（変異なしの実測は最長 約 19 秒〈H-X18 で部分集合が 2048 → 8192 通りになった。前は約 11 秒〉。その 9 倍・最低 60 秒） */
-const TEST_TIMEOUT_MS = 180_000;
+/** 各テストの上限（変異なしの実測は最長 約 36 秒・ほかの処理で混んでいる時 約 135 秒〈旅行の色で部分集合が 8192 → 16384 通りになった〉） */
+const TEST_TIMEOUT_MS = 480_000;
 
 const flat = (p) => (p.length === 1 && Array.isArray(p[0]) ? p[0] : p);
 const tick = () => new Promise((r) => setImmediate(r));
@@ -127,8 +128,8 @@ function changedValues(before, after) {
   }
   return diff;
 }
-function v8ValuesAllNull(raw) {
-  return V8_PAIRS.every(([t, c]) => raw.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE ${c} IS NOT NULL`).get().n === 0);
+function v8ValuesAllNull(raw, pairs = V8_PAIRS) {
+  return pairs.every(([t, c]) => raw.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE ${c} IS NOT NULL`).get().n === 0);
 }
 
 const stats = {};
@@ -142,7 +143,7 @@ const failures = [];
  * 1回分。parties＝[{ name, start(db, gate, raw) }]。choose(waitingNames, step)＝次に門を開ける相手（undefined＝誰も進めない＝落ちる）。
  * inject(name, i, sql)＝その相手の i 番目の文の直前に流す生の文。
  */
-async function runOnce(scn, { raw, parties, choose, inject }) {
+async function runOnce(scn, { raw, parties, choose, inject, nullPairs }) {
   const before = dump(raw);
   const waiting = new Map();
   const count = {};
@@ -210,8 +211,8 @@ async function runOnce(scn, { raw, parties, choose, inject }) {
     bump(scn, '次の起動で直らなかった');
     failures.push(`${scn}: 次の起動で直らない（${again}・版 ${versionOf(raw)}・欠け ${missingOf(raw).join(',')}）${trace.join(' → ')}`);
   }
-  if (changedValues(before, dump(raw)) > 0 || !v8ValuesAllNull(raw)) failures.push(`${scn}: 次の起動の後、既存の値が変わった／v8 の列に値が入った ${trace.join(' → ')}`);
-  return { brokenAtEnd, trace };
+  if (changedValues(before, dump(raw)) > 0 || !v8ValuesAllNull(raw, nullPairs)) failures.push(`${scn}: 次の起動の後、既存の値が変わった／v8 の列に値が入った ${trace.join(' → ')}`);
+  return { brokenAtEnd, trace, version: v, missing: miss };
 }
 
 const mig = () => ({ start: (db) => S.migrateDatabase(db, { allowV8: true }) });
@@ -302,8 +303,79 @@ test('N-2：1本の移行の、どの文の直前にも、生の ROLLBACK／BEGI
   ok(stats[scn].最後に版8で列が欠けた > 0, '「版 8 なのに列が欠けた」状態が1つも作れていない');
 });
 
-test('N-2：版 8 で13列の全部の部分集合（8192通り）が欠けた DB → 次の起動で13列が揃う・版 8・既存の値と、既にあった v8 の列の値が同じ', { timeout: TEST_TIMEOUT_MS }, async () => {
-  equal(V8_COLUMNS.length, 13);
+/* ───────────── 移行の途中に旅行の色の割り当てが重なる ───────────── */
+
+/** 割り当ては移行の後に呼ぶ物だが、同じ接続で重なっても移行を壊さないこと（transaction を開かない 1 文） */
+const assign = () => ({ start: (db) => assignMissingTripColors(db) });
+/** 色の列は割り当てが値を入れてよい */
+const NOT_COLOR = V8_PAIRS.filter(([, c]) => c !== 'color');
+
+test('N-2：移行の途中のどの点に旅行の色の割り当てが重なっても（続けて流す・乱数で交互に流す）、移行は巻き戻らない。列の無い間は何も書かない', { timeout: TEST_TIMEOUT_MS }, async (t) => {
+  const scn = '移行＋色の割り当て';
+  let total = 0;
+  {
+    const r = await runOnce('（数える）', { raw: await buildV7(), parties: [{ name: 'A', ...mig() }], choose: (n) => n[0] });
+    total = r.trace.length;
+  }
+  delete stats['（数える）'];
+  let wrote = 0;
+  let skipped = 0;
+  const check = (r, raw, label) => {
+    equal(r.version, 8, `${label}: 移行が終わった時の版 ${r.trace.join(' → ')}`);
+    deepEqual(r.missing, [], `${label}: 列が欠けた ${r.trace.join(' → ')}`);
+    const updateAt = r.trace.findIndex((s) => s.startsWith('D:UPDATE'));
+    if (updateAt < 0) {
+      skipped++;
+      return;
+    }
+    wrote++;
+    const addedAt = r.trace.findIndex((s) => s.startsWith('A:ALTER TABLE trips ADD COLUMN color'));
+    ok(addedAt >= 0 && addedAt < updateAt, `${label}: 列が出来る前に書いた ${r.trace.join(' → ')}`);
+  };
+  // A が k 文進んだ所で、割り当てを最後まで流す
+  for (let k = 0; k <= total; k++) {
+    const raw = await buildV7();
+    let done = 0;
+    const r = await runOnce(scn, {
+      raw,
+      parties: [{ name: 'A', ...mig() }, { name: 'D', ...assign() }],
+      choose: (names) => {
+        const pick = done >= k && names.includes('D') ? 'D' : names.includes('A') ? 'A' : names[0];
+        if (pick === 'A') done++;
+        return pick;
+      },
+      nullPairs: NOT_COLOR,
+    });
+    check(r, raw, `k=${k}`);
+  }
+  // 割り当て 2 本を、乱数で決めた点（移行の後ろの方に寄せる）から、移行と交互に流す
+  for (let seed = 1; seed <= 200; seed++) {
+    const random = rng(seed * 104729);
+    const next = (n) => (random() >>> 16) % n;
+    const from = total - 1 - next(8);
+    let done = 0;
+    const raw = await buildV7();
+    const r = await runOnce(scn, {
+      raw,
+      parties: [{ name: 'A', ...mig() }, { name: 'D', ...assign() }, { name: 'D2', ...assign() }],
+      choose: (names) => {
+        const open = done >= from || !names.includes('A') ? names : ['A'];
+        const pick = open[next(open.length)];
+        if (pick === 'A') done++;
+        return pick;
+      },
+      nullPairs: NOT_COLOR,
+    });
+    check(r, raw, `seed=${seed}`);
+  }
+  deepEqual(failures, []);
+  ok(wrote > 0, '列が出来た後に割り当てが書く回が 1 つも無い');
+  ok(skipped > 0, '列の無い間に割り当てが流れる回が 1 つも無い');
+  t.diagnostic(`色の割り当て：書いた回 ${wrote}・書かなかった回 ${skipped}`);
+});
+
+test('N-2：版 8 で14列の全部の部分集合（16384通り）が欠けた DB → 次の起動で14列が揃う・版 8・既存の値と、既にあった v8 の列の値が同じ', { timeout: TEST_TIMEOUT_MS }, async () => {
+  equal(V8_COLUMNS.length, 14);
   for (let mask = 0; mask < 1 << V8_COLUMNS.length; mask++) {
     const raw = await buildV7();
     const present = V8_PAIRS.filter((_, i) => (mask >> i) & 1);
@@ -328,7 +400,7 @@ test('N-2：版 8 で13列の全部の部分集合（8192通り）が欠けた D
   }
 });
 
-test('N-2：版 8 で13列が揃っている DB に守りが開いた状態で走らせても、書く文は0（版と table_info の読み取りだけ）・守りが閉じていれば版を読むだけで、欠けた版 8 にも触れない', { timeout: TEST_TIMEOUT_MS }, async () => {
+test('N-2：版 8 で14列が揃っている DB に守りが開いた状態で走らせても、書く文は0（版と table_info の読み取りだけ）・守りが閉じていれば版を読むだけで、欠けた版 8 にも触れない', { timeout: TEST_TIMEOUT_MS }, async () => {
   const raw = await buildV7();
   for (const sql of V8_COLUMNS) raw.exec(sql);
   raw.exec('PRAGMA user_version = 8');

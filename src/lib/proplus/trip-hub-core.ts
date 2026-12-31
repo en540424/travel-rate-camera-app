@@ -42,6 +42,8 @@ export type HubTripRow = TripRateInput & {
   started_at: string | null;
   ended_at: string | null;
   archived_at: string | null;
+  /** 旅行の色の id（旅行ホームの帯）。読む時は `tripColorOf` を通す */
+  color?: string | null;
 };
 
 /** 旅行の行の読み取り。`tripId`＝どの旅行を読んだ結果か。`row` が null＝行が無い */

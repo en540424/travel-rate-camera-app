@@ -2,6 +2,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useEffect } from 'react';
 
 import { canCreateTrip, canRestoreTrip, canSwitchTrip, isTripReadOnly } from '@/config/limits';
+import type { TripColorId } from '@/config/trip-colors';
 import type { CurrencyCode } from '@/constants/currencies';
 import {
   archiveTrip,
@@ -13,6 +14,7 @@ import {
   setActiveTrip as setActiveTripInDb,
 } from '@/db/queries/trips';
 import type { TripRow } from '@/db/queries/trips';
+import { assertNewTripColor, writeNewTripColor } from '@/db/queries/trip-color';
 import { assertAutoRateForNewTrip, assertTripV8Columns, type AutoRateValue } from '@/db/queries/trip-auto-rate';
 import { createDbTripOps, type TripStoreDeps } from '@/db/queries/trip-write-flow';
 import { assertNewTripHome } from '@/db/queries/trips-core';
@@ -64,10 +66,12 @@ export function useTrips() {
     rate: number = 0,
     home: CurrencyCode,
     autoRate?: AutoRateValue | null,
+    color?: TripColorId | null,
   ): Promise<TripRow | null> {
     // 基準通貨（C4）の検査は関数の先頭。後ろに置くと、下の「全旅行を非アクティブ化」の後で投げて、使用中の旅行が無い状態が残る。
     // undefined も投げる（insertTrip の「省略は JPY」へ黙って落ちない。Web と同じ）
     const targetCurrency = assertNewTripHome(home);
+    assertNewTripColor(color); // 知らない色も、何も書く前に投げる
     // 自動のレートで作る時（W-08）：値の組・版 8 の列の検査も同じ理由で関数の先頭（全旅行の非アクティブ化の前）
     const auto = autoRate == null ? null : assertAutoRateForNewTrip(autoRate, currency, targetCurrency);
     // HX-1-GUARD: merge の時に外す（守りが無くなれば、どの DB も版 8。この行と import を消す）
@@ -85,6 +89,12 @@ export function useTrips() {
       autoRate: auto, // 自動のレートで作る時だけ（W-08）。insertTrip が manual_rate=0 と6列を同じ INSERT で書く
     });
     await db.runAsync("UPDATE trips SET is_active = 1, updated_at = datetime('now') WHERE id = ?", id);
+    // 旅行はもう出来ているので、色の書き込みの失敗では失敗にしない（次の起動で入るのは、選んだ色ではなく作った順の色）
+    try {
+      await writeNewTripColor(db, id, color);
+    } catch (error) {
+      console.warn('[trip color create]', error);
+    }
     const trip = await getTripById(db, id);
     if (!trip) throw new Error('Trip creation failed');
     setActiveTrip(trip);
@@ -148,8 +158,10 @@ export function useTrips() {
     rate: number = 0,
     home: CurrencyCode,
     autoRate?: AutoRateValue | null,
+    color?: TripColorId | null,
   ): Promise<TripRow> {
     const targetCurrency = assertNewTripHome(home); // 基準通貨（C4）。transaction を始める前に検査する
+    assertNewTripColor(color);
     const auto = autoRate == null ? null : assertAutoRateForNewTrip(autoRate, currency, targetCurrency); // 自動のレートで作る時（W-08）も同じ
     // HX-1-GUARD: merge の時に外す（上と同じ）
     if (auto !== null) await assertTripV8Columns(db);
@@ -167,6 +179,8 @@ export function useTrips() {
         autoRate: auto, // W-08
       });
       await db.runAsync("UPDATE trips SET is_active = 1, updated_at = datetime('now') WHERE id = ?", id);
+      // ここでは握らない：I/O・容量の失敗は SQLite が transaction ごと戻すことがあり、握って進むと「終了も作成も無し」を保てない
+      await writeNewTripColor(db, id, color);
     });
     const trip = await getTripById(db, id);
     if (!trip) throw new Error('Trip creation failed');
@@ -229,6 +243,7 @@ export function useTrips() {
     switchTripToAuto: tripOps.switchTripToAuto,
     switchTripToManual: tripOps.switchTripToManual,
     changeAutoTripLocalCurrency: tripOps.changeAutoTripLocalCurrency,
+    setTripColor: tripOps.setTripColor,
     hasAnyTripData,
     removeTrip,
     switchTrip,

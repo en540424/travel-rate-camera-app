@@ -74,7 +74,8 @@ async function shared(text, fileName, scn) {
     card: tree(card),
     sheets: tree([...find(app.s.tree, 'ActiveTripSwitchSheet'), ...find(app.s.tree, 'TripLimitSheet')]),
     section: find(app.s.tree, 'SettingSection')[0].props.title,
-    rows: rows.map(({ onPress, ...p }) => ({ ...p, hasPress: typeof onPress === 'function' })),
+    // 頭の四角（`icon`）は旅行タブにだけ足した見た目（形と色は trip-tab-render.test.mjs）
+    rows: rows.map(({ onPress, icon: _icon, ...p }) => ({ ...p, hasPress: typeof onPress === 'function' })),
   };
   for (const row of rows) row.onPress();
   view.pushed = app.env.log.router.filter((r) => r[0] === 'push').map((r) => r[1]);

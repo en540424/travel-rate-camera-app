@@ -4,8 +4,10 @@
 import { useCallback, useEffect } from 'react';
 
 import { canCreateTrip, canRestoreTrip, canSwitchTrip, isTripReadOnly } from '@/config/limits';
+import { nextTripColor, type TripColorId } from '@/config/trip-colors';
 import type { CurrencyCode } from '@/constants/currencies';
 import type { TripRow } from '@/db/queries/trips';
+import { assertNewTripColor, fillTripColors } from '@/db/queries/trip-color';
 import { assertAutoRateForNewTrip, autoTripColumns, type AutoRateValue } from '@/db/queries/trip-auto-rate';
 import { createWebTripOps, type TripStoreDeps } from '@/db/queries/trip-write-flow';
 import { assertNewTripHome, hasAnyTripDataFromWeb } from '@/db/queries/trips-core';
@@ -24,7 +26,7 @@ function loadAll(): TripRow[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
-    return (JSON.parse(raw) as Partial<TripRow>[]).map((t) => ({
+    return fillTripColors((JSON.parse(raw) as Partial<TripRow>[]).map((t) => ({
       id: t.id ?? 0,
       name: t.name ?? '',
       base_currency: (t.base_currency ?? (t as Record<string, unknown>).currency ?? 'USD') as CurrencyCode,
@@ -45,7 +47,9 @@ function loadAll(): TripRow[] {
       auto_rate_date: t.auto_rate_date ?? null,
       auto_rate_provider: t.auto_rate_provider ?? null,
       auto_rate_fetched_at: t.auto_rate_fetched_at ?? null,
-    }));
+      // 旅行の色：写さないと次の書き戻しで消える。色の無い旧い行は `fillTripColors` が作った順の色で補う
+      color: t.color ?? null,
+    })));
   } catch {
     return [];
   }
@@ -106,8 +110,10 @@ export function useTrips() {
     rate: number = 0,
     home: CurrencyCode,
     autoRate?: AutoRateValue | null,
+    color?: TripColorId | null,
   ): Promise<TripRow | null> {
     const targetCurrency = assertNewTripHome(home); // 基準通貨（C4）。表に無い値は投げる
+    assertNewTripColor(color);
     const auto = autoRate == null ? null : assertAutoRateForNewTrip(autoRate, currency, targetCurrency); // 自動のレートで作る時（W-08）
     const activeCount = loadAll().filter((t) => t.archived_at === null).length;
     if (!canCreateTrip(isPro, activeCount)) return null;
@@ -128,6 +134,7 @@ export function useTrips() {
       updated_at: now,
       archived_at: null,
       ...(auto === null ? {} : autoTripColumns(auto)),
+      color: color ?? nextTripColor(all),
     };
     persistAll([trip, ...all]);
     setActiveTrip(trip);
@@ -192,8 +199,10 @@ export function useTrips() {
     rate: number = 0,
     home: CurrencyCode,
     autoRate?: AutoRateValue | null,
+    color?: TripColorId | null,
   ): Promise<TripRow> {
     const targetCurrency = assertNewTripHome(home); // 基準通貨（C4）
+    assertNewTripColor(color);
     const auto = autoRate == null ? null : assertAutoRateForNewTrip(autoRate, currency, targetCurrency); // 自動のレートで作る時（W-08）
     const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
     const recordingTripId = resolveRecordingTripId(loadAll());
@@ -217,6 +226,7 @@ export function useTrips() {
       updated_at: now,
       archived_at: null,
       ...(auto === null ? {} : autoTripColumns(auto)),
+      color: color ?? nextTripColor(all),
     };
     persistAll([trip, ...all]);
     setActiveTrip(trip);
@@ -277,6 +287,7 @@ export function useTrips() {
     switchTripToAuto: tripOps.switchTripToAuto,
     switchTripToManual: tripOps.switchTripToManual,
     changeAutoTripLocalCurrency: tripOps.changeAutoTripLocalCurrency,
+    setTripColor: tripOps.setTripColor,
     hasAnyTripData,
     removeTrip,
     switchTrip,

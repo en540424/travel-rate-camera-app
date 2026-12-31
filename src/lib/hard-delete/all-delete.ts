@@ -8,6 +8,7 @@ import { Storage } from 'expo-sqlite/kv-store';
 
 import type { IdCeiling } from '@/db/queries/hard-delete';
 import { createDeviceFxErasers } from '@/lib/fx/fx-storage-erase';
+import { fillTripColors } from '@/db/queries/trip-color';
 import { createAllDelete, type AllDeleteItem, type AllDeletePorts } from '@/lib/hard-delete/all-delete-flow-core';
 import { STORAGE_REGISTRY } from '@/lib/hard-delete/storage-registry-core';
 import { proPlusPlatform } from '@/lib/proplus/proplus-storage';
@@ -37,7 +38,8 @@ const within = (r: Row, max: number): boolean => !((r.id as number) > max);
 
 /** 全削除の後に残る旅行と記録（`hard-delete.ts` の DB の文と同じ条件） */
 function remaining(ceiling: IdCeiling): { trips: Row[]; history: Row[] } {
-  const trips = readRows(TRIPS_KEY).filter((t) => !within(t, ceiling.maxTripId));
+  // 色は消す前の順位で補う（残った旧い旅行の色が、削除の後でずれない）
+  const trips = fillTripColors(readRows(TRIPS_KEY)).filter((t) => !within(t, ceiling.maxTripId));
   const ids = new Set(trips.map((t) => t.id));
   const history = readRows(HISTORY_KEY).filter(
     (h) => !within(h, ceiling.maxHistoryId) && ((h.trip_id ?? null) === null || ids.has(h.trip_id)),

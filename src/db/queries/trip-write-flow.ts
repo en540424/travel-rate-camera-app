@@ -17,7 +17,9 @@
  */
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import type { TripColorId } from '@/config/trip-colors';
 import type { CurrencyCode } from '@/constants/currencies';
+import { setTripColor as setTripColorInDb, setTripColorInRows } from '@/db/queries/trip-color';
 import {
   changeAutoTripLocalCurrency as changeAutoTripLocalCurrencyInDb,
   changeAutoTripLocalCurrencyInRows,
@@ -171,7 +173,14 @@ export function createDbTripOps(db: SQLiteDatabase, store: TripStoreDeps) {
     return changed;
   }
 
-  return { editTrip, changeTripHomeCurrency, setTripAutoRate, confirmTripAutoRate, switchTripToAuto, switchTripToManual, changeAutoTripLocalCurrency };
+  /** 旅行の色（列の無い版 7 の DB では false）。L は変わらない */
+  async function setTripColor(id: number, color: TripColorId): Promise<boolean> {
+    const changed = await setTripColorInDb(db, id, color);
+    await reload(id, false);
+    return changed;
+  }
+
+  return { editTrip, changeTripHomeCurrency, setTripAutoRate, confirmTripAutoRate, switchTripToAuto, switchTripToManual, changeAutoTripLocalCurrency, setTripColor };
 }
 
 /* ───────────── Web（localStorage の配列） ───────────── */
@@ -252,5 +261,8 @@ export function createWebTripOps(io: WebTripIo, store: TripStoreDeps) {
   const changeAutoTripLocalCurrency = (id: number, newLocal: CurrencyCode, value: AutoRateValue | null): Promise<boolean> =>
     writeAutoRows(id, (rows, now) => changeAutoTripLocalCurrencyInRows(rows, id, newLocal, value, now), true);
 
-  return { editTrip, changeTripHomeCurrency, setTripAutoRate, confirmTripAutoRate, switchTripToAuto, switchTripToManual, changeAutoTripLocalCurrency };
+  const setTripColor = (id: number, color: TripColorId): Promise<boolean> =>
+    writeAutoRows(id, (rows, now) => setTripColorInRows(rows, id, color, now), false);
+
+  return { editTrip, changeTripHomeCurrency, setTripAutoRate, confirmTripAutoRate, switchTripToAuto, switchTripToManual, changeAutoTripLocalCurrency, setTripColor };
 }

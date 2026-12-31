@@ -19,7 +19,7 @@ const { tripNameRowOfDb } = await import('../lib/proplus/trip-names-core.ts');
 
 const REAL = {};
 for (const spec of [
-  '@/config/feature-flags', '@/config/limits', '@/db/queries/history', '@/db/queries/trips', '@/db/queries/trip-category-totals',
+  '@/config/feature-flags', '@/config/limits', '@/db/queries/history', '@/db/queries/trips', '@/db/queries/trip-category-totals', '@/db/queries/trip-color',
   '@/hooks/use-history-web-rows-core', '@/lib/proplus/schedule-nav-core', '@/lib/proplus/trip-hub-core', '@/utils/home-currency-core',
 ]) REAL[spec] = await import(new URL(`../${spec.slice(2)}.ts`, import.meta.url));
 

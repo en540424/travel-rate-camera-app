@@ -2,7 +2,7 @@
  * HX-1-GUARD: merge の時に外す（このファイルと、`schema.ts` の `allowV8`・`db-provider.native.tsx` の呼び出し・
  * `schema-migration-v8-guard.test.mjs` を、`feat/i18n-multicurrency` へ入れる時に外す。設計書 §8-3 の最後の項）。
  *
- * v8 の branch の間だけ、SQLite を v8（列11個。戻せない）へ進めてよいのは**開発専用アプリ**（Bundle ID `com.estep.travelratecamera.dev`）
+ * v8 の branch の間だけ、SQLite を v8（列14個。戻せない）へ進めてよいのは**開発専用アプリ**（Bundle ID `com.estep.travelratecamera.dev`）
  * だけにする。正式の Bundle ID の実データの上で、HX-1（Human の列の確認）の前に v8 の移行が走るのを防ぐ。
  *
  * **鍵は2つ**（両方が合う時だけ開く）：

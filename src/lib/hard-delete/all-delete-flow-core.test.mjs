@@ -1042,7 +1042,8 @@ describe('Web の実体', () => {
       if (keep) await drive(ctl, flow.choose('keep_new'));
       equal(flow.view().kind, 'done', J(flow.view()));
       deepEqual([...ls.keys()].sort(), ['elsewhere', 'travelrate:history', 'travelrate:other', 'travelrate:trips']);
-      deepEqual(JSON.parse(ls.get('travelrate:trips')), keep ? [{ id: 10, is_active: 1 }] : []);
+      // 残った旅行の色は、消す前の順位（2 件目）の色のまま
+      deepEqual(JSON.parse(ls.get('travelrate:trips')), keep ? [{ id: 10, is_active: 1, color: 'sunset' }] : []);
       deepEqual(JSON.parse(ls.get('travelrate:history')), keep ? [{ id: 20, trip_id: 10 }] : []);
       deepEqual(kvOnly.filter((k) => dev.kv.has(k)), []);
       equal(dev.kv.get('dev_plan_override_v1'), 'keep');

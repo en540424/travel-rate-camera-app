@@ -143,8 +143,8 @@ test('配線（C4）：作成の4経路すべてが基準通貨を書く。ネ�
   equal((web.match(/home: CurrencyCode,/g) ?? []).length, 2);
   // 画面（旅行の作成）が両方の経路へ同じ基準通貨を渡す
   const screen = strip(read('../../app/trip-create.tsx'));
-  ok(screen.includes('endCurrentAndCreateTrip(nm, bud, cur, r, home)'));
-  ok(screen.includes('createTrip(nm, bud, cur, r, home)'));
+  ok(screen.includes('endCurrentAndCreateTrip(nm, bud, cur, r, home, null, colorToSave)'));
+  ok(screen.includes('await createTrip(nm, bud, cur, r, home, null, colorToSave)'));
   // 呼び出し元は trip-create だけ（他に旅行を作る経路が無い）
   for (const rel of ['../../app/rate-setup.tsx', '../../app/trip-edit.tsx']) {
     ok(!/createTrip|endCurrentAndCreateTrip/.test(read(rel)), rel);

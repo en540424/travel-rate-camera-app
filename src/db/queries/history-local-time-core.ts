@@ -21,7 +21,7 @@ import { isValidUtcOffsetMin } from '@/utils/history-date-core';
  */
 export { isValidUtcOffsetMin, UTC_OFFSET_MIN_LOWER, UTC_OFFSET_MIN_UPPER } from '@/utils/history-date-core';
 
-/** v8 で `conversion_history` に足した、保存時の現地の情報の2列（`V8_COLUMNS` の末尾の2文と同じ並び） */
+/** v8 で `conversion_history` に足した、保存時の現地の情報の2列（`V8_COLUMNS` の #12・#13 と同じ並び） */
 export const HISTORY_LOCAL_TIME_COLUMNS = ['created_utc_offset_min', 'created_time_zone'] as const;
 
 /** IANA の名前の形：`Asia/Tokyo`・`America/Argentina/Buenos_Aires`・`Etc/GMT+9`・`UTC` を通す */

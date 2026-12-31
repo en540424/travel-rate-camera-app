@@ -25,6 +25,7 @@ const T = await import('./trips.ts');
 const TC = await import('./trips-core.ts');
 const A = await import('./trip-auto-rate.ts');
 const H = await import('./history.ts');
+const { fillTripColors } = await import('./trip-color.ts');
 const R = await import('./rates.ts');
 const S = await import('../../lib/fx/fx-snapshot-core.ts');
 const RC = await import('../../lib/fx/trip-rate-core.ts');
@@ -1002,7 +1003,7 @@ const STORED_V8 = {
 };
 const storedTrip = (over = {}) => ({
   id: 1, name: 'w', base_currency: 'USD', target_currency: 'JPY', manual_rate: 0, budget_jpy: 0, started_at: null, ended_at: null,
-  is_active: 1, created_at: '2026-12-01 00:00:00', updated_at: '2026-12-01 00:00:00', archived_at: null, ...STORED_V8, ...over,
+  is_active: 1, created_at: '2026-12-01 00:00:00', updated_at: '2026-12-01 00:00:00', archived_at: null, ...STORED_V8, color: 'sea', ...over,
 });
 
 test('T-FX-7：use-trips.ts の loadAll → persistAll・use-all-history.web.ts の loadAllTrips が、旅行の7欄を落とさない（v8 の欄あり・無し・手動の行）', () => {
@@ -1011,7 +1012,7 @@ test('T-FX-7：use-trips.ts の loadAll → persistAll・use-all-history.web.ts 
   const nullFields = Object.fromEntries(V8_KEYS.map((k) => [k, null]));
 
   const ls1 = fakeStorage({ 'travelrate:trips': JSON.stringify([...rows, legacy]) });
-  const useTrips = extractFns('../../hooks/use-trips.ts', ['loadAll', 'persistAll'], { localStorage: ls1, STORAGE_KEY: 'travelrate:trips' });
+  const useTrips = extractFns('../../hooks/use-trips.ts', ['loadAll', 'persistAll'], { localStorage: ls1, STORAGE_KEY: 'travelrate:trips', fillTripColors });
   const loaded = useTrips.loadAll();
   for (const [i, r] of rows.entries()) for (const k of V8_KEYS) equal(loaded[i][k], r[k], `loadAll ${k} id=${r.id}`);
   deepEqual(V8_KEYS.map((k) => loaded[3][k]), V8_KEYS.map(() => null), '欄が無い行は null');
@@ -1021,7 +1022,7 @@ test('T-FX-7：use-trips.ts の loadAll → persistAll・use-all-history.web.ts 
   deepEqual(Object.fromEntries(V8_KEYS.map((k) => [k, back[3][k]])), nullFields);
 
   const ls2 = fakeStorage({ 'travelrate:trips': JSON.stringify(rows) });
-  const allHist = extractFns('../../hooks/use-all-history.web.ts', ['loadAllTrips'], { localStorage: ls2, TRIPS_KEY: 'travelrate:trips' });
+  const allHist = extractFns('../../hooks/use-all-history.web.ts', ['loadAllTrips'], { localStorage: ls2, TRIPS_KEY: 'travelrate:trips', fillTripColors });
   const trips = allHist.loadAllTrips();
   for (const [i, r] of rows.entries()) for (const k of V8_KEYS) equal(trips[i][k], r[k], `loadAllTrips ${k} id=${r.id}`);
 });
@@ -1029,7 +1030,7 @@ test('T-FX-7：use-trips.ts の loadAll → persistAll・use-all-history.web.ts 
 test('T-FX-7：往復の後の全欄が同じ（deepEqual）。W-08 の Web 関数で書いた行も、読み込み→書き戻しで変わらない', () => {
   const rows = [storedTrip()];
   const ls = fakeStorage({ 'travelrate:trips': JSON.stringify(rows) });
-  const fns = extractFns('../../hooks/use-trips.ts', ['loadAll', 'persistAll'], { localStorage: ls, STORAGE_KEY: 'travelrate:trips' });
+  const fns = extractFns('../../hooks/use-trips.ts', ['loadAll', 'persistAll'], { localStorage: ls, STORAGE_KEY: 'travelrate:trips', fillTripColors });
   fns.persistAll(fns.loadAll());
   deepEqual(JSON.parse(ls.getItem('travelrate:trips')), rows);
   const r = A.changeAutoTripLocalCurrencyInRows(fns.loadAll(), 1, 'KRW', val('KRW', 'JPY', 0.1), '2026-12-03 06:00:00');

@@ -2,6 +2,7 @@
 import { useCallback } from 'react';
 
 import type { CurrencyCode } from '@/constants/currencies';
+import { fillTripColors } from '@/db/queries/trip-color';
 import type { TripRow } from '@/db/queries/trips';
 import { parseWebTripRows } from '@/lib/proplus/active-trip-boot-core';
 
@@ -32,14 +33,16 @@ function toTripRow(t: Record<string, unknown>): TripRow {
     auto_rate_date: orNull(t.auto_rate_date),
     auto_rate_provider: orNull(t.auto_rate_provider),
     auto_rate_fetched_at: orNull(t.auto_rate_fetched_at),
+    color: orNull(t.color),
   };
 }
 
 /** 旅行の一覧（アーカイブ済みを除く。`is_active` の旅行が先頭）を**読むだけ**の入口（Web）。何も書かない */
 export function useActiveTripReader(): { readActiveTrips: () => Promise<TripRow[]> } {
   const readActiveTrips = useCallback(async (): Promise<TripRow[]> => {
-    const rows = parseWebTripRows(localStorage.getItem(TRIPS_KEY), toTripRow).filter((r) => r.archived_at === null);
-    return rows.sort((a, b) => b.is_active - a.is_active);
+    // 色の補いは終了した旅行も含む全部で（順位が `use-trips.ts` と同じになる）
+    const rows = parseWebTripRows(localStorage.getItem(TRIPS_KEY), toTripRow);
+    return fillTripColors(rows).filter((r) => r.archived_at === null).sort((a, b) => b.is_active - a.is_active);
   }, []);
   return { readActiveTrips };
 }

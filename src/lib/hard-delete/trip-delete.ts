@@ -5,6 +5,7 @@
  */
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { fillTripColors } from '@/db/queries/trip-color';
 import type { TripRow } from '@/db/queries/trips';
 import { createTripDelete, createTripDeleteQueue, type TripDeletePorts } from '@/lib/hard-delete/trip-delete-flow-core';
 import { proPlusPlatform } from '@/lib/proplus/proplus-storage';
@@ -74,7 +75,8 @@ const webDb: TripDeletePorts<TripRow>['db'] = {
     } catch (error) {
       return { kind: 'not_started', error };
     }
-    const error = attempt(() => writeRows(TRIPS_KEY, rows.filter((t) => t.id !== tripId)));
+    // 色は消す前の順位で補ってから残す（消した後に補うと、色の無い旧い旅行の色がずれる）
+    const error = attempt(() => writeRows(TRIPS_KEY, fillTripColors(rows).filter((t) => t.id !== tripId)));
     const presence = presenceOf(tripId);
     if (presence.kind === 'absent') return { kind: 'deleted' };
     return presence.kind === 'present' ? { kind: 'present', error } : { kind: 'unknown', error: presence.error };
@@ -108,14 +110,14 @@ const webDb: TripDeletePorts<TripRow>['db'] = {
   },
   /** 並びは Web の `removeTrip` と同じ（保存の順） */
   async liveTrips() {
-    return readRows(TRIPS_KEY).filter(isLive).map(toTrip);
+    return fillTripColors(readRows(TRIPS_KEY)).filter(isLive).map(toTrip);
   },
   async activateIfNone(trip) {
     const rows = readRows(TRIPS_KEY);
     if (!rows.some((t) => isLive(t) && t.is_active === 1)) {
       writeRows(TRIPS_KEY, rows.map((t) => ({ ...t, is_active: t.id === trip.id && isLive(t) ? 1 : 0 })));
     }
-    const row = readRows(TRIPS_KEY).find((t) => t.id === trip.id);
+    const row = fillTripColors(readRows(TRIPS_KEY)).find((t) => t.id === trip.id);
     return row ? toTrip(row) : null;
   },
   async moveActive(toId, fromIds) {

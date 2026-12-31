@@ -73,6 +73,8 @@ async function open(opts = {}) {
   const screen = await loadScreen(text, env, 'trip-create.tsx', {
     extraModules: {
       '@/hooks/use-trips': { useTrips: () => trips },
+      // 一覧は届いている形（旅行の色は、id 1 の次の色が作成へ渡る）
+      '@/hooks/use-all-history': { useAllHistory: () => ({ tripMap: new Map([[1, tripRow()]]), loaded: true }) },
       '@/stores/settings-store': { useSettingsStore: (select) => select({ selectedCurrency: currency }) },
       '@/lib/home-currency-default': { saveHomeCurrency: async () => true },
       '@/lib/home-currency-default-core': HOME_CORE,
@@ -146,7 +148,13 @@ test('公開の形：取得の入口を出せない組（出所が無い・無�
           const run = async (text) => {
             const a = await open({ ...gate, home, consent, limit, text });
             const steps = [];
-            const mark = () => steps.push({ view: a.screen.snapshot(), created: JSON.parse(JSON.stringify(a.created)), router: [...a.env.log.router], alerts: a.env.log.alerts.map((x) => [x.title, x.message, x.buttons]) });
+            // 今の版は、後ろに「自動の値なし・旅行の色」が足される。前の版と比べるのはその手前まで
+            const sent = () => a.created.map((c) => {
+              if (text === OLD) return c;
+              deepEqual(c.slice(6), [null, 'sunset']);
+              return c.slice(0, 6);
+            });
+            const mark = () => steps.push({ view: a.screen.snapshot(), created: JSON.parse(JSON.stringify(sent())), router: [...a.env.log.router], alerts: a.env.log.alerts.map((x) => [x.title, x.message, x.buttons]) });
             mark();
             await a.open(); mark();
             if (a.input(a.t('trip.form.rate.label'))) await a.type('trip.form.rate.label', '155');
@@ -243,7 +251,7 @@ test('新しい値：値・出所・状態・参考値の注意を出し、「�
   deepEqual(calls(a), [AUTO]);
 });
 
-test('手で入力を選ぶと、打った文字が残っていて、手入力の値で作る（呼び出しの形は今までと同じ 5 つ）', async () => {
+test('手で入力を選ぶと、打った文字が残っていて、手入力の値で作る（今までの 5 つの後ろは、自動の値なしと旅行の色）', async () => {
   const a = await open();
   await a.open();
   await a.type('trip.form.rate.label', '155');
@@ -252,7 +260,7 @@ test('手で入力を選ぶと、打った文字が残っていて、手入力�
   equal(a.selected(), false);
   equal(a.input(a.t('trip.form.rate.label')).value, '155');
   await a.create();
-  deepEqual(a.created, [['create', '旅', 0, 'USD', 155, 'JPY']]);
+  deepEqual(a.created, [['create', '旅', 0, 'USD', 155, 'JPY', null, 'sunset']]);
 });
 
 test('自動を選んでいる時は、手入力の欄の読めない文字・桁違いの値は、作成を止めず確認も出さない。取得だけして手入力が空でも作れる', async () => {
@@ -750,6 +758,7 @@ async function countTripReads(screenText, fileName, scn) {
     'expo-sqlite': { useSQLiteContext: () => env.db ??= {} },
     '@/config/limits': await real('config/limits.ts'),
     '@/db/queries/trips': { getActiveTrips: async () => { reads += 1; return []; }, hasAnyTripData: async () => { reads += 1; return true; } },
+    '@/db/queries/trip-color': {},
     '@/db/queries/trip-auto-rate': {},
     '@/db/queries/trip-write-flow': { createDbTripOps: () => ({}) },
     '@/db/queries/trips-core': {},

@@ -6,6 +6,7 @@ import type { CurrencyCode } from '@/constants/currencies';
 import type { HistoryRow, StoredHistoryRow } from '@/db/queries/history';
 import type { TripRow } from '@/db/queries/trips';
 import type { BudgetTotals } from '@/utils/budget-core';
+import { fillTripColors } from '@/db/queries/trip-color';
 import { storedHistoryRowFromJson, togglePurchasedRows, type StoredHistoryJson } from '@/hooks/use-history-web-rows-core';
 import { isDateKeyInRange, rowToDateKey, type DateKeyRange } from '@/utils/history-date-core';
 import {
@@ -32,7 +33,7 @@ function loadAllTrips(): TripRow[] {
   try {
     const raw = localStorage.getItem(TRIPS_KEY);
     if (!raw) return [];
-    return (JSON.parse(raw) as Partial<TripRow>[]).map((t) => ({
+    return fillTripColors((JSON.parse(raw) as Partial<TripRow>[]).map((t) => ({
       id: t.id ?? 0,
       name: t.name ?? '',
       base_currency: (t.base_currency ?? 'USD') as CurrencyCode,
@@ -53,7 +54,8 @@ function loadAllTrips(): TripRow[] {
       auto_rate_date: t.auto_rate_date ?? null,
       auto_rate_provider: t.auto_rate_provider ?? null,
       auto_rate_fetched_at: t.auto_rate_fetched_at ?? null,
-    }));
+      color: t.color ?? null,
+    })));
   } catch {
     return [];
   }

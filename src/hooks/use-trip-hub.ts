@@ -7,6 +7,7 @@ import { summarizeTripCategories } from '@/db/queries/trip-category-totals';
 import { storedHistoryRowFromJson, type StoredHistoryJson } from '@/hooks/use-history-web-rows-core';
 import { useTripHubFrom, type TripHub, type TripHubOptions, type TripHubReaders } from '@/hooks/use-trip-hub-shared';
 import type { HubTripRow } from '@/lib/proplus/trip-hub-core';
+import { fillTripColors } from '@/db/queries/trip-color';
 import { budgetTotalsForHome } from '@/utils/home-currency-core';
 
 export type { HubCategories, TripHub, TripHubOptions } from '@/hooks/use-trip-hub-shared';
@@ -24,7 +25,7 @@ function storedRows(key: string): Record<string, unknown>[] {
 
 /** 欄の既定値と旧い欄の名前（`currency`・`rate`）は `use-trips.ts` の `loadAll` と同じ */
 function tripRow(id: number): HubTripRow | null {
-  const found = storedRows(TRIPS_KEY).filter((r) => r.id === id).at(-1);
+  const found = fillTripColors(storedRows(TRIPS_KEY)).filter((r) => r.id === id).at(-1);
   if (!found) return null;
   const t = found as Partial<HubTripRow> & { currency?: string; rate?: number };
   return {
@@ -44,6 +45,7 @@ function tripRow(id: number): HubTripRow | null {
     auto_rate_date: t.auto_rate_date ?? null,
     auto_rate_provider: t.auto_rate_provider ?? null,
     auto_rate_fetched_at: t.auto_rate_fetched_at ?? null,
+    color: t.color ?? null,
   };
 }
 

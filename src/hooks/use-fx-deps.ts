@@ -6,6 +6,7 @@ import { useMemo } from 'react';
 import { Platform } from 'react-native';
 
 import { createWebFxTripAccess } from '@/db/queries/fx-trip-access';
+import { fillTripColors } from '@/db/queries/trip-color';
 import type { TripRow } from '@/db/queries/trips';
 import { fxAvailableOnPlatform } from '@/lib/fx/fx-apply-core';
 import { buildUserAgent, FX_USER_AGENT_NAME } from '@/lib/fx/fx-response-core';
@@ -20,7 +21,7 @@ function loadTrips(): TripRow[] {
     const raw = localStorage.getItem(TRIPS_KEY);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed.filter((t) => typeof t === 'object' && t !== null) as TripRow[]) : [];
+    return Array.isArray(parsed) ? fillTripColors(parsed.filter((t) => typeof t === 'object' && t !== null) as TripRow[]) : [];
   } catch {
     return [];
   }

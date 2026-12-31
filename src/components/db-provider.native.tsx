@@ -5,6 +5,7 @@ import { SQLiteProvider, type SQLiteDatabase } from 'expo-sqlite';
 import { Platform } from 'react-native';
 import type { ReactNode } from 'react';
 
+import { assignTripColorsOnStartup } from '@/db/queries/trip-color';
 import { migrateDatabase } from '@/db/schema';
 import { isV8Allowed, isV8VariantMismatch, readEmbeddedBundleId } from '@/db/v8-guard-core';
 
@@ -30,6 +31,7 @@ if (__DEV__ && isV8VariantMismatch(SERVER_VARIANT, EMBEDDED_BUNDLE_ID)) {
 }
 const onInit = async (db: SQLiteDatabase) => {
   await migrateDatabase(db, { allowV8: ALLOW_V8 });
+  await assignTripColorsOnStartup(db); // 色の無い旅行への割り当て。移行の中では行を書き換えない（INV-04）ので後で。投げない
   if (__DEV__) {
     // 開発の時だけ・1回。Human が実機で版 8 になったかを Metro のログで見られるように（画面は変えない）
     try {
