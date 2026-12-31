@@ -5,6 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { test } from 'node:test';
 
@@ -24,6 +25,11 @@ const { EMPTY_PROPLUS_STATE_V2 } = await import('../lib/proplus/proplus-v2-core.
 const { DICTIONARIES } = await import('../i18n/dict/index.ts');
 const { createTranslator } = await import('../i18n/i18n-core.ts');
 const t = createTranslator(DICTIONARIES, 'ja');
+const tokens = await import('../theme/tokens.ts');
+const tripColors = await import('../config/trip-colors.ts');
+const { color, featureColor, tripPalette } = tokens;
+/** 配列の style を 1 つにする */
+const flat = (style) => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
 const { create } = require('zustand');
 
 /** 旅行ホームを置く前の旅行タブ */
@@ -72,8 +78,9 @@ async function mount(o = {}) {
   const {
     plan = 'pro_plus', state = data(), gate = true, loadStatus = { status: 'ok' }, activeTripId = 7, trip = {}, archived = null, failRead = false, failTotals = false, missing = false,
     saveUnknown = false, deleteIncomplete = false, qa = false, devPreview = false, planNotice = null, os = 'ios', fontScale = 1, seen = '1', slow = null, words = {}, readOnly = false,
+    tripColor, width = 393,
   } = o;
-  const log = { pushes: [], maps: [], kvReads: 0, cards: 0, sections: 0, switched: 0, viewNames: new Set(), texts: new Map(), lines: [] };
+  const log = { pushes: [], maps: [], kvReads: 0, cards: 0, sections: 0, switched: 0, viewNames: new Set(), texts: new Map(), lines: [], views: [], icons: [], tints: [], bands: [], textColors: new Map(), safeAreas: [], lightBars: 0 };
   const press = new Map();
   const world = { slow };
   const purchases = create(() => ({ ...RIGHTS, planTier: plan, isPro: plan !== 'free' }));
@@ -83,17 +90,19 @@ async function mount(o = {}) {
     blockedReason: loadStatus.status === 'blocked' ? loadStatus.reason : null,
     load: async () => {},
   }));
-  const tripOf = new Map([7, 8].map((id) => [id, { id, name: `旅行${id}`, archived_at: archived }]));
+  const tripOf = new Map([7, 8].map((id) => [id, { id, name: `旅行${id}`, archived_at: archived, color: tripColor }]));
   const trips = create(() => ({ activeTrip: activeTripId === null ? null : tripOf.get(activeTripId) }));
 
   const Text = ({ children, style, numberOfLines, adjustsFontSizeToFit }) => {
     log.lines.push({ text: textOf(children), lines: numberOfLines, fit: adjustsFontSizeToFit });
+    log.textColors.set(textOf(children), flat(style).color);
     log.texts.set(textOf(children), { size: (Array.isArray(style) ? style[0] : style)?.fontSize, lines: numberOfLines, fit: adjustsFontSizeToFit });
     return h('text', null, children, '\n');
   };
   // カードの並びの 1 行（高さをそろえる入れ物）と、1 行に 1 つの額だけに印を付ける
   const View = ({ children, style, accessibilityLabel }) => {
     if (accessibilityLabel !== undefined) log.viewNames.add(accessibilityLabel);
+    log.views.push(flat(style));
     return h('view', null, style?.alignItems === 'stretch' ? '(行)' : style?.width === '100%' ? '(段)' : null, children);
   };
   const Pressable = ({ children, onPress, accessibilityLabel, accessibilityRole }) => {
@@ -106,14 +115,13 @@ async function mount(o = {}) {
     TouchableOpacity: Pressable,
     StyleSheet: { create: (x) => x },
     Platform: { OS: os },
-    useWindowDimensions: () => ({ width: 393, height: 800, fontScale }),
+    useWindowDimensions: () => ({ width, height: 800, fontScale }),
   };
   const router = { push: (x) => log.pushes.push(x), navigate: (x) => log.pushes.push(x) };
-  const tokens = { color: {}, radius: {}, spacing: {}, shadow: { raised: {} } };
   const say = (key, ...rest) => words[key] ?? t(key, ...rest);
   const i18n = { useT: () => say, useAppLanguage: () => 'ja' };
   const flags = { SHOW_PRO: true, SHOW_PRO_PLUS: gate, DEV_PRO_PLUS_PREVIEW: devPreview, PRO_PLUS_QA: qa, SHOW_AI_ASSISTANT: true };
-  const common = { ...REAL, 'react-native': rn, 'expo-router': { router, useFocusEffect, useIsFocused: () => true }, 'expo-symbols': { SymbolView: () => null }, '@/theme/tokens': tokens, '@/i18n': i18n };
+  const common = { ...REAL, 'react-native': rn, 'expo-router': { router, useFocusEffect, useIsFocused: () => true }, 'expo-symbols': { SymbolView: ({ tintColor }) => { log.tints.push(tintColor); return null; } }, '@/theme/tokens': tokens, '@/config/trip-colors': tripColors, '@/i18n': i18n };
 
   const useProplus = load('hooks/use-proplus.ts', {
     ...common,
@@ -185,8 +193,10 @@ async function mount(o = {}) {
       }),
     },
   });
+  const icon = load('components/domain/ColorIcon.tsx', common);
   const homeParts = load('components/proplus/plus-home-parts.tsx', {
     ...common, ...parts,
+    '@/components/domain/ColorIcon': { ColorIcon: (p) => { log.icons.push(p.background); return h(icon.ColorIcon, p); } },
     '@/components/domain/SettingsGearButton': gear,
     '@/components/domain/ProPlusSearchButton': search,
   });
@@ -198,9 +208,16 @@ async function mount(o = {}) {
     '@/hooks/use-plus-welcome': welcome,
   });
   const none = () => null;
+  // 帯の色を記録して、置く側が渡した受け口へもそのまま渡す
+  const PlusHome = ({ onBand: send, ...p }) => {
+    const onBand = React.useCallback((c) => { log.bands.push(c); send?.(c); }, [send]);
+    return h(home.PlusHome, { ...p, onBand });
+  };
   const screen = load('app/(tabs)/trip.tsx', {
     ...common,
-    'react-native-safe-area-context': { SafeAreaView: View },
+    // 今出ている白い字の指定の数
+    'expo-status-bar': { StatusBar: ({ style }) => { React.useEffect(() => { if (style !== 'light') return undefined; log.lightBars += 1; return () => { log.lightBars -= 1; }; }, [style]); return null; } },
+    'react-native-safe-area-context': { SafeAreaView: (p) => { log.safeAreas.push(flat(p.style).backgroundColor); return h(View, p); } },
     '@/components/themed-text': { ThemedText: host('heading') },
     '@/components/ui': { SettingRow: row, SettingSection: section },
     '@/components/domain/ActiveTripSwitchSheets': { ActiveTripSwitchSheets: none },
@@ -213,7 +230,7 @@ async function mount(o = {}) {
     },
     '@/components/domain/SettingsGearButton': gear,
     '@/components/domain/ProPlusSearchButton': search,
-    '@/components/proplus/plus-home': home,
+    '@/components/proplus/plus-home': { PlusHome },
     '@/components/proplus/trip-tab-plus': { TripTabPlus: () => { log.sections += 1; return h(tab.TripTabPlus); } },
     '@/hooks/use-active-trip-switch': { useActiveTripSwitch: () => ({ trips: [], setShowSwitch: (v) => { if (v) log.switched += 1; } }) },
     '@/hooks/use-active-trip-rate': { useActiveTripRate: () => null },
@@ -245,7 +262,9 @@ async function mount(o = {}) {
       return log.pushes.slice(before);
     },
     refocus: async () => { await app.act(() => { for (const e of focused) { e.cleanup?.(); e.cleanup = e.callback(); } }); await flush(); },
-    switchTo: (id) => app.act(() => trips.setState({ activeTrip: tripOf.get(id) })),
+    switchTo: (id) => app.act(() => trips.setState({ activeTrip: id === null ? null : tripOf.get(id) })),
+    setTrip: (activeTrip) => app.act(() => trips.setState({ activeTrip })),
+    expire: () => app.act(() => purchases.setState({ planTier: 'free', isPro: false })),
     act: async (fn) => { await app.act(fn); await flush(); },
     close: () => app.unmount(),
   };
@@ -557,6 +576,103 @@ test('カードは 2 列、文字の大きさの設定が大きい時は 1 列',
   for (const [fontScale, lines] of [[1, 3], [1.34, 3], [1.35, 6]]) {
     const app = await mount({ fontScale });
     assert.equal(app.text().split('(行)').length - 1, lines, String(fontScale));
+    await app.close();
+  }
+});
+
+/** 棒の 2 本と隙間（高さ 8 の棒の中身） */
+const barParts = (app) => app.log.views.filter((s) => s.minWidth === 2 || (s.width === 2 && s.backgroundColor === color.card))
+  .map((s) => [s.backgroundColor, s.width, s.minWidth]);
+const bandOf = (app) => app.log.views.findLast((s) => s.marginHorizontal !== undefined);
+
+test('帯：旅行の色（6 色と、色の無い行の予備）・名前と期間と検索と歯車は純白・バッジは白地に旅行の色', async () => {
+  for (const [tripColor, id] of [...tripColors.TRIP_COLOR_IDS.map((x) => [x, x]), [null, tripColors.tripColorOf({ id: 7 })]]) {
+    const base = tripPalette[id].base;
+    const app = await mount({ tripColor });
+    assert.equal(bandOf(app).backgroundColor, base, String(tripColor));
+    assert.ok(app.log.views.some((s) => s.position === 'absolute' && s.top === -s.height && s.backgroundColor === base), '帯の上の面');
+    assert.equal(app.log.textColors.get(t('proplus.tripHome.badge.day', { day: 2 })), base);
+    assert.equal(app.log.textColors.get('旅行7'), '#FFFFFF');
+    const meta = [...app.log.textColors].find(([text]) => text.includes('THB'));
+    assert.equal(meta?.[1], '#FFFFFF', JSON.stringify(meta));
+    assert.equal(app.log.bands.at(-1), base);
+    await app.close();
+  }
+  const app = await mount({});
+  // 検索と歯車
+  assert.deepEqual(app.log.tints.slice(0, 2), ['#FFFFFF', '#FFFFFF']);
+  await app.close();
+  const loading = await mount({ slow: new Promise(() => {}), tripColor: 'night' });
+  assert.equal(bandOf(loading).backgroundColor, tripPalette.night.base);
+  assert.equal(bandOf(loading).marginBottom, undefined);
+  await loading.close();
+});
+
+test('帯：画面の余白を打ち消して端まで塗る（480 より広い画面も）。濃いカードは 24 重なり、帯の文字には掛からない', async () => {
+  const tab = readFileSync(new URL('../app/(tabs)/trip.tsx', import.meta.url), 'utf8');
+  for (const line of ['paddingHorizontal: 18,', 'paddingTop: 8,', 'maxWidth: 480,']) assert.ok(tab.includes(line), line);
+  for (const [width, side] of [[320, 18], [480, 18], [834, 195]]) {
+    const app = await mount({ width });
+    const band = bandOf(app);
+    assert.deepEqual([band.marginHorizontal, band.paddingHorizontal, band.marginTop], [-side, side, -8], String(width));
+    // ホームの部品どうしの間（14）を消した上で 24 重ねる
+    assert.deepEqual([band.marginBottom, band.paddingBottom], [-38, 36]);
+    await app.close();
+  }
+});
+
+test('帯の色を置く側へ知らせるのは、帯を出す時だけ', async () => {
+  const ended = await mount({ trip: { started_at: '2026-12-01', ended_at: '2026-12-05' } });
+  assert.equal(ended.log.bands.at(-1), null);
+  await ended.close();
+  const app = await mount({});
+  await app.close();
+  assert.equal(app.log.bands.at(-1), null);
+});
+
+test('機能のカードと行：頭の地・アイコンの地・見出しの色は、その機能の色（記録は買い物の色）', async () => {
+  const app = await mount({});
+  const keys = ['schedule', 'shopping', 'map', 'packing', 'reminder', 'note'];
+  assert.deepEqual(app.log.icons, [...keys, 'attachment', 'shopping'].map((k) => featureColor[k].strong));
+  const heads = app.log.views.filter((s) => s.paddingVertical === 10 && s.flexWrap === 'wrap').map((s) => s.backgroundColor);
+  assert.deepEqual(heads, keys.map((k) => featureColor[k].soft));
+  for (const [key, label] of [['map', 'proplus.feature.map.title'], ['note', 'proplus.notes.title']]) assert.equal(app.log.textColors.get(t(label)), featureColor[key].onSoft);
+  await app.close();
+});
+
+test('予算の棒：購入済みは緑・候補は琥珀で、境目に隙間。0 の方は描かない', async () => {
+  const both = await mount({});
+  // 描き直しのたびに同じ 3 つが足される
+  assert.deepEqual(barParts(both).slice(-3), [
+    [color.primary, `${(1200 / 50000) * 100}%`, 2], [color.card, 2, undefined], [color.candidate, `${(800 / 50000) * 100}%`, 2],
+  ]);
+  await both.close();
+  // 予算ちょうどを超えると候補の幅は残らない
+  const over = await mount({ trip: { budget_jpy: 1000 } });
+  assert.deepEqual([...new Set(barParts(over).map((x) => JSON.stringify(x)))], [JSON.stringify([color.primary, '100%', 2])]);
+  await over.close();
+  const none = await mount({ trip: { budget_jpy: 0 } });
+  assert.deepEqual(barParts(none), []);
+  await none.close();
+});
+
+test('旅行タブ：帯の間だけ上の安全域が旅行の色で時刻の字は白。旅行が無くなる・終了した旅行への切り替え・権利の変化で色が残らない', async () => {
+  for (const [label, change] of [
+    ['旅行なし', (app) => app.switchTo(null)],
+    ['終了した旅行へ切り替え', (app) => app.setTrip({ id: 8, name: '旅行8', archived_at: '2026-12-01T00:00:00.000Z' })],
+    ['契約が切れた', (app) => app.expire()],
+  ]) {
+    const app = await mount({ tripColor: 'forest' });
+    assert.equal(app.log.safeAreas.at(-1), tripPalette.forest.base, label);
+    assert.equal(app.log.lightBars, 1, label);
+    await change(app);
+    assert.equal(app.log.safeAreas.at(-1), undefined, `${label}: 色が残らない`);
+    assert.equal(app.log.lightBars, 0, `${label}: 字の色が残らない`);
+    await app.close();
+  }
+  for (const o of [{ plan: 'free' }, { trip: { started_at: '2026-12-01', ended_at: '2026-12-05' } }]) {
+    const app = await mount(o);
+    assert.deepEqual([app.log.safeAreas.at(-1), app.log.lightBars], [undefined, 0], JSON.stringify(o));
     await app.close();
   }
 });

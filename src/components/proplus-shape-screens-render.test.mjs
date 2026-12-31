@@ -720,6 +720,601 @@ test('下タブのカード：契約の情報を取れなかった間（customer
   for (const data of [NOTES, EMPTY_PROPLUS_STATE_V2]) deepEqual([...new Set((await arrive([fileReady(data), configured, initialized])).seen)], [KEY]);
 });
 
+/** H-X98（配色）で替わった行の塊：[後の版, 前の版]。履歴の画面だけ・行の文字の完全一致。色の中身は `history-colors-render.test.mjs` が見る */
+const HX98_HISTORY = [
+  [
+    [
+      "import { CurrencyFlagImage } from '@/components/domain';",
+      "import { CategoryBadge } from '@/components/domain/CategoryBadge';",
+      "import { CategoryTile } from '@/components/domain/CategoryTile';",
+      "import { RecordsHeader } from '@/components/domain/RecordsHeader';",
+      "import { StatusBadge } from '@/components/domain/StatusBadge';",
+      "import { EmptyState } from '@/components/ui';",
+    ], [
+      "import { CurrencyFlagImage } from '@/components/domain';",
+      "import { RecordsHeader } from '@/components/domain/RecordsHeader';",
+      "import { EmptyState } from '@/components/ui';",
+    ],
+  ],
+  [
+    [
+      "import { CATEGORIES, normalizeCategoryId, type CategoryId } from '@/config/categories';",
+      "import { tripColorOf } from '@/config/trip-colors';",
+      "import { FALLBACK_BUDGET_JPY } from '@/constants/camera-screen';",
+    ], [
+      "import { CATEGORIES, normalizeCategoryId, type CategoryId } from '@/config/categories';",
+      "import { FALLBACK_BUDGET_JPY } from '@/constants/camera-screen';",
+    ],
+  ],
+  [
+    [
+      "import { REGION_FORMAT } from '@/i18n/region-format';",
+      "import { categoryColor, color, onTripBase, radius, shadow, statusColor, tripPalette } from '@/theme/tokens';",
+      "import { useRateLabels } from '@/hooks/use-rate-labels';",
+    ], [
+      "import { REGION_FORMAT } from '@/i18n/region-format';",
+      "import { color, radius, shadow, statusColor } from '@/theme/tokens';",
+      "import { useRateLabels } from '@/hooks/use-rate-labels';",
+    ],
+  ],
+  [
+    [
+      "",
+      "/** 絞り込みの札の、選んでいる時の色 */",
+      "type FilterTone = { bg: string; fg: string; border: string };",
+      "",
+      "const ALL_TONE: FilterTone = { bg: color.primarySoft, fg: color.primaryDark, border: color.primary };",
+      "",
+      "const SEGMENTS: { mode: FilterMode; labelKey: MessageKey; tone: FilterTone }[] = [",
+      "  { mode: 'all', labelKey: 'history.filter.all', tone: ALL_TONE },",
+      "  {",
+      "    mode: 'candidate',",
+      "    labelKey: 'converter.status.candidate',",
+      "    tone: { bg: color.candidateSoft, fg: color.candidateTextOnSoft, border: color.candidateStrong },",
+      "  },",
+      "  {",
+      "    mode: 'purchased',",
+      "    labelKey: 'converter.status.purchased',",
+      "    tone: { bg: color.primarySoft, fg: color.purchasedText, border: color.purchased },",
+      "  },",
+      "];",
+    ], [
+      "",
+      "const SEGMENTS: { mode: FilterMode; labelKey: MessageKey }[] = [",
+      "  { mode: 'all', labelKey: 'history.filter.all' },",
+      "  { mode: 'candidate', labelKey: 'converter.status.candidate' },",
+      "  { mode: 'purchased', labelKey: 'converter.status.purchased' },",
+      "];",
+    ],
+  ],
+  [
+    [
+      "        android_ripple={{ color: color.line2 }}>",
+      "        {/* 写真の無い四角は絵だけなので、読み上げの「写真なし」はここで残す */}",
+      "        <View style={styles.thumb} accessibilityLabel={item.image_uri ? undefined : t('history.noPhoto')}>",
+      "          {item.image_uri ? (",
+    ], [
+      "        android_ripple={{ color: color.line2 }}>",
+      "        <View style={styles.thumb}>",
+      "          {item.image_uri ? (",
+    ],
+  ],
+  [
+    [
+      "          ) : (",
+      "            <CategoryTile category={item.category} size={styles.thumb.width} />",
+      "          )}",
+    ], [
+      "          ) : (",
+      "            <View style={styles.thumbPlaceholder}>",
+      "              <ThemedText style={styles.thumbPlaceholderText}>{t('history.noPhoto')}</ThemedText>",
+      "            </View>",
+      "          )}",
+    ],
+  ],
+  [
+    [
+      "",
+      "        <View style={styles.cardBody}>",
+      "          <View style={styles.cardTop}>",
+      "            <View style={styles.cardMid}>",
+      "              <ThemedText style={[styles.cardTitle, !hasMemo && styles.cardTitleMuted]} numberOfLines={1}>",
+      "                {titleText}",
+      "              </ThemedText>",
+      "              <ThemedText style={styles.cardSub} numberOfLines={1}>",
+      "                {subtitle}",
+      "              </ThemedText>",
+      "            </View>",
+      "",
+      "            <View style={styles.cardRight}>",
+      "              <ThemedText style={styles.cardJpy} numberOfLines={1}>",
+      "                {formatHomeAmount(item.jpy_amount, item.home_currency)}",
+      "              </ThemedText>",
+      "              <ThemedText style={styles.cardJpyLabel}>",
+      "                {normalizeHomeCurrency(item.home_currency) === 'JPY' ? t('history.cardHome.jpy') : item.home_currency}",
+      "              </ThemedText>",
+      "            </View>",
+      "          </View>",
+      "          <View style={styles.cardBadges}>",
+      "            <CategoryBadge category={item.category} />",
+      "            <StatusBadge purchased={isPurchased} />",
+      "          </View>",
+      "        </View>",
+    ], [
+      "",
+      "        <View style={styles.cardMid}>",
+      "          <View style={styles.cardTitleRow}>",
+      "            <ThemedText style={[styles.cardTitle, !hasMemo && styles.cardTitleMuted]} numberOfLines={1}>",
+      "              {titleText}",
+      "            </ThemedText>",
+      "            <View style={[styles.chip, { backgroundColor: tone.badgeBg }]}>",
+      "              <ThemedText style={[styles.chipText, { color: tone.text }]}>{t(tone.labelKey)}</ThemedText>",
+      "            </View>",
+      "          </View>",
+      "          <ThemedText style={styles.cardSub} numberOfLines={1}>",
+      "            {subtitle}",
+      "          </ThemedText>",
+      "        </View>",
+      "",
+      "        <View style={styles.cardRight}>",
+      "          <ThemedText style={styles.cardJpy} numberOfLines={1}>",
+      "            {formatHomeAmount(item.jpy_amount, item.home_currency)}",
+      "          </ThemedText>",
+      "          <ThemedText style={styles.cardJpyLabel}>",
+      "            {normalizeHomeCurrency(item.home_currency) === 'JPY' ? t('history.cardHome.jpy') : item.home_currency}",
+      "          </ThemedText>",
+      "        </View>",
+    ],
+  ],
+  [
+    [
+      "      <RecordsHeader face=\"history\" />",
+      "      {/* レート・残り予算（旅行の色の地）と、購入済み・候補の小計（白い地）を1枚にまとめる */}",
+      "      <View style={styles.summaryCard}>",
+      "        <View style={[styles.summaryTop, { backgroundColor: tripPalette[tripColorOf(activeTrip)].base }]}>",
+      "          <View style={styles.rateRow}>",
+      "            <CurrencyFlagImage currency={activeTrip.base_currency} size={14} outlined />",
+      "            <ThemedText style={styles.rateText}>",
+      "              {formatTripRate(tripRate, activeTrip.base_currency, homeCurrency, rateLabels)}",
+      "            </ThemedText>",
+      "          </View>",
+      "          <View style={[styles.budgetCol, { minWidth: shrinkFloorWidth(budgetText, styles.budgetValue.fontSize, fontScale, cardInnerWidth(width, ...AMOUNT_BOXES.historySummary)) }]}>",
+    ], [
+      "      <RecordsHeader face=\"history\" />",
+      "      <View style={styles.titleRow}>",
+      "        <ThemedText style={styles.title} numberOfLines={1}>",
+      "          {activeTrip.name}",
+      "        </ThemedText>",
+      "        <View style={[styles.rateChip, styles.rateChipRow]}>",
+      "          <CurrencyFlagImage currency={activeTrip.base_currency} size={14} outlined />",
+      "          <ThemedText style={styles.rateChipText} numberOfLines={1}>",
+      "            {formatTripRate(tripRate, activeTrip.base_currency, homeCurrency, rateLabels)}",
+      "          </ThemedText>",
+      "        </View>",
+      "      </View>",
+      "",
+      "      {/* 残り予算・購入済み・候補を1枚の白カードにまとめ、背景と同化しないようにする。",
+      "          購入済み/候補は全面色ではなく、薄い背景の小さなチップで軽くアクセントを付ける程度に留める。 */}",
+      "      <View style={styles.summaryCard}>",
+      "        <View style={styles.summaryRow}>",
+      "          <View style={[styles.budgetCol, { minWidth: shrinkFloorWidth(budgetText, styles.budgetValue.fontSize, fontScale, cardInnerWidth(width, ...AMOUNT_BOXES.historySummary)) }]}>",
+    ],
+  ],
+  [
+    [
+      "          </View>",
+      "        </View>",
+      "        <View style={styles.statusTotals}>",
+      "          <View style={[styles.statusLine, { backgroundColor: color.primarySoft }]}>",
+      "            <View style={[styles.statusDot, { backgroundColor: color.purchased }]} />",
+      "            <ThemedText style={[styles.statusLineLabel, { color: color.purchasedText }]}>{t('converter.status.purchased')}</ThemedText>",
+      "            <ThemedText style={[styles.statusLineValue, { color: color.purchasedText }]}>{formatHomeAmount(stats.purchasedTotalJpy, homeCurrency)}</ThemedText>",
+      "          </View>",
+      "          <View style={[styles.statusLine, { backgroundColor: color.candidateSoft }]}>",
+      "            <View style={[styles.statusDot, { backgroundColor: color.candidate }]} />",
+      "            <ThemedText style={[styles.statusLineLabel, { color: color.candidateTextOnSoft }]}>{t('converter.status.candidate')}</ThemedText>",
+      "            <ThemedText style={[styles.statusLineValue, { color: color.candidateTextOnSoft }]}>{formatHomeAmount(stats.candidateTotalJpy, homeCurrency)}</ThemedText>",
+      "          </View>",
+    ], [
+      "          </View>",
+      "          <View style={styles.statusTotals}>",
+      "            <View style={[styles.statusLine, { backgroundColor: color.purchasedSoft }]}>",
+      "              <View style={[styles.statusDot, { backgroundColor: color.purchased }]} />",
+      "              <ThemedText style={styles.statusLineLabel}>{t('converter.status.purchased')}</ThemedText>",
+      "              <ThemedText style={styles.statusLineValue}>{formatHomeAmount(stats.purchasedTotalJpy, homeCurrency)}</ThemedText>",
+      "            </View>",
+      "            <View style={[styles.statusLine, { backgroundColor: color.candidateSoft }]}>",
+      "              <View style={[styles.statusDot, { backgroundColor: color.candidate }]} />",
+      "              <ThemedText style={styles.statusLineLabel}>{t('converter.status.candidate')}</ThemedText>",
+      "              <ThemedText style={styles.statusLineValue}>{formatHomeAmount(stats.candidateTotalJpy, homeCurrency)}</ThemedText>",
+      "            </View>",
+      "          </View>",
+    ],
+  ],
+  [
+    [
+      "        <View style={styles.segment}>",
+      "          {SEGMENTS.map(({ mode, labelKey, tone }) => {",
+      "            const active = filterMode === mode;",
+      "            const { bg, fg, border } = tone;",
+      "            return (",
+    ], [
+      "        <View style={styles.segment}>",
+      "          {SEGMENTS.map(({ mode, labelKey }) => {",
+      "            const active = filterMode === mode;",
+      "            return (",
+    ],
+  ],
+  [
+    [
+      "                key={mode}",
+      "                style={[styles.segmentBtn, active && { backgroundColor: bg, borderColor: border }]}",
+      "                onPress={() => setFilterMode(mode)}",
+    ], [
+      "                key={mode}",
+      "                style={[styles.segmentBtn, active && styles.segmentBtnActive]}",
+      "                onPress={() => setFilterMode(mode)}",
+    ],
+  ],
+  [
+    [
+      "                activeOpacity={0.8}>",
+      "                <ThemedText style={[styles.segmentText, active && styles.segmentTextActive, active && { color: fg }]}>",
+      "                  {t(labelKey)}",
+      "                  <ThemedText style={[styles.segmentCount, active && { color: fg }]}>",
+      "                    {counts[mode]}",
+    ], [
+      "                activeOpacity={0.8}>",
+      "                <ThemedText style={[styles.segmentText, active && styles.segmentTextActive]}>",
+      "                  {t(labelKey)}",
+      "                  <ThemedText style={[styles.segmentCount, active && styles.segmentCountActive]}>",
+      "                    {counts[mode]}",
+    ],
+  ],
+  [
+    [
+      "          <TouchableOpacity",
+      "            style={[",
+      "              styles.categoryFilterChip,",
+      "              categoryFilter === null && { backgroundColor: ALL_TONE.bg, borderColor: ALL_TONE.border },",
+      "            ]}",
+      "            onPress={() => setCategoryFilter(null)}",
+    ], [
+      "          <TouchableOpacity",
+      "            style={[styles.categoryFilterChip, categoryFilter === null && styles.categoryFilterChipActive]}",
+      "            onPress={() => setCategoryFilter(null)}",
+    ],
+  ],
+  [
+    [
+      "            <ThemedText",
+      "              style={[",
+      "                styles.categoryFilterText,",
+      "                categoryFilter === null && styles.categoryFilterTextActive,",
+      "                categoryFilter === null && { color: ALL_TONE.fg },",
+      "              ]}>",
+      "              {t('history.categoryFilter.all')}",
+    ], [
+      "            <ThemedText",
+      "              style={[styles.categoryFilterText, categoryFilter === null && styles.categoryFilterTextActive]}>",
+      "              {t('history.categoryFilter.all')}",
+    ],
+  ],
+  [
+    [
+      "                key={c.id}",
+      "                style={[",
+      "                  styles.categoryFilterChip,",
+      "                  active && { backgroundColor: categoryColor[c.id].soft, borderColor: categoryColor[c.id].strong },",
+      "                ]}",
+      "                onPress={() => setCategoryFilter(active ? null : c.id)}",
+    ], [
+      "                key={c.id}",
+      "                style={[styles.categoryFilterChip, active && styles.categoryFilterChipActive]}",
+      "                onPress={() => setCategoryFilter(active ? null : c.id)}",
+    ],
+  ],
+  [
+    [
+      "                activeOpacity={0.8}>",
+      "                <ThemedText",
+      "                  style={[",
+      "                    styles.categoryFilterText,",
+      "                    active && styles.categoryFilterTextActive,",
+      "                    active && { color: categoryColor[c.id].onSoft },",
+      "                  ]}>",
+      "                  {t(c.labelKey)}",
+    ], [
+      "                activeOpacity={0.8}>",
+      "                <ThemedText style={[styles.categoryFilterText, active && styles.categoryFilterTextActive]}>",
+      "                  {t(c.labelKey)}",
+    ],
+  ],
+  [
+    [
+      "  },",
+      "  // 残り予算・購入済み・候補をまとめるカード。背景から分離させるための",
+      "  // 薄い枠線＋薄い影のみ（他画面のカードと同じ強さ）。",
+    ], [
+      "  },",
+      "  titleRow: {",
+      "    flexDirection: 'row',",
+      "    alignItems: 'center',",
+      "    justifyContent: 'space-between',",
+      "    gap: 10,",
+      "  },",
+      "  title: {",
+      "    flex: 1,",
+      "    fontSize: 23,",
+      "    fontWeight: '700',",
+      "    color: color.text,",
+      "    letterSpacing: -0.5,",
+      "    lineHeight: 29,",
+      "  },",
+      "  rateChip: {",
+      "    maxWidth: '58%',",
+      "    backgroundColor: color.primarySoft,",
+      "    borderRadius: radius.pill,",
+      "    paddingHorizontal: 12,",
+      "    paddingVertical: 6,",
+      "  },",
+      "  rateChipRow: {",
+      "    flexDirection: 'row',",
+      "    alignItems: 'center',",
+      "    gap: 5,",
+      "  },",
+      "  rateChipText: {",
+      "    fontSize: 13,",
+      "    fontWeight: '700',",
+      "    color: color.primaryDark,",
+      "  },",
+      "",
+      "  // 残り予算・購入済み・候補をまとめる白カード。背景から分離させるための",
+      "  // 薄い枠線＋薄い影のみ（他画面のカードと同じ強さ）。",
+    ],
+  ],
+  [
+    [
+      "    borderColor: color.line,",
+      "    ...shadow.card,",
+      "  },",
+      "  // 角は枠線の内側に合わせる（カードに `overflow` を足すと影が消える）",
+      "  summaryTop: {",
+      "    padding: 14,",
+      "    gap: 8,",
+      "    borderTopLeftRadius: radius.card - 1,",
+      "    borderTopRightRadius: radius.card - 1,",
+      "  },",
+      "  rateRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },",
+      "  rateText: { flexShrink: 1, fontSize: 13, fontWeight: '700', color: onTripBase.text },",
+      "  budgetCol: { alignSelf: 'stretch' },",
+      "  budgetLabel: {",
+    ], [
+      "    borderColor: color.line,",
+      "    padding: 14,",
+      "    ...shadow.card,",
+      "  },",
+      "  summaryRow: {",
+      "    flexDirection: 'row',",
+      "    alignItems: 'flex-end',",
+      "    justifyContent: 'space-between',",
+      "    flexWrap: 'wrap',",
+      "    gap: 12,",
+      "    rowGap: 8,",
+      "  },",
+      "  budgetCol: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },",
+      "  budgetLabel: {",
+    ],
+  ],
+  [
+    [
+      "    fontWeight: '700',",
+      "    color: onTripBase.text,",
+      "    letterSpacing: 0.2,",
+    ], [
+      "    fontWeight: '700',",
+      "    color: color.primary,",
+      "    letterSpacing: 0.2,",
+    ],
+  ],
+  [
+    [
+      "    fontWeight: '700',",
+      "    color: onTripBase.text,",
+      "    letterSpacing: -1.0,",
+    ], [
+      "    fontWeight: '700',",
+      "    color: color.text,",
+      "    letterSpacing: -1.0,",
+    ],
+  ],
+  [
+    [
+      "  statusTotals: {",
+      "    padding: 14,",
+      "    gap: 6,",
+      "  },",
+      "  statusLine: {",
+      "    flexDirection: 'row',",
+      "    flexWrap: 'wrap',",
+      "    alignItems: 'center',",
+    ], [
+      "  statusTotals: {",
+      "    marginLeft: 'auto',",
+      "    alignItems: 'flex-end',",
+      "    gap: 6,",
+      "  },",
+      "  // 購入済み/候補を、全面色ではなく薄い背景の小さなチップとして見せる",
+      "  // （backgroundColorは描画時にpurchasedSoft/candidateSoftを指定）。",
+      "  statusLine: {",
+      "    flexDirection: 'row',",
+      "    alignItems: 'center',",
+    ],
+  ],
+  [
+    [
+      "  statusDot: { width: 8, height: 8, borderRadius: 4 },",
+      "  statusLineLabel: { flexGrow: 1, flexShrink: 1, fontSize: 12, fontWeight: '600' },",
+      "  statusLineValue: {",
+      "    marginLeft: 'auto',",
+      "    fontSize: 13,",
+      "    fontWeight: '700',",
+      "    fontVariant: ['tabular-nums'],",
+      "    textAlign: 'right',",
+    ], [
+      "  statusDot: { width: 8, height: 8, borderRadius: 4 },",
+      "  statusLineLabel: { fontSize: 12, fontWeight: '600', color: color.body },",
+      "  statusLineValue: {",
+      "    fontSize: 13,",
+      "    fontWeight: '700',",
+      "    color: color.text,",
+      "    fontVariant: ['tabular-nums'],",
+      "    minWidth: 56,",
+      "    textAlign: 'right',",
+    ],
+  ],
+  [
+    [
+      "    flexDirection: 'row',",
+      "    gap: 6,",
+      "  },",
+    ], [
+      "    flexDirection: 'row',",
+      "    backgroundColor: color.line2,",
+      "    borderRadius: radius.chip,",
+      "    padding: 3,",
+      "    gap: 3,",
+      "  },",
+    ],
+  ],
+  [
+    [
+      "    paddingVertical: 8,",
+      "    paddingHorizontal: 4,",
+      "    alignItems: 'center',",
+      "    justifyContent: 'center',",
+      "    borderRadius: radius.chip,",
+      "    borderWidth: 1,",
+      "    borderColor: color.line,",
+      "    backgroundColor: color.card,",
+      "  },",
+      "  segmentText: { fontSize: 12.5, fontWeight: '600', color: color.body, textAlign: 'center' },",
+      "  segmentTextActive: { fontWeight: '700' },",
+      "  segmentCount: { fontSize: 12.5, fontWeight: '600', color: color.body },",
+      "",
+      "  // カテゴリー絞り込み（Pro）。上のsegmentとは別物と分かるよう、",
+      "  // 横幅を分けないpillチップで軽く見せる。",
+      "  categoryFilterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },",
+    ], [
+      "    paddingVertical: 8,",
+      "    alignItems: 'center',",
+      "    borderRadius: 8,",
+      "  },",
+      "  segmentBtnActive: {",
+      "    backgroundColor: color.card,",
+      "    ...shadow.card,",
+      "  },",
+      "  segmentText: { fontSize: 12.5, fontWeight: '600', color: color.muted },",
+      "  segmentTextActive: { color: color.text, fontWeight: '700' },",
+      "  segmentCount: { fontSize: 12.5, fontWeight: '600', color: color.faint2 },",
+      "  segmentCountActive: { color: color.muted },",
+      "",
+      "  // カテゴリー絞り込み（Pro）。上のsegmentとは別物と分かるよう、",
+      "  // 塗り分けではなく枠線ベースのpillチップで軽く見せる。",
+      "  categoryFilterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },",
+    ],
+  ],
+  [
+    [
+      "  },",
+      "  categoryFilterText: { fontSize: 12, fontWeight: '600', color: color.body },",
+      "  categoryFilterTextActive: { fontWeight: '700' },",
+      "",
+    ], [
+      "  },",
+      "  categoryFilterChipActive: { backgroundColor: color.primaryBorder, borderColor: color.primary },",
+      "  categoryFilterText: { fontSize: 12, fontWeight: '600', color: color.muted },",
+      "  categoryFilterTextActive: { color: color.primaryDark, fontWeight: '700' },",
+      "",
+    ],
+  ],
+  [
+    [
+      "  thumbImage: { width: '100%', height: '100%', backgroundColor: color.line2 },",
+      "  cardBody: { flex: 1, minWidth: 0, gap: 4 },",
+      "  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },",
+      "  cardMid: { flex: 1, minWidth: 0, gap: 3 },",
+      "  cardBadges: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },",
+      "  cardTitle: {",
+    ], [
+      "  thumbImage: { width: '100%', height: '100%', backgroundColor: color.line2 },",
+      "  thumbPlaceholder: {",
+      "    width: '100%',",
+      "    height: '100%',",
+      "    alignItems: 'center',",
+      "    justifyContent: 'center',",
+      "    backgroundColor: color.line2,",
+      "  },",
+      "  thumbPlaceholderText: { fontSize: 10, fontWeight: '600', color: color.faint2 },",
+      "  cardMid: { flex: 1, minWidth: 0, gap: 3 },",
+      "  cardTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },",
+      "  cardTitle: {",
+    ],
+  ],
+  [
+    [
+      "    letterSpacing: -0.2,",
+      "    lineHeight: 18,",
+      "  },",
+      "  cardTitleMuted: { fontWeight: '600', color: color.faint },",
+      "  cardSub: {",
+      "    fontSize: 11,",
+      "    lineHeight: 16,",
+      "    fontWeight: '500',",
+    ], [
+      "    letterSpacing: -0.2,",
+      "  },",
+      "  cardTitleMuted: { fontWeight: '600', color: color.faint },",
+      "  chip: {",
+      "    borderRadius: radius.pill,",
+      "    paddingHorizontal: 7,",
+      "    paddingVertical: 2,",
+      "    flexShrink: 0,",
+      "  },",
+      "  chipText: { fontSize: 9, fontWeight: '700' },",
+      "  cardSub: {",
+      "    fontSize: 11,",
+      "    fontWeight: '500',",
+    ],
+  ],
+  [
+    [
+      "    fontSize: 17,",
+      "    lineHeight: 22,",
+      "    fontWeight: '700',",
+    ], [
+      "    fontSize: 17,",
+      "    fontWeight: '700',",
+    ],
+  ],
+  [
+    [
+      "  },",
+      "  cardJpyLabel: { fontSize: 10, lineHeight: 14, fontWeight: '500', color: color.faint2, marginTop: 1 },",
+      "",
+    ], [
+      "  },",
+      "  cardJpyLabel: { fontSize: 10, fontWeight: '500', color: color.faint2, marginTop: 1 },",
+      "",
+    ],
+  ],
+];
+const withoutHx98 = (path, code) => (path !== 'app/(tabs)/(records)/history/index.tsx' ? code : HX98_HISTORY.reduce((out, [after, before]) => {
+  const block = `\n${after.join('\n')}\n`;
+  equal(out.split(block).length, 2, `${path}: H-X98 の塊が 1 か所に当たらない: ${after[1]}`);
+  return out.replace(block, () => `\n${before.join('\n')}\n`);
+}, code));
+
 /** H-X86（一覧の 500 件の知らせと件数）で替わった行の塊：[後の版, 前の版]。履歴の画面だけ・行の文字の完全一致 */
 const HX86_HISTORY = [
   [
@@ -755,6 +1350,14 @@ const withoutHx86 = (path, code) => (path === 'app/(tabs)/(records)/history/inde
   ? HX86_HISTORY.reduce((out, [after, before]) => out.replace(`\n${after.join('\n')}\n`, () => `\n${before.join('\n')}\n`), code)
   : code);
 
+// H-X98（配色）のカレンダーの塊 [後の版, 前の版]。色と印の中身は `calendar-colors-render.test.mjs` が見る
+const HX98_CALENDAR = JSON.parse(readFileSync(join(SRC, 'components/calendar-colors-hx98.fixture.json'), 'utf8'));
+const withoutHx98Calendar = (path, code) => (path !== 'app/(tabs)/(records)/calendar/index.tsx' ? code : HX98_CALENDAR.reduce((out, [after, before]) => {
+  const block = `\n${after.join('\n')}\n`;
+  equal(out.split(block).length, 2, `${path}: H-X98 の塊が 1 か所に当たらない: ${after[1]}`);
+  return out.replace(block, () => `\n${before.join('\n')}\n`);
+}, code));
+
 // UX-02 U5：記録タブの上の段（`RecordsHeader`）を足した分。比べる前に、直す前の行へ戻す
 const UX02_U5 = {
   'app/(tabs)/(records)/history/index.tsx': [
@@ -773,7 +1376,7 @@ const withoutUx02 = (path, code) => UX02_U5[path].reduce((out, [after, before]) 
 
 test('履歴とカレンダーは、カードの説明だけをその hook の文にする', () => {
   for (const [path, key] of [['app/(tabs)/(records)/history/index.tsx', 'history.proPlusMap.body'], ['app/(tabs)/(records)/calendar/index.tsx', 'calendar.proPlus.body']]) {
-    const now = NOW_OLD || process.env.SHAPE_REF ? source(path, NOW_OLD) : withoutHx72(path, withoutUx02(path, source(path, NOW_OLD)));
+    const now = NOW_OLD || process.env.SHAPE_REF ? source(path, NOW_OLD) : withoutHx72(path, withoutUx02(path, withoutHx98(path, withoutHx98Calendar(path, source(path, NOW_OLD)))));
     const text = withoutHx86(path, now);
     ok(text.includes(`const proPlusBodyKey = useProPlusShortcutBodyKey('${key}');`), path);
     ok(text.includes('body={t(proPlusBodyKey)}'), path);

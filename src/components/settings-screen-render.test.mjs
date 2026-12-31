@@ -15,6 +15,7 @@ const { tripRow } = await import('../../tools/test-helpers/screen-env-w10b.mjs')
 const { component, loadModuleText, readSrc, textOf } = await import('../../tools/test-helpers/screen-harness-w10b.mjs');
 const { makeSettingsEnv, loadSettingsTab } = await import('../../tools/test-helpers/settings-tab-env-w10c.mjs');
 const { DICTIONARIES } = await import('../i18n/dict/index.ts');
+const { settingIconColor } = await import('../theme/tokens.ts');
 const { openExpoSqliteCompat } = await import('../../tools/store-assets/engine/fixtures/expo-sqlite-node.mjs');
 const { migrateDatabase } = await import('../db/schema.ts');
 const T = await import('../db/queries/trips.ts');
@@ -267,5 +268,26 @@ test('U7a：設定に残る行の並び・値・押した先は、移す前と�
     equal(before.proPlusRows > 0, proPlusAccess === 'shown', label);
     equal(after.proPlusRows, 0, label);
     ok(after.view.length >= 5 && after.pushed.length >= 4, `空どうしを比べていない：${label}`);
+  }
+});
+
+test('設定の行の全部に頭の四角：記号と色。行の在る節は区切り線を文字の頭にそろえる', async () => {
+  globalThis.__DEV__ = true;
+  try {
+    const app = await open({ plan: 'pro_plus', trip: tripRow(), proPlusAccess: 'shown' });
+    const icon = (ios, other, background) => ({ name: { ios, android: other, web: other }, background });
+    deepEqual(app.rows().map((p) => [p.label, p.icon]), [
+      [ja('homeCurrency.label'), icon('banknote', 'payments', settingIconColor.currency)],
+      [ja('settings.row.currencySelect'), icon('dollarsign.circle', 'attach_money', settingIconColor.currency)],
+      [ja('settings.row.dataManagement'), icon('externaldrive', 'storage', settingIconColor.data)],
+      [ja('proplus.dataDelete.row'), icon('trash', 'delete', settingIconColor.plan)],
+      [ja('settings.row.help'), icon('questionmark.circle', 'help', settingIconColor.help)],
+      [ja('settings.row.about'), icon('info.circle', 'info', settingIconColor.about)],
+      ['翻訳PoC（開発用）', icon('hammer', 'build', settingIconColor.about)],
+    ]);
+    for (const section of find(app.s.tree, 'SettingSection')) equal(section.props.iconRows, true, section.props.title);
+    app.s.unmount();
+  } finally {
+    globalThis.__DEV__ = false;
   }
 });

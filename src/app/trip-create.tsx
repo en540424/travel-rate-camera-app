@@ -4,8 +4,10 @@ import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleShee
 
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
+import { TripColorField } from '@/components/domain/TripColorField';
 import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
 import { TripRegionsField } from '@/components/domain/TripRegionsField';
+import { nextTripColor, type TripColorId } from '@/config/trip-colors';
 import type { CurrencyCode } from '@/constants/currencies';
 import { DEV_MULTILINGUAL_PREVIEW, SHOW_MULTILINGUAL_UI } from '@/config/feature-flags';
 import { CURRENCIES, getRateInputExampleForHome, isCurrencyCode } from '@/constants/currencies';
@@ -23,6 +25,7 @@ import {
   watchDefaultHomeLoad,
 } from '@/lib/home-currency-default-core';
 import { loadDefaultHome } from '@/lib/home-currency-default-load';
+import { useAllHistory } from '@/hooks/use-all-history';
 import { useAnnounce } from '@/hooks/use-announce';
 import { useFxCreateScreen } from '@/hooks/use-fx-create-screen';
 import { useTrips } from '@/hooks/use-trips';
@@ -59,6 +62,10 @@ export default function TripCreateScreen() {
   const selectedCurrency = useSettingsStore((s) => s.selectedCurrency);
 
   const [name, setName] = useState('');
+  // 旅行の色：触るまでは「いちばん新しい旅行の次の色」を出す（一覧が後から届けば追いかける）
+  const { tripMap, loaded: tripsLoaded } = useAllHistory();
+  const [pickedTripColor, setPickedTripColor] = useState<TripColorId | null>(null);
+  const tripColor = pickedTripColor ?? nextTripColor([...tripMap.values()]);
   const [currency, setCurrency] = useState<CurrencyCode>(selectedCurrency);
   const [rate, setRate] = useState('');
   // 通貨ごとのレートの入力欄（通貨を切り替えても前の通貨の数値を新しい通貨のレートとして残さない・2026-12-02）
@@ -235,6 +242,8 @@ export default function TripCreateScreen() {
 
     const dates = validateDates();
     if (dates == null) return;
+    // 一覧が届く前で触っていなければ渡さない（保存の側が、全部の旅行から次の色を選ぶ）
+    const colorToSave = pickedTripColor ?? (tripsLoaded ? tripColor : null);
 
     // レートが入力例と桁違いなら、作成の前に確認（G1b。公開フラグの後ろ。値は直さない・作成は止めない）。
     // 確認は手入力の時だけ（取得した値で作る時は r が 0 なので、確認は出ない）
@@ -271,11 +280,11 @@ export default function TripCreateScreen() {
       const trip =
         autoRate === null
           ? endCurrent
-            ? await endCurrentAndCreateTrip(nm, bud, cur, r, home)
-            : await createTrip(nm, bud, cur, r, home)
+            ? await endCurrentAndCreateTrip(nm, bud, cur, r, home, null, colorToSave)
+            : await createTrip(nm, bud, cur, r, home, null, colorToSave)
           : endCurrent
-            ? await endCurrentAndCreateTrip(nm, bud, cur, r, home, autoRate)
-            : await createTrip(nm, bud, cur, r, home, autoRate);
+            ? await endCurrentAndCreateTrip(nm, bud, cur, r, home, autoRate, colorToSave)
+            : await createTrip(nm, bud, cur, r, home, autoRate, colorToSave);
       if (trip == null) {
         setShowTripLimitSheet(true);
         return;
@@ -328,6 +337,8 @@ export default function TripCreateScreen() {
             placeholderTextColor={color.faint2}
           />
         </View>
+
+        <TripColorField value={tripColor} onChange={setPickedTripColor} disabled={isCreating} />
 
         {/* 通貨 */}
         <View style={styles.field}>

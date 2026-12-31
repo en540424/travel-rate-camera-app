@@ -6,12 +6,22 @@ import {
   Text,
   View,
   type LayoutChangeEvent,
+  type StyleProp,
+  type ViewStyle,
 } from 'react-native';
 
 import { useAppLanguage, useT } from '@/i18n';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
-import { color, spacing } from '@/theme/tokens';
-import { axisUnitSystemOf, barHeightPx, findPeakBucket, niceAxisMax, type SpendBucket } from '@/utils/analytics-core';
+import { CATEGORIES, categoryLabelKey } from '@/config/categories';
+import { categoryColor, color, spacing } from '@/theme/tokens';
+import {
+  axisUnitSystemOf,
+  barHeightPx,
+  findPeakBucket,
+  niceAxisMax,
+  splitBarHeight,
+  type SpendBucket,
+} from '@/utils/analytics-core';
 import { AXIS_BASE_WIDTH, axisMaxForHome, axisWidthForHome, formatAxisLabelsForHome, formatHomeAmount } from '@/utils/format';
 
 /** 棒を描く領域の高さ（ラベル行は含まない） */
@@ -49,7 +59,8 @@ export interface SpendBarChartProps {
  * 購入済み金額の縦棒グラフ（分析画面。無料版・Proで同じものを使う）。
  * グラフライブラリは使わずViewの高さ指定だけで描く（`design/旅レートカメラ_実装引き継ぎ資料.md`のMiniBarChart方針）。
  *
- * - 棒の色は`color.chartBar`（Human実機評価で決めた色）、選択中は`color.primaryDark`。選択中は他の棒を薄くする
+ * - 棒はカテゴリーの色の積み上げ（`categoryColor[…].chart`。下から定義順・未分類が最後）。選択中は他の棒を薄くする
+ * - 棒の下に、この期間の棒に出ているカテゴリーの色と名前の凡例を置く（色の意味が分かるように）
  * - 上の読み取り欄は高さ固定で、未選択時は「いちばん多い日（月）」、選択時はその棒の日付と金額を文字で出す
  *   （色だけで選択状態を伝えない）
  * - 縦軸の上端はきりのいい金額（`niceAxisMax`）。目盛り線は上端・半分・0の3本だけで、
@@ -113,6 +124,10 @@ export function SpendBarChart({
       ? t('chart.a11y.purchased', { label, amount: formatHomeAmount(b.amount, homeCurrency) })
       : t('chart.a11y.none', { label });
   };
+
+  // この期間の棒に出ているカテゴリーだけ。並びは棒の内訳と同じ定義順（未分類は最後）
+  const shownIds = new Set(buckets.flatMap((b) => b.parts.filter((p) => p.amount > 0).map((p) => p.id)));
+  const legendIds = [...CATEGORIES.map((c) => c.id), null].filter((id) => shownIds.has(id));
 
   const handlePress = (key: string) => onSelect(selectedKey === key ? null : key);
 
@@ -206,6 +221,21 @@ export function SpendBarChart({
         </View>
       </View>
 
+      {legendIds.length > 0 && (
+        <View style={styles.legend}>
+          {legendIds.map((id) => (
+            <View key={id ?? 'none'} style={styles.legendItem}>
+              <View
+                style={[styles.legendMark, { backgroundColor: categoryColor[id ?? 'none'].chart }]}
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+              />
+              <Text style={styles.legendText}>{t(categoryLabelKey(id))}</Text>
+            </View>
+          ))}
+        </View>
+      )}
+
       <Text style={styles.hint}>
         {kind === 'month' ? t('chart.hint.month') : t('chart.hint.year')}
       </Text>
@@ -223,9 +253,27 @@ interface BarsProps {
   onPress: (key: string) => void;
 }
 
-function barStyleFor(b: SpendBucket, selectedKey: string | null) {
-  if (selectedKey === null) return styles.barNormal;
-  return b.key === selectedKey ? styles.barSelected : styles.barDimmed;
+/** 棒1本。内訳の色を下から積む。全体の高さは`height`のままで、隙間はその中に含める */
+function StackedBar({
+  bucket,
+  height,
+  widthStyle,
+  dimmed,
+}: {
+  bucket: SpendBucket;
+  height: number;
+  widthStyle: StyleProp<ViewStyle>;
+  dimmed: boolean;
+}) {
+  const { gap, segments } = splitBarHeight(bucket.parts, height);
+  return (
+    <View style={[styles.bar, widthStyle, { height, gap }, dimmed && styles.barDimmed]}>
+      {segments.map((s) => {
+        const key = s.id ?? 'none';
+        return <View key={key} style={{ height: s.height, backgroundColor: categoryColor[key].chart }} />;
+      })}
+    </View>
+  );
 }
 
 /** 年表示：12か月分を1画面に収める */
@@ -245,7 +293,14 @@ function YearBars({ buckets, axisMax, selectedKey, currentIndex, a11yLabel, onPr
               accessibilityRole="button"
               accessibilityLabel={a11yLabel(b)}
               accessibilityState={{ selected: b.key === selectedKey, disabled: b.amount <= 0 }}>
-              {h > 0 && <View style={[styles.bar, styles.yearBar, { height: h }, barStyleFor(b, selectedKey)]} />}
+              {h > 0 && (
+                <StackedBar
+                  bucket={b}
+                  height={h}
+                  widthStyle={styles.yearBar}
+                  dimmed={selectedKey !== null && b.key !== selectedKey}
+                />
+              )}
             </Pressable>
           );
         })}
@@ -327,7 +382,14 @@ function MonthBars({
                 accessibilityRole="button"
                 accessibilityLabel={a11yLabel(b)}
                 accessibilityState={{ selected: b.key === selectedKey, disabled: b.amount <= 0 }}>
-                {h > 0 && <View style={[styles.bar, { width: barWidth, height: h }, barStyleFor(b, selectedKey)]} />}
+                {h > 0 && (
+                  <StackedBar
+                    bucket={b}
+                    height={h}
+                    widthStyle={{ width: barWidth }}
+                    dimmed={selectedKey !== null && b.key !== selectedKey}
+                  />
+                )}
               </Pressable>
             );
           })}
@@ -440,15 +502,17 @@ const styles = StyleSheet.create({
   yearCol: { flex: 1, height: '100%', alignItems: 'center', justifyContent: 'flex-end' },
   monthCol: { height: '100%', alignItems: 'center', justifyContent: 'flex-end' },
   bar: {
+    // 内訳は定義順（先頭が一番下）。地は白：部分の間の隙間から目盛り線が透けないようにする
+    flexDirection: 'column-reverse',
+    overflow: 'hidden',
+    backgroundColor: color.card,
     borderTopLeftRadius: 6,
     borderTopRightRadius: 6,
     borderBottomLeftRadius: 2,
     borderBottomRightRadius: 2,
   },
   yearBar: { width: '58%', maxWidth: 20 },
-  barNormal: { backgroundColor: color.chartBar },
-  barSelected: { backgroundColor: color.primaryDark },
-  barDimmed: { backgroundColor: color.chartBar, opacity: 0.45 },
+  barDimmed: { opacity: 0.45 },
 
   labelsRow: { flexDirection: 'row', marginTop: LABELS_MARGIN_TOP },
   xLabel: {
@@ -479,6 +543,11 @@ const styles = StyleSheet.create({
   },
   weekdaySat: { color: color.saturdayBlue },
   weekdaySun: { color: color.sundayRed },
+
+  legend: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 10, columnGap: spacing.md, rowGap: spacing.xs },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: '100%' },
+  legendMark: { width: 10, height: 10, borderRadius: 3 },
+  legendText: { flexShrink: 1, fontSize: 11, lineHeight: 16, fontWeight: '600', color: color.body },
 
   hint: {
     marginTop: 10,

@@ -61,6 +61,18 @@ export interface SpendSummaryOptions {
   units?: SpendMinorUnits;
 }
 
+/** カテゴリーの id（`config/categories.ts`。このモジュールは値も型も import 文を持たないので、型は式で引く） */
+type PartCategoryId = import('../config/categories').CategoryId;
+
+/** 棒の内訳の並び（下から）。**`config/categories.ts` の `CATEGORIES` の定義順の写し**（一致は`analytics-core.test.mjs`で固定） */
+const PART_ORDER: readonly PartCategoryId[] = ['food', 'souvenir', 'clothing', 'transport', 'entertainment', 'other'];
+
+/** 棒1本の中の、カテゴリー1つ分。未分類（未設定・未知の値）は`null` */
+export interface SpendBucketPart {
+  id: PartCategoryId | null;
+  amount: number;
+}
+
 /** 棒グラフ1本 */
 export interface SpendBucket {
   /** 年表示は`m1`〜`m12`、月表示は`d1`〜`d31` */
@@ -69,6 +81,11 @@ export interface SpendBucket {
   index: number;
   /** その期間の購入済み合計（円。1件ずつ丸めた円額の合計＝`toRecordJpy`） */
   amount: number;
+  /**
+   * `amount`のカテゴリー別の内訳（足すと`amount`。小数の基準通貨は最小単位の整数にして足すと一致する）。
+   * 0のカテゴリーは入れない。並びは`CATEGORIES`の定義順で、未分類は最後
+   */
+  parts: SpendBucketPart[];
   /** 月表示のみ：曜日（0=日〜6=土） */
   weekday?: number;
 }
@@ -106,6 +123,19 @@ export function toRecordJpy(jpyAmount: number): number {
   return Number.isFinite(jpyAmount) ? Math.round(jpyAmount) : 0;
 }
 
+function partRank(id: PartCategoryId | null): number {
+  return id === null ? PART_ORDER.length : PART_ORDER.indexOf(id);
+}
+
+/** 棒の額と内訳を同じ`amount`で同時に足す（2つが食い違わないようにする） */
+function addToBucket(bucket: SpendBucket, category: string | null, amount: number): void {
+  const id = PART_ORDER.find((known) => known === category) ?? null;
+  bucket.amount += amount;
+  const part = bucket.parts.find((p) => p.id === id);
+  if (part) part.amount += amount;
+  else bucket.parts.push({ id, amount });
+}
+
 /** `month`は1〜12 */
 function daysInMonthOf(year: number, month: number): number {
   return new Date(year, month, 0).getDate();
@@ -130,13 +160,14 @@ export function summarizePeriodSpending(
 
   let buckets: SpendBucket[] = [];
   if (chartKind === 'year') {
-    buckets = Array.from({ length: 12 }, (_, i) => ({ key: `m${i + 1}`, index: i + 1, amount: 0 }));
+    buckets = Array.from({ length: 12 }, (_, i) => ({ key: `m${i + 1}`, index: i + 1, amount: 0, parts: [] }));
   } else if (chartKind === 'month') {
     const days = daysInMonthOf(chartYear, chartMonth);
     buckets = Array.from({ length: days }, (_, i) => ({
       key: `d${i + 1}`,
       index: i + 1,
       amount: 0,
+      parts: [],
       weekday: new Date(chartYear, chartMonth - 1, i + 1).getDay(),
     }));
   }
@@ -166,11 +197,14 @@ export function summarizePeriodSpending(
     if (y !== chartYear) continue;
     if (chartKind === 'year') {
       const bucket = buckets[m - 1];
-      if (bucket) bucket.amount += amount;
+      if (bucket) addToBucket(bucket, entry.category, amount);
     } else if (m === chartMonth) {
       const bucket = buckets[d - 1];
-      if (bucket) bucket.amount += amount;
+      if (bucket) addToBucket(bucket, entry.category, amount);
     }
+  }
+  for (const bucket of buckets) {
+    bucket.parts = bucket.parts.filter((p) => p.amount !== 0).sort((a, b) => partRank(a.id) - partRank(b.id));
   }
 
   if (!units) return { purchasedTotal, candidateTotal, totalCount, purchasedCount, buckets, categoryInputs };
@@ -179,7 +213,11 @@ export function summarizePeriodSpending(
     candidateTotal: units.fromMinor(candidateTotal),
     totalCount,
     purchasedCount,
-    buckets: buckets.map((b) => ({ ...b, amount: units.fromMinor(b.amount) })),
+    buckets: buckets.map((b) => ({
+      ...b,
+      amount: units.fromMinor(b.amount),
+      parts: b.parts.map((p) => ({ id: p.id, amount: units.fromMinor(p.amount) })),
+    })),
     categoryInputs,
     categoryInputsInMinorUnits: true,
   };
@@ -234,6 +272,39 @@ export function barHeightPx(amount: number, axisMax: number, chartHeight: number
   if (!(amount > 0) || !(axisMax > 0)) return 0;
   const raw = Math.round((amount / axisMax) * chartHeight);
   return Math.min(chartHeight, Math.max(minPx, raw));
+}
+
+/**
+ * 積み上げの棒1本の中の高さの配り方（px の整数）。返す`segments`は`parts`と同じ順（下から）で、
+ * 高さの合計＋`gap`×（本数−1）が`barHeight`に一致する（棒全体の高さは`barHeightPx`のまま）。
+ * - 部分の間に1pxの隙間を置く。隙間を引くと各部分に1pxずつ残らない時は、隙間を省く
+ * - 金額のある部分は最低1px。棒が部分の数より低い時は、金額の大きい順に入る分だけ描く
+ */
+export function splitBarHeight<T extends { amount: number }>(
+  parts: readonly T[],
+  barHeight: number,
+): { gap: number; segments: (T & { height: number })[] } {
+  const shown = parts.filter((p) => p.amount > 0);
+  if (!(barHeight > 0) || shown.length === 0) return { gap: 0, segments: [] };
+  const gap = shown.length > 1 && barHeight >= shown.length * 2 - 1 ? 1 : 0;
+  const available = barHeight - gap * (shown.length - 1);
+  const total = shown.reduce((sum, p) => sum + p.amount, 0);
+  const exact = shown.map((p) => (p.amount / total) * available);
+  const heights = exact.map((e) => Math.floor(e));
+  const byRemainder = exact.map((_, i) => i).sort((a, b) => exact[b] - heights[b] - (exact[a] - heights[a]) || a - b);
+  for (let i = 0, rest = available - heights.reduce((sum, h) => sum + h, 0); i < rest; i++) heights[byRemainder[i]] += 1;
+  // 0pxに丸まった部分へ、金額の大きい順に、いちばん高い部分から1pxずつ移す
+  const zeros = heights
+    .map((_, i) => i)
+    .filter((i) => heights[i] === 0)
+    .sort((a, b) => shown[b].amount - shown[a].amount || a - b);
+  for (const zero of zeros) {
+    const tallest = heights.indexOf(Math.max(...heights));
+    if (heights[tallest] <= 1) break;
+    heights[tallest] -= 1;
+    heights[zero] = 1;
+  }
+  return { gap, segments: shown.map((p, i) => ({ ...p, height: heights[i] })).filter((s) => s.height > 0) };
 }
 
 function withThousandsSeparator(n: number): string {

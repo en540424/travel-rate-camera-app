@@ -23,7 +23,7 @@ function routesFor(os) {
     'expo-router': expoRouter,
     'expo-router/react-navigation': reactNavigation,
     'expo-symbols': { SymbolView: () => null },
-    'react-native': { Alert: reactNative.Alert, StyleSheet: reactNative.StyleSheet, Platform: { OS: os } },
+    'react-native': { Alert: reactNative.Alert, StyleSheet: reactNative.StyleSheet, View: reactNative.View, Platform: { OS: os } },
     '@/constants/designTokens': load('constants/designTokens.ts', { 'react-native': reactNative }),
     '@/theme/tokens': load('theme/tokens.ts'),
     '@/i18n': { useT: () => (key) => key },

@@ -11,7 +11,7 @@ import { useT } from '@/i18n';
 import { DEV_PLAN_EMBEDDED_BUNDLE_ID, DEV_PLAN_SWITCH_ALLOWED, useDevPlanStore } from '@/lib/dev-plan-override';
 import type { DevPlanOverride } from '@/lib/dev-plan-override-core';
 import { tierLabel } from '@/lib/proplus/proplus-purchase-core';
-import { color } from '@/theme/tokens';
+import { color, settingIconColor } from '@/theme/tokens';
 
 const OPTIONS: readonly DevPlanOverride[] = [null, 'free', 'pro', 'pro_plus'];
 
@@ -27,9 +27,9 @@ export function DevPlanSection() {
   const label = (o: DevPlanOverride) => (o == null ? t('devPlan.option.real') : t('devPlan.option.as', { plan: tierLabel(o, t) }));
   return (
     <View>
-      <SettingSection title={t('devPlan.title')}>
+      <SettingSection title={t('devPlan.title')} iconRows>
         {OPTIONS.map((o) => (
-          <SettingRow key={o ?? 'real'} label={label(o)} value={o === override ? '✓' : undefined} onPress={() => {
+          <SettingRow key={o ?? 'real'} label={label(o)} value={o === override ? '✓' : undefined} icon={{ name: { ios: 'star', android: 'workspace_premium', web: 'workspace_premium' }, background: settingIconColor.plan }} onPress={() => {
               // 選んでいる行をもう一度押しても読み直さない（再監査 n1）
               if (o !== override) void setOverride(o);
             }} />

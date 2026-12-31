@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { CategoryAggregateRow } from '@/config/categories';
 import { useT } from '@/i18n';
-import { color, radius, shadow, spacing } from '@/theme/tokens';
+import { categoryColor, color, radius, shadow, spacing } from '@/theme/tokens';
 import { buildShareLabels } from '@/utils/analytics-core';
 import { formatHomeAmount } from '@/utils/format';
 
@@ -28,13 +28,11 @@ export interface CategorySpendCardProps {
 }
 
 /**
- * 分析画面のカテゴリー別（横棒グラフ）。**集計はPro**、カテゴリーの保存自体は無料版でも使える。
+ * 分析画面のカテゴリー別（割合の帯と一覧）。**集計はPro**、カテゴリーの保存自体は無料版でも使える。
  *
- * - Pro：カテゴリー名・件数・金額・構成比を1カテゴリー2行で出す（1行目＝名前と金額、2行目＝横棒と%）。
- *   名前と金額を同じ行で押し合わせず、棒は全幅を使えるので、小さいiPhoneや文字拡大でも崩れにくい
- * - 横棒の長さは**全体に対する割合**（右の%と同じ意味。薄いトラックの上に描く）。
- *   0円より大きい行は最低4pxで見えるようにする
- * - 未分類（カテゴリーを選ばずに保存した記録）はグレーの棒にし、行があるときだけ説明を1行出す
+ * - Pro：いちばん上に、金額の割合で分けた色の帯1本（0円より大きい部分は最低3px。飾りで、読み上げは一覧が持つ）。
+ *   下の一覧は1カテゴリー2行（1行目＝色の印・名前・金額、2行目＝件数と%）。入りきらない時は折り返す
+ * - 未分類（カテゴリーを選ばずに保存した記録）の行があるときだけ説明を1行出す
  * - 無料版：実際の集計値は一切出さず（ぼかしも使わない）、説明＋Pro導線だけの小さなカードにする
  */
 export function CategorySpendCard({
@@ -100,9 +98,20 @@ function ProContent({
       <Text style={styles.subtitle}>
         {t('categoryCard.subtitle', { amount: formatHomeAmount(purchasedTotal, homeCurrency) })}
       </Text>
+      {rows.some((r) => r.total > 0) && (
+        <View style={styles.band} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          {rows
+            .filter((r) => r.total > 0)
+            .map((r) => (
+              <View
+                key={r.id ?? 'none'}
+                style={[styles.bandPart, { flexGrow: r.share * 100, backgroundColor: categoryColor[r.id ?? 'none'].chart }]}
+              />
+            ))}
+        </View>
+      )}
       <View style={styles.list}>
         {rows.map((r, i) => {
-          const ratio = r.total > 0 && r.share > 0 ? Math.min(1, r.share) : 0;
           return (
             <View
               key={r.id ?? 'uncategorized'}
@@ -115,29 +124,19 @@ function ProContent({
                 count: r.count,
               })}>
               <View style={styles.rowTop}>
-                <Text style={styles.rowLabel} numberOfLines={1}>
-                  {t(r.labelKey)}
-                </Text>
-                <Text style={styles.rowCount} numberOfLines={1}>
-                  {t('count.records', { count: r.count })}
-                </Text>
-                <View style={styles.rowSpacer} />
+                {/* 色の印と名前はまとめて折り返す（印だけが前の行に残らない） */}
+                <View style={styles.rowName}>
+                  <View style={[styles.rowMark, { backgroundColor: categoryColor[r.id ?? 'none'].chart }]} />
+                  <Text style={styles.rowLabel}>{t(r.labelKey)}</Text>
+                </View>
                 <Text style={styles.rowAmount} numberOfLines={1}>
                   {formatHomeAmount(r.total, homeCurrency)}
                 </Text>
               </View>
               <View style={styles.rowBottom}>
-                <View style={styles.barTrack}>
-                  {ratio > 0 && (
-                    <View
-                      style={[
-                        styles.bar,
-                        { width: `${ratio * 100}%` },
-                        r.id === null ? styles.barUncategorized : styles.barCategory,
-                      ]}
-                    />
-                  )}
-                </View>
+                <Text style={styles.rowCount} numberOfLines={1}>
+                  {t('count.records', { count: r.count })}
+                </Text>
                 <Text style={styles.rowShare} numberOfLines={1}>
                   {shareLabels[i]}
                 </Text>
@@ -209,25 +208,22 @@ const styles = StyleSheet.create({
     paddingVertical: 20,
   },
 
-  // ── Pro：カテゴリー行 ──
+  // ── Pro：割合の帯とカテゴリー行 ──
+  band: { flexDirection: 'row', gap: 1, height: 13, marginTop: 14, borderRadius: 7, overflow: 'hidden' },
+  bandPart: { flexBasis: 0, minWidth: 3 },
   list: { marginTop: 14, gap: 14 },
-  row: { gap: 6 },
-  rowTop: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
+  row: { gap: 2 },
+  rowTop: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 2 },
+  rowName: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1, maxWidth: '100%' },
+  rowMark: { width: 10, height: 10, borderRadius: 3 },
   rowLabel: {
     flexShrink: 1,
     fontSize: 14,
     fontWeight: '700',
     color: color.text,
   },
-  rowCount: {
-    flexShrink: 0,
-    fontSize: 11,
-    fontWeight: '600',
-    color: color.muted,
-    fontVariant: ['tabular-nums'],
-  },
-  rowSpacer: { flex: 1, minWidth: 8 },
   rowAmount: {
+    marginLeft: 'auto',
     flexShrink: 0,
     fontSize: 15,
     fontWeight: '700',
@@ -235,15 +231,16 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
     fontVariant: ['tabular-nums'],
   },
-  rowBottom: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  barTrack: { flex: 1, height: 10, borderRadius: 5, backgroundColor: color.line3, overflow: 'hidden' },
-  bar: { height: 10, minWidth: 4, borderRadius: 5 },
-  barCategory: { backgroundColor: color.primary },
-  barUncategorized: { backgroundColor: color.faint2 },
+  // 2行目は名前の書き出しに合わせる（色の印10＋間8）
+  rowBottom: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 10, paddingLeft: 18 },
+  rowCount: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: color.muted,
+    fontVariant: ['tabular-nums'],
+  },
   rowShare: {
-    flexShrink: 0,
-    minWidth: 40,
-    textAlign: 'right',
+    marginLeft: 'auto',
     fontSize: 12,
     fontWeight: '700',
     color: color.muted,

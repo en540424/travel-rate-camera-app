@@ -18,6 +18,7 @@ const { makeSettingsEnv, loadSettingsTab } = await import('../../tools/test-help
 const { DICTIONARIES } = await import('../i18n/dict/index.ts');
 
 const RESET = await real('utils/tab-scroll-reset.ts');
+const { settingIconColor } = await real('theme/tokens.ts');
 const TRIP = readSrc('app/(tabs)/trip.tsx');
 const ja = (key) => DICTIONARIES.ja[key];
 
@@ -29,12 +30,12 @@ function find(node, name, out = []) {
   return find(node.children, name, out);
 }
 
-async function open(scn, { trips } = {}) {
+async function open(scn, { trips, text = TRIP } = {}) {
   const made = await makeSettingsEnv(scn);
   const { env, extra } = made;
   extra['@/utils/tab-scroll-reset'] = RESET;
   if (trips) extra['@/hooks/use-trips'] = { useTrips: () => trips };
-  const s = await loadSettingsTab(TRIP, env, extra, 'trip.tsx');
+  const s = await loadSettingsTab(text, env, extra, 'trip.tsx');
   s.render();
   await s.settle();
   const rows = () => find(s.tree, 'SettingRow').map((n) => n.props);
@@ -289,4 +290,72 @@ test('U6 旅行の一覧の読み込みは、開いた時に 1 回・前に来�
   await app.s.refocus();
   equal(only(app.calls, 'loadTrips').length, 2);
   app.s.unmount();
+});
+
+/* ───────────── 行の頭の色の四角 ───────────── */
+
+test('「旅行とレート」の行の全部に頭の四角：記号（iPhone・Android・Web）と色。節は区切り線を文字の頭にそろえる', async () => {
+  const app = await open({ plan: 'free', trip: tripRow(), sourceReady: true, web: false, consent: 'present' });
+  const icon = (ios, other, background) => ({ name: { ios, android: other, web: other }, background });
+  deepEqual(app.rows().map((p) => [p.label, p.icon]), [
+    [ja('settings.row.tripList'), icon('list.bullet', 'list', settingIconColor.trip)],
+    [ja('settings.row.rateSetup'), icon('arrow.left.arrow.right', 'currency_exchange', settingIconColor.rate)],
+    [ja('fx.settings.title'), icon('arrow.triangle.2.circlepath', 'sync', settingIconColor.rate)],
+    [ja('nav.tripRecords'), icon('list.bullet.rectangle', 'receipt_long', settingIconColor.trip)],
+    [ja('nav.tripCreate'), icon('plus', 'add', settingIconColor.trip)],
+  ]);
+  equal(find(app.s.tree, 'SettingSection')[0].props.iconRows, true);
+  app.s.unmount();
+});
+
+/* ───────────── 旅行ホームの帯の外 ───────────── */
+
+const flat = (style) => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+const outside = (app) => {
+  const [safe] = find(app.s.tree, 'SafeAreaView');
+  const [scroll] = find(app.s.tree, 'ScrollView');
+  const bars = find(app.s.tree, 'StatusBar');
+  return [flat(safe.props.style).backgroundColor, flat(scroll.props.style).backgroundColor, bars.map((n) => n.props.style)];
+};
+
+test('帯の色が来ている間だけ、上の安全域がその色・一覧の地は画面の色・時刻の字は白（画面が前の時だけ）', async () => {
+  for (const focused of [true, false]) {
+    const app = await open({ plan: 'pro', trip: tripRow(), proPlusAccess: 'full', focused });
+    const { color } = app.env.modules['@/theme/tokens'];
+    deepEqual(outside(app), [undefined, undefined, []], `${focused}: 帯が来る前`);
+    const { onBand } = find(app.s.tree, 'PlusHome')[0].props;
+    onBand('#2E7D57');
+    await app.s.settle();
+    deepEqual(outside(app), ['#2E7D57', color.bgScreen, focused ? ['light'] : []], `${focused}: 帯`);
+    onBand(null);
+    await app.s.settle();
+    deepEqual(outside(app), [undefined, undefined, []], `${focused}: 帯が無くなった`);
+    app.s.unmount();
+  }
+});
+
+test('Pro+ でない人は、安全域・一覧の地・時刻の字が今のまま', async () => {
+  for (const proPlusAccess of ['hidden', 'upsell', 'read_only']) {
+    const app = await open({ plan: 'free', trip: tripRow(), proPlusAccess });
+    deepEqual(outside(app), [undefined, undefined, []], proPlusAccess);
+    app.s.unmount();
+  }
+});
+
+test('帯の外の感度：守りを外した版は落ちる', async () => {
+  const mutants = [
+    ['ほかの画面が前でも白い字', 'band !== null && focused && <StatusBar', 'band !== null && <StatusBar', false],
+    ['上の安全域を塗らない', 'band !== null && { backgroundColor: band }', 'false', true],
+    ['一覧の地まで帯の色', 'style={band !== null && styles.scrollOnBand}', '', true],
+  ];
+  for (const [label, from, to, focused] of mutants) {
+    equal(TRIP.split(from).length, 2, `当て先が 1 つ：${label}`);
+    const app = await open({ plan: 'pro', trip: tripRow(), proPlusAccess: 'full', focused }, { text: TRIP.replace(from, to) });
+    const { color } = app.env.modules['@/theme/tokens'];
+    find(app.s.tree, 'PlusHome')[0].props.onBand('#2E7D57');
+    await app.s.settle();
+    const [safe, scroll, bars] = outside(app);
+    ok(!(safe === '#2E7D57' && scroll === color.bgScreen && bars.length === (focused ? 1 : 0)), `変異が見つからない：${label}`);
+    app.s.unmount();
+  }
 });

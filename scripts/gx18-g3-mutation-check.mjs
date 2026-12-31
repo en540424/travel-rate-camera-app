@@ -73,6 +73,11 @@ const MUTANTS = [
       separators,
     );`, replace: String.raw`    return rounded >= 1 ? '1' : rounded.toFixed(Math.max(0, 3 - Math.floor(Math.log10(rounded)))).replace(/\.?0+$/, '');` },
   { id: 'G3-27 shouldCheckRate が空白を除いて比べる', file: RATE_CHECK, find: 'return args.rateText !== args.openedRateText || args.currency !== args.openedCurrency;', replace: 'return args.rateText.trim() !== args.openedRateText.trim() || args.currency !== args.openedCurrency;' },
+  // 積み上げの棒の内訳（棒の額と同じ集計・定義順・隙間を含めた高さ）
+  { id: 'G3-28 棒の内訳が同じカテゴリーの2件目を足さない', file: AXIS, find: 'if (part) part.amount += amount;', replace: 'if (part) part.amount = amount;' },
+  { id: 'G3-29 小数の基準通貨で内訳を最小単位のまま返す', file: AXIS, find: 'amount: units.fromMinor(p.amount) })),', replace: 'amount: p.amount })),' },
+  { id: 'G3-30 棒の内訳を定義順に並べない', file: AXIS, find: '.sort((a, b) => partRank(a.id) - partRank(b.id));', replace: ';' },
+  { id: 'G3-31 棒の高さの配り方が隙間の分を引かない', file: AXIS, find: 'const available = barHeight - gap * (shown.length - 1);', replace: 'const available = barHeight;' },
 ];
 
 runMutations({ root: ROOT, tests: TESTS, mutants: MUTANTS });

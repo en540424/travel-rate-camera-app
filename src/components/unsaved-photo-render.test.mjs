@@ -198,7 +198,8 @@ async function mountConverter({ photo = true } = {}) {
     '@/hooks/use-rates': { useRates: () => ({ rates: {} }) },
     '@/hooks/use-trips': { useTrips: () => ({ activeTrip: w.activeTrip }) },
     '@/stores/settings-store': { useSettingsStore: () => ({ setPendingCameraAmount() {} }) },
-    '@/theme/tokens': { color: {}, radius: {}, shadow: { card: {} }, spacing: {} },
+    '@/theme/tokens': load('theme/tokens.ts'),
+    '@/config/trip-colors': load('config/trip-colors.ts'),
     '@/hooks/use-rate-labels': { useRateLabels: () => ({}) },
     '@/utils/format': {
       amountInputDecimals: () => 2,

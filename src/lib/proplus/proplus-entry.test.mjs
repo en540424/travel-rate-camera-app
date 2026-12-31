@@ -61,7 +61,7 @@ test('新しい入口はすべて Pro+ の入口の判定を通る（ソース�
   ok(/\{proPlusEntryVisible && \([\s\S]*?\/proplus\/schedule/.test(cal));
   // 設定の Pro+ の節は無い（UX-02 U9b）。残る「Pro+のデータを削除」は入口の判定の中
   const settings = read('src/app/settings.tsx');
-  ok(settings.includes("{proPlusAccess !== 'hidden' && proPlusDelete.visible && <SettingRow label={t('proplus.dataDelete.row')} onPress={proPlusDelete.run} />}"));
+  ok(settings.includes("{proPlusAccess !== 'hidden' && proPlusDelete.visible && <SettingRow label={t('proplus.dataDelete.row')} onPress={proPlusDelete.run} icon={{ name: { ios: 'trash', android: 'delete', web: 'delete' }, background: settingIconColor.plan }} />}"));
   ok(!/'\/proplus|title="Pro\+"/.test(settings));
   // Pro+ の画面群は入口の判定が 'hidden' なら最初の画面へ戻す（ディープリンクでも本番で開けない）
   ok(/if \(access === 'hidden'\) return <ForwardToTab href="\/" \/>;/.test(read('src/app/proplus/_layout.tsx')));

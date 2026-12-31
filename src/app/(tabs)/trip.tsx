@@ -2,8 +2,9 @@
  * 「旅行」タブ（UX-02 U6・U7a）。現在の旅行のカード・切り替えと、旅行とレートの行。右上の歯車で設定（下タブの外）を開く。
  * Pro+ の契約中で、使用中の旅行が終了していない時は、上の部分が Pro+ の旅行ホーム（`PlusHome`）に替わる（PP-01）。
  */
-import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useRef } from 'react';
+import { router, useFocusEffect, useIsFocused } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -23,7 +24,7 @@ import { useProPlusAccess, useProPlusEntryVisible } from '@/hooks/use-proplus';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { useTrips } from '@/hooks/use-trips';
 import { useT } from '@/i18n';
-import { color } from '@/theme/tokens';
+import { color, settingIconColor } from '@/theme/tokens';
 import { formatShortRate } from '@/utils/format';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { rateFormatSource } from '@/utils/rate-source-core';
@@ -63,6 +64,10 @@ export default function TripScreen() {
   const { trips, setShowSwitch } = tripSwitch;
   const homeCurrency = activeTrip ? tripHomeCurrency(activeTrip) : 'JPY';
 
+  // 旅行ホームの帯の色（帯が無い時は null）。上の安全域も同じ色にして、時刻などの字は白くする
+  const [band, setBand] = useState<string | null>(null);
+  const focused = useIsFocused();
+
   // 今の見せ方。`PlusHome` も、出せない時はこれをそのまま返す
   const classic = (
     <>
@@ -80,33 +85,38 @@ export default function TripScreen() {
 
   return (
     <View style={styles.screen}>
-      <SafeAreaView style={styles.safe} edges={['top']}>
-        <ScrollView ref={scrollRef} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+      <SafeAreaView style={[styles.safe, band !== null && { backgroundColor: band }]} edges={['top']}>
+        {/* 時刻の字の色は画面をまたいで残るので、この画面が前に出ている間だけ */}
+        {band !== null && focused && <StatusBar style="light" />}
+        <ScrollView ref={scrollRef} style={band !== null && styles.scrollOnBand} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           {proPlusAccess === 'full' && activeTrip != null && activeTrip.archived_at == null
-            ? <PlusHome classic={classic} trip={activeTrip} onSwitch={() => setShowSwitch(true)} />
+            ? <PlusHome classic={classic} trip={activeTrip} onSwitch={() => setShowSwitch(true)} onBand={setBand} />
             : classic}
 
-          <SettingSection title={t('settings.section.tripRate')}>
+          <SettingSection title={t('settings.section.tripRate')} iconRows>
             <SettingRow
               label={t('settings.row.tripList')}
               value={t('settings.row.tripCount', { count: trips.length })}
               onPress={() => router.push('/trip-list')}
+              icon={{ name: { ios: 'list.bullet', android: 'list', web: 'list' }, background: settingIconColor.trip }}
             />
             <SettingRow
               label={t('settings.row.rateSetup')}
               wrapLabel
               value={activeTrip && !isDomesticTrip(activeTrip) && resolvedRate != null && resolvedRate.rate > 0 ? formatShortRate(resolvedRate.rate, activeTrip.base_currency, homeCurrency, rateLabels, rateSource) : undefined}
               onPress={() => router.push('/rate-setup')}
+              icon={{ name: { ios: 'arrow.left.arrow.right', android: 'currency_exchange', web: 'currency_exchange' }, background: settingIconColor.rate }}
             />
-            {fxEntryVisible && <SettingRow label={t('fx.settings.title')} wrapLabel onPress={() => router.push('/fx-settings')} />}
+            {fxEntryVisible && <SettingRow label={t('fx.settings.title')} wrapLabel onPress={() => router.push('/fx-settings')} icon={{ name: { ios: 'arrow.triangle.2.circlepath', android: 'sync', web: 'sync' }, background: settingIconColor.rate }} />}
             {activeTrip != null && (
               <SettingRow
                 label={t('nav.tripRecords')}
                 wrapLabel
                 onPress={() => router.push({ pathname: '/trip-records', params: { id: String(activeTrip.id) } })}
+                icon={{ name: { ios: 'list.bullet.rectangle', android: 'receipt_long', web: 'receipt_long' }, background: settingIconColor.trip }}
               />
             )}
-            <SettingRow label={t('nav.tripCreate')} wrapLabel onPress={() => router.push('/trip-create')} />
+            <SettingRow label={t('nav.tripCreate')} wrapLabel onPress={() => router.push('/trip-create')} icon={{ name: { ios: 'plus', android: 'add', web: 'add' }, background: settingIconColor.trip }} />
           </SettingSection>
         </ScrollView>
       </SafeAreaView>
@@ -119,6 +129,8 @@ export default function TripScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bgScreen },
   safe: { flex: 1 },
+  // 安全域を帯の色にしても、下の地は変えない
+  scrollOnBand: { backgroundColor: color.bgScreen },
   scroll: {
     paddingHorizontal: 18,
     paddingTop: 8,

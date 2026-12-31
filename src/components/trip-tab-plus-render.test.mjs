@@ -24,6 +24,7 @@ const { EMPTY_PROPLUS_STATE_V2 } = await import('../lib/proplus/proplus-v2-core.
 const { DICTIONARIES } = await import('../i18n/dict/index.ts');
 const { createTranslator } = await import('../i18n/i18n-core.ts');
 const t = createTranslator(DICTIONARIES, 'ja');
+const { settingIconColor: REAL_SETTING_ICON_COLOR } = await import('../theme/tokens.ts');
 const { create } = require('zustand');
 
 const textOf = (node) => (node == null || typeof node === 'boolean' ? '' : Array.isArray(node) ? node.map(textOf).join('') : typeof node === 'object' ? textOf(node.props?.children) : String(node));
@@ -96,7 +97,7 @@ async function mount(o = {}) {
     StyleSheet: { create: (x) => x },
   };
   const router = { push: (x) => log.pushes.push(x) };
-  const tokens = { color: {}, radius: {}, spacing: {} };
+  const tokens = { color: {}, radius: {}, spacing: {}, settingIconColor: REAL_SETTING_ICON_COLOR };
   const i18n = { useT: () => t, useAppLanguage: () => 'ja' };
   const flags = { SHOW_PRO: true, SHOW_PRO_PLUS: gate, DEV_PRO_PLUS_PREVIEW: devPreview, PRO_PLUS_QA: qa, SHOW_AI_ASSISTANT: assistant };
   const common = { ...REAL, 'react-native': rn, 'expo-router': { router, useFocusEffect, useIsFocused: () => true }, '@/theme/tokens': tokens, '@/i18n': i18n };
@@ -174,6 +175,7 @@ async function mount(o = {}) {
   const screen = load('app/(tabs)/trip.tsx', {
     ...common,
     'react-native-safe-area-context': { SafeAreaView: View },
+    'expo-status-bar': { StatusBar: () => null },
     '@/components/themed-text': { ThemedText: host('heading') },
     '@/components/ui': { SettingRow: none, SettingSection: ({ title }) => h('group', null, `[${title}]\n`) },
     '@/components/domain/ActiveTripSwitchSheets': { ActiveTripSwitchSheets: none },

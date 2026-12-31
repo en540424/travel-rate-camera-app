@@ -443,6 +443,7 @@ test('本物の SettingRow：busy は回る印・押せない・読み上げの�
       Pressable: (props) => ((pressable = props), h('btn', null, props.children)),
     },
     '@/components/themed-text': { ThemedText: host('text') },
+    '@/components/domain/ColorIcon': { ColorIcon: () => null },
     '@/theme/tokens': { color: {}, radius: {} },
   });
   const busy = await render(h(SettingRow, { label: 'x', onPress: () => {}, busy: true }));
@@ -461,6 +462,7 @@ test('本物の SettingRow：expanded を渡す行だけ、開いているかを
       Pressable: (props) => ((pressable = props), h('btn', null, props.children)),
     },
     '@/components/themed-text': { ThemedText: host('text') },
+    '@/components/domain/ColorIcon': { ColorIcon: () => null },
     '@/theme/tokens': { color: {}, radius: {} },
   });
   for (const expanded of [true, false]) {

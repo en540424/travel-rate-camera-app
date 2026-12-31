@@ -164,6 +164,7 @@ async function settingsRowVisible(w, access, hasAi, env) {
     'expo-router': { router: { push: () => {} }, useFocusEffect: (cb) => React.useEffect(cb, [cb]) },
     'react-native': { Platform: { OS: env.os } },
     '@/components/ui': { SettingRow: () => null },
+    '@/theme/tokens': theme,
     '@/config/assist-gate': { ASSIST_GATE_OPEN: env.gate },
     '@/config/feature-flags': { SHOW_ITINERARY_IMPORT: env.flags, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false },
     '@/hooks/use-proplus': { useProPlusAccess: () => access, useProPlusFeatures: () => ({ hasAi }) },
@@ -193,6 +194,7 @@ test('設定の行を出すか：同意が残っていれば契約が切れた�
       'expo-router': { router: { push: (x) => pushed.push(x) }, useFocusEffect: (cb) => React.useEffect(cb, [cb]) },
       'react-native': { Platform: { OS: env.os } },
       '@/components/ui': { SettingRow: (p) => { row = p; return h('row', null, p.label); } },
+      '@/theme/tokens': theme,
       '@/config/assist-gate': { ASSIST_GATE_OPEN: env.gate },
       '@/config/feature-flags': { SHOW_ITINERARY_IMPORT: env.flags, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false },
       '@/hooks/use-proplus': { useProPlusAccess: () => access, useProPlusFeatures: () => ({ hasAi }) },
@@ -205,6 +207,7 @@ test('設定の行を出すか：同意が残っていれば契約が切れた�
     assert.equal(visible, shown, `${access}/${hasAi}/${consented}/${env.os}`);
     row.onPress();
     assert.deepEqual([row.label, pushed], [t('aiConsents.title'), ['/ai-consents']]);
+    assert.deepEqual(row.icon, { name: { ios: 'hand.raised', android: 'front_hand', web: 'front_hand' }, background: theme.settingIconColor.consent });
     await app.unmount();
   }
 });

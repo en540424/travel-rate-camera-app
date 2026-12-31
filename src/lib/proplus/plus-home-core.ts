@@ -81,7 +81,8 @@ export type PlusHomeBudget = {
   value: string;
   /** 額の時だけ真 */
   big: boolean;
-  bar: { ratio: number } | null;
+  /** 予算を 1 とした割合。合わせて 1 を超えない（購入済みを先に取り、候補は残りの幅まで） */
+  bar: { purchased: number; candidate: number } | null;
   /** `failed`＝読めなかった（`value` は額でなく文） */
   stats: { label: string; value: string; failed: boolean; tone: 'purchased' | 'candidate' | 'plain' }[];
   rate: string[];
@@ -93,12 +94,12 @@ export type PlusHomeBudget = {
 
 export type PlusHomeCard = {
   key: 'guide' | 'shopping' | 'map' | 'packing' | 'reminders' | 'notes' | 'attachments';
-  icon: HomeIcon; tone: 'teal' | 'amber' | 'gray';
+  icon: HomeIcon;
   title: string; main: string; lines: string[]; ratio: number | null; a11y: string; href: PlusHomeHref;
 };
 
 export type PlusHome = {
-  header: { name: string; badge: { text: string; live: boolean } | null; meta: string };
+  header: { name: string; badge: { text: string } | null; meta: string };
   hero: PlusHomeHero;
   budget: PlusHomeBudget;
   budgetPlace: 'afterHero' | 'afterCards';
@@ -302,6 +303,13 @@ function countdownHero(c: Ctx, start: string): PlusHomeHero {
   };
 }
 
+/** 棒の割合。数にならない額は 0（描かない） */
+function budgetBar({ budget, purchased, candidate }: { budget: number; purchased: number; candidate: number }): NonNullable<PlusHomeBudget['bar']> {
+  const share = (amount: number, max: number) => (Number.isFinite(amount / budget) ? Math.min(Math.max(amount / budget, 0), max) : 0);
+  const done = share(purchased, 1);
+  return { purchased: done, candidate: share(candidate, 1 - done) };
+}
+
 function budgetOf(c: Ctx, before: boolean, rate: string[], edit: HubHref | null): PlusHomeBudget {
   const { t } = c;
   const b = c.base.budget;
@@ -315,7 +323,6 @@ function budgetOf(c: Ctx, before: boolean, rate: string[], edit: HubHref | null)
     return { ...common, heading, bar: null, stats: [], rate, a11y: join([heading, value, ...rate], t) };
   }
 
-  const used = ready ? ready.purchased / ready.budget : 0;
   // 件数は読めた時だけ付ける（読み込み中・読めないを 0 件と言わない）
   const record = (kind: 'purchased' | 'candidate'): PlusHomeBudget['stats'][number] => (r.state === 'ready'
     ? { label: t(`trip.stat.${kind}`, { count: r.value[`${kind}Count`] }), value: formatHomeAmount(r.value[`${kind}Total`], r.value.currency), failed: false, tone: kind }
@@ -330,7 +337,7 @@ function budgetOf(c: Ctx, before: boolean, rate: string[], edit: HubHref | null)
   return {
     ...common,
     heading,
-    bar: ready ? { ratio: Math.min(Math.max(used, 0), 1) } : null,
+    bar: ready ? budgetBar(ready) : null,
     stats,
     rate: [],
     a11y: join([heading, value, usedText, ...stats.map((x) => `${x.label} ${x.value}`)], t),
@@ -339,20 +346,14 @@ function budgetOf(c: Ctx, before: boolean, rate: string[], edit: HubHref | null)
 
 type CardBody = { main: string; lines?: (string | null)[]; ratio?: number | null };
 
-const CARD_STYLE: Record<PlusHomeCard['key'], Pick<PlusHomeCard, 'icon' | 'tone'>> = {
-  guide: { icon: 'schedule', tone: 'teal' },
-  shopping: { icon: 'shopping', tone: 'amber' },
-  map: { icon: 'map', tone: 'teal' },
-  packing: { icon: 'packing', tone: 'teal' },
-  reminders: { icon: 'reminder', tone: 'gray' },
-  notes: { icon: 'note', tone: 'gray' },
-  attachments: { icon: 'attachment', tone: 'gray' },
+const CARD_ICONS: Record<PlusHomeCard['key'], HomeIcon> = {
+  guide: 'schedule', shopping: 'shopping', map: 'map', packing: 'packing', reminders: 'reminder', notes: 'note', attachments: 'attachment',
 };
 
 function card(c: Ctx, key: PlusHomeCard['key'], title: string, href: PlusHomeHref | undefined, body: CardBody): PlusHomeCard[] {
   if (href === undefined) return [];
   const lines = (body.lines ?? []).filter((x): x is string => Boolean(x));
-  return [{ key, ...CARD_STYLE[key], title, main: body.main, lines, ratio: body.ratio ?? null, a11y: join([title, body.main, ...lines], c.t), href }];
+  return [{ key, icon: CARD_ICONS[key], title, main: body.main, lines, ratio: body.ratio ?? null, a11y: join([title, body.main, ...lines], c.t), href }];
 }
 
 /** 0 件は「まだありません」、ほかは件数の文 */
@@ -562,8 +563,8 @@ export function buildPlusHome(i: PlusHomeInput): PlusHome {
   return {
     header: {
       name: head.name,
-      badge: before ? { text: t('proplus.lists.phase.before_departure'), live: false }
-        : base.phase !== 'unknown' && start !== null ? { text: t('proplus.tripHome.badge.day', { day: daysBetween(start, c.today.date) + 1 }), live: true }
+      badge: before ? { text: t('proplus.lists.phase.before_departure') }
+        : base.phase !== 'unknown' && start !== null ? { text: t('proplus.tripHome.badge.day', { day: daysBetween(start, c.today.date) + 1 }) }
           : null,
       meta: head.meta,
     },

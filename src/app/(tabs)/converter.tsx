@@ -16,13 +16,14 @@ import { EmptyState, PrimaryButton } from '@/components/ui';
 import type { ConversionDirection, CurrencyCode } from '@/constants/currencies';
 import { CURRENCIES } from '@/constants/currencies';
 import { FREE_LIMITS, canSaveEntry } from '@/config/limits';
+import { tripColorOf } from '@/config/trip-colors';
 import { useHistory } from '@/hooks/use-history';
 import { useDiscardUnsavedPhoto } from '@/hooks/use-discard-unsaved-photo';
 import { useIsPro } from '@/hooks/use-purchases';
 import { useRates } from '@/hooks/use-rates';
 import { useTrips } from '@/hooks/use-trips';
 import { useSettingsStore } from '@/stores/settings-store';
-import { color, radius, shadow, spacing } from '@/theme/tokens';
+import { color, onTripBase, radius, shadow, spacing, tripPalette } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import {
   amountInputDecimals,
@@ -226,6 +227,13 @@ export default function ConverterScreen() {
   const currencyInfo = CURRENCIES[currency];
   // 基準通貨の呼び名（円の時だけ「円」。それ以外は通貨コード）
   const homeLabel = homeCurrency === 'JPY' ? t('converter.yen') : homeCurrency;
+  const tripCardColor = { backgroundColor: tripPalette[tripColorOf(activeTrip)].base };
+  // 国旗の色が旅行の色の地に沈まないよう、白い枠に載せる
+  const flag = (
+    <View style={styles.flagFrame}>
+      <CurrencyFlagImage currency={currency} size={20} outlined />
+    </View>
+  );
 
   return (
     <View style={styles.screen}>
@@ -260,8 +268,8 @@ export default function ConverterScreen() {
 
           {/* 旅行カード（旅行名・通貨・レートをまとめて表示） */}
           {isDomestic ? (
-            <View style={styles.tripCard}>
-              <CurrencyFlagImage currency={currency} size={20} outlined />
+            <View style={[styles.tripCard, tripCardColor]}>
+              {flag}
               <View style={styles.tripTextWrap}>
                 <ThemedText style={styles.tripName} numberOfLines={1}>
                   {activeTrip.name}
@@ -273,15 +281,15 @@ export default function ConverterScreen() {
             </View>
           ) : (
             <Pressable
-              style={({ pressed }) => [styles.tripCard, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.tripCard, tripCardColor, pressed && styles.pressed]}
               onPress={() => router.push('/rate-setup')}
               accessibilityRole="button">
-              <CurrencyFlagImage currency={currency} size={20} outlined />
+              {flag}
               <View style={styles.tripTextWrap}>
                 <ThemedText style={styles.tripName} numberOfLines={1}>
                   {activeTrip.name}
                 </ThemedText>
-                <ThemedText style={styles.tripSub} numberOfLines={1}>
+                <ThemedText style={styles.tripSub}>
                   {t('converter.tripSub', {
                     currency,
                     rate: hasRate ? formatTripRate(effectiveRate, currency, homeCurrency, rateLabels) : t('converter.rateUnset'),
@@ -462,20 +470,20 @@ export default function ConverterScreen() {
               <ThemedText style={styles.sectionLabel}>{t('converter.saveState.label')}</ThemedText>
               <View style={styles.segment}>
                 <Pressable
-                  style={[styles.segBtn, !saveAsPurchased && styles.segBtnCandidate]}
+                  style={[styles.segBtn, styles.saveBtn, !saveAsPurchased && styles.segBtnCandidate]}
                   onPress={() => setSaveAsPurchased(false)}
                   accessibilityRole="button"
                   accessibilityState={{ selected: !saveAsPurchased }}>
-                  <ThemedText style={[styles.segBtnText, !saveAsPurchased && styles.segBtnTextCandidate]}>
+                  <ThemedText style={[styles.segBtnText, styles.saveBtnText, !saveAsPurchased && styles.segBtnTextCandidate]}>
                     {t('converter.status.candidate')}
                   </ThemedText>
                 </Pressable>
                 <Pressable
-                  style={[styles.segBtn, saveAsPurchased && styles.segBtnPurchased]}
+                  style={[styles.segBtn, styles.saveBtn, saveAsPurchased && styles.segBtnPurchased]}
                   onPress={() => setSaveAsPurchased(true)}
                   accessibilityRole="button"
                   accessibilityState={{ selected: saveAsPurchased }}>
-                  <ThemedText style={[styles.segBtnText, saveAsPurchased && styles.segBtnTextPurchased]}>
+                  <ThemedText style={[styles.segBtnText, styles.saveBtnText, saveAsPurchased && styles.segBtnTextPurchased]}>
                     {t('converter.status.purchased')}
                   </ThemedText>
                 </Pressable>
@@ -538,28 +546,32 @@ const styles = StyleSheet.create({
   },
   segBtn: { flex: 1, paddingVertical: 9, alignItems: 'center' },
   segBtnActive: { backgroundColor: color.primary },
-  segBtnCandidate: { backgroundColor: color.candidateSoft },
-  segBtnPurchased: { backgroundColor: color.primaryBorder },
+  // 候補・購入済み：選んだ側は地と枠の両方に色を付ける（枠の幅は選ぶ前から取り、切り替えで文字が動かない）
+  saveBtn: { minHeight: 44, justifyContent: 'center', borderWidth: 2, borderColor: 'transparent', borderRadius: radius.chip - 2 },
+  saveBtnText: { color: color.body, textAlign: 'center' },
+  segBtnCandidate: { backgroundColor: color.candidateSoft, borderColor: color.candidateText },
+  segBtnPurchased: { backgroundColor: color.primarySoft, borderColor: color.purchasedText },
   segBtnText: { fontSize: 14, fontWeight: '700', color: color.muted },
   segBtnTextActive: { color: '#fff' },
-  segBtnTextCandidate: { color: color.candidateText },
+  segBtnTextCandidate: { color: color.candidateTextOnSoft, fontWeight: '800' },
   segBtnTextPurchased: { color: color.purchasedText, fontWeight: '800' },
   tripCard: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    minHeight: 44,
     alignItems: 'center',
     gap: spacing.sm,
     paddingVertical: 12,
     paddingHorizontal: 14,
     borderRadius: radius.chip,
-    borderWidth: 1,
-    borderColor: color.line,
-    backgroundColor: color.card,
     ...shadow.card,
   },
-  tripTextWrap: { flex: 1, gap: 1 },
-  tripName: { fontSize: 14, fontWeight: '700', color: color.text },
-  tripSub: { fontSize: 12.5, fontWeight: '500', color: color.muted },
-  editLink: { fontSize: 13, fontWeight: '600', color: color.primary },
+  flagFrame: { padding: 2, borderRadius: 3, backgroundColor: color.card },
+  // 狭い幅・長い言語では「旅行設定」が次の行へ下がり、レートの行を縮めない
+  tripTextWrap: { flexGrow: 1, flexShrink: 1, flexBasis: 150, gap: 1 },
+  tripName: { fontSize: 14, fontWeight: '700', color: onTripBase.text },
+  tripSub: { fontSize: 12.5, fontWeight: '500', color: onTripBase.text },
+  editLink: { marginLeft: 'auto', fontSize: 13, fontWeight: '700', color: onTripBase.text },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',

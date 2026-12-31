@@ -46,7 +46,7 @@ async function section(mode, lang, { fails = false } = {}) {
       SettingRow: (props) => { log.rows.push(props); return h('row', null, props.label, props.value ?? ''); },
       SettingSection: ({ title, children }) => h('section', null, title, children),
     },
-    '@/theme/tokens': { color: {} },
+    '@/theme/tokens': { color: {}, settingIconColor: { language: '#3F55B8' } },
     '@/i18n': {
       APP_LANGUAGES, languageSettingMode: () => mode, useT: () => t, useAppLanguage: () => lang,
       getTranslatorFor: (l) => createTranslator(DICTIONARIES, l), useI18nStore: { getState: () => ({ setLanguage: () => {} }) },

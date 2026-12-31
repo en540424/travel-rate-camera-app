@@ -4,10 +4,12 @@ import { Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react
 
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
+import { TripColorField } from '@/components/domain/TripColorField';
 import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
 import { TripRegionsField } from '@/components/domain/TripRegionsField';
 import { useTripDelete } from '@/components/trip-delete';
 import { useDeletedTripsStore } from '@/stores/deleted-trips-store';
+import { tripColorOf, type TripColorId } from '@/config/trip-colors';
 import type { CurrencyCode } from '@/constants/currencies';
 import { DEV_MULTILINGUAL_PREVIEW, SHOW_MULTILINGUAL_UI } from '@/config/feature-flags';
 import { getRateInputExampleForHome, isCurrencyCode } from '@/constants/currencies';
@@ -48,7 +50,7 @@ export default function TripEditScreen() {
   const params = useLocalSearchParams<{ id?: string }>();
   const id = params.id != null ? parseInt(params.id, 10) : NaN;
   const { tripMap, reload, totalsByTrip, loaded: historyLoaded } = useAllHistory();
-  const { activeTrip, editTrip, switchTrip, removeTrip, restoreTrip, isReadOnlyTrip, switchTripToAuto, switchTripToManual, changeAutoTripLocalCurrency, changeTripHomeCurrency } = useTrips();
+  const { activeTrip, editTrip, switchTrip, removeTrip, restoreTrip, isReadOnlyTrip, switchTripToAuto, switchTripToManual, changeAutoTripLocalCurrency, changeTripHomeCurrency, setTripColor } = useTrips();
   const isPro = useIsPro();
   const { saveRate } = useRates();
   const t = useT();
@@ -66,6 +68,8 @@ export default function TripEditScreen() {
   const fxLine = (text: Parameters<typeof fxTextToString>[1]) => fxTextToString(t, text, deviceDecimalSeparator());
 
   const [name, setName] = useState('');
+  // 旅行の色：選ぶまでは保存済みを出す。書くのは「保存」の時だけ
+  const [pickedTripColor, setPickedTripColor] = useState<TripColorId | null>(null);
   const [currency, setCurrency] = useState<CurrencyCode>('USD');
   const [rate, setRate] = useState('');
   const [budget, setBudget] = useState('');
@@ -196,6 +200,7 @@ export default function TripEditScreen() {
   const savedHome = tripHomeCurrency(trip);
   // 基準通貨を選び直している間は、この画面の金額の単位は新しい基準通貨
   const homeCurrency = homeChange.picked ?? savedHome;
+  const savedTripColor = tripColorOf(trip);
   const homeChanged = homeChange.picked !== null;
   const recordCounts = totalsByTrip?.get(trip.id);
   // 件数を読み終えていない間は、変えられない側に倒す
@@ -444,6 +449,16 @@ export default function TripEditScreen() {
       }
       // 予備のレート表（1単位あたりの円）は基準通貨が円の旅行の時だけ書く（設計書 §6・S1）
       if ((!autoTrip || manualEntry) && homeCurrency === 'JPY' && cur !== homeCurrency && r > 0) await saveRate(cur, r);
+      // 色は、ほかの保存が通った後に書く。失敗は色だけの事として知らせ、残り（切り替え・戻る）は続ける
+      if (pickedTripColor !== null && pickedTripColor !== savedTripColor) {
+        let colorSaved = false;
+        try {
+          colorSaved = await setTripColor(id, pickedTripColor);
+        } catch (err) {
+          console.warn('[trip-edit color error]', err);
+        }
+        if (!colorSaved) Alert.alert(t('trip.color.label'), t('trip.alert.saveFailed.title'), [{ text: t('common.ok') }]);
+      }
       if (makeActive && activeTrip?.id !== id) {
         const result = await switchTrip(id);
         if (result.blocked) {
@@ -551,6 +566,8 @@ export default function TripEditScreen() {
           <ThemedText style={styles.label}>{t('trip.form.name.label')}</ThemedText>
           <TextInput style={styles.input} value={name} onChangeText={setName} accessibilityLabel={t('trip.form.name.label')} placeholder={t('trip.form.name.label')} placeholderTextColor={color.faint2} />
         </View>
+
+        <TripColorField value={pickedTripColor ?? savedTripColor} onChange={setPickedTripColor} />
 
         <View style={styles.field}>
           <ThemedText style={styles.label}>{t('trip.form.currency.label')}</ThemedText>

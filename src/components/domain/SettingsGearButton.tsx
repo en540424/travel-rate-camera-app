@@ -8,7 +8,7 @@ import { StyleSheet, TouchableOpacity } from 'react-native';
 import { useT } from '@/i18n';
 import { color } from '@/theme/tokens';
 
-export function SettingsGearButton() {
+export function SettingsGearButton({ tint = color.text }: { tint?: string } = {}) {
   const t = useT();
   return (
     <TouchableOpacity
@@ -18,7 +18,7 @@ export function SettingsGearButton() {
       accessibilityRole="button"
       accessibilityLabel={t('settings.title')}
       activeOpacity={0.6}>
-      <SymbolView name={{ ios: 'gearshape', android: 'settings', web: 'settings' }} tintColor={color.text} size={24} />
+      <SymbolView name={{ ios: 'gearshape', android: 'settings', web: 'settings' }} tintColor={tint} size={24} />
     </TouchableOpacity>
   );
 }

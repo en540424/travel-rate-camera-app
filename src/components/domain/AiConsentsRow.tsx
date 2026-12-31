@@ -13,6 +13,7 @@ import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_ITINERARY_IMPORT } from '@/conf
 import { useProPlusAccess, useProPlusFeatures } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { AI_CONSENT_KINDS, readAiConsentStates, type AiConsentKind } from '@/lib/ai/ai-consents';
+import { settingIconColor } from '@/theme/tokens';
 
 /** 機能の入口が開いている同意（記録が無い物は、これが真の物だけを画面に並べる） */
 export function useAiConsentEntrances(): Record<AiConsentKind, boolean> {
@@ -34,5 +35,5 @@ export function useAiConsentsRowVisible(): boolean {
 
 export function AiConsentsRow() {
   const t = useT();
-  return <SettingRow label={t('aiConsents.title')} onPress={() => router.push('/ai-consents')} />;
+  return <SettingRow label={t('aiConsents.title')} onPress={() => router.push('/ai-consents')} icon={{ name: { ios: 'hand.raised', android: 'front_hand', web: 'front_hand' }, background: settingIconColor.consent }} />;
 }

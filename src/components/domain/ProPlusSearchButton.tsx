@@ -12,7 +12,7 @@ import { useT } from '@/i18n';
 import { canViewProPlusData } from '@/lib/proplus/proplus-access-core';
 import { color } from '@/theme/tokens';
 
-export function ProPlusSearchButton() {
+export function ProPlusSearchButton({ tint = color.text }: { tint?: string } = {}) {
   const t = useT();
   const access = useProPlusAccess();
   if (!canViewProPlusData(access)) return null;
@@ -24,7 +24,7 @@ export function ProPlusSearchButton() {
       accessibilityRole="button"
       accessibilityLabel={t('proplus.search.title')}
       activeOpacity={0.6}>
-      <SymbolView name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }} tintColor={color.text} size={24} />
+      <SymbolView name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }} tintColor={tint} size={24} />
     </TouchableOpacity>
   );
 }

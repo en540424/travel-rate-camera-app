@@ -10,6 +10,8 @@ import { test } from 'node:test';
 const { effectsOf, tripRow, autoTripRow } = await import('../../tools/test-helpers/screen-env-w10b.mjs');
 const { readSrc } = await import('../../tools/test-helpers/screen-harness-w10b.mjs');
 const { makeSettingsEnv, loadSettingsTab } = await import('../../tools/test-helpers/settings-tab-env-w10c.mjs');
+const { onTripBase, tripPalette } = await import('../theme/tokens.ts');
+const { TRIP_COLOR_IDS, tripColorAt } = await import('../config/trip-colors.ts');
 
 const BASE_REV = '8cc0017a';
 const git = (path) => execFileSync('git', ['show', `${BASE_REV}:${path}`], { encoding: 'utf8', maxBuffer: 1 << 24 }).replace(/\r\n/g, '\n');
@@ -46,6 +48,23 @@ function card(node) {
   return found[0];
 }
 
+/**
+ * 旅行が在るカードは色が前の版と違うので、色（`color`・`backgroundColor`）だけを外して比べる。字の大きさ・太さ・余白・並べ方は同じでなければならない。
+ * 形も変えた 2 つのボタン（中の字も）は `style` を外し、並べる `View` は折り返し（`flexWrap`）を外す。ここは下の試験が見る。
+ * 旅行が無いカードは `style` まで同じ
+ */
+function uncolored(node, inButton = false) {
+  if (Array.isArray(node)) return node.map((n) => uncolored(n, inButton));
+  if (node === null || typeof node !== 'object') return node;
+  const button = inButton || node.name === 'TouchableOpacity';
+  const { style, ...props } = node.props;
+  if (style !== undefined && !button) {
+    const { color: _color, backgroundColor: _background, flexWrap: _wrap, ...rest } = Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+    props.style = rest;
+  }
+  return { name: node.name, props, children: uncolored(node.children, button) };
+}
+
 async function open(text, scn = {}, { trips, splitTexts } = {}) {
   const made = await makeSettingsEnv({ plan: 'free', ...scn });
   const { env, extra } = made;
@@ -76,7 +95,7 @@ async function open(text, scn = {}, { trips, splitTexts } = {}) {
     limit: () => one('TripLimitSheet').props,
     async press(label) { button(label).props.onPress(); await s.settle(); },
     async act(fn) { fn(); await s.settle(); },
-    state: () => ({ card: tree(card(s.tree)), sheets: tree([...find(s.tree, 'ActiveTripSwitchSheet'), ...find(s.tree, 'TripLimitSheet')]), effects: effectsOf(env), calls: [...calls], alerts: env.log.alerts }),
+    state: () => ({ card: activeTrip ? uncolored(tree(card(s.tree))) : tree(card(s.tree)), sheets: tree([...find(s.tree, 'ActiveTripSwitchSheet'), ...find(s.tree, 'TripLimitSheet')]), effects: effectsOf(env), calls: [...calls], alerts: env.log.alerts }),
   };
 }
 
@@ -187,4 +206,97 @@ test('U3 感度：守りを外した版は、上の流れで落ちる（読み�
     try { await flow(app); } catch (err) { failed = err.name === 'AssertionError'; }
     ok(failed, `変異が見つからない：${label}`);
   }
+});
+
+/* ───────────── 旅行の色（今の版のカード） ───────────── */
+
+const CARD_SPEC = '@/components/domain/CurrentTripCard';
+const CARD = readSrc('components/domain/CurrentTripCard.tsx');
+const WHITE = '#FFFFFF';
+const flat = (style) => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+
+/** 旅行が在るカードの色と 2 つのボタンの守り。外れると投げる */
+function checkColors(app, base) {
+  // 道具の偽の tokens は、色の名前を文字列にした物（`color.card` など）
+  const { color } = app.env.modules['@/theme/tokens'];
+  const whole = card(app.s.tree);
+  const [hero] = find(whole, 'View').filter((n) => flat(n.props.style).padding === 18);
+  equal(flat(hero.props.style).backgroundColor, base, '地は旅行の色');
+  const buttons = find(hero, 'TouchableOpacity');
+  equal(buttons.length, 2);
+  const [edit, change] = buttons.map((n) => ({ box: flat(n.props.style), text: flat(find(n, 'ThemedText')[0].props.style) }));
+  equal(edit.box.backgroundColor, color.card, '「旅行を編集」は白い地');
+  equal(edit.text.color, base, '「旅行を編集」は旅行の色の文字');
+  equal(change.box.backgroundColor, 'transparent', '「旅行を切り替える」は地が透明');
+  equal(change.box.borderColor, onTripBase.outline);
+  equal(change.text.color, WHITE);
+  for (const { box } of [edit, change]) {
+    ok(box.minHeight >= 44, '押せる所は 44pt 以上');
+    deepEqual([box.flexGrow, box.flexShrink, box.flexBasis, box.borderWidth], [1, 1, 'auto', 1], '入る幅は分け合う・高さをそろえる');
+  }
+  ok(find(hero, 'View').some((n) => flat(n.props.style).flexWrap === 'wrap' && find(n, 'TouchableOpacity').length === 2), '入らなければ縦に並ぶ');
+  const [badge] = find(hero, 'View').filter((n) => textIn(n) === '使用中' && flat(n.props.style).borderRadius !== undefined);
+  equal(flat(badge.props.style).backgroundColor, color.card, '「使用中」は白い地');
+  equal(flat(find(badge, 'ThemedText')[0].props.style).color, base, '「使用中」は旅行の色の文字');
+  const inside = new Set([...find(badge, 'ThemedText'), ...find(buttons[0], 'ThemedText')]);
+  const texts = find(hero, 'ThemedText').filter((n) => !inside.has(n));
+  ok(texts.length >= 6, `文の数：${texts.length}`);
+  for (const n of texts) equal(flat(n.props.style).color, WHITE, `純白の文字：${textIn(n)}`);
+}
+
+const DATED = { started_at: '2026-12-01', ended_at: '2026-12-10' };
+
+test('旅行の色：6 色と、色の無い行の予備の色。カードの上の文字は純白・2 つのボタンの形', async () => {
+  for (const id of TRIP_COLOR_IDS) {
+    const app = await open(NEW, { trip: tripRow({ ...DATED, color: id }) });
+    checkColors(app, tripPalette[id].base);
+    app.s.unmount();
+  }
+  for (const stored of [null, undefined, 'pink']) {
+    const app = await open(NEW, { trip: tripRow({ ...DATED, id: 3, color: stored }) });
+    checkColors(app, tripPalette[tripColorAt(2)].base);
+    app.s.unmount();
+  }
+  const domestic = await open(NEW, { trip: tripRow({ ...DATED, color: 'sand', base_currency: 'JPY', manual_rate: 1 }) });
+  checkColors(domestic, tripPalette.sand.base);
+  domestic.s.unmount();
+});
+
+test('旅行が無いカードは濃い色のまま', async () => {
+  const app = await open(NEW, { trip: null });
+  const [hero] = find(card(app.s.tree), 'View').filter((n) => flat(n.props.style).padding === 18);
+  equal(flat(hero.props.style).backgroundColor, app.env.modules['@/theme/tokens'].color.dark);
+  app.s.unmount();
+});
+
+test('旅行の色の感度：守りを外した版は落ちる', async () => {
+  const mutants = [
+    ['地を濃い色に戻す', '[styles.hero, { backgroundColor: tripColor }]', '[styles.hero]'],
+    ['日付を暗面の補助の色に', "color: onTripBase.text,\n    fontVariant: ['tabular-nums'],\n  },\n  // 長い言語", "color: color.darkMuted,\n    fontVariant: ['tabular-nums'],\n  },\n  // 長い言語"],
+    ['切り替えに白を重ねた地', "backgroundColor: 'transparent', borderColor", "backgroundColor: 'rgba(255,255,255,0.18)', borderColor"],
+    ['折り返さない', "flexWrap: 'wrap',", ''],
+    ['44pt を割る', 'minHeight: 44,', 'minHeight: 36,'],
+  ];
+  for (const [label, from, to] of mutants) {
+    equal(CARD.split(from).length, 2, `当て先が 1 つ：${label}`);
+    const app = await open(NEW, { trip: tripRow({ ...DATED, color: 'forest' }) }, { splitTexts: { [CARD_SPEC]: CARD.replace(from, to) } });
+    let failed = false;
+    try { checkColors(app, tripPalette.forest.base); } catch (err) { failed = err.name === 'AssertionError'; }
+    ok(failed, `変異が見つからない：${label}`);
+    app.s.unmount();
+  }
+});
+
+test('前の版との比べの感度：色のほか（残り予算の字の大きさ）を変えた版は見つかる', async () => {
+  const from = 'fontSize: 30,';
+  equal(CARD.split(from).length, 2);
+  const scn = { trip: tripRow(DATED) };
+  const old = await open(OLD, scn);
+  const cur = await open(NEW, scn, { splitTexts: { [CARD_SPEC]: CARD.replace(from, 'fontSize: 24,') } });
+  // 前の版の本文はカードを自分で持つので、差し替えは今の版にだけ効く
+  let failed = false;
+  try { deepEqual(cur.state(), old.state()); } catch (err) { failed = err.name === 'AssertionError'; }
+  ok(failed);
+  old.s.unmount();
+  cur.s.unmount();
 });

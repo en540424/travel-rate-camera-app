@@ -2,29 +2,37 @@ import { Tabs, useNavigation, useNavigationContainerRef } from 'expo-router';
 import { CommonActions, Label, StackActions } from 'expo-router/react-navigation';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { useEffect } from 'react';
-import { Platform, StyleSheet, type ColorValue } from 'react-native';
+import { Platform, StyleSheet, View, type ColorValue } from 'react-native';
 
-import { DT } from '@/constants/designTokens';
 import { useT } from '@/i18n';
 import { confirmDiscard } from '@/lib/discard-confirm';
-import { color, typography } from '@/theme/tokens';
+import { color, shadow, typography } from '@/theme/tokens';
 import { useUnsavedChangesStore } from '@/stores/unsaved-changes-store';
 import { RECORDS_ROUTE, recordsFront } from '@/utils/records-tab-core';
 import { triggerTabScrollReset } from '@/utils/tab-scroll-reset';
 
 type IconName = NonNullable<SymbolViewProps['name']>;
 
-function TabIcon({ name, color }: { name: IconName; color: ColorValue }) {
-  return <SymbolView name={name} tintColor={color} size={24} />;
+/**
+ * `focused` は「今いる時の見せ方の層」。ライブラリは 2 つの層を重ねて作り、今いるタブかどうかで透明度を切り替えるので、
+ * 丸と太さは `focused` の層にだけ付ければ、今いるタブにだけ出る
+ */
+function TabIcon({ name, tint, focused }: { name: IconName; tint: ColorValue; focused: boolean }) {
+  if (!focused) return <SymbolView name={name} tintColor={tint} size={24} />;
+  return (
+    <View style={styles.activePill}>
+      <SymbolView name={name} tintColor={tint} size={24} weight="semibold" />
+    </View>
+  );
 }
 
 /**
  * 下タブの字（iPhone だけ）。ライブラリの字と同じ形（10pt・medium・中央・1 行・拡大しない）で、入らない語だけ、入るまで縮む
  * （幅 320 の独 Umrechnen・伊 Fotocamera・尼 Terjemahan）。iPhone の React Native は `minimumFontScale` を見ないので、0.8 の下限は効かない
  */
-function TabLabel({ color, children }: { color: ColorValue; children: string }) {
+function TabLabel({ color: tint, focused, children }: { color: ColorValue; focused: boolean; children: string }) {
   return (
-    <Label tintColor={color} style={styles.tabLabel} allowFontScaling={false} adjustsFontSizeToFit minimumFontScale={0.8}>
+    <Label tintColor={tint} style={[styles.tabLabel, focused && styles.tabLabelActive]} allowFontScaling={false} adjustsFontSizeToFit minimumFontScale={0.8}>
       {children}
     </Label>
   );
@@ -67,16 +75,16 @@ export default function TabsLayout() {
       screenOptions={{
         headerShown: false,
         ...(Platform.OS === 'ios' ? { tabBarLabel: TabLabel } : {}),
-        tabBarActiveTintColor: DT.colors.primary,
-        // 視認性改善（2段階目）: textMuted(#9CA3AF)→textSecondary(#6B7280)でも
-        // Human実機評価で「まだ背景と同化する」との指摘があったため、黒(textPrimary)には
-        // 寄せずcolor.tabInactive(#4F5865、中濃度neutral gray)へ変更。
-        // font weight変更・selected背景追加はしない（見やすさだけの最小変更）。
+        tabBarActiveTintColor: color.primaryDark,
         tabBarInactiveTintColor: color.tabInactive,
+        // 丸（58×32）の分の枠。`marginTop` は、高さ 49 の帯の中で字の下に余白を残すため（ボタンの中の余白 5 − 3 ＋丸 32 ＋字 約 12）
+        tabBarIconStyle: styles.tabIcon,
+        // iPhone 以外の字：ボタンの中の余白へ 2〜3 はみ出してよい（縮めると下が切れる）
+        tabBarLabelStyle: { flexShrink: 0 },
         tabBarStyle: {
-          backgroundColor: DT.colors.surface,
-          borderTopColor: DT.colors.border,
-          borderTopWidth: StyleSheet.hairlineWidth,
+          backgroundColor: color.card,
+          borderTopWidth: 0,
+          ...shadow.tabBar,
         },
       }}
       // 商品編集画面で未保存の変更がある間だけ、下タブ移動の前に確認Alertを出す。
@@ -105,8 +113,8 @@ export default function TabsLayout() {
         name="index"
         options={{
           ...tabName(t('tabs.camera'), 1),
-          tabBarIcon: ({ color }) => (
-            <TabIcon color={color} name={{ ios: 'camera', android: 'photo_camera', web: 'photo_camera' }} />
+          tabBarIcon: ({ color: tint, focused }) => (
+            <TabIcon tint={tint} focused={focused} name={{ ios: 'camera', android: 'photo_camera', web: 'photo_camera' }} />
           ),
         }}
       />
@@ -122,11 +130,11 @@ export default function TabsLayout() {
         name="translation"
         options={{
           ...tabName(t('tabs.translation'), 2),
-          tabBarIcon: ({ color }) => (
+          tabBarIcon: ({ color: tint, focused }) => (
             // `character.bubble`はSF Symbols 2.2 = iOS 14.5+。
             // deployment targetが16.4（podspecでTranslationをweak link）のため、
             // iOS 17.4+で追加された`translate`は使わない（16.4〜17.3でアイコンが空になる）。
-            <TabIcon color={color} name={{ ios: 'character.bubble', android: 'translate', web: 'translate' }} />
+            <TabIcon tint={tint} focused={focused} name={{ ios: 'character.bubble', android: 'translate', web: 'translate' }} />
           ),
           ...(Platform.OS !== 'ios' ? { href: null } : {}),
         }}
@@ -135,9 +143,10 @@ export default function TabsLayout() {
         name="converter"
         options={{
           ...tabName(t('tabs.converter'), 3),
-          tabBarIcon: ({ color }) => (
+          tabBarIcon: ({ color: tint, focused }) => (
             <TabIcon
-              color={color}
+              tint={tint}
+              focused={focused}
               name={{ ios: 'arrow.left.arrow.right', android: 'currency_exchange', web: 'currency_exchange' }}
             />
           ),
@@ -147,8 +156,8 @@ export default function TabsLayout() {
         name="(records)"
         options={{
           ...tabName(t('tabs.records'), 4),
-          tabBarIcon: ({ color }) => (
-            <TabIcon color={color} name={{ ios: 'clock', android: 'history', web: 'history' }} />
+          tabBarIcon: ({ color: tint, focused }) => (
+            <TabIcon tint={tint} focused={focused} name={{ ios: 'clock', android: 'history', web: 'history' }} />
           ),
         }}
       />
@@ -156,8 +165,8 @@ export default function TabsLayout() {
         name="trip"
         options={{
           ...tabName(t('tabs.trip'), 5),
-          tabBarIcon: ({ color }) => (
-            <TabIcon color={color} name={{ ios: 'suitcase', android: 'luggage', web: 'luggage' }} />
+          tabBarIcon: ({ color: tint, focused }) => (
+            <TabIcon tint={tint} focused={focused} name={{ ios: 'suitcase', android: 'luggage', web: 'luggage' }} />
           ),
         }}
       />
@@ -168,4 +177,14 @@ export default function TabsLayout() {
 const styles = StyleSheet.create({
   // `alignSelf` は、縮める幅をタブの幅にするため
   tabLabel: { fontSize: typography.overline.fontSize, fontWeight: '500', alignSelf: 'stretch' },
+  tabLabelActive: { fontWeight: '700' },
+  tabIcon: { width: 58, height: 32, marginTop: -3 },
+  activePill: {
+    width: 58,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: color.tabActivePill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

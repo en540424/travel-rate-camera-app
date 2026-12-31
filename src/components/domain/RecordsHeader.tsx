@@ -8,6 +8,7 @@ import { StyleSheet, TouchableOpacity, View } from 'react-native';
 
 import { ProPlusSearchButton } from '@/components/domain/ProPlusSearchButton';
 import { SettingsGearButton } from '@/components/domain/SettingsGearButton';
+import { TripTag } from '@/components/domain/TripTag';
 import { ThemedText } from '@/components/themed-text';
 import { type MessageKey, useT } from '@/i18n';
 import { color, radius, shadow } from '@/theme/tokens';
@@ -37,6 +38,9 @@ export function RecordsHeader({ face }: { face: RecordsFace }) {
         <ThemedText style={styles.title} accessibilityRole="header">
           {t('tabs.records')}
         </ThemedText>
+        <View style={styles.tripTagSlot}>
+          <TripTag />
+        </View>
         <ProPlusSearchButton />
         <SettingsGearButton />
       </View>
@@ -78,6 +82,8 @@ const styles = StyleSheet.create({
     letterSpacing: -0.5,
     lineHeight: 29,
   },
+  // 幅の残りだけを使う（題より先に、札の方が縮んで「…」になる）
+  tripTagSlot: { flex: 1, minWidth: 0, flexDirection: 'row', justifyContent: 'flex-end', overflow: 'hidden', marginHorizontal: 6 },
   segment: {
     flexDirection: 'row',
     backgroundColor: color.line2,

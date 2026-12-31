@@ -60,7 +60,18 @@ const search = load('components/domain/ProPlusSearchButton.tsx', {
   '@/lib/proplus/proplus-access-core': load('lib/proplus/proplus-access-core.ts'),
   '@/theme/tokens': load('theme/tokens.ts'),
 });
+/** 題の右の旅行の札（本物の `TripTag`）。使用中の旅行は試験が替える（始めは無し） */
+const trip = { current: null };
+const tag = load('components/domain/TripTag.tsx', {
+  'react-native': { StyleSheet: rn.StyleSheet, View: Host },
+  '@/components/themed-text': { ThemedText },
+  '@/config/trip-colors': load('config/trip-colors.ts'),
+  '@/i18n': { useT: () => (key) => translate(DICTIONARIES, language.current, key) },
+  '@/stores/trip-store': { useTripStore: (select) => select({ activeTrip: trip.current }) },
+  '@/theme/tokens': load('theme/tokens.ts'),
+});
 const { RecordsHeader } = load('components/domain/RecordsHeader.tsx', {
+  '@/components/domain/TripTag': tag,
   '@/components/domain/ProPlusSearchButton': search,
   '@/components/domain/SettingsGearButton': gear,
   'expo-router': expoRouter,

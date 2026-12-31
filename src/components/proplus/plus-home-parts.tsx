@@ -7,11 +7,12 @@ import { SymbolView } from 'expo-symbols';
 import type { ComponentProps, ReactNode } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
+import { ColorIcon } from '@/components/domain/ColorIcon';
 import { ProPlusSearchButton } from '@/components/domain/ProPlusSearchButton';
 import { SettingsGearButton } from '@/components/domain/SettingsGearButton';
 import { ThemedText } from '@/components/themed-text';
 import type { HomeIcon, PlusHome, PlusHomeBudget, PlusHomeButton, PlusHomeCard, PlusHomeHero, PlusHomeHref } from '@/lib/proplus/plus-home-core';
-import { color, radius, shadow } from '@/theme/tokens';
+import { color, featureColor, onTripBase, radius, shadow } from '@/theme/tokens';
 
 type Open = (href: PlusHomeHref) => void;
 type SymbolName = ComponentProps<typeof SymbolView>['name'];
@@ -27,11 +28,7 @@ const ICONS: Record<HomeIcon, SymbolName> = {
   records: { ios: 'list.bullet.rectangle', android: 'receipt_long', web: 'receipt_long' },
 };
 
-const TONES = {
-  teal: { bg: color.primarySoft, fg: color.primaryDark },
-  amber: { bg: color.candidateSoft, fg: color.candidateText },
-  gray: { bg: color.line3, fg: color.text },
-} as const;
+const featureOf = (icon: HomeIcon) => featureColor[icon === 'records' ? 'shopping' : icon];
 
 const STAT_COLORS = { purchased: color.purchasedText, candidate: color.candidateText, plain: color.text } as const;
 
@@ -39,28 +36,56 @@ const STAT_COLORS = { purchased: color.purchasedText, candidate: color.candidate
 const DAYS_BIG_MAX = 11;
 /** 幅 320 で、3 つ並べても切れない額の長さ */
 const STAT_ROW_MAX = 9;
+/** 旅行タブ（`app/(tabs)/trip.tsx`）の中身の左右の余白・上の余白・最大の幅。帯はこれを打ち消して端まで塗る */
+const SCREEN_PAD_X = 18;
+const SCREEN_PAD_TOP = 8;
+const SCREEN_MAX_WIDTH = 480;
+/** ホームの部品どうしの間 */
+export const HOME_GAP = 14;
+/** 濃いカードが帯に重なる高さ */
+const BAND_OVERLAP = 24;
+/** 引っ張った時に帯の上へ地が見えないように延ばす高さ */
+const BAND_OVERSCROLL = 1000;
 
 const useLargeText = () => useWindowDimensions().fontScale >= 1.35;
 
 const pressed = ({ pressed: down }: { pressed: boolean }) => (down ? styles.pressed : null);
 
-export function HomeHeader({ name, badge = null, meta = '' }: { name: string; badge?: PlusHome['header']['badge']; meta?: string }) {
+/** 旅行の色の帯。`overlap`＝次に置く濃いカードを下の端へ重ねる */
+export function HomeBand({ tripColor, overlap = false, children }: { tripColor: string; overlap?: boolean; children: ReactNode }) {
+  const { width } = useWindowDimensions();
+  // 中身の幅が止まる画面では、その外側の分も広げる
+  const side = SCREEN_PAD_X + Math.max(0, (width - SCREEN_MAX_WIDTH) / 2);
+  return (
+    <View
+      style={[
+        styles.band,
+        { backgroundColor: tripColor, marginHorizontal: -side, paddingHorizontal: side },
+        overlap && styles.bandOverlapped,
+      ]}>
+      <View style={[styles.bandAbove, { backgroundColor: tripColor }]} />
+      {children}
+    </View>
+  );
+}
+
+export function HomeHeader({ name, badge = null, meta = '', tripColor }: { name: string; badge?: PlusHome['header']['badge']; meta?: string; tripColor: string }) {
   return (
     <View style={styles.header}>
       <View style={styles.headerText}>
         <View style={styles.nameRow}>
           <ThemedText style={styles.name} numberOfLines={2} accessibilityRole="header">{name}</ThemedText>
           {badge !== null && (
-            <View style={[styles.badge, badge.live && styles.badgeLive]}>
-              <ThemedText style={[styles.badgeText, badge.live && styles.badgeTextLive]}>{badge.text}</ThemedText>
+            <View style={styles.badge}>
+              <ThemedText style={[styles.badgeText, { color: tripColor }]}>{badge.text}</ThemedText>
             </View>
           )}
         </View>
         {meta !== '' && <ThemedText style={styles.meta}>{meta}</ThemedText>}
       </View>
       <View style={styles.headerButtons}>
-        <ProPlusSearchButton />
-        <SettingsGearButton />
+        <ProPlusSearchButton tint={onTripBase.text} />
+        <SettingsGearButton tint={onTripBase.text} />
       </View>
     </View>
   );
@@ -175,7 +200,9 @@ export function BudgetCard({ budget, open }: { budget: PlusHomeBudget; open: Ope
       </View>
       {bar !== null && (
         <View style={styles.budgetBar}>
-          <View style={[styles.barFill, { width: `${bar.ratio * 100}%` }]} />
+          {bar.purchased > 0 && <View style={[styles.budgetPurchased, { width: `${bar.purchased * 100}%` }]} />}
+          {bar.purchased > 0 && bar.candidate > 0 && <View style={styles.budgetGap} />}
+          {bar.candidate > 0 && <View style={[styles.budgetCandidate, { width: `${bar.candidate * 100}%` }]} />}
         </View>
       )}
       {budget.stats.length > 0 && (
@@ -212,14 +239,6 @@ export function SectionHeading({ text }: { text: string }) {
   );
 }
 
-function IconBox({ icon, tone }: { icon: HomeIcon; tone: keyof typeof TONES }) {
-  return (
-    <View style={[styles.iconBox, { backgroundColor: TONES[tone].bg }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <SymbolView name={ICONS[icon]} tintColor={TONES[tone].fg} size={18} />
-    </View>
-  );
-}
-
 /** 2 列。文字の大きさの設定が大きい時は 1 列。同じ行の 2 枚は高さがそろう */
 export function CardGrid({ cards, open }: { cards: PlusHomeCard[]; open: Open }) {
   const columns = useLargeText() ? 1 : 2;
@@ -230,17 +249,19 @@ export function CardGrid({ cards, open }: { cards: PlusHomeCard[]; open: Open })
         <View key={line[0].key} style={styles.gridLine}>
           {line.map((c) => (
             <Pressable key={c.key} accessibilityRole="button" accessibilityLabel={c.a11y} onPress={() => open(c.href)} style={(state) => [styles.card, pressed(state)]}>
-              <View style={styles.cardHead}>
-                <IconBox icon={c.icon} tone={c.tone} />
-                <ThemedText style={styles.cardTitle}>{c.title}</ThemedText>
+              <View style={[styles.cardHead, { backgroundColor: featureOf(c.icon).soft }]}>
+                <ColorIcon name={ICONS[c.icon]} background={featureOf(c.icon).strong} size={32} />
+                <ThemedText style={[styles.cardTitle, { color: featureOf(c.icon).onSoft }]}>{c.title}</ThemedText>
               </View>
-              <ThemedText style={styles.cardMain}>{c.main}</ThemedText>
-              {c.lines.map((text, n) => <ThemedText key={`${n}:${text}`} style={styles.cardLine} numberOfLines={3}>{text}</ThemedText>)}
-              {c.ratio !== null && (
-                <View style={styles.bar}>
-                  <View style={[styles.barFill, { width: `${c.ratio * 100}%` }]} />
-                </View>
-              )}
+              <View style={styles.cardBody}>
+                <ThemedText style={styles.cardMain}>{c.main}</ThemedText>
+                {c.lines.map((text, n) => <ThemedText key={`${n}:${text}`} style={styles.cardLine} numberOfLines={3}>{text}</ThemedText>)}
+                {c.ratio !== null && (
+                  <View style={styles.bar}>
+                    <View style={[styles.barFill, { width: `${c.ratio * 100}%` }]} />
+                  </View>
+                )}
+              </View>
             </Pressable>
           ))}
           {line.length < columns && <View style={styles.cardSpace} />}
@@ -253,7 +274,7 @@ export function CardGrid({ cards, open }: { cards: PlusHomeCard[]; open: Open })
 export function HomeRows({ rows, open }: { rows: PlusHome['rows']; open: Open }) {
   return rows.map((r) => (
     <Pressable key={r.key} accessibilityRole="button" accessibilityLabel={r.a11y} onPress={() => open(r.href)} style={(state) => [styles.row, pressed(state)]}>
-      <IconBox icon={r.icon} tone="gray" />
+      <ColorIcon name={ICONS[r.icon]} background={featureOf(r.icon).strong} size={32} />
       <View style={styles.rowText}>
         <ThemedText style={styles.cardTitle}>{r.label}</ThemedText>
         <ThemedText style={styles.rowValue}>{r.value}</ThemedText>
@@ -275,15 +296,17 @@ const white = { color: color.card, fontWeight: '700' } as const;
 
 const styles = StyleSheet.create({
   pressed: { opacity: 0.7 },
+  band: { marginTop: -SCREEN_PAD_TOP, paddingTop: SCREEN_PAD_TOP + 4, paddingBottom: 16, gap: HOME_GAP },
+  // 下の余白は重なる分より広く取る（濃いカードが帯の文字に掛からない）
+  bandOverlapped: { paddingBottom: BAND_OVERLAP + 12, marginBottom: -(HOME_GAP + BAND_OVERLAP) },
+  bandAbove: { position: 'absolute', left: 0, right: 0, top: -BAND_OVERSCROLL, height: BAND_OVERSCROLL },
   header: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   headerText: { flex: 1, gap: 2 },
   nameRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
-  name: { flexShrink: 1, fontSize: 22, lineHeight: 28, fontWeight: '700', color: color.text },
-  badge: { borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: color.line2 },
-  badgeLive: { backgroundColor: color.primarySoft },
-  badgeText: { fontSize: 11, lineHeight: 15, fontWeight: '700', color: color.body },
-  badgeTextLive: { color: color.primaryDark },
-  meta: { fontSize: 13, lineHeight: 18, color: color.body },
+  name: { flexShrink: 1, fontSize: 22, lineHeight: 28, fontWeight: '700', color: onTripBase.text },
+  badge: { borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: color.card },
+  badgeText: { fontSize: 11, lineHeight: 15, fontWeight: '700' },
+  meta: { fontSize: 13, lineHeight: 18, color: onTripBase.text },
   headerButtons: { flexDirection: 'row', alignItems: 'center' },
 
   hero: { backgroundColor: color.dark, borderRadius: radius.cardLg, padding: 18, gap: 12, ...shadow.raised },
@@ -325,7 +348,11 @@ const styles = StyleSheet.create({
   budgetHeading: { flexShrink: 1, fontSize: 13, lineHeight: 18, color: color.body },
   budgetValue: { flexShrink: 1, fontSize: 22, lineHeight: 28, fontWeight: '700', color: color.text, fontVariant: ['tabular-nums'] },
   budgetText: { flexShrink: 1, fontSize: 14, lineHeight: 20, fontWeight: '700', color: color.text },
-  budgetBar: { height: 8, borderRadius: radius.pill, backgroundColor: color.line2, overflow: 'hidden' },
+  budgetBar: { flexDirection: 'row', height: 8, borderRadius: radius.pill, backgroundColor: color.line2, overflow: 'hidden' },
+  // `minWidth`：ごく小さい割合も見えるようにする。`flexShrink`：合わせて満たす時は、隙間の分を両方が譲る
+  budgetPurchased: { flexShrink: 1, minWidth: 2, backgroundColor: color.primary },
+  budgetCandidate: { flexShrink: 1, minWidth: 2, backgroundColor: color.candidate },
+  budgetGap: { width: 2, backgroundColor: color.card },
   stats: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   // 幅 320 でも 3 つが 1 行に並ぶ幅
   stat: { flexGrow: 1, flexBasis: 72 },
@@ -343,16 +370,16 @@ const styles = StyleSheet.create({
   grid: { gap: 10 },
   gridLine: { flexDirection: 'row', alignItems: 'stretch', gap: 10 },
   card: {
-    flex: 1, minWidth: 0, minHeight: 118, gap: 6, padding: 14,
+    flex: 1, minWidth: 0, minHeight: 118, overflow: 'hidden',
     backgroundColor: color.card, borderWidth: 1, borderColor: color.line, borderRadius: radius.card,
   },
   cardSpace: { flex: 1 },
   // 狭い幅では題をアイコンの下へ送る（長い語を途中で折らない）
-  cardHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  cardHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 10 },
+  cardBody: { gap: 6, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 14 },
   cardTitle: { flexShrink: 1, fontSize: 14, lineHeight: 19, fontWeight: '700', color: color.text },
   cardMain: { fontSize: 18, lineHeight: 24, fontWeight: '700', color: color.text, fontVariant: ['tabular-nums'] },
   cardLine: { fontSize: 12, lineHeight: 17, color: color.body },
-  iconBox: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
 
   row: {
     flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56, paddingHorizontal: 14, paddingVertical: 10,

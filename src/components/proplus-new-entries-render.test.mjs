@@ -128,6 +128,7 @@ test('記録の上の段：虫眼鏡は歯車の左。Pro+ の保存や契約が
     const { RecordsHeader } = load('components/domain/RecordsHeader.tsx', {
       '@/components/domain/ProPlusSearchButton': { ProPlusSearchButton: () => (order.push('search'), h(Search)) },
       '@/components/domain/SettingsGearButton': { SettingsGearButton: () => (order.push('gear'), null) },
+      '@/components/domain/TripTag': { TripTag: () => null },
       'expo-router': { useNavigation: () => ({ dispatch() {} }) },
       'expo-router/react-navigation': { TabActions: {} },
       'react-native': { StyleSheet: passStyle, TouchableOpacity: host('t'), View: host('view') },
@@ -295,7 +296,7 @@ test('設定：Pro+ の節は無い。「Pro+のデータを削除」は「デ�
   }
   const text = source('app/settings.tsx');
   ok(!/'\/proplus/.test(text), '設定から Pro+ の画面へ行く行は無い');
-  ok(text.includes("{proPlusAccess !== 'hidden' && proPlusDelete.visible && <SettingRow label={t('proplus.dataDelete.row')} onPress={proPlusDelete.run} />}"));
+  ok(text.includes("{proPlusAccess !== 'hidden' && proPlusDelete.visible && <SettingRow label={t('proplus.dataDelete.row')} onPress={proPlusDelete.run} icon={{ name: { ios: 'trash', android: 'delete', web: 'delete' }, background: settingIconColor.plan }} />}"));
 });
 
 test('記録の地図のカードと予定のカードは残る（無料の人の地図・予定の案内への道）', () => {

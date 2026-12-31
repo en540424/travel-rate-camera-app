@@ -83,7 +83,7 @@ const tripParams = (pathname) => ({ pathname, params: { tripId: '7' } });
 test('時期：旅行中は「◯日目」と予算が濃いカードの下・出発前は数える形・日付の無い旅行は旅行中の並びでバッジ無し', () => {
   const during = home();
   assert.equal(during.header.name, 'バンコク');
-  assert.deepEqual(during.header.badge, { text: '旅行中 2日目', live: true });
+  assert.deepEqual(during.header.badge, { text: '旅行中 2日目' });
   assert.match(during.header.meta, /12\/7.*THB → JPY/);
   assert.equal(during.budgetPlace, 'afterHero');
   assert.equal(during.heading, 'この旅行で使う');
@@ -92,7 +92,7 @@ test('時期：旅行中は「◯日目」と予算が濃いカードの下・�
   assert.deepEqual(during.rows.map((r) => r.key), ['attachments', 'records']);
 
   const before = home({ over: BEFORE });
-  assert.deepEqual(before.header.badge, { text: '出発前', live: false });
+  assert.deepEqual(before.header.badge, { text: '出発前' });
   assert.equal(before.hero.kind, 'countdown');
   assert.equal(before.budgetPlace, 'afterCards');
   assert.equal(before.heading, '出発までにやること');
@@ -422,7 +422,7 @@ test('予算：残りと棒と内訳。超えたら棒は 1 で止まり、読�
   assert.equal(b.heading, '残り予算');
   assert.equal(b.value, '¥48,800');
   assert.equal(b.big, true);
-  assert.deepEqual(b.bar, { ratio: 1200 / 50000 });
+  assert.deepEqual(b.bar, { purchased: 1200 / 50000, candidate: 800 / 50000 });
   assert.equal(b.a11y, '残り予算・¥48,800・予算の2%を使いました・購入済み 2 ¥1,200・候補 3 ¥800・予算 ¥50,000');
   assert.deepEqual(b.stats, [
     { label: '購入済み 2', value: '¥1,200', failed: false, tone: 'purchased' }, { label: '候補 3', value: '¥800', failed: false, tone: 'candidate' }, { label: '予算', value: '¥50,000', failed: false, tone: 'plain' },
@@ -430,11 +430,26 @@ test('予算：残りと棒と内訳。超えたら棒は 1 で止まり、読�
   assert.deepEqual(b.rate, []);
   assert.equal(b.href, null);
   const over = home({ over: { budget_jpy: 1000 } }).budget;
-  assert.deepEqual(over.bar, { ratio: 1 });
+  assert.deepEqual(over.bar, { purchased: 1, candidate: 0 });
   assert.match(over.a11y, /予算の120%を使いました/);
   // 0.29 * 100 は 28.999… になるので、掛けてから割る
   const part = home({ totals: { status: 'ready', tripId: 7, totals: { ...TOTALS, purchasedTotalJpy: 14500 } } }).budget;
   assert.match(part.a11y, /予算の29%を使いました/);
+});
+
+test('予算の棒：購入済みと候補を予算を全体に並べ、合わせて 1 を超えない（候補は残りの幅まで）', () => {
+  const bar = (purchased, candidate, over = {}) => home({ over, totals: { status: 'ready', tripId: 7, totals: { ...TOTALS, purchasedTotalJpy: purchased, candidateTotalJpy: candidate } } }).budget.bar;
+  assert.deepEqual(bar(0, 0), { purchased: 0, candidate: 0 });
+  assert.deepEqual(bar(0, 10000), { purchased: 0, candidate: 0.2 });
+  assert.deepEqual(bar(30000, 20000), { purchased: 0.6, candidate: 0.4 });
+  assert.deepEqual(bar(50000, 800), { purchased: 1, candidate: 0 });
+  assert.deepEqual(bar(37500, 50000), { purchased: 0.75, candidate: 0.25 });
+  assert.deepEqual(bar(60000, 800), { purchased: 1, candidate: 0 });
+  // 数にならない方だけを 0 にする
+  assert.deepEqual(bar(NaN, 10000), { purchased: 0, candidate: 0.2 });
+  assert.deepEqual(bar(10000, NaN), { purchased: 0.2, candidate: 0 });
+  // 小数の基準通貨
+  assert.deepEqual(bar(25.25, 50.5, { target_currency: 'USD', budget_jpy: 101 }), { purchased: 0.25, candidate: 0.5 });
 });
 
 test('予算：未設定・読み込み中・読めないを分け、0 円にしない', () => {

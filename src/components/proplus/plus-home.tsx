@@ -4,18 +4,19 @@
  * 出せない時（終了日の後・旅行や保存が読めない）は `classic`（今の見せ方）をそのまま返す。
  */
 import { router } from 'expo-router';
-import { type ReactNode, useMemo } from 'react';
+import { type ReactNode, useEffect, useMemo } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 
 import { AiTranslateEntry } from '@/components/domain/AiTranslateEntry';
 import { useDevPlanNoticeText } from '@/components/domain/DevPlanSection';
-import { BudgetCard, CardGrid, HeroCard, HomeHeader, HomeNote, HomeRows, SectionHeading } from '@/components/proplus/plus-home-parts';
+import { BudgetCard, CardGrid, HeroCard, HOME_GAP, HomeBand, HomeHeader, HomeNote, HomeRows, SectionHeading } from '@/components/proplus/plus-home-parts';
 import { Notice, pp } from '@/components/proplus/proplus-ui';
 import { ShareInboxNotice } from '@/components/proplus/share-inbox-notice';
 import { ThemedText } from '@/components/themed-text';
 import { SettingRow, SettingSection } from '@/components/ui';
 import { canConsult } from '@/config/assist-gate';
 import { PRO_PLUS_QA } from '@/config/feature-flags';
+import { tripColorOf } from '@/config/trip-colors';
 import type { TripRow } from '@/db/queries/trips';
 import { useNow } from '@/hooks/use-now';
 import { useOpenMapLink } from '@/hooks/use-open-map-link';
@@ -29,11 +30,16 @@ import { deviceTimeZone } from '@/lib/proplus/device-services';
 import { buildPlusHome, type PlusHomeHref } from '@/lib/proplus/plus-home-core';
 import { plusWelcomeReady } from '@/lib/proplus/plus-welcome-core';
 import { internalHref } from '@/lib/proplus/screen-flow-core';
+import { tripPalette } from '@/theme/tokens';
 import { continuingUntil, formatClockTime, formatEventTimeLocal } from '@/utils/locale-date-core';
 
 const open = (href: PlusHomeHref) => router.push(internalHref(href));
 
-export function PlusHome({ classic, trip, onSwitch }: { classic: ReactNode; trip: TripRow; onSwitch: () => void }) {
+export function PlusHome({ classic, trip, onSwitch, onBand }: {
+  classic: ReactNode; trip: TripRow; onSwitch: () => void;
+  /** 帯の色を置く側へ知らせる（帯が無い時は null）。帯の外の上の安全域を同じ色にするため */
+  onBand?: (color: string | null) => void;
+}) {
   const t = useT();
   const language = useAppLanguage();
   const rateLabels = useRateLabels();
@@ -64,12 +70,20 @@ export function PlusHome({ classic, trip, onSwitch }: { classic: ReactNode; trip
     || (base.kind === 'trip' && (base.phase === 'after' || base.trip.ended))
     || (plus.kind !== 'ready' && plus.kind !== 'loading')
     || (plus.kind === 'ready' && plus.today === null);
+  const tripColor = tripPalette[tripColorOf(trip)].base;
+  const band = useClassic ? null : tripColor;
+  useEffect(() => {
+    onBand?.(band);
+    return () => onBand?.(null);
+  }, [band, onBand]);
   if (useClassic) return classic;
 
   if (home === null || base.kind !== 'trip' || plus.kind !== 'ready') {
     return (
       <View style={styles.home}>
-        <HomeHeader name={trip.name} />
+        <HomeBand tripColor={tripColor}>
+          <HomeHeader name={trip.name} tripColor={tripColor} />
+        </HomeBand>
         <ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText>
       </View>
     );
@@ -78,12 +92,14 @@ export function PlusHome({ classic, trip, onSwitch }: { classic: ReactNode; trip
   const budget = <BudgetCard budget={home.budget} open={open} />;
   return (
     <View style={styles.home}>
-      <HomeHeader {...home.header} />
-      {simulated && <Notice>{t('proplus.home.devNotice')}</Notice>}
-      {devPlanNotice != null && <Notice>{devPlanNotice}</Notice>}
-      {PRO_PLUS_QA && <Notice>{t('proplus.home.qaNotice')}</Notice>}
-      {plus.notice === 'saveUnknown' && <Notice tone="danger">{t('proplus.notes.saveUnknown')}</Notice>}
-      <ShareInboxNotice />
+      <HomeBand tripColor={tripColor} overlap>
+        <HomeHeader {...home.header} tripColor={tripColor} />
+        {simulated && <Notice>{t('proplus.home.devNotice')}</Notice>}
+        {devPlanNotice != null && <Notice>{devPlanNotice}</Notice>}
+        {PRO_PLUS_QA && <Notice>{t('proplus.home.qaNotice')}</Notice>}
+        {plus.notice === 'saveUnknown' && <Notice tone="danger">{t('proplus.notes.saveUnknown')}</Notice>}
+        <ShareInboxNotice />
+      </HomeBand>
       <HeroCard hero={home.hero} open={open} onMap={openMapLink} />
       {home.budgetPlace === 'afterHero' && budget}
       <SectionHeading text={home.heading} />
@@ -110,6 +126,6 @@ export function PlusHome({ classic, trip, onSwitch }: { classic: ReactNode; trip
 }
 
 const styles = StyleSheet.create({
-  home: { gap: 14 },
+  home: { gap: HOME_GAP },
   rowSub: { paddingHorizontal: 16, paddingBottom: 12 },
 });

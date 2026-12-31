@@ -65,7 +65,7 @@ test('PrimaryButton・SecondaryButton：待ちの間も名前が残り、busy �
 
 test('SettingRow は押せる時だけボタン・SettingSection の題は見出し', async () => {
   const k = kit();
-  const { SettingRow } = k.part('components/ui/SettingRow.tsx');
+  const { SettingRow } = k.part('components/ui/SettingRow.tsx', { '@/components/domain/ColorIcon': { ColorIcon: () => null } });
   const { SettingSection } = k.part('components/ui/SettingSection.tsx');
   await render(h(SettingRow, { label: 'a', onPress: noop }));
   assert.equal(k.of('Pressable').at(-1).accessibilityRole, 'button');
@@ -76,6 +76,29 @@ test('SettingRow は押せる時だけボタン・SettingSection の題は見出
   assert.deepEqual(k.of('Pressable').at(-1).accessibilityState, { selected: true });
   await render(h(SettingSection, { title: '題' }, null));
   assert.equal(k.of('ThemedText').find((p) => p.children === '題').accessibilityRole, 'header');
+});
+
+test('SettingRow の頭の四角：題より前・読み上げの役と状態は同じ。四角の在る行は題も値も「…」にしない', async () => {
+  const k = kit();
+  const icons = [];
+  const { SettingRow } = k.part('components/ui/SettingRow.tsx', { '@/components/domain/ColorIcon': { ColorIcon: (p) => (icons.push(p), null) } });
+  const icon = { name: { ios: 'plus' }, background: '#000000' };
+  await render(h(SettingRow, { label: '題', value: '値', icon, onPress: noop }));
+  assert.deepEqual(icons, [{ name: icon.name, background: icon.background }], '大きさは 30pt（指定しない）');
+  const press = k.of('Pressable').at(-1);
+  assert.equal(press.accessibilityRole, 'button');
+  assert.equal(press.accessibilityLabel, undefined);
+  for (const text of ['題', '値']) assert.equal(k.of('ThemedText').find((p) => p.children === text).numberOfLines, undefined, text);
+});
+
+test('SettingSection の区切り線：四角の在る節は、左の端を文字の頭（16＋30＋12）にそろえる。ほかは今のまま', async () => {
+  for (const [iconRows, left] of [[false, 16], [true, 58]]) {
+    const k = kit();
+    const { SettingSection } = k.part('components/ui/SettingSection.tsx');
+    await render(h(SettingSection, { iconRows }, h('a'), h('b')));
+    const lines = k.of('View').map((p) => Object.assign({}, ...[p.style].flat().filter(Boolean))).filter((s) => s.marginLeft !== undefined);
+    assert.deepEqual(lines.map((s) => s.marginLeft), [left], String(iconRows));
+  }
 });
 
 test('Toast・ErrorMessage・NumberInputError：出た文を 1 回読む（Toast は補足も）', async () => {

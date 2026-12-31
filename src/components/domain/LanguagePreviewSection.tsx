@@ -10,7 +10,9 @@ import { ThemedText } from '@/components/themed-text';
 import { SettingRow, SettingSection } from '@/components/ui';
 import { APP_LANGUAGES, getTranslatorFor, languageSettingMode, useAppLanguage, useI18nStore, useT, type AppLanguage } from '@/i18n';
 import { openAppSettings } from '@/lib/open-app-settings';
-import { color } from '@/theme/tokens';
+import { color, settingIconColor } from '@/theme/tokens';
+
+const ICON = { name: { ios: 'globe', android: 'language', web: 'language' }, background: settingIconColor.language } as const;
 
 const endonym = (lang: AppLanguage) => getTranslatorFor(lang)(`language.name.${lang}`);
 
@@ -22,9 +24,9 @@ export function LanguagePreviewSection() {
   if (mode === 'system') {
     return (
       <View style={styles.group}>
-        <SettingSection title={t('settings.language.title')}>
-          <SettingRow label={endonym(current)} />
-          <SettingRow label={t('settings.language.openSystemSettings')} wrapLabel onPress={() => void openAppSettings()} />
+        <SettingSection title={t('settings.language.title')} iconRows>
+          <SettingRow icon={ICON} label={endonym(current)} />
+          <SettingRow icon={ICON} label={t('settings.language.openSystemSettings')} wrapLabel onPress={() => void openAppSettings()} />
         </SettingSection>
         <ThemedText style={styles.caption}>{t('settings.language.followsSystem')}</ThemedText>
         <ThemedText style={styles.caption}>{t('settings.language.missingHint')}</ThemedText>
@@ -32,9 +34,10 @@ export function LanguagePreviewSection() {
     );
   }
   return (
-    <SettingSection title={t('settings.language.title')}>
+    <SettingSection title={t('settings.language.title')} iconRows>
       {APP_LANGUAGES.map((lang) => (
         <SettingRow
+          icon={ICON}
           key={lang}
           label={endonym(lang)}
           value={lang === current ? '✓' : undefined}

@@ -8,10 +8,12 @@ export interface SettingSectionProps {
   /** セクション見出し（overline）。省略可 */
   title?: string;
   children: ReactNode;
+  /** 行の頭に色の四角（`SettingRow` の `icon`）が在る節：区切り線の左の端を文字の頭にそろえる */
+  iconRows?: boolean;
 }
 
 /** 設定セクションの器：overline見出し＋白カード。子（SettingRow）間にhairline区切り。 */
-export function SettingSection({ title, children }: SettingSectionProps) {
+export function SettingSection({ title, children, iconRows = false }: SettingSectionProps) {
   const items = Children.toArray(children);
   return (
     <View style={styles.wrap}>
@@ -19,7 +21,7 @@ export function SettingSection({ title, children }: SettingSectionProps) {
       <View style={styles.card}>
         {items.map((child, i) => (
           <View key={i}>
-            {i > 0 && <View style={styles.separator} />}
+            {i > 0 && <View style={[styles.separator, iconRows && styles.separatorAfterIcon]} />}
             {child}
           </View>
         ))}
@@ -52,4 +54,6 @@ const styles = StyleSheet.create({
     backgroundColor: color.line2,
     marginLeft: 16,
   },
+  // 行の左の余白 16 ＋四角 30 ＋間 12
+  separatorAfterIcon: { marginLeft: 16 + 30 + 12 },
 });

@@ -13,7 +13,7 @@
 import { deepEqual, equal, ok } from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { aggregateByCategory } from '../config/categories.ts';
+import { aggregateByCategory, CATEGORIES } from '../config/categories.ts';
 import { ja } from '../i18n/dict/ja.ts';
 import {
   barHeightPx,
@@ -22,6 +22,7 @@ import {
   formatAxisLabels,
   formatCompactYen,
   niceAxisMax,
+  splitBarHeight,
   summarizePeriodSpending,
   toDisplayPercents,
   toRecordJpy,
@@ -412,4 +413,106 @@ test('formatCompactYen：短い円表記', () => {
   equal(formatCompactYen(100000), '¥10万');
   equal(formatCompactYen(1250000), '¥125万');
   equal(formatCompactYen(150000000), '¥1.5億');
+});
+
+// ─── 棒の内訳と高さの配り方（積み上げの棒） ─────────────────────
+
+const PART_IDS = [...CATEGORIES.map((c) => c.id), null];
+const partSum = (b) => b.parts.reduce((s, p) => s + p.amount, 0);
+
+test('内訳：並びは CATEGORIES の定義順の写し（未分類は最後）。入力の順・金額の順に左右されない', () => {
+  const rows = [null, ...CATEGORIES.map((c) => c.id).reverse()].map((id, i) => row('2026-09-02', true, 100 + i, id));
+  const s = summarize(rows, 'month', 2026, 9, '2026-09-30');
+  deepEqual(s.buckets[1].parts.map((p) => p.id), PART_IDS);
+  deepEqual(s.buckets[0].parts, []);
+});
+
+test('内訳：未知の値・空・未設定は未分類に寄せる。候補・期間の外・0円は入れない', () => {
+  const rows = [
+    row('2026-09-02', true, 10, 'gadgets'),
+    row('2026-09-02', true, 20, ''),
+    row('2026-09-02', true, 30, undefined),
+    row('2026-09-02', true, 0, 'food'),
+    row('2026-09-02', false, 500, 'food'),
+    row('2026-08-31', true, 700, 'food'),
+    row('2026-09-30', true, 40, 'other'),
+  ];
+  const s = summarize(rows, 'month', 2026, 9, '2026-09-30');
+  deepEqual(s.buckets[1].parts, [{ id: null, amount: 60 }]);
+  deepEqual(s.buckets[29].parts, [{ id: 'other', amount: 40 }]);
+});
+
+test('内訳：円は1件ずつ丸めてから足し、棒の額と一致する（年・月）', () => {
+  const rows = [row('2026-09-02', true, 0.5, 'food'), row('2026-09-02', true, 0.5, 'food'), row('2026-09-02', true, 1.4, 'other')];
+  for (const [kind, index] of [['month', 1], ['year', 8]]) {
+    const b = summarize(rows, kind, 2026, 9, '2026-09-30').buckets[index];
+    deepEqual([b.amount, b.parts], [3, [{ id: 'food', amount: 2 }, { id: 'other', amount: 1 }]], kind);
+  }
+});
+
+test('内訳：小数の基準通貨は最小単位で足して額へ戻す。違う基準通貨の記録は入れない', () => {
+  const units = { toMinor: (a) => Math.round(a * 100), fromMinor: (m) => m / 100 };
+  const entry = (jpyAmount, category, homeCurrency) => ({ dateKey: '2026-09-02', isPurchased: true, jpyAmount, category, homeCurrency });
+  const s = summarizePeriodSpending(
+    [entry(0.1, 'food', 'USD'), entry(0.2, 'food', 'USD'), entry(1.005e3, 'other', 'JPY'), entry(2.02, null, 'USD')],
+    () => true,
+    'month',
+    2026,
+    9,
+    { homeCurrency: 'USD', units },
+  );
+  deepEqual(s.buckets[1].parts, [{ id: 'food', amount: 0.3 }, { id: null, amount: 2.02 }]);
+  equal(s.buckets[1].amount, 2.32);
+});
+
+test('内訳：無作為の多数の組で、どの棒も内訳の合計＝棒の額（円・小数の基準通貨）', () => {
+  let seed = 7;
+  const random = (n) => (seed = (seed * 48271) % 2147483647) % n;
+  const units = { toMinor: (a) => Math.round(a * 100), fromMinor: (m) => m / 100 };
+  const categories = [...PART_IDS, 'unknown'];
+  for (let run = 0; run < 200; run++) {
+    const entries = Array.from({ length: random(60) }, () => ({
+      dateKey: `2026-${String(8 + random(3)).padStart(2, '0')}-${String(1 + random(28)).padStart(2, '0')}`,
+      isPurchased: random(3) > 0,
+      jpyAmount: random(1000000) / 1000,
+      category: categories[random(categories.length)],
+      homeCurrency: random(4) === 0 ? 'JPY' : 'USD',
+    }));
+    for (const [kind, options] of [['year', undefined], ['month', undefined], ['month', { homeCurrency: 'USD', units }]]) {
+      const s = summarizePeriodSpending(entries, () => true, kind, 2026, 9, options);
+      for (const b of s.buckets) {
+        if (options) equal(b.parts.reduce((t, p) => t + units.toMinor(p.amount), 0), units.toMinor(b.amount));
+        else equal(partSum(b), b.amount);
+        const ids = b.parts.map((p) => PART_IDS.indexOf(p.id));
+        deepEqual(ids, [...new Set(ids)].sort((x, y) => x - y));
+      }
+    }
+  }
+});
+
+const amounts = (...list) => list.map((amount, i) => ({ id: i, amount }));
+const heightsOf = (r) => r.segments.map((s) => s.height);
+
+test('高さの配り方：高さ＋隙間が棒の高さに一致する。金額のある部分は最低1px', () => {
+  deepEqual(splitBarHeight(amounts(100), 40), { gap: 0, segments: [{ id: 0, amount: 100, height: 40 }] });
+  deepEqual([splitBarHeight(amounts(1, 1), 41).gap, heightsOf(splitBarHeight(amounts(1, 1), 41))], [1, [20, 20]]);
+  deepEqual(heightsOf(splitBarHeight(amounts(100000, 1, 1), 100)), [96, 1, 1]);
+  deepEqual(splitBarHeight(amounts(1, 2), 0), { gap: 0, segments: [] });
+  deepEqual(splitBarHeight([], 30), { gap: 0, segments: [] });
+  deepEqual(splitBarHeight(amounts(0), 30), { gap: 0, segments: [] });
+});
+
+test('高さの配り方：隙間の分が足りなければ省き、部分の数より低ければ大きい順に入る分だけ', () => {
+  const tight = splitBarHeight(amounts(1, 1, 1, 1), 6);
+  deepEqual([tight.gap, heightsOf(tight).reduce((a, b) => a + b, 0)], [0, 6]);
+  deepEqual(splitBarHeight(amounts(1, 5, 1, 4, 3, 2, 1), 4).segments.map((s) => s.id), [1, 3, 4, 5]);
+  deepEqual(splitBarHeight(amounts(9000, 1, 1, 1, 500), 4).segments.map((s) => s.id), [0, 1, 2, 4]);
+  for (let height = 1; height <= 148; height++) {
+    for (const parts of [amounts(1), amounts(3, 1), amounts(1, 1, 1), amounts(9000, 3, 500, 1, 1, 1, 2)]) {
+      const r = splitBarHeight(parts, height);
+      equal(heightsOf(r).reduce((a, b) => a + b, 0) + r.gap * (r.segments.length - 1), height, `${height}/${parts.length}`);
+      ok(heightsOf(r).every((h) => h >= 1));
+      if (height >= parts.length) equal(r.segments.length, parts.length);
+    }
+  }
 });

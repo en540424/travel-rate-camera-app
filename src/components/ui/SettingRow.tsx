@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react';
+import type { SymbolViewProps } from 'expo-symbols';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
+import { ColorIcon } from '@/components/domain/ColorIcon';
 import { ThemedText } from '@/components/themed-text';
 import { color, radius } from '@/theme/tokens';
 
@@ -10,8 +11,8 @@ export interface SettingRowProps {
   value?: string;
   /** Proバッジなどの小ラベル */
   badge?: string;
-  /** 左アイコン（任意・線画SVG等。未指定なら省略） */
-  icon?: ReactNode;
+  /** 頭の色の四角（色は `settingIconColor`）。飾りで、読み上げない。渡した行は、入らない題・値を「…」にせず折り返す */
+  icon?: { name: SymbolViewProps['name']; background: string };
   onPress?: () => void;
   /** 破壊的アクション（全削除など）は赤字に */
   danger?: boolean;
@@ -29,6 +30,15 @@ export interface SettingRowProps {
 
 /** 設定・データ管理の1行（左ラベル / 右に値・バッジ・シェブロン）。SettingSection 内で使用。 */
 export function SettingRow({ label, value, badge, icon, onPress, danger, busy = false, shrinkValue = false, wrapLabel = false, expanded, selected }: SettingRowProps) {
+  const spinner = busy && <ActivityIndicator size="small" color={color.primary} />;
+  const badgeView = badge != null && (
+    <View style={styles.badge}>
+      <ThemedText style={styles.badgeText}>{badge}</ThemedText>
+    </View>
+  );
+  const hasValue = value != null && value !== '';
+  const chevron = onPress != null && !danger && <ThemedText style={[styles.chevron, icon != null && styles.iconChevron]} accessibilityElementsHidden>›</ThemedText>;
+
   return (
     <Pressable
       onPress={onPress}
@@ -36,24 +46,41 @@ export function SettingRow({ label, value, badge, icon, onPress, danger, busy = 
       accessibilityRole={onPress != null ? 'button' : undefined}
       accessibilityState={busy ? { busy: true, disabled: true } : expanded !== undefined ? { expanded } : selected === undefined ? undefined : { selected }}
       style={({ pressed }) => [styles.row, pressed && onPress != null && styles.pressed]}>
-      {icon != null && <View style={styles.icon}>{icon}</View>}
-      <ThemedText style={[styles.label, shrinkValue && styles.labelWhole, danger && styles.labelDanger]} numberOfLines={shrinkValue || wrapLabel ? undefined : 1}>
-        {label}
-      </ThemedText>
-      <View style={[styles.right, shrinkValue && styles.rightShrink]}>
-        {busy && <ActivityIndicator size="small" color={color.primary} />}
-        {badge != null && (
-          <View style={styles.badge}>
-            <ThemedText style={styles.badgeText}>{badge}</ThemedText>
+      {icon != null ? (
+        <>
+          <View style={styles.icon}>
+            <ColorIcon name={icon.name} background={icon.background} />
           </View>
-        )}
-        {value != null && value !== '' && (
-          <ThemedText style={[styles.value, shrinkValue && styles.valueShrink]} numberOfLines={shrinkValue ? undefined : 1}>
-            {value}
+          {/* 四角の分だけ幅が狭い。題と値が 1 行に入らない時は、値を次の行へ送る */}
+          <View style={styles.body}>
+            <ThemedText style={[styles.bodyLabel, danger && styles.labelDanger]}>{label}</ThemedText>
+            {(busy || badge != null || hasValue) && (
+              <View style={styles.bodyRight}>
+                {spinner}
+                {badgeView}
+                {hasValue && <ThemedText style={[styles.value, styles.valueShrink]}>{value}</ThemedText>}
+              </View>
+            )}
+          </View>
+          {chevron}
+        </>
+      ) : (
+        <>
+          <ThemedText style={[styles.label, shrinkValue && styles.labelWhole, danger && styles.labelDanger]} numberOfLines={shrinkValue || wrapLabel ? undefined : 1}>
+            {label}
           </ThemedText>
-        )}
-        {onPress != null && !danger && <ThemedText style={styles.chevron} accessibilityElementsHidden>›</ThemedText>}
-      </View>
+          <View style={[styles.right, shrinkValue && styles.rightShrink]}>
+            {spinner}
+            {badgeView}
+            {hasValue && (
+              <ThemedText style={[styles.value, shrinkValue && styles.valueShrink]} numberOfLines={shrinkValue ? undefined : 1}>
+                {value}
+              </ThemedText>
+            )}
+            {chevron}
+          </View>
+        </>
+      )}
     </Pressable>
   );
 }
@@ -70,14 +97,30 @@ const styles = StyleSheet.create({
   pressed: {
     backgroundColor: color.line3,
   },
-  icon: {
-    width: 34,
-    height: 34,
-    borderRadius: radius.chip,
-    backgroundColor: color.primarySoft,
+  // 30pt の四角で行が高くならないように（行の高さは題の 24pt で決まる）
+  icon: { marginVertical: -3 },
+  body: {
+    flex: 1,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    justifyContent: 'center',
+    columnGap: 12,
   },
+  bodyLabel: {
+    flexGrow: 1,
+    flexShrink: 1,
+    fontSize: 15,
+    fontWeight: '600',
+    color: color.text,
+  },
+  bodyRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 1,
+    marginLeft: 'auto',
+  },
+  iconChevron: { marginLeft: -4 },
   label: {
     flex: 1,
     fontSize: 15,

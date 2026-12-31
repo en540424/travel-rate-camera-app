@@ -6,11 +6,12 @@ import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
 import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
 import { openHistoryList } from '@/components/navigation/open-history-list';
+import { tripColorOf } from '@/config/trip-colors';
 import type { TripRow } from '@/db/queries/trips';
 import { useAllHistory } from '@/hooks/use-all-history';
 import { useRateNow } from '@/hooks/use-resolved-trip-rate';
 import { useTrips } from '@/hooks/use-trips';
-import { color, radius, shadow } from '@/theme/tokens';
+import { color, onTripBase, radius, shadow, tripPalette } from '@/theme/tokens';
 import { computeBudgetStatsFromTotals, EMPTY_BUDGET_TOTALS } from '@/utils/budget-core';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatHomeAmount } from '@/utils/format';
@@ -119,12 +120,13 @@ export default function TripListScreen() {
           const s = totalsByTrip.get(active.id) ?? EMPTY_BUDGET_TOTALS;
           const remaining = computeBudgetStatsFromTotals(s, active.budget_jpy, budgetUnitsForHome(active.target_currency)).remainingBudget;
           const cur = active.base_currency;
+          const { base } = tripPalette[tripColorOf(active)];
           return (
-            <View style={styles.activeCard}>
+            <View style={[styles.activeCard, { backgroundColor: base }]}>
               <View style={styles.activeTop}>
                 <View style={styles.nameWrap}>
                   <ThemedText style={styles.activeName} numberOfLines={1}>{active.name}</ThemedText>
-                  <View style={styles.usingBadge}><ThemedText style={styles.usingBadgeText}>{tr('trip.badge.inUse')}</ThemedText></View>
+                  <View style={styles.usingBadge}><ThemedText style={[styles.usingBadgeText, { color: base }]}>{tr('trip.badge.inUse')}</ThemedText></View>
                 </View>
                 <View style={styles.rateFlagRow}>
                   <CurrencyFlagImage currency={cur} size={14} outlined />
@@ -154,7 +156,7 @@ export default function TripListScreen() {
               <View style={styles.statBoxes}>
                 <View style={[styles.statBox, styles.statBoxCandidate]}>
                   <ThemedText style={styles.statBoxLabel}>{tr('trip.stat.candidate', { count: s.candidateCount })}</ThemedText>
-                  <ThemedText style={[styles.statBoxValue, { color: color.candidateText }]}>{formatHomeAmount(s.candidateTotalJpy, tripHomeCurrency(active))}</ThemedText>
+                  <ThemedText style={[styles.statBoxValue, { color: color.candidateTextOnSoft }]}>{formatHomeAmount(s.candidateTotalJpy, tripHomeCurrency(active))}</ThemedText>
                 </View>
                 <View style={[styles.statBox, styles.statBoxPurchased]}>
                   <ThemedText style={styles.statBoxLabel}>{tr('trip.stat.purchased', { count: s.purchasedCount })}</ThemedText>
@@ -200,6 +202,7 @@ export default function TripListScreen() {
                   onAccessibilityAction={({ nativeEvent: { actionName } }) => { if (actionName === 'use' && !archived) void handleSwitchTrip(t.id); }}>
                   <View style={styles.otherTop}>
                     <View style={styles.nameWrap}>
+                      <View style={[styles.colorDot, { backgroundColor: tripPalette[tripColorOf(t)].base }]} />
                       <ThemedText style={styles.otherName} numberOfLines={1}>{t.name}</ThemedText>
                       {archived && <View style={styles.endBadge}><ThemedText style={styles.endBadgeText}>{tr('trip.badge.ended')}</ThemedText></View>}
                     </View>
@@ -258,10 +261,8 @@ const styles = StyleSheet.create({
   newBtn: { backgroundColor: color.primary, borderRadius: radius.pill, paddingHorizontal: 16, paddingVertical: 8, ...shadow.cta },
   newBtnText: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
 
-  // 設定配下ページ（settings.tsxのhero等）と同じ黒ヒーローカード表現に統一。
-  // 背景=color.dark、主要文字=白、補助文字/アクセント=color.primaryAccentに揃える。
+  // 地は旅行の色（描画で指定）。その上の文字は純白だけ（半透明やほかの色は 4.5:1 に届かない）
   activeCard: {
-    backgroundColor: color.dark,
     borderRadius: radius.cardLg,
     padding: 16,
     gap: 14,
@@ -270,16 +271,16 @@ const styles = StyleSheet.create({
   activeTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   rateFlagRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   nameWrap: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
-  activeName: { fontSize: 18, fontWeight: '700', color: '#FFFFFF', flexShrink: 1 },
-  usingBadge: { backgroundColor: color.primaryAccent, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 },
-  usingBadgeText: { fontSize: 11, fontWeight: '700', color: color.dark },
-  activeRate: { fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: color.primaryAccent, fontVariant: ['tabular-nums'] },
+  activeName: { fontSize: 18, fontWeight: '700', color: onTripBase.text, flexShrink: 1 },
+  usingBadge: { backgroundColor: color.card, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 },
+  usingBadgeText: { fontSize: 11, fontWeight: '700' },
+  activeRate: { fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: onTripBase.text, fontVariant: ['tabular-nums'] },
   budgetRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', rowGap: 6 },
   budgetMain: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
-  budgetLabel: { fontSize: 12, fontWeight: '700', color: color.primaryAccent, marginBottom: 2 },
-  budgetValue: { fontSize: 30, lineHeight: 36, fontWeight: '700', color: '#FFFFFF', letterSpacing: -0.4, fontVariant: ['tabular-nums'] },
+  budgetLabel: { fontSize: 12, fontWeight: '700', color: onTripBase.text, marginBottom: 2 },
+  budgetValue: { fontSize: 30, lineHeight: 36, fontWeight: '700', color: onTripBase.text, letterSpacing: -0.4, fontVariant: ['tabular-nums'] },
   budgetMeta: { alignItems: 'flex-end', gap: 2, marginLeft: 'auto' },
-  budgetMetaText: { fontSize: 12, fontWeight: '500', color: color.darkSub, fontVariant: ['tabular-nums'] },
+  budgetMetaText: { fontSize: 12, fontWeight: '500', color: onTripBase.text, fontVariant: ['tabular-nums'] },
   statBoxes: { flexDirection: 'row', gap: 10 },
   statBox: { flex: 1, borderRadius: radius.chip, paddingVertical: 10, paddingHorizontal: 12, gap: 2 },
   statBoxCandidate: { backgroundColor: color.candidateSoft },
@@ -287,13 +288,14 @@ const styles = StyleSheet.create({
   statBoxLabel: { fontSize: 11.5, fontWeight: '700', color: color.body },
   statBoxValue: { fontSize: 15, lineHeight: 20, fontWeight: '700', fontVariant: ['tabular-nums'] },
   activeActions: { flexDirection: 'row', gap: 10 },
-  actionBtn: { flex: 1, borderRadius: radius.button, borderWidth: 1.5, borderColor: color.primaryAccent, paddingVertical: 11, alignItems: 'center' },
-  actionBtnText: { fontSize: 14, fontWeight: '700', color: color.primaryAccent },
+  actionBtn: { flex: 1, borderRadius: radius.button, borderWidth: 1.5, borderColor: onTripBase.outline, paddingVertical: 11, alignItems: 'center' },
+  actionBtnText: { fontSize: 14, fontWeight: '700', color: onTripBase.text },
 
   sectionLabel: { fontSize: 12, fontWeight: '700', color: color.muted, paddingHorizontal: 4, marginTop: 4 },
   otherCard: { backgroundColor: color.card, borderRadius: radius.card, borderWidth: 1, borderColor: color.line, padding: 14, gap: 6, ...shadow.card },
   otherCardArchived: { opacity: 0.6 },
   otherTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  colorDot: { width: 10, height: 10, borderRadius: 5, flexShrink: 0 },
   otherName: { fontSize: 15, fontWeight: '700', color: color.text, flexShrink: 1 },
   endBadge: { backgroundColor: color.line2, borderRadius: radius.pill, paddingHorizontal: 7, paddingVertical: 1 },
   endBadgeText: { fontSize: 10.5, fontWeight: '700', color: color.muted },

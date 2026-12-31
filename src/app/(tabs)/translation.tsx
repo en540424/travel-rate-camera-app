@@ -47,6 +47,8 @@ import { TranslationHost, isTranslationPlatformSupported } from '@/components/tr
 import { EmptyState, ErrorMessage, GhostButton, PrimaryButton, SectionCard, Toast } from '@/components/ui';
 import { VoiceSelectSheet } from '@/components/domain/VoiceSelectSheet';
 import { AiTranslateEntry } from '@/components/domain/AiTranslateEntry';
+import { ColorIcon } from '@/components/domain/ColorIcon';
+import { TripTag } from '@/components/domain/TripTag';
 import { Announce } from '@/hooks/use-announce';
 import { openAppSettings } from '@/lib/open-app-settings';
 import { canRetryPhotoTranslation } from '@/lib/photo-translation-core';
@@ -92,10 +94,13 @@ import type { MemoTranslationErrorCode } from '@/lib/translation-types';
 import { getVoicePreferences, setVoicePreference, type VoicePreferences } from '@/lib/tts-voice-preferences';
 import { useActiveTripRate } from '@/hooks/use-active-trip-rate';
 import { type MessageKey, useT } from '@/i18n';
-import { color, radius, shadow, spacing } from '@/theme/tokens';
+import { color, featureColor, radius, shadow, spacing, translationColor } from '@/theme/tokens';
 
 /** `host_unavailable`の自動リトライまでの待ち時間(ms)。ホストViewの登録が間に合わない一瞬の窓を吸収する */
 const HOST_RETRY_DELAY_MS = 250;
+
+/** 訳文がこの長さを超えたら一段小さくする（長文で画面が伸びすぎないように） */
+const LONG_RESULT_LENGTH = 120;
 
 /** エラー種別ごとのユーザー向け文言のキー（`cancelled`は利用者に見せないので持たない） */
 const ERROR_MESSAGE_KEYS: Record<Exclude<MemoTranslationErrorCode, 'cancelled'>, MessageKey> = {
@@ -832,19 +837,30 @@ export default function TranslationScreen() {
           keyboardShouldPersistTaps="handled">
 
           {/* タイトル（下タブ画面はheaderShown:falseのため画面内に描く） */}
-          <View style={styles.titleRow}>
-            <ThemedText style={styles.title}>{t('translation.title')}</ThemedText>
+          <View style={styles.titleBlock}>
+            {/* 右の札は、入らなければ次の行へ下がる */}
+            <View style={styles.titleRow}>
+              <View style={styles.titleHead}>
+                <ColorIcon
+                  name={{ ios: 'character.bubble', android: 'translate', web: 'translate' }}
+                  background={featureColor.translation.strong}
+                  size={32}
+                />
+                <ThemedText style={styles.title}>{t('translation.title')}</ThemedText>
+              </View>
+              {/* 旅行の札。国名は推測で作らず、旅行名と通貨コードだけを出す */}
+              {activeTrip && (
+                <View style={styles.tripTagWrap}>
+                  <TripTag
+                    trip={activeTrip}
+                    label={t('translation.tripBadge', { name: activeTrip.name, currency: activeTrip.base_currency })}
+                    maxWidth={444}
+                  />
+                </View>
+              )}
+            </View>
             <ThemedText style={styles.subtitle}>{t(INPUT_MODE_SUBTITLE_KEYS[inputMode])}</ThemedText>
           </View>
-
-          {/* 旅行設定バッジ。国名は推測で作らず、旅行名と通貨コードだけを出す */}
-          {activeTrip && (
-            <View style={styles.tripBadge}>
-              <ThemedText style={styles.tripBadgeText} numberOfLines={1}>
-                {t('translation.tripBadge', { name: activeTrip.name, currency: activeTrip.base_currency })}
-              </ThemedText>
-            </View>
-          )}
           {/* 「現地の言語」の選択（多言語の通貨の旅行だけ。表示 ja × 今の7通貨では出さない） */}
           {localLanguage != null && <LocalLanguageRow choice={localLanguage} onChoose={chooseLocalLanguage} variant="tab" />}
 
@@ -869,20 +885,20 @@ export default function TranslationScreen() {
               hitSlop={6}>
               <SymbolView
                 name={{ ios: 'arrow.left.arrow.right', android: 'swap_horiz', web: 'swap_horiz' }}
-                tintColor="#fff"
+                tintColor={featureColor.translation.strong}
                 size={18}
               />
             </Pressable>
 
             <Pressable
-              style={({ pressed }) => [styles.langCard, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.langCard, styles.langCardTarget, pressed && styles.pressed]}
               onPress={() => openLanguageSelect('target')}
               accessibilityRole="button">
-              <ThemedText style={styles.langLabel}>{t('translation.lang.target')}</ThemedText>
+              <ThemedText style={[styles.langLabel, styles.langTextTarget]}>{t('translation.lang.target')}</ThemedText>
               <ThemedText style={styles.langName} numberOfLines={1}>
                 {target ? getLanguageDisplayName(target, t) : '—'}
               </ThemedText>
-              <ThemedText style={styles.langCode}>{target ?? ''}</ThemedText>
+              <ThemedText style={[styles.langCode, styles.langTextTarget]}>{target ?? ''}</ThemedText>
             </Pressable>
           </View>
 
@@ -1073,10 +1089,10 @@ export default function TranslationScreen() {
 
               {isTranslating ? (
                 <View style={styles.resultLoading}>
-                  <ActivityIndicator color={color.primaryDark} />
+                  <ActivityIndicator color={featureColor.translation.strong} />
                 </View>
               ) : resultText != null && resultText !== '' ? (
-                <ThemedText style={styles.resultText} selectable>
+                <ThemedText style={[styles.resultText, resultText.length > LONG_RESULT_LENGTH && styles.resultTextLong]} selectable>
                   {resultText}
                 </ThemedText>
               ) : (
@@ -1090,6 +1106,7 @@ export default function TranslationScreen() {
                     <Pressable
                       style={({ pressed }) => [
                         styles.copyBtn,
+                        styles.speakBtn,
                         isSpeaking && styles.speakBtnActive,
                         !canSpeak && !isSpeaking && styles.copyBtnDisabled,
                         pressed && styles.pressed,
@@ -1106,13 +1123,13 @@ export default function TranslationScreen() {
                           android: 'volume_up',
                           web: 'volume_up',
                         }}
-                        tintColor={isSpeaking ? '#fff' : canSpeak ? color.primaryDark : color.faint2}
+                        tintColor={isSpeaking || canSpeak ? color.card : color.faint2}
                         size={16}
                       />
                       <ThemedText
                         style={[
                           styles.copyBtnText,
-                          isSpeaking && styles.speakBtnTextActive,
+                          styles.speakBtnText,
                           !canSpeak && !isSpeaking && styles.copyBtnTextDisabled,
                         ]}>
                         {isSpeaking ? t('translation.stop') : t('translation.speak.label')}
@@ -1254,18 +1271,12 @@ const styles = StyleSheet.create({
   emptyWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   aiEntryUnavailable: { alignSelf: 'stretch', marginTop: 16 },
 
-  titleRow: { gap: 3 },
-  title: { fontSize: 20, fontWeight: '700', color: color.text },
+  titleBlock: { gap: 3 },
+  titleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  titleHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 1 },
+  tripTagWrap: { marginLeft: 'auto', flexShrink: 1, maxWidth: '100%' },
+  title: { flexShrink: 1, fontSize: 20, fontWeight: '700', color: color.text },
   subtitle: { fontSize: 13, fontWeight: '500', color: color.muted },
-
-  tripBadge: {
-    alignSelf: 'flex-start',
-    backgroundColor: color.primarySoft,
-    borderRadius: radius.pill,
-    paddingVertical: 5,
-    paddingHorizontal: 12,
-  },
-  tripBadgeText: { fontSize: 12, fontWeight: '600', color: color.primaryDark },
 
   langBar: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
 
@@ -1311,11 +1322,15 @@ const styles = StyleSheet.create({
   langLabel: { fontSize: 10.5, fontWeight: '600', color: color.faint2 },
   langName: { fontSize: 15, fontWeight: '700', color: color.text },
   langCode: { fontSize: 11.5, fontWeight: '500', color: color.muted },
+  langCardTarget: { backgroundColor: featureColor.translation.soft, borderColor: translationColor.border },
+  langTextTarget: { color: featureColor.translation.onSoft },
   swapBtn: {
-    width: 40,
-    height: 40,
+    width: 44,
+    height: 44,
     borderRadius: radius.pill,
-    backgroundColor: color.primary,
+    backgroundColor: featureColor.translation.soft,
+    borderWidth: 1,
+    borderColor: translationColor.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1382,52 +1397,56 @@ const styles = StyleSheet.create({
 
   resultCard: {
     borderRadius: radius.cardLg,
-    backgroundColor: color.primarySoft,
+    backgroundColor: featureColor.translation.soft,
     borderWidth: 1,
-    borderColor: color.primaryBorder,
+    borderColor: translationColor.border,
     padding: 16,
     minHeight: 140,
     gap: 10,
     ...shadow.card,
   },
   resultHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  resultLabel: { fontSize: 13, fontWeight: '700', color: color.primaryDark },
-  resolvedLang: { fontSize: 11.5, fontWeight: '500', color: color.primaryDark, opacity: 0.7 },
+  resultLabel: { fontSize: 13, fontWeight: '700', color: featureColor.translation.onSoft },
+  resolvedLang: { flexShrink: 1, fontSize: 11.5, fontWeight: '500', color: color.body },
   resultLoading: { paddingVertical: 24, alignItems: 'center' },
-  resultText: { fontSize: 17, lineHeight: 26, fontWeight: '500', color: color.text },
-  resultPlaceholder: { fontSize: 14, fontWeight: '500', color: color.muted, paddingVertical: 8 },
+  resultText: { fontSize: 22, lineHeight: 31, fontWeight: '600', color: translationColor.ink },
+  resultTextLong: { fontSize: 18, lineHeight: 28 },
+  resultPlaceholder: { fontSize: 14, fontWeight: '500', color: color.body, paddingVertical: 8 },
   copyBtn: {
     alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    minHeight: 44,
     paddingVertical: 8,
     paddingHorizontal: 14,
     borderRadius: radius.button,
     backgroundColor: color.card,
     borderWidth: 1,
-    borderColor: color.primaryBorder,
+    borderColor: translationColor.border,
   },
   copyBtnText: { fontSize: 14, fontWeight: '700', color: color.primaryDark },
   copyBtnDisabled: { borderColor: color.line, backgroundColor: color.card },
   copyBtnTextDisabled: { color: color.faint2 },
   // 「読み上げ設定」button。アイコンのみ・正方形（読み上げ/コピーと同じ高さ感）
   voiceSettingsBtn: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radius.button,
     backgroundColor: color.card,
     borderWidth: 1,
-    borderColor: color.primaryBorder,
+    borderColor: translationColor.border,
   },
 
   // 読み上げ・コピーを横並びにする（専用stopボタンは増やさずアイコンをtoggleする）
   resultActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  speakBtnActive: { backgroundColor: color.primary, borderColor: color.primary },
-  speakBtnTextActive: { color: '#fff' },
-  ttsNote: { fontSize: 12, fontWeight: '500', color: color.muted },
+  speakBtn: { backgroundColor: featureColor.translation.strong, borderColor: featureColor.translation.strong },
+  speakBtnText: { color: color.card },
+  // 読み上げ中は濃い藍にする（文と停止の印も変わる）
+  speakBtnActive: { backgroundColor: translationColor.ink, borderColor: translationColor.ink },
+  ttsNote: { fontSize: 12, fontWeight: '500', color: color.body },
 
   pressed: { opacity: 0.85 },
 });

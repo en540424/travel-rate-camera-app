@@ -10,7 +10,7 @@ import { component, createElement, Fragment, loadModuleText, readSrc, real } fro
 import { CORES, loadScreen, makeEnv, tripRow } from './screen-env-w10b.mjs';
 
 const RELOAD = async () => {};
-const [PERIOD, PLAN, BUDGET] = await Promise.all([real('utils/trip-period-core.ts'), real('lib/plan-tier-core.ts'), real('utils/budget-core.ts')]);
+const [PERIOD, PLAN, BUDGET, TOKENS, TRIP_COLORS] = await Promise.all([real('utils/trip-period-core.ts'), real('lib/plan-tier-core.ts'), real('utils/budget-core.ts'), real('theme/tokens.ts'), real('config/trip-colors.ts')]);
 
 /**
  * 設定タブの環境。`scn.proPlusAccess`（'hidden'｜'shown'）・`scn.proPlusDeleteVisible`・`scn.trip`（使用中の旅行。null＝無い）を足せる
@@ -32,6 +32,12 @@ export async function makeSettingsEnv(scn = {}, options = {}) {
   const extra = {
     'react-native': { ...modules['react-native'], ...comps('TouchableOpacity') },
     'react-native-safe-area-context': comps('SafeAreaView'),
+    // 旅行ホームの帯の時の、上の字の色（`scn.focused` が偽＝ほかの画面が前）
+    'expo-status-bar': comps('StatusBar'),
+    'expo-router': { ...modules['expo-router'], useIsFocused: () => scn.focused ?? true },
+    // 旅行の色・項目の色は本物（土台の偽の tokens に無い分だけ足す）
+    '@/theme/tokens': { ...modules['@/theme/tokens'], tripPalette: TOKENS.tripPalette, onTripBase: TOKENS.onTripBase, settingIconColor: TOKENS.settingIconColor },
+    '@/config/trip-colors': TRIP_COLORS,
     // 旅行タブの右上の歯車は印だけ
     '@/components/domain/SettingsGearButton': comps('SettingsGearButton'),
     // 虫眼鏡（UX-02 U9a）は、公開の門が閉の時と同じ「何も描かない」（中身は proplus-new-entries-render.test.mjs）

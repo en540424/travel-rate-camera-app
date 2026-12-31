@@ -5,12 +5,13 @@ import { StyleSheet, TouchableOpacity, View } from 'react-native';
 import { CurrencyFlagImage } from '@/components/domain/CurrencyFlagImage';
 import { ThemedText } from '@/components/themed-text';
 import { FALLBACK_BUDGET_JPY } from '@/constants/camera-screen';
+import { tripColorOf } from '@/config/trip-colors';
 import type { TripRow } from '@/db/queries/trips';
 import type { useActiveTripRate } from '@/hooks/use-active-trip-rate';
 import type { useHistory } from '@/hooks/use-history';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { useT } from '@/i18n';
-import { color, radius, shadow } from '@/theme/tokens';
+import { color, onTripBase, radius, shadow, tripPalette } from '@/theme/tokens';
 import { formatHomeAmount, formatManualRate } from '@/utils/format';
 import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { rateFormatSource } from '@/utils/rate-source-core';
@@ -48,19 +49,20 @@ export function CurrentTripCard({
 
   // 月日の並びは辞書（date.monthDayShort）が持つ（GX-17）
   const dateRange = activeTrip ? formatTripPeriod(activeTrip.started_at, activeTrip.ended_at, t) : null;
+  const tripColor = tripPalette[tripColorOf(activeTrip)].base;
 
   return (
     <View style={styles.group}>
       <ThemedText style={styles.groupLabel}>{t('settings.currentTrip.label')}</ThemedText>
       {activeTrip ? (
-        <View style={styles.hero}>
+        <View style={[styles.hero, { backgroundColor: tripColor }]}>
           <View style={styles.heroTopRow}>
             <View style={styles.heroNameWrap}>
               <ThemedText style={styles.heroName} numberOfLines={1}>
                 {activeTrip.name}
               </ThemedText>
               <View style={styles.heroBadge}>
-                <ThemedText style={styles.heroBadgeText}>{t('trip.badge.inUse')}</ThemedText>
+                <ThemedText style={[styles.heroBadgeText, { color: tripColor }]}>{t('trip.badge.inUse')}</ThemedText>
               </View>
             </View>
             {isDomesticTrip(activeTrip) ? (
@@ -102,18 +104,18 @@ export function CurrentTripCard({
 
           <View style={styles.heroActions}>
             <TouchableOpacity
-              style={styles.heroBtn}
+              style={[styles.heroAction, styles.heroActionSolid]}
               onPress={() => router.push({ pathname: '/trip-edit', params: { id: String(activeTrip.id) } })}
               accessibilityRole="button"
               activeOpacity={0.8}>
-              <ThemedText style={styles.heroBtnText}>{t('trip.action.edit')}</ThemedText>
+              <ThemedText style={[styles.heroActionText, { color: tripColor }]}>{t('trip.action.edit')}</ThemedText>
             </TouchableOpacity>
             <TouchableOpacity
-              style={styles.heroBtn}
+              style={[styles.heroAction, styles.heroActionOutline]}
               onPress={onSwitch}
               accessibilityRole="button"
               activeOpacity={0.8}>
-              <ThemedText style={styles.heroBtnText}>{t('settings.hero.switch')}</ThemedText>
+              <ThemedText style={[styles.heroActionText, { color: onTripBase.text }]}>{t('settings.hero.switch')}</ThemedText>
             </TouchableOpacity>
           </View>
         </View>
@@ -159,7 +161,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
 
-  // ── 黒ヒーロー（現在の旅行） ──
+  // ── 現在の旅行（地は旅行の色で、上の文字は純白だけ。旅行が無い時は濃い色） ──
   hero: {
     backgroundColor: color.dark,
     borderRadius: radius.cardLg,
@@ -187,7 +189,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   heroBadge: {
-    backgroundColor: color.primaryAccent,
+    backgroundColor: color.card,
     borderRadius: radius.pill,
     paddingHorizontal: 8,
     paddingVertical: 2,
@@ -195,7 +197,6 @@ const styles = StyleSheet.create({
   heroBadgeText: {
     fontSize: 11,
     fontWeight: '700',
-    color: color.dark,
   },
   heroCurrencyRow: {
     flexDirection: 'row',
@@ -205,7 +206,7 @@ const styles = StyleSheet.create({
   heroCurrency: {
     fontSize: 13,
     fontWeight: '700',
-    color: color.primaryAccent,
+    color: onTripBase.text,
     flexShrink: 0,
   },
   heroEmptyBody: {
@@ -224,7 +225,7 @@ const styles = StyleSheet.create({
   heroBudgetLabel: {
     fontSize: 12,
     fontWeight: '700',
-    color: color.primaryAccent,
+    color: onTripBase.text,
     marginBottom: 2,
   },
   heroBudgetValue: {
@@ -240,18 +241,39 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     fontWeight: '600',
-    color: color.darkSub,
+    color: onTripBase.text,
     fontVariant: ['tabular-nums'],
   },
   heroDate: {
     fontSize: 12,
     fontWeight: '500',
-    color: color.darkMuted,
+    color: onTripBase.text,
     fontVariant: ['tabular-nums'],
   },
+  // 長い言語・狭い幅で 2 つが入らない時は、縦に並ぶ
   heroActions: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 10,
+  },
+  heroAction: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 'auto',
+    minHeight: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: radius.button,
+    borderWidth: 1,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+  },
+  heroActionSolid: { backgroundColor: color.card, borderColor: color.card },
+  heroActionOutline: { backgroundColor: 'transparent', borderColor: onTripBase.outline },
+  heroActionText: {
+    fontSize: 14,
+    fontWeight: '700',
+    textAlign: 'center',
   },
   heroBtn: {
     flex: 1,

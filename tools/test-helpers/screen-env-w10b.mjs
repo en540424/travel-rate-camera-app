@@ -11,7 +11,7 @@ import { collect, component, createElement, flatten, Fragment, loadModuleText, m
 globalThis.__DEV__ = false;
 register('../../src/lib/proplus/ts-resolve-hook.mjs', import.meta.url);
 
-const [CORE, TCORE, ACORE, CLOCK, CUR, DICT, I18N, FXTEXT, HOME, RATECHECK, INPUT, MONEY, RSRC, PICK, DEC, DNF, FLAGS, TRI, INSTANT, SCORE, CCORE, HDEF] = await Promise.all([
+const [CORE, TCORE, ACORE, CLOCK, CUR, DICT, I18N, FXTEXT, HOME, RATECHECK, INPUT, MONEY, RSRC, PICK, DEC, DNF, FLAGS, TRI, INSTANT, SCORE, CCORE, HDEF, COLORS] = await Promise.all([
   real('lib/fx/fx-screen-core.ts'),
   real('lib/fx/fx-trip-screen-core.ts'),
   real('lib/fx/fx-actions-core.ts'),
@@ -34,6 +34,7 @@ const [CORE, TCORE, ACORE, CLOCK, CUR, DICT, I18N, FXTEXT, HOME, RATECHECK, INPU
   real('lib/fx/fx-settings-screen-core.ts'),
   real('lib/fx/fx-create-screen-core.ts'),
   real('lib/home-currency-default-core.ts'),
+  real('config/trip-colors.ts'),
 ]);
 
 export const CORES = { CORE, TCORE, ACORE, CUR, FXTEXT, CLOCK, SCORE, INSTANT };
@@ -76,7 +77,7 @@ export async function makeEnv(rawScn) {
   const scn = normalize(rawScn);
   const log = {
     refresh: [], alerts: [], router: [], editTrip: [], saveRate: [], switchToAuto: [], switchToManual: [], changeLocal: [], switchTrip: [],
-    confirmWrites: [], kvReads: 0, kvWrites: 0, decide: [], clearPending: 0, confirmStale: [], hooks: [], haptics: 0, storageCalls: [], consentWrites: [], periodicWrites: [],
+    setTripColor: [], confirmWrites: [], kvReads: 0, kvWrites: 0, decide: [], clearPending: 0, confirmStale: [], hooks: [], haptics: 0, storageCalls: [], consentWrites: [], periodicWrites: [],
   };
   const state = { pendingSurge: scn.pending, lastFailure: scn.lastFailure, activeTrip: scn.activeTripRow ?? scn.trip, alerts: [] };
   const activeTripId = scn.activeTripId === undefined ? scn.trip.id : scn.activeTripId;
@@ -120,7 +121,8 @@ export async function makeEnv(rawScn) {
 
   const tripOps = {
     editTrip: async (id, fields) => { log.editTrip.push({ id, fields }); return 'editOutcome' in scn.trips ? scn.trips.editOutcome : { ok: true }; },
-    switchTrip: async (id) => { log.switchTrip.push(id); return { blocked: false }; },
+    switchTrip: async (id) => { log.switchTrip.push(id); return { blocked: scn.trips.switchBlocked === true }; },
+    setTripColor: async (id, value) => { log.setTripColor.push({ id, value }); if (scn.trips.colorThrows) throw new Error('write failed'); return scn.trips.setTripColor ?? true; },
     hasAnyTripData: async () => true,
     removeTrip: async () => {}, restoreTrip: async () => ({ blocked: false }),
     isReadOnlyTrip: () => scn.isReadOnly,
@@ -169,6 +171,9 @@ export async function makeEnv(rawScn) {
     '@/components/themed-text': comps('ThemedText'),
     '@/components/domain': comps('CurrencyFlagImage'),
     '@/components/domain/TripLimitSheet': comps('TripLimitSheet'),
+    // 旅行の色の欄（中身は部品の側。画面の試験は渡す値と onChange を見る）
+    '@/components/domain/TripColorField': comps('TripColorField'),
+    '@/config/trip-colors': COLORS,
     // 行く国・地域（PP-01）：既定は公開の Build と同じ閉じた門。`scn.regionsActive` で開き、保存は `log.regionSaves` に記録する
     '@/components/domain/TripRegionsField': comps('TripRegionsField'),
     '@/lib/trip-regions-flag': { TRIP_REGIONS_ACTIVE: scn.regionsActive === true },

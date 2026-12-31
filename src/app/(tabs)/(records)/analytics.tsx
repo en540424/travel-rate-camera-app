@@ -14,6 +14,7 @@ import {
 import { RecordsHeader } from '@/components/domain/RecordsHeader';
 import { aggregateByCategory } from '@/config/categories';
 import { SHOW_PRO } from '@/config/feature-flags';
+import { tripColorOf } from '@/config/trip-colors';
 import type { CurrencyCode } from '@/constants/currencies';
 import { useAllHistory } from '@/hooks/use-all-history';
 import { useIsPro } from '@/hooks/use-purchases';
@@ -21,7 +22,7 @@ import { useAppLanguage, useT } from '@/i18n';
 import { REGION_FORMAT } from '@/i18n/region-format';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
 import { useTripStore } from '@/stores/trip-store';
-import { color, radius, shadow } from '@/theme/tokens';
+import { color, radius, shadow, tripPalette } from '@/theme/tokens';
 import { categoryTotalsFromMinor, rowsInPeriod, summarizePeriodSpending, type SpendEntry } from '@/utils/analytics-core';
 import { formatHomeAmount } from '@/utils/format';
 import { formatClockTime } from '@/utils/locale-date-core';
@@ -373,8 +374,16 @@ export default function AnalyticsScreen() {
               <ThemedText style={styles.cardTitle}>{tripSummaryTitle}</ThemedText>
               <View style={styles.list}>
                 {tripSummary.map((trip, i) => {
+                  const row = tripMap.get(trip.tripId);
+                  const dotColor = row ? tripPalette[tripColorOf(row)].base : color.faint2;
                   return (
                     <View key={i} style={[styles.listRow, i > 0 && styles.listRowBorder]}>
+                      {/* 色の印は飾り（旅行は名前で分かる） */}
+                      <View
+                        style={[styles.tripDot, { backgroundColor: dotColor }]}
+                        accessibilityElementsHidden
+                        importantForAccessibility="no-hide-descendants"
+                      />
                       <CurrencyFlagImage currency={trip.currency as CurrencyCode} size={16} outlined />
                       <ThemedText style={styles.tripName} numberOfLines={1}>{trip.name}</ThemedText>
                       <View style={styles.tripRight}>
@@ -536,6 +545,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: color.muted,
   },
+  tripDot: { width: 9, height: 9, borderRadius: radius.pill },
   tripName: {
     flex: 1,
     fontSize: 14,

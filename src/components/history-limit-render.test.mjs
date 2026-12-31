@@ -19,6 +19,8 @@ const categories = await import('../config/categories.ts');
 const historyDate = await import('../utils/history-date-core.ts');
 const homeCore = await import('../utils/home-currency-core.ts');
 const textFit = await import('../utils/text-fit.ts');
+const tripColors = await import('../config/trip-colors.ts');
+const tokens = await import('../theme/tokens.ts');
 
 const t = (key, params) => (params ? `${key}${JSON.stringify(params)}` : key);
 const note = (shown, total) => `tripRecords.limitNote${JSON.stringify({ shown, total })}`;
@@ -70,6 +72,10 @@ async function mount(groups, { extraCount = 0 } = {}) {
     'react-native-safe-area-context': { SafeAreaView: host('safe') },
     '@/components/themed-text': { ThemedText: host('text') },
     '@/components/domain': { CurrencyFlagImage: () => null },
+    '@/components/domain/CategoryBadge': { CategoryBadge: () => null },
+    '@/components/domain/CategoryTile': { CategoryTile: () => null },
+    '@/components/domain/StatusBadge': { StatusBadge: () => null },
+    '@/config/trip-colors': tripColors,
     '@/components/domain/RecordsHeader': { RecordsHeader: () => null },
     '@/components/ui': { EmptyState: ({ title }) => h('empty', null, title) },
     '@/components/resilient-photo': { ResilientPhoto: () => null },
@@ -85,7 +91,7 @@ async function mount(groups, { extraCount = 0 } = {}) {
     '@/hooks/use-trips': { useTrips: () => ({ activeTrip }) },
     '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' },
     '@/i18n/region-format': { REGION_FORMAT: {} },
-    '@/theme/tokens': { color: {}, radius: {}, shadow: {}, statusColor: { purchased: {}, candidate: {} } },
+    '@/theme/tokens': tokens,
     '@/hooks/use-rate-labels': { useRateLabels: () => ({}) },
     '@/utils/format': { formatForeign: String, formatHomeAmount: String, formatTripRate: () => 'rate' },
     '@/utils/history-date-core': historyDate,

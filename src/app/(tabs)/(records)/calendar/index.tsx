@@ -1,5 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
 import { Image } from 'expo-image';
+import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type ImageStyle, type StyleProp } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -7,8 +8,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { PhotoModal } from '@/components/photo-modal';
 import { ResilientPhoto } from '@/components/resilient-photo';
 import { ThemedText } from '@/components/themed-text';
-import { CurrencyFlagImage, OtherHomeTotals } from '@/components/domain';
+import { CategoryBadge, CategoryTile, CurrencyFlagImage, OtherHomeTotals } from '@/components/domain';
 import { RecordsHeader } from '@/components/domain/RecordsHeader';
+import { tripColorOf } from '@/config/trip-colors';
 import type { CurrencyCode } from '@/constants/currencies';
 import { currencyOf } from '@/constants/currencies';
 import { FLAG_IMAGES } from '@/constants/flags';
@@ -16,13 +18,15 @@ import type { HistoryRow } from '@/db/queries/history';
 import { useAllHistory } from '@/hooks/use-all-history';
 import { ProPlusShortcut } from '@/components/proplus/proplus-shortcut';
 import { useDiscardUnsavedPhoto } from '@/hooks/use-discard-unsaved-photo';
-import { useProPlusAccess, useProPlusEntryVisible, useProPlusShortcutBodyKey } from '@/hooks/use-proplus';
+import { useProPlusAccess, useProPlusDataOnFocus, useProPlusEntryVisible, useProPlusShortcutBodyKey } from '@/hooks/use-proplus';
 import { useTrips } from '@/hooks/use-trips';
 import { type TypedTranslator, useT } from '@/i18n';
 import { REGION_FORMAT } from '@/i18n/region-format';
 import { WEEKDAY_SHORT_KEYS } from '@/i18n/weekday-keys';
-import { color, radius, shadow, typography } from '@/theme/tokens';
+import { canViewProPlusData } from '@/lib/proplus/proplus-access-core';
+import { color, featureColor, onTripBase, onTripSoft, radius, shadow, statusColor, tripPalette, typography } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
+import { calendarBands, legendTrip, planDayParams, planTripIdsByDay } from '@/utils/calendar-marks-core';
 import { formatHomeAmount, formatPlainAmount, formatTripRate } from '@/utils/format';
 import { buildMonthGrid, type MonthCell, weekdayColumns } from '@/utils/locale-date-core';
 import { joinSymbolAndAmount } from '@/utils/money-core';
@@ -115,6 +119,11 @@ export default function CalendarScreen() {
   const discardUnsavedPhoto = useDiscardUnsavedPhoto(); // 写真は、どの記録も使っていない時だけ消す（H-X69）
   const [photoModalUri, setPhotoModalUri] = useState<string | null>(null);
 
+  // 予定の点・件数・凡例は、予定を見られる人（契約中と、切れた後の閲覧）で、読み込めた時だけ（読み込み前・失敗は 0 件と言わない）
+  const proPlusAccess = useProPlusAccess();
+  const { data: proPlusData, status: proPlusStatus, blockedReason } = useProPlusDataOnFocus();
+  const showPlans = canViewProPlusData(proPlusAccess) && proPlusStatus === 'ready' && !blockedReason;
+
   useFocusEffect(
     useCallback(() => {
       reload();
@@ -159,6 +168,19 @@ export default function CalendarScreen() {
     () => buildMonthGrid(displayYear, displayMonth + 1, REGION_FORMAT.firstWeekday),
     [displayYear, displayMonth],
   );
+
+  const activeTripId = activeTrip?.id ?? null;
+  const bands = useMemo(() => calendarBands(cells, tripMap.values(), activeTripId), [cells, tripMap, activeTripId]);
+  const plans = useMemo(
+    () => (showPlans ? planTripIdsByDay(proPlusData.events, cells.filter((c) => c.inMonth).map((c) => c.dateKey)) : new Map<string, number[]>()),
+    [showPlans, proPlusData, cells],
+  );
+  const periodLegend = legendTrip(bands, activeTripId);
+  const selectedPlans = selectedDate ? plans.get(selectedDate) : undefined;
+  // 選んだ日の丸：期間の中ならその旅行の色・外なら使用中の旅行の色・旅行が無ければ濃い緑（白い数字が読める方）
+  const selectedTrip = (selectedDate ? bands.get(selectedDate)?.trip : undefined)
+    ?? (activeTrip ? (tripMap.get(activeTrip.id) ?? activeTrip) : null);
+  const selectedColor = selectedTrip ? tripPalette[tripColorOf(selectedTrip)].base : color.primaryDark;
 
   function prevMonth() {
     if (displayMonth === 0) {
@@ -240,13 +262,8 @@ export default function CalendarScreen() {
 
           {/* ── ヘッダー ── */}
           <View style={styles.header}>
+            {activeTrip && <CurrencyFlagImage currency={activeTrip.base_currency} size={16} outlined />}
             <ThemedText style={styles.screenTitle}>{t('calendar.title')}</ThemedText>
-            {activeTrip && (
-              <View style={[styles.tripChip, styles.tripChipRow]}>
-                <CurrencyFlagImage currency={activeTrip.base_currency} size={16} outlined />
-                <ThemedText style={styles.tripChipText}>{activeTrip.name}</ThemedText>
-              </View>
-            )}
           </View>
 
           {/* Pro+ の旅行の予定への入口（このカレンダー＝買い物の記録とは別の画面・別のデータ）。Pro+ の入口が有効な Build だけ（本番は出ない）。
@@ -324,6 +341,23 @@ export default function CalendarScreen() {
                   const flagImage = flagCurrency != null ? FLAG_IMAGES[flagCurrency] : undefined;
                   const hasPurchased = hasEntries && rows.some((r) => r.is_purchased === 1);
                   const hasCandidate = hasEntries && rows.some((r) => r.is_purchased === 0);
+                  const band = bands.get(cell.dateKey);
+                  const planCount = plans.get(cell.dateKey)?.length ?? 0;
+                  const dayNumber = (
+                    <ThemedText
+                      style={[
+                        styles.dayNum,
+                        !cell.inMonth && styles.dayNumOther,
+                        !isSelected && cell.inMonth && cell.weekday === 0 && styles.sunday,
+                        !isSelected && cell.inMonth && cell.weekday === 6 && styles.saturday,
+                        // 旅行の色の薄い版の上は、白い地の赤と青では薄い
+                        band && { color: cell.weekday === 0 ? onTripSoft.sunday : cell.weekday === 6 ? onTripSoft.saturday : color.text },
+                        isSelected && styles.dayNumSelected,
+                      ]}>
+                      {cell.day}
+                    </ThemedText>
+                  );
+                  const selectedCircle = <View style={[styles.selectedCircle, isToday && styles.selectedCircleToday, { backgroundColor: selectedColor }]}>{dayNumber}</View>;
 
                   return (
                     <Pressable
@@ -331,45 +365,56 @@ export default function CalendarScreen() {
                       style={({ pressed }) => [
                         styles.dayCell,
                         cell.inMonth ? styles.dayCellNormal : styles.dayCellOther,
-                        isSelected && styles.dayCellSelected,
-                        pressed && cell.inMonth && !isSelected && styles.dayCellPressed,
+                        band && styles.dayCellPainted,
+                        pressed && cell.inMonth && !isSelected && (band ? styles.pressed : styles.dayCellPressed),
                       ]}
                       onPress={() => handleDayPress(cell)}
                       accessibilityRole="button"
                       disabled={!cell.inMonth}
-                      // 日付・今日・件数・点の意味（候補／購入済み）。中の文（日の数字と +N）の代わりに読む
+                      // 日付・今日・件数・候補／購入済み・旅行の期間・予定・買い物。中の文（日の数字と +N）の代わりに読む
                       accessibilityLabel={[
                         formatDateLabel(cell.dateKey, t),
                         isToday ? t('date.today') : null,
                         hasEntries ? t('count.records', { count: rows.length }) : null,
                         hasCandidate ? t('converter.status.candidate') : null,
                         hasPurchased ? t('converter.status.purchased') : null,
+                        band ? `${t('calendar.legend.trip')} ${band.trip.name}` : null,
+                        planCount > 0 ? t('calendar.dayPlans', { count: planCount }) : null,
+                        hasEntries ? t('calendar.legend.purchase') : null,
                       ].filter(Boolean).join(', ')}
                       accessibilityState={{ selected: isSelected }}>
-                      {/* 上部：日付（今日はバブル）+ 状態ドット横並び */}
+                      {band && (
+                        <View
+                          pointerEvents="none"
+                          style={[
+                            styles.band,
+                            { backgroundColor: tripPalette[tripColorOf(band.trip)].soft },
+                            band.roundStart && styles.bandStart,
+                            band.roundEnd && styles.bandEnd,
+                            band.bridgeRight && styles.bandBridge,
+                          ]}
+                        />
+                      )}
+                      {/* 上部：日付（選んだ日は旅行の色の丸・今日は黒い丸）と、その下に予定・買い物の点 */}
                       <View style={styles.dayCellTop}>
-                        {isToday && !isSelected ? (
-                          <View style={styles.todayBubble}>
-                            <ThemedText style={[styles.dayNum, styles.dayNumToday]}>
-                              {cell.day}
-                            </ThemedText>
-                          </View>
-                        ) : (
-                          <ThemedText
-                            style={[
-                              styles.dayNum,
-                              !cell.inMonth && styles.dayNumOther,
-                              isSelected && styles.dayNumSelected,
-                              !isSelected && cell.inMonth && cell.weekday === 0 && styles.sunday,
-                              !isSelected && cell.inMonth && cell.weekday === 6 && styles.saturday,
-                            ]}>
-                            {cell.day}
-                          </ThemedText>
-                        )}
-                        {hasEntries && (
+                        {/* 高さを決めた枠に入れる（選んでも週の行の高さが変わらない） */}
+                        <View style={styles.dayNumSlot}>
+                          {isSelected ? (
+                            isToday ? <View style={styles.todayRing}>{selectedCircle}</View> : selectedCircle
+                          ) : isToday ? (
+                            <View style={styles.todayBubble}>
+                              <ThemedText style={[styles.dayNum, styles.dayNumToday]}>
+                                {cell.day}
+                              </ThemedText>
+                            </View>
+                          ) : (
+                            dayNumber
+                          )}
+                        </View>
+                        {(planCount > 0 || hasEntries) && (
                           <View style={styles.dotsRow}>
-                            {hasCandidate && <View style={[styles.dot, styles.dotCandidate]} />}
-                            {hasPurchased && <View style={[styles.dot, styles.dotPurchased]} />}
+                            {planCount > 0 && <View style={[styles.markDot, styles.markPlan]} />}
+                            {hasEntries && <View style={[styles.markDot, styles.markPurchase]} />}
                           </View>
                         )}
                       </View>
@@ -388,7 +433,7 @@ export default function CalendarScreen() {
                             <CurrencyFlagImage currency={flagCurrency} size={21} outlined />
                           )}
                           {flagCount > 1 && (
-                            <ThemedText style={styles.flagExtra}>+{flagCount - 1}</ThemedText>
+                            <ThemedText style={[styles.flagExtra, band && { color: color.text }]}>+{flagCount - 1}</ThemedText>
                           )}
                         </View>
                       ) : null}
@@ -405,13 +450,21 @@ export default function CalendarScreen() {
                 <View style={styles.legendTodayBox} />
                 <ThemedText style={styles.legendText}>{t('date.today')}</ThemedText>
               </View>
+              {periodLegend && (
+                <View style={styles.legendItem}>
+                  <View style={[styles.legendBand, { backgroundColor: tripPalette[tripColorOf(periodLegend)].soft }]} />
+                  <ThemedText style={styles.legendText}>{t('calendar.legend.trip')}</ThemedText>
+                </View>
+              )}
+              {showPlans && (
+                <View style={styles.legendItem}>
+                  <View style={[styles.legendDot, styles.markPlan]} />
+                  <ThemedText style={styles.legendText}>{t('calendar.legend.plan')}</ThemedText>
+                </View>
+              )}
               <View style={styles.legendItem}>
-                <View style={[styles.legendDot, styles.dotCandidate]} />
-                <ThemedText style={styles.legendText}>{t('converter.status.candidate')}</ThemedText>
-              </View>
-              <View style={styles.legendItem}>
-                <View style={[styles.legendDot, styles.dotPurchased]} />
-                <ThemedText style={styles.legendText}>{t('converter.status.purchased')}</ThemedText>
+                <View style={[styles.legendDot, styles.markPurchase]} />
+                <ThemedText style={styles.legendText}>{t('calendar.legend.purchase')}</ThemedText>
               </View>
             </View>
           </View>
@@ -451,6 +504,18 @@ export default function CalendarScreen() {
                 <ThemedText style={styles.detailTitle}>
                   {t('calendar.selectedDay', { date: formatDateLabel(selectedDate, t) })}
                 </ThemedText>
+
+                {selectedPlans && (
+                  <Pressable
+                    onPress={() => router.push({ pathname: '/proplus/schedule', params: planDayParams(selectedDate, selectedPlans, tripMap.values(), activeTripId) })}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('calendar.dayPlans', { count: selectedPlans.length })}
+                    style={({ pressed }) => [styles.planRow, pressed && styles.pressed]}>
+                    <SymbolView name={{ ios: 'calendar', android: 'calendar_month', web: 'calendar_month' }} tintColor={featureColor.schedule.onSoft} size={18} />
+                    <ThemedText style={[styles.planRowText, styles.planRowLabel]}>{t('calendar.dayPlans', { count: selectedPlans.length })}</ThemedText>
+                    <ThemedText style={styles.planRowText}>›</ThemedText>
+                  </Pressable>
+                )}
 
                 {selectedRows.length === 0 ? (
                   <View style={styles.emptyRow}>
@@ -544,6 +609,7 @@ export default function CalendarScreen() {
                                   else if (actionName === 'delete') handleDeleteItem(item);
                                 }}>
                                 <View style={styles.calCardRow}>
+                                  {!item.image_uri && <CategoryTile category={item.category} />}
                                   {item.image_uri && (
                                     <Pressable
                                       onPress={() => setPhotoModalUri(item.image_uri!)}
@@ -623,6 +689,8 @@ export default function CalendarScreen() {
                                       </View>
                                     </View>
 
+                                    <CategoryBadge category={item.category} />
+
                                     {/* 下段：メモ（あれば左〜中央）＋削除（常に右端）を同じ行に置く。
                                         メモが無くても削除だけのための余白を作らないよう、この行自体は
                                         常にコンパクトな1行として存在させる。 */}
@@ -681,21 +749,19 @@ const CALENDAR_REFINED = {
   textSub: '#516461',
   textMuted: '#6D7E7A',
   textFaint: '#9DA8A5',
-  primary: '#14AFA2',
-  primaryStrong: '#087D74',
-  primarySoft: '#D4ECE8',
-  selectedBorder: '#14AFA2',
+  primary: color.primary,
+  primaryStrong: color.primaryDark,
   // 今日の強調は、購入済みドット/選択日枠と同じティール系だと意味が被るため、
   // チャコール塗りつぶし＋白文字（B案）にする。
   todayBg: '#1F2933',
   todayText: '#FFFFFF',
-  purchased: '#1BB7AA',
-  purchasedText: '#087D74',
-  purchasedSoft: '#DDF5F0',
-  // 分析画面（DT.colors.candidate/candidateBg）の候補黄色に合わせる。
-  candidate: '#F59E0B',
-  candidateText: '#8A620F',
-  candidateSoft: '#FEF3C7',
+  // 候補・購入済みはほかの画面と同じ色（H-X98）
+  purchased: color.purchased,
+  purchasedText: color.purchasedText,
+  purchasedSoft: color.primarySoft,
+  candidate: color.candidate,
+  candidateText: color.candidateTextOnSoft,
+  candidateSoft: color.candidateSoft,
   sunday: '#E24D4A',
   saturday: '#3F7EEB',
   flagBorder: '#C3D2CE',
@@ -732,32 +798,15 @@ const styles = StyleSheet.create({
   },
 
   // ── ヘッダー ──
-  header: { gap: 6 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   // 画面の題は上の `RecordsHeader`。この行は小見出し
   screenTitle: {
     fontSize: typography.title.fontSize,
     fontWeight: typography.title.fontWeight,
     color: CALENDAR_REFINED.textMain,
     letterSpacing: -0.3,
+    flexShrink: 1,
   },
-  tripChip: {
-    alignSelf: 'flex-start',
-    backgroundColor: CALENDAR_REFINED.primarySoft,
-    borderRadius: radius.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  tripChipRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  tripChipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: CALENDAR_REFINED.primaryStrong,
-  },
-
   // ── 月集計カード ──
   summaryCard: {
     backgroundColor: CALENDAR_REFINED.cardBg,
@@ -845,11 +894,8 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     minHeight: 62,
   },
-  dayCellTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 1,
-  },
+  dayCellTop: { alignItems: 'center', gap: 1 },
+  dayNumSlot: { minHeight: 26, alignItems: 'center', justifyContent: 'center' },
   dayCellFlagArea: {
     flex: 1,
     alignItems: 'center',
@@ -859,8 +905,13 @@ const styles = StyleSheet.create({
   },
   dayCellNormal:   { backgroundColor: CALENDAR_REFINED.dayCellBg, borderWidth: 1, borderColor: CALENDAR_REFINED.lineSoft },
   dayCellOther:    { backgroundColor: CALENDAR_REFINED.otherMonthCellBg },
-  dayCellSelected: { backgroundColor: CALENDAR_REFINED.dayCellBg, borderWidth: 2, borderColor: CALENDAR_REFINED.selectedBorder },
   dayCellPressed:  { backgroundColor: color.line2 },
+  dayCellPainted:  { borderColor: 'transparent' },
+  // 升の枠の外側まで塗る（絶対配置は枠の内側が基準なので 1 ずつ外へ）。右は升の隙間（`weekRow` の 3）と右の升の枠まで
+  band: { position: 'absolute', top: -1, bottom: -1, left: -1, right: -1 },
+  bandStart: { borderTopLeftRadius: 14, borderBottomLeftRadius: 14 },
+  bandEnd: { borderTopRightRadius: 14, borderBottomRightRadius: 14 },
+  bandBridge: { right: -4 },
 
   dayNum: {
     fontSize: 13,
@@ -878,7 +929,25 @@ const styles = StyleSheet.create({
   },
   dayNumOther:    { color: CALENDAR_REFINED.textFaint, fontWeight: '400' },
   dayNumToday:    { color: CALENDAR_REFINED.todayText, fontWeight: '700' },
-  dayNumSelected: { color: CALENDAR_REFINED.primaryStrong, fontWeight: '700' },
+  dayNumSelected: { color: onTripBase.text, fontWeight: '700' },
+  selectedCircle: {
+    minWidth: 25,
+    minHeight: 25,
+    paddingHorizontal: 3,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  // 外の黒い輪（6）と合わせて枠の高さに収める
+  selectedCircleToday: { minWidth: 20, minHeight: 20 },
+  // 今日を選んだ時：旅行の色の丸の外に、白を挟んで今日の黒い輪
+  todayRing: {
+    borderWidth: 1.5,
+    borderColor: CALENDAR_REFINED.todayBg,
+    backgroundColor: color.card,
+    borderRadius: radius.pill,
+    padding: 1.5,
+  },
 
   flagWrapper: {
     // 外枠は全通貨共通の固定サイズ（通貨によって枠自体が大きくなったり小さくなったりしない）
@@ -908,11 +977,16 @@ const styles = StyleSheet.create({
   },
   dotCandidate: { backgroundColor: CALENDAR_REFINED.candidate },
   dotPurchased: { backgroundColor: CALENDAR_REFINED.purchased },
+  markDot: { width: 6, height: 6, borderRadius: 3 },
+  markPlan: { backgroundColor: color.primary },
+  markPurchase: { backgroundColor: color.candidate },
 
   // 凡例
   legend: {
     flexDirection: 'row',
-    gap: 14,
+    flexWrap: 'wrap',
+    columnGap: 14,
+    rowGap: 6,
     justifyContent: 'center',
     marginTop: 10,
     paddingTop: 8,
@@ -933,10 +1007,9 @@ const styles = StyleSheet.create({
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: 'transparent',
-    borderWidth: 1.5,
-    borderColor: CALENDAR_REFINED.primary,
+    backgroundColor: CALENDAR_REFINED.todayBg,
   },
+  legendBand: { width: 18, height: 10, borderRadius: 5 },
   legendText: {
     fontSize: 11,
     fontWeight: '500',
@@ -986,6 +1059,19 @@ const styles = StyleSheet.create({
     color: CALENDAR_REFINED.textFaint,
     textAlign: 'center',
   },
+
+  planRow: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: radius.chip,
+    backgroundColor: featureColor.schedule.soft,
+  },
+  planRowText: { fontSize: 14, fontWeight: '700', color: featureColor.schedule.onSoft },
+  planRowLabel: { flex: 1 },
 
   // ── 旅行グループ ──
   tripGroup: { gap: 10 },
@@ -1120,19 +1206,19 @@ const styles = StyleSheet.create({
   cardJpyPurchased: { color: color.muted },
 
   badge: {
-    backgroundColor: CALENDAR_REFINED.candidateSoft,
+    backgroundColor: statusColor.candidate.badgeBg,
     borderRadius: 6,
     paddingHorizontal: 8,
     paddingVertical: 3,
   },
-  badgePurchased: { backgroundColor: CALENDAR_REFINED.primarySoft },
+  badgePurchased: { backgroundColor: statusColor.purchased.badgeBg },
   badgeText: {
     fontSize: 11,
     fontWeight: '700',
-    color: CALENDAR_REFINED.candidateText,
+    color: color.candidateTextOnSoft,
     letterSpacing: 0.3,
   },
-  badgeTextPurchased: { color: CALENDAR_REFINED.primaryStrong },
+  badgeTextPurchased: { color: statusColor.purchased.text },
 
   memoChip: {
     alignSelf: 'flex-start',

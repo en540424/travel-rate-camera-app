@@ -124,6 +124,8 @@ function translationScreen({ text, aiEntry = empty } = {}) {
     '@/components/ui': { EmptyState: ({ title }) => h('v', null, title), ErrorMessage: ({ message }) => h('v', null, message), GhostButton: button, PrimaryButton: button, SectionCard: Host, Toast: empty },
     '@/components/domain/VoiceSelectSheet': { VoiceSelectSheet: empty },
     '@/components/domain/AiTranslateEntry': { AiTranslateEntry: aiEntry },
+    '@/components/domain/ColorIcon': { ColorIcon: empty },
+    '@/components/domain/TripTag': { TripTag: empty },
     '@/hooks/use-announce': { Announce: empty },
     '@/lib/photo-translation-core': photoCore,
     '@/config/speech-locales': speechLocales,

@@ -5,10 +5,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
+import { CategoryBadge } from '@/components/domain/CategoryBadge';
+import { CategoryTile } from '@/components/domain/CategoryTile';
 import { RecordsHeader } from '@/components/domain/RecordsHeader';
+import { StatusBadge } from '@/components/domain/StatusBadge';
 import { EmptyState } from '@/components/ui';
 import { ResilientPhoto } from '@/components/resilient-photo';
 import { CATEGORIES, normalizeCategoryId, type CategoryId } from '@/config/categories';
+import { tripColorOf } from '@/config/trip-colors';
 import { FALLBACK_BUDGET_JPY } from '@/constants/camera-screen';
 import { SHOW_PRO } from '@/config/feature-flags';
 import { FREE_HISTORY_LIMIT, HISTORY_LIST_LIMIT } from '@/db/queries/history';
@@ -21,7 +25,7 @@ import { useActiveTripRate } from '@/hooks/use-active-trip-rate';
 import { useTrips } from '@/hooks/use-trips';
 import { type AppLanguage, type MessageKey, type TypedTranslator, useAppLanguage, useT } from '@/i18n';
 import { REGION_FORMAT } from '@/i18n/region-format';
-import { color, radius, shadow, statusColor } from '@/theme/tokens';
+import { categoryColor, color, onTripBase, radius, shadow, statusColor, tripPalette } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatForeign, formatHomeAmount, formatTripRate } from '@/utils/format';
 import { deviceOffsetMinutesAt, monthDayOfKey, recordClock, recordDateKey, relativeDay, toDateKey } from '@/utils/history-date-core';
@@ -36,10 +40,23 @@ import { AMOUNT_BOXES, cardInnerWidth, MIN_AMOUNT_SCALE, shrinkFloorWidth } from
 // 候補（アンバー）を点で色分け。カードタップで商品詳細画面へ遷移。
 type FilterMode = 'all' | 'candidate' | 'purchased';
 
-const SEGMENTS: { mode: FilterMode; labelKey: MessageKey }[] = [
-  { mode: 'all', labelKey: 'history.filter.all' },
-  { mode: 'candidate', labelKey: 'converter.status.candidate' },
-  { mode: 'purchased', labelKey: 'converter.status.purchased' },
+/** 絞り込みの札の、選んでいる時の色 */
+type FilterTone = { bg: string; fg: string; border: string };
+
+const ALL_TONE: FilterTone = { bg: color.primarySoft, fg: color.primaryDark, border: color.primary };
+
+const SEGMENTS: { mode: FilterMode; labelKey: MessageKey; tone: FilterTone }[] = [
+  { mode: 'all', labelKey: 'history.filter.all', tone: ALL_TONE },
+  {
+    mode: 'candidate',
+    labelKey: 'converter.status.candidate',
+    tone: { bg: color.candidateSoft, fg: color.candidateTextOnSoft, border: color.candidateStrong },
+  },
+  {
+    mode: 'purchased',
+    labelKey: 'converter.status.purchased',
+    tone: { bg: color.primarySoft, fg: color.purchasedText, border: color.purchased },
+  },
 ];
 
 /** カード副題用の日付。「今日 12:09」「昨日 15:08」「6月12日」 */
@@ -158,37 +175,39 @@ export default function HistoryScreen() {
         onPress={() => openDetail(item.id)}
         accessibilityRole="button"
         android_ripple={{ color: color.line2 }}>
-        <View style={styles.thumb}>
+        {/* 写真の無い四角は絵だけなので、読み上げの「写真なし」はここで残す */}
+        <View style={styles.thumb} accessibilityLabel={item.image_uri ? undefined : t('history.noPhoto')}>
           {item.image_uri ? (
             <ResilientPhoto uri={item.image_uri} style={styles.thumbImage} contentFit="cover" />
           ) : (
-            <View style={styles.thumbPlaceholder}>
-              <ThemedText style={styles.thumbPlaceholderText}>{t('history.noPhoto')}</ThemedText>
-            </View>
+            <CategoryTile category={item.category} size={styles.thumb.width} />
           )}
         </View>
 
-        <View style={styles.cardMid}>
-          <View style={styles.cardTitleRow}>
-            <ThemedText style={[styles.cardTitle, !hasMemo && styles.cardTitleMuted]} numberOfLines={1}>
-              {titleText}
-            </ThemedText>
-            <View style={[styles.chip, { backgroundColor: tone.badgeBg }]}>
-              <ThemedText style={[styles.chipText, { color: tone.text }]}>{t(tone.labelKey)}</ThemedText>
+        <View style={styles.cardBody}>
+          <View style={styles.cardTop}>
+            <View style={styles.cardMid}>
+              <ThemedText style={[styles.cardTitle, !hasMemo && styles.cardTitleMuted]} numberOfLines={1}>
+                {titleText}
+              </ThemedText>
+              <ThemedText style={styles.cardSub} numberOfLines={1}>
+                {subtitle}
+              </ThemedText>
+            </View>
+
+            <View style={styles.cardRight}>
+              <ThemedText style={styles.cardJpy} numberOfLines={1}>
+                {formatHomeAmount(item.jpy_amount, item.home_currency)}
+              </ThemedText>
+              <ThemedText style={styles.cardJpyLabel}>
+                {normalizeHomeCurrency(item.home_currency) === 'JPY' ? t('history.cardHome.jpy') : item.home_currency}
+              </ThemedText>
             </View>
           </View>
-          <ThemedText style={styles.cardSub} numberOfLines={1}>
-            {subtitle}
-          </ThemedText>
-        </View>
-
-        <View style={styles.cardRight}>
-          <ThemedText style={styles.cardJpy} numberOfLines={1}>
-            {formatHomeAmount(item.jpy_amount, item.home_currency)}
-          </ThemedText>
-          <ThemedText style={styles.cardJpyLabel}>
-            {normalizeHomeCurrency(item.home_currency) === 'JPY' ? t('history.cardHome.jpy') : item.home_currency}
-          </ThemedText>
+          <View style={styles.cardBadges}>
+            <CategoryBadge category={item.category} />
+            <StatusBadge purchased={isPurchased} />
+          </View>
         </View>
       </Pressable>
     );
@@ -200,39 +219,32 @@ export default function HistoryScreen() {
   const listHeader = activeTrip && (
     <View style={styles.headerBlock}>
       <RecordsHeader face="history" />
-      <View style={styles.titleRow}>
-        <ThemedText style={styles.title} numberOfLines={1}>
-          {activeTrip.name}
-        </ThemedText>
-        <View style={[styles.rateChip, styles.rateChipRow]}>
-          <CurrencyFlagImage currency={activeTrip.base_currency} size={14} outlined />
-          <ThemedText style={styles.rateChipText} numberOfLines={1}>
-            {formatTripRate(tripRate, activeTrip.base_currency, homeCurrency, rateLabels)}
-          </ThemedText>
-        </View>
-      </View>
-
-      {/* 残り予算・購入済み・候補を1枚の白カードにまとめ、背景と同化しないようにする。
-          購入済み/候補は全面色ではなく、薄い背景の小さなチップで軽くアクセントを付ける程度に留める。 */}
+      {/* レート・残り予算（旅行の色の地）と、購入済み・候補の小計（白い地）を1枚にまとめる */}
       <View style={styles.summaryCard}>
-        <View style={styles.summaryRow}>
+        <View style={[styles.summaryTop, { backgroundColor: tripPalette[tripColorOf(activeTrip)].base }]}>
+          <View style={styles.rateRow}>
+            <CurrencyFlagImage currency={activeTrip.base_currency} size={14} outlined />
+            <ThemedText style={styles.rateText}>
+              {formatTripRate(tripRate, activeTrip.base_currency, homeCurrency, rateLabels)}
+            </ThemedText>
+          </View>
           <View style={[styles.budgetCol, { minWidth: shrinkFloorWidth(budgetText, styles.budgetValue.fontSize, fontScale, cardInnerWidth(width, ...AMOUNT_BOXES.historySummary)) }]}>
             <ThemedText style={styles.budgetLabel}>{t('history.summary.remainingBudget')}</ThemedText>
             <ThemedText style={styles.budgetValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={MIN_AMOUNT_SCALE}>
               {budgetText}
             </ThemedText>
           </View>
-          <View style={styles.statusTotals}>
-            <View style={[styles.statusLine, { backgroundColor: color.purchasedSoft }]}>
-              <View style={[styles.statusDot, { backgroundColor: color.purchased }]} />
-              <ThemedText style={styles.statusLineLabel}>{t('converter.status.purchased')}</ThemedText>
-              <ThemedText style={styles.statusLineValue}>{formatHomeAmount(stats.purchasedTotalJpy, homeCurrency)}</ThemedText>
-            </View>
-            <View style={[styles.statusLine, { backgroundColor: color.candidateSoft }]}>
-              <View style={[styles.statusDot, { backgroundColor: color.candidate }]} />
-              <ThemedText style={styles.statusLineLabel}>{t('converter.status.candidate')}</ThemedText>
-              <ThemedText style={styles.statusLineValue}>{formatHomeAmount(stats.candidateTotalJpy, homeCurrency)}</ThemedText>
-            </View>
+        </View>
+        <View style={styles.statusTotals}>
+          <View style={[styles.statusLine, { backgroundColor: color.primarySoft }]}>
+            <View style={[styles.statusDot, { backgroundColor: color.purchased }]} />
+            <ThemedText style={[styles.statusLineLabel, { color: color.purchasedText }]}>{t('converter.status.purchased')}</ThemedText>
+            <ThemedText style={[styles.statusLineValue, { color: color.purchasedText }]}>{formatHomeAmount(stats.purchasedTotalJpy, homeCurrency)}</ThemedText>
+          </View>
+          <View style={[styles.statusLine, { backgroundColor: color.candidateSoft }]}>
+            <View style={[styles.statusDot, { backgroundColor: color.candidate }]} />
+            <ThemedText style={[styles.statusLineLabel, { color: color.candidateTextOnSoft }]}>{t('converter.status.candidate')}</ThemedText>
+            <ThemedText style={[styles.statusLineValue, { color: color.candidateTextOnSoft }]}>{formatHomeAmount(stats.candidateTotalJpy, homeCurrency)}</ThemedText>
           </View>
         </View>
       </View>
@@ -257,20 +269,21 @@ export default function HistoryScreen() {
 
       {history.length > 0 && (
         <View style={styles.segment}>
-          {SEGMENTS.map(({ mode, labelKey }) => {
+          {SEGMENTS.map(({ mode, labelKey, tone }) => {
             const active = filterMode === mode;
+            const { bg, fg, border } = tone;
             return (
               <TouchableOpacity
                 key={mode}
-                style={[styles.segmentBtn, active && styles.segmentBtnActive]}
+                style={[styles.segmentBtn, active && { backgroundColor: bg, borderColor: border }]}
                 onPress={() => setFilterMode(mode)}
                 accessibilityRole="button"
                 hitSlop={{ top: 3, bottom: 3 }}
                 accessibilityState={{ selected: active }}
                 activeOpacity={0.8}>
-                <ThemedText style={[styles.segmentText, active && styles.segmentTextActive]}>
+                <ThemedText style={[styles.segmentText, active && styles.segmentTextActive, active && { color: fg }]}>
                   {t(labelKey)}
-                  <ThemedText style={[styles.segmentCount, active && styles.segmentCountActive]}>
+                  <ThemedText style={[styles.segmentCount, active && { color: fg }]}>
                     {counts[mode]}
                   </ThemedText>
                 </ThemedText>
@@ -285,14 +298,21 @@ export default function HistoryScreen() {
       {SHOW_PRO && isPro && history.length > 0 && (
         <View style={styles.categoryFilterRow}>
           <TouchableOpacity
-            style={[styles.categoryFilterChip, categoryFilter === null && styles.categoryFilterChipActive]}
+            style={[
+              styles.categoryFilterChip,
+              categoryFilter === null && { backgroundColor: ALL_TONE.bg, borderColor: ALL_TONE.border },
+            ]}
             onPress={() => setCategoryFilter(null)}
             accessibilityRole="button"
             hitSlop={{ top: 3, bottom: 3 }}
             accessibilityState={{ selected: categoryFilter === null }}
             activeOpacity={0.8}>
             <ThemedText
-              style={[styles.categoryFilterText, categoryFilter === null && styles.categoryFilterTextActive]}>
+              style={[
+                styles.categoryFilterText,
+                categoryFilter === null && styles.categoryFilterTextActive,
+                categoryFilter === null && { color: ALL_TONE.fg },
+              ]}>
               {t('history.categoryFilter.all')}
             </ThemedText>
           </TouchableOpacity>
@@ -301,13 +321,21 @@ export default function HistoryScreen() {
             return (
               <TouchableOpacity
                 key={c.id}
-                style={[styles.categoryFilterChip, active && styles.categoryFilterChipActive]}
+                style={[
+                  styles.categoryFilterChip,
+                  active && { backgroundColor: categoryColor[c.id].soft, borderColor: categoryColor[c.id].strong },
+                ]}
                 onPress={() => setCategoryFilter(active ? null : c.id)}
                 accessibilityRole="button"
                 hitSlop={{ top: 3, bottom: 3 }}
                 accessibilityState={{ selected: active }}
                 activeOpacity={0.8}>
-                <ThemedText style={[styles.categoryFilterText, active && styles.categoryFilterTextActive]}>
+                <ThemedText
+                  style={[
+                    styles.categoryFilterText,
+                    active && styles.categoryFilterTextActive,
+                    active && { color: categoryColor[c.id].onSoft },
+                  ]}>
                   {t(c.labelKey)}
                 </ThemedText>
               </TouchableOpacity>
@@ -394,81 +422,47 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
     gap: 16,
   },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  title: {
-    flex: 1,
-    fontSize: 23,
-    fontWeight: '700',
-    color: color.text,
-    letterSpacing: -0.5,
-    lineHeight: 29,
-  },
-  rateChip: {
-    maxWidth: '58%',
-    backgroundColor: color.primarySoft,
-    borderRadius: radius.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  rateChipRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  rateChipText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: color.primaryDark,
-  },
-
-  // 残り予算・購入済み・候補をまとめる白カード。背景から分離させるための
+  // 残り予算・購入済み・候補をまとめるカード。背景から分離させるための
   // 薄い枠線＋薄い影のみ（他画面のカードと同じ強さ）。
   summaryCard: {
     backgroundColor: color.card,
     borderRadius: radius.card,
     borderWidth: 1,
     borderColor: color.line,
-    padding: 14,
     ...shadow.card,
   },
-  summaryRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 12,
-    rowGap: 8,
+  // 角は枠線の内側に合わせる（カードに `overflow` を足すと影が消える）
+  summaryTop: {
+    padding: 14,
+    gap: 8,
+    borderTopLeftRadius: radius.card - 1,
+    borderTopRightRadius: radius.card - 1,
   },
-  budgetCol: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
+  rateRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  rateText: { flexShrink: 1, fontSize: 13, fontWeight: '700', color: onTripBase.text },
+  budgetCol: { alignSelf: 'stretch' },
   budgetLabel: {
     fontSize: 12,
     fontWeight: '700',
-    color: color.primary,
+    color: onTripBase.text,
     letterSpacing: 0.2,
     marginBottom: 2,
   },
   budgetValue: {
     fontSize: 33,
     fontWeight: '700',
-    color: color.text,
+    color: onTripBase.text,
     letterSpacing: -1.0,
     lineHeight: 39,
     fontVariant: ['tabular-nums'],
   },
   statusTotals: {
-    marginLeft: 'auto',
-    alignItems: 'flex-end',
+    padding: 14,
     gap: 6,
   },
-  // 購入済み/候補を、全面色ではなく薄い背景の小さなチップとして見せる
-  // （backgroundColorは描画時にpurchasedSoft/candidateSoftを指定）。
   statusLine: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 6,
     paddingVertical: 4,
@@ -476,13 +470,12 @@ const styles = StyleSheet.create({
     borderRadius: radius.chip,
   },
   statusDot: { width: 8, height: 8, borderRadius: 4 },
-  statusLineLabel: { fontSize: 12, fontWeight: '600', color: color.body },
+  statusLineLabel: { flexGrow: 1, flexShrink: 1, fontSize: 12, fontWeight: '600' },
   statusLineValue: {
+    marginLeft: 'auto',
     fontSize: 13,
     fontWeight: '700',
-    color: color.text,
     fontVariant: ['tabular-nums'],
-    minWidth: 56,
     textAlign: 'right',
   },
 
@@ -503,28 +496,25 @@ const styles = StyleSheet.create({
 
   segment: {
     flexDirection: 'row',
-    backgroundColor: color.line2,
-    borderRadius: radius.chip,
-    padding: 3,
-    gap: 3,
+    gap: 6,
   },
   segmentBtn: {
     flex: 1,
     paddingVertical: 8,
+    paddingHorizontal: 4,
     alignItems: 'center',
-    borderRadius: 8,
-  },
-  segmentBtnActive: {
+    justifyContent: 'center',
+    borderRadius: radius.chip,
+    borderWidth: 1,
+    borderColor: color.line,
     backgroundColor: color.card,
-    ...shadow.card,
   },
-  segmentText: { fontSize: 12.5, fontWeight: '600', color: color.muted },
-  segmentTextActive: { color: color.text, fontWeight: '700' },
-  segmentCount: { fontSize: 12.5, fontWeight: '600', color: color.faint2 },
-  segmentCountActive: { color: color.muted },
+  segmentText: { fontSize: 12.5, fontWeight: '600', color: color.body, textAlign: 'center' },
+  segmentTextActive: { fontWeight: '700' },
+  segmentCount: { fontSize: 12.5, fontWeight: '600', color: color.body },
 
   // カテゴリー絞り込み（Pro）。上のsegmentとは別物と分かるよう、
-  // 塗り分けではなく枠線ベースのpillチップで軽く見せる。
+  // 横幅を分けないpillチップで軽く見せる。
   categoryFilterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
   categoryFilterChip: {
     paddingHorizontal: 11,
@@ -534,9 +524,8 @@ const styles = StyleSheet.create({
     borderColor: color.line,
     backgroundColor: color.card,
   },
-  categoryFilterChipActive: { backgroundColor: color.primaryBorder, borderColor: color.primary },
-  categoryFilterText: { fontSize: 12, fontWeight: '600', color: color.muted },
-  categoryFilterTextActive: { color: color.primaryDark, fontWeight: '700' },
+  categoryFilterText: { fontSize: 12, fontWeight: '600', color: color.body },
+  categoryFilterTextActive: { fontWeight: '700' },
 
   limitNote: { fontSize: 12, fontWeight: '500', color: color.muted, lineHeight: 18, paddingHorizontal: 4 },
 
@@ -564,33 +553,22 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   thumbImage: { width: '100%', height: '100%', backgroundColor: color.line2 },
-  thumbPlaceholder: {
-    width: '100%',
-    height: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: color.line2,
-  },
-  thumbPlaceholderText: { fontSize: 10, fontWeight: '600', color: color.faint2 },
+  cardBody: { flex: 1, minWidth: 0, gap: 4 },
+  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   cardMid: { flex: 1, minWidth: 0, gap: 3 },
-  cardTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  cardBadges: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
   cardTitle: {
     flexShrink: 1,
     fontSize: 13,
     fontWeight: '600',
     color: color.text,
     letterSpacing: -0.2,
+    lineHeight: 18,
   },
   cardTitleMuted: { fontWeight: '600', color: color.faint },
-  chip: {
-    borderRadius: radius.pill,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    flexShrink: 0,
-  },
-  chipText: { fontSize: 9, fontWeight: '700' },
   cardSub: {
     fontSize: 11,
+    lineHeight: 16,
     fontWeight: '500',
     color: color.muted,
     fontVariant: ['tabular-nums'],
@@ -598,12 +576,13 @@ const styles = StyleSheet.create({
   cardRight: { alignItems: 'flex-end', flexShrink: 0 },
   cardJpy: {
     fontSize: 17,
+    lineHeight: 22,
     fontWeight: '700',
     color: color.text,
     letterSpacing: -0.4,
     fontVariant: ['tabular-nums'],
   },
-  cardJpyLabel: { fontSize: 10, fontWeight: '500', color: color.faint2, marginTop: 1 },
+  cardJpyLabel: { fontSize: 10, lineHeight: 14, fontWeight: '500', color: color.faint2, marginTop: 1 },
 
   empty: { paddingTop: 40 },
   noTripTitleRow: {

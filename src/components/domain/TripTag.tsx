@@ -10,10 +10,12 @@ export interface TripTagProps {
   /** 省略すると使用中の旅行。`null` は何も描かない */
   trip?: { id: number; name: string; color?: string | null } | null;
   maxWidth?: number;
+  /** 旅行名の代わりに出す文（旅行名を含む物）。読み上げもこの文になる */
+  label?: string;
 }
 
 /** 今の旅行の札。読み込みは呼ばず、store に在る旅行を映すだけ（`RecordsHeader` に置くため） */
-export function TripTag({ trip, maxWidth = 160 }: TripTagProps) {
+export function TripTag({ trip, maxWidth = 160, label }: TripTagProps) {
   const t = useT();
   const active = useTripStore((s) => s.activeTrip);
   const shown = trip === undefined ? active : trip;
@@ -23,9 +25,9 @@ export function TripTag({ trip, maxWidth = 160 }: TripTagProps) {
       style={[styles.tag, { maxWidth, backgroundColor: tripPalette[tripColorOf(shown)].base }]}
       accessible
       accessibilityRole="text"
-      accessibilityLabel={`${t('settings.currentTrip.label')} ${shown.name}`}>
+      accessibilityLabel={label ?? `${t('settings.currentTrip.label')} ${shown.name}`}>
       <ThemedText style={styles.text} numberOfLines={1}>
-        {shown.name}
+        {label ?? shown.name}
       </ThemedText>
     </View>
   );
