@@ -66,15 +66,77 @@ export const color = {
   saturdayBlue: '#3B8DBD',
   sundayRed: '#C2543F',
 
-  // 分析画面の棒グラフ（通常棒）。primary(teal)・candidate(amber)と衝突しない
-  // 明るめの青紫。selected(primaryDark)・empty(旧DT.colors.borderSoft相当)は
-  // このtoken追加の対象外（既存のまま）。
-  // 旧値#6B7FA0はHuman実機評価で「まだ黒っぽく暗い」との指摘を受け#7F8FC4へ変更。
-  chartBar: '#7F8FC4',
+  // 下タブの非選択のアイコンと文字。2026-12-31 Human 決定（アプリ全体の配色）で #4F5865 からさらに濃くした
+  tabInactive: '#3E4652',
+  // 今いる下タブのアイコンの後ろに敷く淡い緑（58×32 の丸）
+  tabActivePill: '#D9F0EA',
 
-  // 下タブの非選択アイコン/文字。旧#6B7280(=旧DT.colors.textSecondary)はHuman実機評価で
-  // 「まだ背景と同化して見づらい」との指摘を受け、黒には寄せず中濃度のneutral grayへ変更。
-  tabInactive: '#4F5865',
+  // 淡い琥珀（candidateSoft）の上の文字。candidateText（#9A6516）は 4.41:1 で「文字は 4.5:1 以上」に届かないため、
+  // 淡い琥珀の上に載せる文字だけこれを使う（4.54:1）。白い地の上・アイコンの地は candidateText のまま
+  candidateTextOnSoft: '#986315',
+} as const;
+
+/* ───────────── アプリ全体の配色（2026-12-31 Human 決定。`design/app-colors-design-2026-12.md`） ─────────────
+ * 押す所は緑（color.primary）のまま。「どの機能か」「どの旅行か」「どのカテゴリーか」にだけ、ここの色を使う。
+ * strong＝アイコンの地・白い地の上の見出し／soft＝カードの頭・背景／onSoft＝soft の上に載せる文字（4.5:1 以上）。
+ * 文字と背景の差は `theme-contrast.test.mjs` が計算で見張る。 */
+
+export const featureColor = {
+  schedule: { strong: '#0A766E', soft: '#E7F5F2', onSoft: '#0A766E' }, // 旅のしおり
+  shopping: { strong: '#9A6516', soft: '#FBF1DE', onSoft: '#986315' }, // 買い物（リスト・記録の買い物）
+  map: { strong: '#1F6FA8', soft: '#E6F1F9', onSoft: '#1F6FA8' },
+  packing: { strong: '#5E7019', soft: '#F1F4E1', onSoft: '#5E7019' },
+  reminder: { strong: '#B4472F', soft: '#FBEDEA', onSoft: '#B4472F' },
+  note: { strong: '#6650A8', soft: '#F0ECFA', onSoft: '#6650A8' },
+  attachment: { strong: '#4A5875', soft: '#EDF0F5', onSoft: '#4A5875' },
+  translation: { strong: '#3F55B8', soft: '#ECEFFB', onSoft: '#3F55B8' },
+} as const;
+
+/** 翻訳だけが持つ色：淡い地の枠と、訳文の濃い藍 */
+export const translationColor = { border: '#D4DBF5', ink: '#1E2A66' } as const;
+
+/**
+ * 旅行ごとの 6 色（id は `config/trip-colors.ts`）。base の上の文字は**純白だけ**
+ * （白との差は 5.0〜5.4 しか無いので、半透明の白い文字や、白を重ねた地の上の白い文字は使わない）。
+ * soft はカレンダーで期間を塗る薄い版。soft の上の文字は color.text か onTripSoft（base の文字は 4.5:1 に届かない）。
+ */
+export const tripPalette = {
+  sea: { base: '#1F6FA8', soft: '#DCEBF6' },
+  sunset: { base: '#B84E28', soft: '#F4E4DF' },
+  forest: { base: '#2E7D57', soft: '#E0ECE6' },
+  sakura: { base: '#B8466F', soft: '#F4E3E9' },
+  night: { base: '#3B4790', soft: '#E2E3EE' },
+  sand: { base: '#8A672A', soft: '#EDE8DF' },
+} as const;
+
+/** 旅行の色の薄い版の上に載せる日曜・土曜の数字（sundayRed・saturdayBlue は薄い版の上で 4.5:1 に届かない） */
+export const onTripSoft = { sunday: '#A33A27', saturday: '#1B6396' } as const;
+
+/** 旅行の色の地の上に置く、白い枠だけのボタン（文字は純白） */
+export const onTripBase = { text: '#FFFFFF', outline: 'rgba(255,255,255,0.6)', divider: 'rgba(255,255,255,0.3)' } as const;
+
+/** 買い物のカテゴリー（id は `config/categories.ts`。none＝未分類）。chart＝棒と帯の塗り */
+export const categoryColor = {
+  food: { strong: '#B4472F', soft: '#FBEDEA', onSoft: '#B4472F', chart: '#B4472F' },
+  souvenir: { strong: '#9A6516', soft: '#FBF1DE', onSoft: '#986315', chart: '#E0A53B' },
+  clothing: { strong: '#6650A8', soft: '#F0ECFA', onSoft: '#6650A8', chart: '#6650A8' },
+  transport: { strong: '#1F6FA8', soft: '#E6F1F9', onSoft: '#1F6FA8', chart: '#1F6FA8' },
+  entertainment: { strong: '#A63E64', soft: '#FBECF2', onSoft: '#A63E64', chart: '#A63E64' },
+  other: { strong: '#4A5875', soft: '#EDF0F5', onSoft: '#4A5875', chart: '#4A5875' },
+  none: { strong: '#4A5875', soft: '#EDF0F5', onSoft: '#4A5875', chart: '#4A5875' },
+} as const;
+
+/** 設定の項目の頭の四角（30pt・白いアイコン） */
+export const settingIconColor = {
+  trip: '#1F6FA8', // 旅行管理＝青
+  rate: '#0A766E', // レート＝緑
+  currency: '#9A6516', // 通貨＝琥珀
+  plan: '#B5731A', // Pro・Pro+＝金
+  data: '#4A5875', // データ管理＝灰青
+  consent: '#6650A8', // 同意＝紫
+  language: '#3F55B8', // 表示言語＝藍
+  help: '#2E7D57', // ヘルプ＝森の緑
+  about: '#5B6764', // アプリについて＝灰
 } as const;
 
 export const typography = {
@@ -128,6 +190,14 @@ export const shadow = {
     shadowOffset: { width: 0, height: 8 },
     elevation: 8,
   }, // ティールCTA
+  // 下タブと画面の境目（上の線の代わり）
+  tabBar: {
+    shadowColor: '#10211F',
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: -2 },
+    elevation: 8,
+  },
   sheet: {
     shadowColor: '#000000',
     shadowOpacity: 0.22,

@@ -1,0 +1,37 @@
+import { StyleSheet, View } from 'react-native';
+
+import { ThemedText } from '@/components/themed-text';
+import { tripColorOf } from '@/config/trip-colors';
+import { useT } from '@/i18n';
+import { useTripStore } from '@/stores/trip-store';
+import { onTripBase, radius, tripPalette } from '@/theme/tokens';
+
+export interface TripTagProps {
+  /** 省略すると使用中の旅行。`null` は何も描かない */
+  trip?: { id: number; name: string; color?: string | null } | null;
+  maxWidth?: number;
+}
+
+/** 今の旅行の札。読み込みは呼ばず、store に在る旅行を映すだけ（`RecordsHeader` に置くため） */
+export function TripTag({ trip, maxWidth = 160 }: TripTagProps) {
+  const t = useT();
+  const active = useTripStore((s) => s.activeTrip);
+  const shown = trip === undefined ? active : trip;
+  if (shown == null) return null;
+  return (
+    <View
+      style={[styles.tag, { maxWidth, backgroundColor: tripPalette[tripColorOf(shown)].base }]}
+      accessible
+      accessibilityRole="text"
+      accessibilityLabel={`${t('settings.currentTrip.label')} ${shown.name}`}>
+      <ThemedText style={styles.text} numberOfLines={1}>
+        {shown.name}
+      </ThemedText>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  tag: { flexShrink: 1, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill },
+  text: { fontSize: 12.5, lineHeight: 18, fontWeight: '700', color: onTripBase.text },
+});
