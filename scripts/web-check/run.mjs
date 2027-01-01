@@ -92,6 +92,14 @@ function measure({ headerTitle, headerBottom, backBottom, wanted, withControls }
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0 && (r.right > viewport + 1 || r.left < -1);
   };
+  // 枠で切って見せる写真（旅行の表紙）：字の無い絵で、画面の中に収まる親が切っていれば、はみ出しではない
+  const croppedPicture = (el) => {
+    if ((el.innerText ?? '').trim() !== '' || (el.tagName !== 'IMG' && el.querySelector('img') === null)) return false;
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      if (/^(hidden|clip)$/.test(getComputedStyle(p).overflowX) && !outside(p)) return p.getBoundingClientRect().width > 0;
+    }
+    return false;
+  };
   const label = (el) => (el.innerText || el.value || el.getAttribute('aria-label') || el.tagName).replace(/\s+/g, ' ').slice(0, 80);
   // 文の部品そのものは広がっていても、親の枠（ボタン・カード）を左右に越えていれば切れて見える。横に送る列と、重ねて置く部品（absolute）はそこで終わり
   const framedBy = (el, r) => {
@@ -159,7 +167,7 @@ function measure({ headerTitle, headerBottom, backBottom, wanted, withControls }
     if (isInput) extra.push(el.value, el.getAttribute('placeholder') ?? '');
     const label2 = el.getAttribute('aria-label');
     if (label2) aria.push(label2);
-    if (outside(el) && !(el.parentElement && outside(el.parentElement)) && !inSideScroller(el) && !isHeaderTitle(el)) {
+    if (outside(el) && !(el.parentElement && outside(el.parentElement)) && !inSideScroller(el) && !isHeaderTitle(el) && !croppedPicture(el)) {
       const r = el.getBoundingClientRect();
       overflow.push({ text: label(el), left: Math.round(r.left), right: Math.round(r.right), viewport });
     }
