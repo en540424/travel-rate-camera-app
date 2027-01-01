@@ -44,7 +44,8 @@ export function TripCoverField({ cover, name, color: colorId, currency, home, st
   const typed = (s === '' || DATE_RE.test(s)) && (e === '' || (DATE_RE.test(e) && s !== '' && e >= s));
   const period = typed ? formatTripPeriod(s, e, t) : formatTripPeriod(saved?.start, saved?.end, t);
   const money = home === null ? currency : currency === home ? t('rateSetup.hero.domestic') : `${currency} → ${home}`;
-  const meta = [period, money].filter(Boolean).join(' · ');
+  // 旅行ホームの帯と同じつなぎ方
+  const meta = period === null ? money : t('proplus.ui.listJoin', { a: period, b: money });
   const preview = { name: name.trim(), meta };
 
   const { draft } = cover;

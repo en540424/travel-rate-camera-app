@@ -344,7 +344,7 @@ test('欄：写真が無ければ「写真を選ぶ」だけ。期間と通貨�
   deepEqual([...s.log.press.keys()], [t('trip.cover.pick')]);
   ok(s.text().includes(t('trip.cover.hintNone')));
   await s.view.act(() => s.log.press.get(t('trip.cover.pick')).onPress());
-  const meta = `${PERIOD.formatTripPeriod('2027-06-01', '2027-06-05', t)} · USD → JPY`;
+  const meta = `${PERIOD.formatTripPeriod('2027-06-01', '2027-06-05', t)}・USD → JPY`;
   deepEqual(s.log.calls, [['pick', { name: '京都の旅', meta }]]);
   ok(s.text().includes(meta));
 });

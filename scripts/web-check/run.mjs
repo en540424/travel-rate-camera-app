@@ -96,7 +96,10 @@ function measure({ headerTitle, headerBottom, backBottom, wanted, withControls }
   // 文の部品そのものは広がっていても、親の枠（ボタン・カード）を左右に越えていれば切れて見える。横に送る列と、重ねて置く部品（absolute）はそこで終わり
   const framedBy = (el, r) => {
     for (let child = el, p = el.parentElement; p && p !== document.body; child = p, p = p.parentElement) {
-      if (getComputedStyle(child).position === 'absolute') return null;
+      const c = getComputedStyle(child);
+      if (c.position === 'absolute') return null;
+      // 左右の負の余白で親より広く敷いた帯（写真・旅行の色）は、その帯が枠。画面からはみ出せば `overflow` が数える
+      if (child !== el && (parseFloat(c.marginLeft) < 0 || parseFloat(c.marginRight) < 0)) return null;
       const s = getComputedStyle(p);
       if ((s.overflowX === 'auto' || s.overflowX === 'scroll') && s.overflowY === 'hidden') return null;
       const box = p.getBoundingClientRect();
