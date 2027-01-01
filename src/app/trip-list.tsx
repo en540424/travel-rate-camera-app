@@ -377,7 +377,8 @@ const styles = StyleSheet.create({
   thumb: { width: 64, height: 64, borderRadius: 13, overflow: 'hidden', flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
   colorDot: { width: 10, height: 10, borderRadius: 5, flexShrink: 0 },
   otherName: { fontSize: 15, fontWeight: '700', color: color.text, flexShrink: 1 },
-  endBadge: { backgroundColor: color.line2, borderRadius: radius.pill, paddingHorizontal: 7, paddingVertical: 1 },
+  // `marginRight`：名前のすぐ隣に付ける（行の空きの真ん中に浮かせない）
+  endBadge: { marginRight: 'auto', backgroundColor: color.line2, borderRadius: radius.pill, paddingHorizontal: 7, paddingVertical: 1 },
   endBadgeText: { fontSize: 10.5, fontWeight: '700', color: color.muted },
   otherRate: { flexShrink: 1, fontSize: 12, lineHeight: 16, fontWeight: '600', color: color.muted, fontVariant: ['tabular-nums'] },
   otherBudget: { fontSize: 16, lineHeight: 21, fontWeight: '700', color: color.text, fontVariant: ['tabular-nums'] },

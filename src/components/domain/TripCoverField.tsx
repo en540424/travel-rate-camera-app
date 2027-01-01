@@ -157,7 +157,7 @@ const styles = StyleSheet.create({
   busy: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
   busyBack: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: color.bgScreen, opacity: 0.85 },
   busyBox: { alignItems: 'center', gap: 12, padding: 24 },
-  busyText: { fontSize: 14, fontWeight: '700', color: color.body, textAlign: 'center' },
+  busyText: { fontSize: 14, fontWeight: '700', color: color.text, textAlign: 'center' },
   pressed: { opacity: 0.85 },
   disabled: { opacity: 0.5 },
 });

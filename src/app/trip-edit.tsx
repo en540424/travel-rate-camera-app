@@ -258,6 +258,8 @@ export default function TripEditScreen() {
 
   /** 「他の通貨」：検索つきの通貨の選択の画面を開き、選んだ通貨をこの画面の通貨にする（全体の設定の通貨は変えない・DB へは保存で書く） */
   function openCurrencyPicker() {
+    // 保存の間は開かない：保存の後の「戻る」が、この画面でなく通貨の画面を閉じる
+    if (savingRef.current) return;
     if (!tryBeginPick(pickerOpenRef)) return;
     cancelPickRef.current?.();
     cancelPickRef.current = requestCurrencyPick((code) => {
@@ -270,6 +272,7 @@ export default function TripEditScreen() {
 
   /** 基準通貨を選ぶ画面（N10）を開く。選んだ通貨はこの旅行の保存で書く（設定の既定は変えない） */
   function openHomePicker() {
+    if (savingRef.current) return;
     if (!tryBeginPick(pickerOpenRef)) return;
     cancelPickRef.current?.();
     cancelPickRef.current = requestCurrencyPick((code) => {
@@ -656,7 +659,7 @@ export default function TripEditScreen() {
             <ThemedText style={styles.label}>{t('tripCreated.summary.rate')}</ThemedText>
             <ThemedText style={styles.autoSummary}>{fxLine(fxs.editSummaryFor(initedTripId === trip.id ? currency : trip.base_currency) ?? fxs.editPlan.summary)}</ThemedText>
             {fxs.editPlan.toRateSetup !== null && (
-              <Pressable onPress={() => router.push('/rate-setup')} accessibilityRole="button" style={styles.clearDateBtn} hitSlop={{ top: 10, bottom: 10 }}>
+              <Pressable onPress={() => { if (!savingRef.current) router.push('/rate-setup'); }} accessibilityRole="button" style={styles.clearDateBtn} hitSlop={{ top: 10, bottom: 10 }}>
                 <ThemedText style={styles.clearDateText}>{fxLine(fxs.editPlan.toRateSetup)}</ThemedText>
               </Pressable>
             )}

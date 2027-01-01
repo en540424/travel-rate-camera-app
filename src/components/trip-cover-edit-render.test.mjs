@@ -328,6 +328,17 @@ test('編集：保存の途中で画面を離れても、写し終えるまで�
   deepEqual(a.w.removed, [photo('new').uri]);
 });
 
+test('編集：保存の間は通貨の画面を開かない（保存の後の「戻る」で編集の画面が閉じる）', async () => {
+  const row = deferred();
+  const a = await edit({ scn: { trips: { editOutcome: row.promise } } });
+  await a.save();
+  await a.screen.press(a.env.t('currency.picker.more'));
+  deepEqual(a.env.log.router, []);
+  row.resolve({ ok: true });
+  await a.screen.settle();
+  deepEqual(a.env.log.router, ['back']);
+});
+
 test('編集：保存が失敗して残った後、もう一度の保存で表紙も書く', async () => {
   const failure = Promise.reject(new Error('write failed'));
   failure.catch(() => {});
