@@ -83,6 +83,7 @@ export default function RootLayout() {
             <Stack.Screen name="pro-features" options={{ headerShown: true, title: t('proFeatures.lead') }} />
             <Stack.Screen name="trip-list" options={{ headerShown: true, title: t('tripList.title') }} />
             <Stack.Screen name="trip-edit" options={{ headerShown: true, title: t('trip.action.edit') }} />
+            <Stack.Screen name="trip-cover-position" options={{ headerShown: false, gestureEnabled: false }} />
             <Stack.Screen name="trip-records" options={{ headerShown: true, title: t('nav.tripRecords') }} />
             <Stack.Screen name="trip-record-edit" options={{ headerShown: true, title: t('common.edit'), headerBackTitle: t('nav.tripRecords') }} />
             <Stack.Screen name="trip-record-add" options={{ headerShown: true, title: t('nav.tripRecordAdd'), headerBackTitle: t('nav.tripRecords') }} />

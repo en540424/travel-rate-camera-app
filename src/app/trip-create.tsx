@@ -5,6 +5,7 @@ import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleShee
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
 import { TripColorField } from '@/components/domain/TripColorField';
+import { TripCoverField, TripCoverHint } from '@/components/domain/TripCoverField';
 import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
 import { TripRegionsField } from '@/components/domain/TripRegionsField';
 import { nextTripColor, type TripColorId } from '@/config/trip-colors';
@@ -28,6 +29,7 @@ import { loadDefaultHome } from '@/lib/home-currency-default-load';
 import { useAllHistory } from '@/hooks/use-all-history';
 import { useAnnounce } from '@/hooks/use-announce';
 import { useFxCreateScreen } from '@/hooks/use-fx-create-screen';
+import { useTripCoverDraft } from '@/hooks/use-trip-cover-draft';
 import { useTrips } from '@/hooks/use-trips';
 import { useSettingsStore } from '@/stores/settings-store';
 import { color, radius, shadow } from '@/theme/tokens';
@@ -59,6 +61,7 @@ const RATE_CHECK_ENABLED = SHOW_MULTILINGUAL_UI || DEV_MULTILINGUAL_PREVIEW;
 export default function TripCreateScreen() {
   const { activeTrip, createTrip, endCurrentAndCreateTrip, editTrip, hasAnyTripData } = useTrips();
   const t = useT();
+  const cover = useTripCoverDraft(null);
   const selectedCurrency = useSettingsStore((s) => s.selectedCurrency);
 
   const [name, setName] = useState('');
@@ -274,6 +277,7 @@ export default function TripCreateScreen() {
 
     creatingRef.current = true;
     setIsCreating(true);
+    cover.cancelPick();
     // 保存失敗時に何も表示されない箇所があったため try/catch + Alert を追加（P0-08）。
     // 保存ロジック本体（createTrip/editTrip）は変更しない。
     try {
@@ -292,6 +296,9 @@ export default function TripCreateScreen() {
 
       // 選んだ色だけが書けなかった時（旅行は出来ている）
       if (pickedTripColor !== null && trip.color !== pickedTripColor) Alert.alert(t('trip.color.label'), t('trip.alert.saveFailed.title'), [{ text: t('common.ok') }]);
+
+      // 表紙の写真は旅行が出来てから写す。書けなくても旅行の作成は止めない
+      if (!(await cover.save(trip.id))) Alert.alert(t('trip.cover.label'), t('trip.alert.saveFailed.title'), [{ text: t('common.ok') }]);
 
       // 行く国・地域。空でも書く（使い回した id に、前の旅行の国を残さない）。待たない・失敗しても旅行の作成は止めない
       if (TRIP_REGIONS_ACTIVE) {
@@ -341,7 +348,19 @@ export default function TripCreateScreen() {
           />
         </View>
 
+        <TripCoverField
+          cover={cover}
+          name={name}
+          color={tripColor}
+          currency={currency}
+          home={home}
+          startDate={startDate}
+          endDate={endDate}
+          disabled={isCreating}
+        />
+
         <TripColorField value={tripColor} onChange={setPickedTripColor} disabled={isCreating} />
+        <TripCoverHint cover={cover} />
 
         {/* 通貨 */}
         <View style={styles.field}>

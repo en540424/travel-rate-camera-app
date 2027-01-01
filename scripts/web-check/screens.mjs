@@ -151,13 +151,33 @@ const COLORS = [
   top('trip-list', 'tripList.title', [COLOR_TRIP_NAME, k('tripList.new')]),
 ].map(colored);
 
+// 旅行の表紙（design/trip-cover-design-2027-01.md・H-X99）。写真の帯・カード・欄・位置を決める画面。写真は見本の絵（`seed.mjs`）
+const covered = (seed, row) => ({ ...row, name: `cover-${row.name}`, seed });
+const coverEdit = (name, expect, o = {}) => covered('cover', top(name, 'trip.action.edit', expect, { file: 'trip-edit', query: { id: String(LIVE_TRIP_ID) }, ...o }));
+const COVER = [
+  ...[
+    homeTab('home-during', 'coverHome', '13:20', [HOME_TRIP_NAME, 'マッサージ', ...during]),
+    homeTab('home-white-long', 'coverWhite', '13:20', [NAMES.liveTrip.long, NAMES.event.long, ...during]),
+    homeTab('home-black-before', 'coverBlack', '10:00', [HOME_TRIP_NAME, k('proplus.tripHome.before.label'), k('proplus.tripHome.heading.before')]),
+    homeTab('home-broken', 'coverBroken', '13:20', [HOME_TRIP_NAME, 'マッサージ', ...during]),
+  ].map((row) => covered(row.seed, row)),
+  covered('cover', tab('trip', 'trip', [COLOR_TRIP_NAME, k('settings.section.tripRate')])),
+  covered('cover', top('trip-list', 'tripList.title', [COLOR_TRIP_NAME, '台北 食べ歩き', k('tripList.new')])),
+  covered('cover', top('trip-create', 'nav.tripCreate', [k('trip.cover.label'), k('trip.cover.pick'), k('trip.cover.hintNone')])),
+  coverEdit('trip-edit', [k('trip.cover.label'), k('trip.cover.replace'), k('trip.cover.adjust'), k('trip.cover.remove'), k('trip.cover.hintPhoto')]),
+  coverEdit('trip-edit-removed', [k('trip.cover.removed'), k('trip.cover.undo'), k('trip.cover.pick')], { press: k('trip.cover.removeA11y') }),
+  // 受け渡しが要るので直には開けない。編集の画面の「位置」から開く
+  coverEdit('position', [COLOR_TRIP_NAME, k('trip.cover.position.title'), k('trip.cover.position.another'), k('trip.cover.position.use')], { press: k('trip.cover.adjustA11y'), titleKey: null, expectPath: '/trip-cover-position' }),
+];
+
 const inGroup = (group, rows) => rows.map((s) => ({ ...s, group }));
 
 /** 全部の組。`proplus` の 24 行は名前と順を変えない（`--part` の分けと、前の結果との比べがずれる） */
-export const SCREENS = [...inGroup('proplus', PROPLUS), ...inGroup('core', CORE), ...inGroup('states', STATES), ...inGroup('home', HOME), ...inGroup('colors', COLORS)];
+export const SCREENS = [...inGroup('proplus', PROPLUS), ...inGroup('core', CORE), ...inGroup('states', STATES), ...inGroup('home', HOME), ...inGroup('colors', COLORS), ...inGroup('cover', COVER)];
 
 /** Web では開かない画面（合格に数えない。結果には別に出す）。`root` の無い行は `proplus/` の下 */
 export const UNSUPPORTED = [
+  { file: 'trip-cover-position', root: true, reason: '作る・編集の画面から写真を受け取って開く画面。直に開くと前の画面へ戻るので見られない' },
   { file: 'ai-consents', root: true, reason: '同意の記録は端末のファイル。Web では読めないので、取り消しの確かめにならない（実機で見る）' },
   { file: 'item-detail', reason: '履歴タブの画面の再 export。端末の DB を直に読むので Web では開けない' },
   { file: 'item-edit', reason: '履歴タブの画面の再 export。端末の DB を直に読むので Web では開けない' },

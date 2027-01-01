@@ -26,6 +26,7 @@ const pickWith = (over = {}) => C.pickCoverPhoto({
   pick: async () => ({ canceled: false, assets: [ASSET] }),
   shrink: async () => null,
   size: async () => 1000,
+  dropCopy: async () => {},
   ...over,
 });
 const PICK_FAILED = { kind: 'failed', error: { key: 'proplus.attachments.error.pickFailed' } };
@@ -40,6 +41,21 @@ test('選ぶ：小さくしない時は選んだ写しのまま・小さくし�
   });
   deepEqual(shrunk, { kind: 'picked', uri: 'file:///cache/small.jpg', ext: 'jpg' });
   deepEqual(sources, [{ uri: ASSET.uri, ext: 'jpg', byteSize: PROPLUS_LIMITS.imageMaxBytes * 3, width: 4032, height: 3024 }]);
+});
+
+test('選ぶ：使わない元の写しだけを消す（小さくした時・断った時。使う写しは消さない）', async () => {
+  const dropsOf = async (over) => {
+    const drops = [];
+    await pickWith({ dropCopy: async (uri) => void drops.push(uri), ...over });
+    return drops;
+  };
+  const small = { sourceUri: 'file:///cache/small.jpg', ext: 'jpg', mime: 'image/jpeg', byteSize: 10, discard: async () => {} };
+  deepEqual(await dropsOf({}), []);
+  deepEqual(await dropsOf({ pick: async () => ({ canceled: true, assets: null }) }), []);
+  deepEqual(await dropsOf({ shrink: async () => small }), [ASSET.uri]);
+  deepEqual(await dropsOf({ size: async () => PROPLUS_LIMITS.imageMaxBytes + 1 }), [ASSET.uri]);
+  deepEqual(await dropsOf({ size: async () => { throw new Error('boom'); } }), [ASSET.uri]);
+  deepEqual(await dropsOf({ pick: async () => ({ canceled: false, assets: [{ ...ASSET, mimeType: 'video/mp4', fileName: 'a.mp4' }] }) }), [ASSET.uri]);
 });
 
 test('選ぶ：やめた時は何もしない・読めない・写真でない・投げた時は失敗を返す（投げない）', async () => {
@@ -160,6 +176,27 @@ test('書けた後に投げた：新しい写真が表紙になっているの�
   };
   deepEqual(await w.save(PICKED), { ok: false });
   deepEqual([w.cover.photo, [...w.files]], ['new1.jpg', ['new1.jpg']]);
+});
+
+test('古い下書き（表紙がほかで替わった・外された）：書かず、どの写真も消さない', async () => {
+  const w = world({ cover: { photo: 'now.jpg', ...PLACE }, files: ['now.jpg'] });
+  deepEqual(await w.save({ ...savedDraft('old.jpg'), x: 0.9 }), { ok: false });
+  deepEqual([w.writes, w.discards, w.cover.photo, [...w.files]], [[], [], 'now.jpg', ['now.jpg']]);
+  const gone = world();
+  deepEqual(await gone.save(savedDraft('old.jpg')), { ok: false });
+  deepEqual([gone.writes, gone.cover], [[], null]);
+});
+
+test('本物の片付けとつなぐ（`photos/` までの場所で渡す）：前の写真だけが消え、新しい写真・記録も使う写真は残る', async () => {
+  const { discardUnsavedPhoto } = await import('../utils/unsaved-photo-core.ts');
+  const DOCS = 'file:///docs/';
+  for (const [records, left] of [[[], ['new1.jpg']], [[`${DOCS}photos/old.jpg`], ['new1.jpg', 'old.jpg']]]) {
+    const w = world({ cover: { photo: 'old.jpg', ...PLACE }, files: ['old.jpg'] });
+    const real = { docsDir: DOCS, readImageUris: async () => [...records, w.cover.photo], deletePhoto: async (uri) => void w.files.delete(uri.slice(`${DOCS}photos/`.length)) };
+    w.deps.discard = (photo) => discardUnsavedPhoto(real, `${DOCS}photos/${photo}`);
+    equal((await w.save(PICKED)).ok, true);
+    deepEqual([...w.files].sort(), left);
+  }
 });
 
 test('写せない・前の名前を読めない：DB に書かず、写しかけも残さない', async () => {

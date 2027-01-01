@@ -3,16 +3,16 @@
  */
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { StyleSheet, TouchableOpacity } from 'react-native';
+import { type StyleProp, StyleSheet, TouchableOpacity, type ViewStyle } from 'react-native';
 
 import { useT } from '@/i18n';
 import { color } from '@/theme/tokens';
 
-export function SettingsGearButton({ tint = color.text }: { tint?: string } = {}) {
+export function SettingsGearButton({ tint = color.text, boxStyle }: { tint?: string; boxStyle?: StyleProp<ViewStyle> } = {}) {
   const t = useT();
   return (
     <TouchableOpacity
-      style={styles.button}
+      style={boxStyle === undefined ? styles.button : [styles.button, boxStyle]}
       // `navigate`：続けて速く押しても、設定は 2 枚にならない
       onPress={() => router.navigate('/settings')}
       accessibilityRole="button"

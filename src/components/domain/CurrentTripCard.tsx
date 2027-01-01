@@ -1,8 +1,9 @@
 import { router } from 'expo-router';
 import { useMemo } from 'react';
-import { StyleSheet, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 
 import { CurrencyFlagImage } from '@/components/domain/CurrencyFlagImage';
+import { CoverPhoto, CoverShade, useTripCover } from '@/components/domain/TripCover';
 import { ThemedText } from '@/components/themed-text';
 import { FALLBACK_BUDGET_JPY } from '@/constants/camera-screen';
 import { tripColorOf } from '@/config/trip-colors';
@@ -50,75 +51,98 @@ export function CurrentTripCard({
   // 月日の並びは辞書（date.monthDayShort）が持つ（GX-17）
   const dateRange = activeTrip ? formatTripPeriod(activeTrip.started_at, activeTrip.ended_at, t) : null;
   const tripColor = tripPalette[tripColorOf(activeTrip)].base;
+  const { cover, onError } = useTripCover(activeTrip);
+  const large = useWindowDimensions().fontScale >= 1.35;
+
+  const top = activeTrip && (
+    <View style={styles.heroTopRow}>
+      <View style={styles.heroNameWrap}>
+        <ThemedText style={styles.heroName} numberOfLines={large || cover ? undefined : 1}>
+          {activeTrip.name}
+        </ThemedText>
+        <View style={styles.heroBadge}>
+          <ThemedText style={[styles.heroBadgeText, { color: tripColor }]}>{t('trip.badge.inUse')}</ThemedText>
+        </View>
+      </View>
+      {isDomesticTrip(activeTrip) ? (
+        <View style={styles.heroCurrencyRow}>
+          <CurrencyFlagImage currency={homeCurrency} size={13} outlined />
+          <ThemedText style={styles.heroCurrency}>{t('rateSetup.hero.domestic')}</ThemedText>
+        </View>
+      ) : (
+        <ThemedText style={styles.heroCurrency}>
+          {`${activeTrip.base_currency} → ${homeCurrency}`}
+        </ThemedText>
+      )}
+    </View>
+  );
+  const budget = activeTrip && (
+    <View style={[styles.heroBudgetRow, large && styles.heroWrap]}>
+      <View style={styles.heroBudgetCol}>
+        <ThemedText style={styles.heroBudgetLabel}>{t('history.summary.remainingBudget')}</ThemedText>
+        <ThemedText
+          style={styles.heroBudgetValue}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.6}>
+          {tripBudgetJpy > 0 ? formatHomeAmount(stats.remainingBudget, homeCurrency) : t('trip.budgetUnset')}
+        </ThemedText>
+      </View>
+      <View style={styles.heroRateCol}>
+        <ThemedText style={styles.heroRate}>
+          {isDomesticTrip(activeTrip)
+            ? homeCurrency === 'JPY'
+              ? t('trip.homeOnly.jpy')
+              : t('trip.homeOnly', { currency: homeCurrency })
+            : resolvedRate != null && resolvedRate.rate > 0
+              ? formatManualRate(resolvedRate.rate, activeTrip.base_currency, homeCurrency, rateLabels, rateSource)
+              : t('converter.rateUnset')}
+        </ThemedText>
+        {dateRange != null && <ThemedText style={styles.heroDate}>{dateRange}</ThemedText>}
+      </View>
+    </View>
+  );
+  const actions = activeTrip && (
+    <View style={styles.heroActions}>
+      <TouchableOpacity
+        style={[styles.heroAction, styles.heroActionSolid]}
+        onPress={() => router.push({ pathname: '/trip-edit', params: { id: String(activeTrip.id) } })}
+        accessibilityRole="button"
+        activeOpacity={0.8}>
+        <ThemedText style={[styles.heroActionText, { color: tripColor }]}>{t('trip.action.edit')}</ThemedText>
+      </TouchableOpacity>
+      <TouchableOpacity
+        style={[styles.heroAction, styles.heroActionOutline]}
+        onPress={onSwitch}
+        accessibilityRole="button"
+        activeOpacity={0.8}>
+        <ThemedText style={[styles.heroActionText, { color: onTripBase.text }]}>{t('settings.hero.switch')}</ThemedText>
+      </TouchableOpacity>
+    </View>
+  );
 
   return (
     <View style={styles.group}>
       <ThemedText style={styles.groupLabel}>{t('settings.currentTrip.label')}</ThemedText>
       {activeTrip ? (
-        <View style={[styles.hero, { backgroundColor: tripColor }]}>
-          <View style={styles.heroTopRow}>
-            <View style={styles.heroNameWrap}>
-              <ThemedText style={styles.heroName} numberOfLines={1}>
-                {activeTrip.name}
-              </ThemedText>
-              <View style={styles.heroBadge}>
-                <ThemedText style={[styles.heroBadgeText, { color: tripColor }]}>{t('trip.badge.inUse')}</ThemedText>
-              </View>
-            </View>
-            {isDomesticTrip(activeTrip) ? (
-              <View style={styles.heroCurrencyRow}>
-                <CurrencyFlagImage currency={homeCurrency} size={13} outlined />
-                <ThemedText style={styles.heroCurrency}>{t('rateSetup.hero.domestic')}</ThemedText>
-              </View>
-            ) : (
-              <ThemedText style={styles.heroCurrency}>
-                {`${activeTrip.base_currency} → ${homeCurrency}`}
-              </ThemedText>
-            )}
-          </View>
-
-          <View style={styles.heroBudgetRow}>
-            <View style={styles.heroBudgetCol}>
-              <ThemedText style={styles.heroBudgetLabel}>{t('history.summary.remainingBudget')}</ThemedText>
-              <ThemedText
-                style={styles.heroBudgetValue}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.6}>
-                {tripBudgetJpy > 0 ? formatHomeAmount(stats.remainingBudget, homeCurrency) : t('trip.budgetUnset')}
-              </ThemedText>
-            </View>
-            <View style={styles.heroRateCol}>
-              <ThemedText style={styles.heroRate}>
-                {isDomesticTrip(activeTrip)
-                  ? homeCurrency === 'JPY'
-                    ? t('trip.homeOnly.jpy')
-                    : t('trip.homeOnly', { currency: homeCurrency })
-                  : resolvedRate != null && resolvedRate.rate > 0
-                    ? formatManualRate(resolvedRate.rate, activeTrip.base_currency, homeCurrency, rateLabels, rateSource)
-                    : t('converter.rateUnset')}
-              </ThemedText>
-              {dateRange != null && <ThemedText style={styles.heroDate}>{dateRange}</ThemedText>}
+        cover ? (
+          <View style={[styles.coverHero, { backgroundColor: tripColor }]}>
+            <View style={styles.coverFrame}>
+              <CoverPhoto {...cover} onError={onError} />
+              <CoverShade fade={60} style={styles.coverBody}>
+                {top}
+                {budget}
+                {actions}
+              </CoverShade>
             </View>
           </View>
-
-          <View style={styles.heroActions}>
-            <TouchableOpacity
-              style={[styles.heroAction, styles.heroActionSolid]}
-              onPress={() => router.push({ pathname: '/trip-edit', params: { id: String(activeTrip.id) } })}
-              accessibilityRole="button"
-              activeOpacity={0.8}>
-              <ThemedText style={[styles.heroActionText, { color: tripColor }]}>{t('trip.action.edit')}</ThemedText>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.heroAction, styles.heroActionOutline]}
-              onPress={onSwitch}
-              accessibilityRole="button"
-              activeOpacity={0.8}>
-              <ThemedText style={[styles.heroActionText, { color: onTripBase.text }]}>{t('settings.hero.switch')}</ThemedText>
-            </TouchableOpacity>
+        ) : (
+          <View style={[styles.hero, { backgroundColor: tripColor }]}>
+            {top}
+            {budget}
+            {actions}
           </View>
-        </View>
+        )
       ) : (
         <View style={styles.hero}>
           <ThemedText style={styles.heroName}>{t('settings.hero.empty.title')}</ThemedText>
@@ -169,14 +193,17 @@ const styles = StyleSheet.create({
     gap: 16,
     ...shadow.raised,
   },
+  // 名前の行を先に取り、通貨が入らない時は次の行へ送る
   heroTopRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
   },
   heroNameWrap: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 8,
     flexShrink: 1,
@@ -222,6 +249,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   heroBudgetCol: { flexShrink: 1 },
+  heroWrap: { flexWrap: 'wrap' },
   heroBudgetLabel: {
     fontSize: 12,
     fontWeight: '700',
@@ -275,6 +303,11 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textAlign: 'center',
   },
+  // 影は外側、写真を角丸で切るのは内側（同じ View に両方を置くと iPhone で影が消える）
+  coverHero: { borderRadius: radius.cardLg, ...shadow.raised },
+  // 上の 60 は、薄くなる帯が切れない分
+  coverFrame: { borderRadius: radius.cardLg, overflow: 'hidden', minHeight: 276, paddingTop: 60, justifyContent: 'flex-end' },
+  coverBody: { padding: 18, gap: 16 },
   heroBtn: {
     flex: 1,
     backgroundColor: 'rgba(255,255,255,0.12)',

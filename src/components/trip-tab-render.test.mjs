@@ -6,6 +6,9 @@ import { deepEqual, equal, ok } from 'node:assert/strict';
 import { register } from 'node:module';
 import { test } from 'node:test';
 
+/** 表紙の無い旅行（カードが読む物だけ。表紙のある形は trip-cover の試験） */
+const NO_COVER = { useTripCover: () => ({ cover: null, onError: () => {} }), CoverPhoto: () => null, CoverShade: () => null };
+
 globalThis.__DEV__ = false;
 
 register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
@@ -32,6 +35,8 @@ function find(node, name, out = []) {
 
 async function open(scn, { trips, text = TRIP } = {}) {
   const made = await makeSettingsEnv(scn);
+  made.extra['@/components/domain/TripCover'] = NO_COVER;
+  made.extra['react-native'] = { ...made.extra['react-native'], useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }) };
   const { env, extra } = made;
   extra['@/utils/tab-scroll-reset'] = RESET;
   if (trips) extra['@/hooks/use-trips'] = { useTrips: () => trips };
@@ -175,6 +180,8 @@ async function openWithDb({ noTrip = false, text = TRIP } = {}) {
     getFirstAsync: (...a) => { reads.count += 1; return raw.getFirstAsync(...a); },
   };
   const { env, extra } = await makeSettingsEnv({ plan: 'free', trip });
+  extra['@/components/domain/TripCover'] = NO_COVER;
+  extra['react-native'] = { ...extra['react-native'], useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }) };
   extra['@/hooks/use-history'] = loadModuleText(readSrc('hooks/use-history.ts'), 'use-history.ts', {
     ...HISTORY_DEPS,
     react: env.React,

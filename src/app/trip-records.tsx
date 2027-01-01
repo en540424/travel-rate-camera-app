@@ -1,7 +1,7 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useRef, useState } from 'react';
-import { Alert, FlatList, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, FlatList, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { CurrencyFlagImage } from '@/components/domain';
 import { CategoryTile } from '@/components/domain/CategoryTile';
@@ -79,6 +79,8 @@ export default function TripRecordsScreen() {
   const proPlusAccess = useProPlusAccess();
   const isPro = useIsPro();
   const t = useT();
+  // 文字が大きい時は、記録の札の文を切らず、額を次の行へ送る
+  const large = useWindowDimensions().fontScale >= 1.35;
 
   /** undefined＝読み込み中、null＝見つからない */
   const [trip, setTrip] = useState<TripRow | null | undefined>(undefined);
@@ -201,7 +203,7 @@ export default function TripRecordsScreen() {
     const actionFor = (action: string) => t('common.actionFor', { action, name: recordName });
 
     return (
-      <View style={[styles.card, { borderLeftColor: tone.dot }]}>
+      <View style={[styles.card, large && styles.cardLarge, { borderLeftColor: tone.dot }]}>
         <Pressable
           style={styles.thumb}
           disabled={!item.image_uri}
@@ -216,11 +218,11 @@ export default function TripRecordsScreen() {
         </Pressable>
 
         <View style={styles.cardMid}>
-          <ThemedText style={[styles.cardTitle, !hasMemo && styles.cardTitleMuted]} numberOfLines={1}>
+          <ThemedText style={[styles.cardTitle, !hasMemo && styles.cardTitleMuted]} numberOfLines={large ? undefined : 1}>
             {hasMemo ? item.memo!.trim() : t('history.noMemo')}
           </ThemedText>
-          <ThemedText style={styles.cardSub} numberOfLines={1}>{sub}</ThemedText>
-          <View style={styles.cardActions}>
+          <ThemedText style={styles.cardSub} numberOfLines={large ? undefined : 1}>{sub}</ThemedText>
+          <View style={[styles.cardActions, large && styles.cardActionsLarge]}>
             <Pressable
               onPress={() => { void handleToggle(item); }}
               accessibilityRole="button"
@@ -245,8 +247,8 @@ export default function TripRecordsScreen() {
           </View>
         </View>
 
-        <View style={styles.cardRight}>
-          <ThemedText style={styles.cardJpy} numberOfLines={1}>{formatHomeAmount(item.jpy_amount, item.home_currency)}</ThemedText>
+        <View style={[styles.cardRight, large && styles.cardRightLarge]}>
+          <ThemedText style={styles.cardJpy} numberOfLines={large ? undefined : 1}>{formatHomeAmount(item.jpy_amount, item.home_currency)}</ThemedText>
           <ThemedText style={styles.cardJpyLabel}>
             {normalizeHomeCurrency(item.home_currency) === 'JPY' ? t('history.cardHome.jpy') : item.home_currency}
           </ThemedText>
@@ -380,6 +382,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     ...shadow.card,
   },
+  cardLarge: { flexWrap: 'wrap' },
   thumb: { width: 58, height: 58, borderRadius: radius.chip, overflow: 'hidden', flexShrink: 0 },
   thumbImage: { width: '100%', height: '100%', backgroundColor: color.line2 },
   cardMid: { flex: 1, minWidth: 0, gap: 3 },
@@ -387,11 +390,13 @@ const styles = StyleSheet.create({
   cardTitleMuted: { color: color.faint },
   cardSub: { fontSize: 11, fontWeight: '500', color: color.muted, fontVariant: ['tabular-nums'] },
   cardActions: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 3 },
+  cardActionsLarge: { flexWrap: 'wrap', rowGap: 10 },
   statusBtn: { borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 3 },
   statusBtnText: { fontSize: 11, fontWeight: '700' },
   editLink: { fontSize: 12, fontWeight: '600', color: color.primaryDark },
   deleteLink: { fontSize: 12, fontWeight: '600', color: color.danger },
   cardRight: { alignItems: 'flex-end', flexShrink: 0 },
+  cardRightLarge: { flexBasis: '100%' },
   cardJpy: { fontSize: 17, fontWeight: '700', color: color.text, letterSpacing: -0.4, fontVariant: ['tabular-nums'] },
   cardJpyLabel: { fontSize: 10, fontWeight: '500', color: color.faint2, marginTop: 1 },
   footer: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 28, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.line2, backgroundColor: color.card },

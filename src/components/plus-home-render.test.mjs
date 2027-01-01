@@ -158,6 +158,10 @@ async function mount(o = {}) {
   const section = ({ title, children }) => h('group', null, `[${title}]\n`, children);
   const parts = {
     '@/components/themed-text': { ThemedText: Text },
+    // 表紙の無い旅行（写真の帯は trip-cover-home-render.test.mjs）
+    '@/components/domain/TripCover': { useTripCover: () => ({ cover: null, onError: () => {} }), CoverPhoto: () => null, CoverShade: () => null, CoverTopShade: () => null },
+    '@/config/trip-cover': load('config/trip-cover.ts'),
+    'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
     // 節の部品が配色のために読む物。旅行タブは配色を渡さないので、四角は描かれない
     '@/components/domain/ColorIcon': load('components/domain/ColorIcon.tsx', { ...common, 'expo-symbols': { SymbolView: () => null } }),
     '@/components/domain/feature-icons': load('components/domain/feature-icons.ts'),
@@ -215,7 +219,7 @@ async function mount(o = {}) {
   const none = () => null;
   // 帯の色を記録して、置く側が渡した受け口へもそのまま渡す
   const PlusHome = ({ onBand: send, ...p }) => {
-    const onBand = React.useCallback((c) => { log.bands.push(c); send?.(c); }, [send]);
+    const onBand = React.useCallback((c, photo) => { log.bands.push(c); send?.(c, photo); }, [send]);
     return h(home.PlusHome, { ...p, onBand });
   };
   const screen = load('app/(tabs)/trip.tsx', {

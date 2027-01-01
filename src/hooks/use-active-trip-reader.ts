@@ -1,6 +1,7 @@
 // Web用: expo-sqlite を使わず localStorage から読む（Metro は `.native.ts` を iOS/Android で優先採用する。`use-active-trip-reader.native.ts` が実体）。
 import { useCallback } from 'react';
 
+import { copyCoverColumns, type TripCoverFields } from '@/config/trip-cover';
 import type { CurrencyCode } from '@/constants/currencies';
 import { fillTripColors } from '@/db/queries/trip-color';
 import type { TripRow } from '@/db/queries/trips';
@@ -34,6 +35,7 @@ function toTripRow(t: Record<string, unknown>): TripRow {
     auto_rate_provider: orNull(t.auto_rate_provider),
     auto_rate_fetched_at: orNull(t.auto_rate_fetched_at),
     color: orNull(t.color),
+    ...copyCoverColumns(t as TripCoverFields),
   };
 }
 

@@ -15,7 +15,7 @@ export const NOT_FOUND_KEYS = [
 ];
 
 /** 画面の組。省くと `proplus` だけ（前からの 24 画面。流している途中の点検と同じ分け方・同じまとめになる） */
-export const GROUPS = ['proplus', 'core', 'states', 'home', 'colors'];
+export const GROUPS = ['proplus', 'core', 'states', 'home', 'colors', 'cover'];
 
 /**
  * `src/app/` のファイル名の一覧（下の階層は `/` か `\` 区切り）→ 画面の経路（拡張子なし）。

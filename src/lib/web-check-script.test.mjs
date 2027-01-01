@@ -59,7 +59,8 @@ test('題のキーは _layout の題と同じ・辞書のキーは全部ある',
   equal(shapeRows('P0', SCREENS).rows.find((r) => r.name === 'pro').titleKey, rootTitles.get('pro'));
   for (const s of SCREENS) {
     const titles = s.root ? rootTitles : proplusTitles;
-    equal(s.titleKey, s.name === 'pro' ? 'nav.plans' : titles.get(s.file) ?? null, s.name);
+    // 表紙の位置の行は、編集の画面から開いた先（題は画面の中）を見る
+    equal(s.titleKey, s.name === 'pro' ? 'nav.plans' : s.name === 'cover-position' ? null : titles.get(s.file) ?? null, s.name);
     // 題は `_layout` が出すので、題だけでは本体が描けたか分からない
     ok(s.expect.length > 0, `${s.name}: expect が空`);
     // 足した組は、題と違う辞書の文を本体で待つ
@@ -377,13 +378,30 @@ function homeOf(variant) {
 }
 
 test('旅行ホームの組：時計は HH:MM で、見本の「今日」のその時刻（日本時間）・形ごとの点検は P1 だけ', () => {
-  for (const s of homeRows) match(s.clock, /^([01]\d|2[0-3]):[0-5]\d$/, s.name);
-  for (const s of SCREENS.filter((x) => x.group !== 'home')) equal(s.clock, undefined, s.name);
+  const coverHome = SCREENS.filter((s) => s.name.startsWith('cover-home-'));
+  equal(coverHome.length, 4);
+  for (const s of [...homeRows, ...coverHome]) match(s.clock, /^([01]\d|2[0-3]):[0-5]\d$/, s.name);
+  for (const s of SCREENS.filter((x) => x.group !== 'home' && !coverHome.includes(x))) equal(s.clock, undefined, s.name);
   equal(fixedTime(HOME_DAY, '00:05').toISOString(), '2026-12-23T15:05:00.000Z');
   for (const shape of Object.keys(SHAPES)) {
     const { rows, skipped } = shapeRows(shape, SCREENS);
     const names = (list) => list.filter((r) => homeRows.some((h) => h.name === r.name)).map((r) => r.name);
     deepEqual([names(rows).length, names(skipped).length], shape === 'P1' ? [homeRows.length, 0] : [0, homeRows.length], shape);
+    deepEqual(rows.filter((r) => coverHome.some((h) => h.name === r.name)).length, shape === 'P1' ? coverHome.length : 0, `${shape} の表紙の旅行ホーム`);
+  }
+});
+
+test('表紙の組（H-X99）：見本の写真は外へ取りに行かない・無料と Pro の旅行タブ、編集、位置の画面も見る', () => {
+  const coverRows = SCREENS.filter((s) => s.group === 'cover');
+  const today = new Date(2026, 11, 24);
+  for (const s of coverRows) {
+    ok(SEED_VARIANTS.includes(s.seed), s.name);
+    const live = buildSeed(today, s.seed).trips.find((row) => row.is_active === 1);
+    match(live.cover_photo, /^data:image\//, s.name);
+    for (const key of ['cover_x', 'cover_y', 'cover_scale']) equal(typeof live[key], 'number', `${s.name} ${key}`);
+  }
+  for (const shape of ['P3', 'PR']) {
+    deepEqual(shapeRows(shape, coverRows).rows.map((r) => r.name), ['cover-trip', 'cover-trip-list', 'cover-trip-create', 'cover-trip-edit', 'cover-trip-edit-removed', 'cover-position'], shape);
   }
 });
 

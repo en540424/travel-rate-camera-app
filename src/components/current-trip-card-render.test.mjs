@@ -80,6 +80,9 @@ async function open(text, scn = {}, { trips, splitTexts } = {}) {
     ...trips?.(calls),
   };
   extra['@/hooks/use-trips'] = { useTrips: () => api };
+  // 表紙の無い旅行・等倍の文字（表紙のある形と大きい文字は `trip-cover-list-render.test.mjs`）
+  extra['react-native'] = { ...extra['react-native'], useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }) };
+  extra['@/components/domain/TripCover'] = { useTripCover: () => ({ cover: null, onError() {} }) };
   const s = await loadSettingsTab(text, env, extra, 'screen.tsx', { splitTexts });
   s.render();
   await s.settle();
@@ -274,7 +277,7 @@ test('旅行の色の感度：守りを外した版は落ちる', async () => {
     ['地を濃い色に戻す', '[styles.hero, { backgroundColor: tripColor }]', '[styles.hero]'],
     ['日付を暗面の補助の色に', "color: onTripBase.text,\n    fontVariant: ['tabular-nums'],\n  },\n  // 長い言語", "color: color.darkMuted,\n    fontVariant: ['tabular-nums'],\n  },\n  // 長い言語"],
     ['切り替えに白を重ねた地', "backgroundColor: 'transparent', borderColor", "backgroundColor: 'rgba(255,255,255,0.18)', borderColor"],
-    ['折り返さない', "flexWrap: 'wrap',", ''],
+    ['折り返さない', "heroActions: {\n    flexDirection: 'row',\n    flexWrap: 'wrap',", "heroActions: {\n    flexDirection: 'row',"],
     ['44pt を割る', 'minHeight: 44,', 'minHeight: 36,'],
   ];
   for (const [label, from, to] of mutants) {

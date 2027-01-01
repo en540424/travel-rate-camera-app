@@ -9,6 +9,9 @@ import { deepEqual, equal, ok } from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 
+/** 表紙の無い旅行（カードが読む物だけ。表紙のある形は trip-cover の試験） */
+const NO_COVER = { useTripCover: () => ({ cover: null, onError: () => {} }), CoverPhoto: () => null, CoverShade: () => null };
+
 const { tripRow, autoTripRow } = await import('../../tools/test-helpers/screen-env-w10b.mjs');
 const { readSrc } = await import('../../tools/test-helpers/screen-harness-w10b.mjs');
 const { makeSettingsEnv, loadSettingsTab } = await import('../../tools/test-helpers/settings-tab-env-w10c.mjs');
@@ -51,6 +54,8 @@ function tree(node) {
 
 async function open(text, scn, { fileName = 'trip.tsx' } = {}) {
   const { env, extra, counts } = await makeSettingsEnv(scn);
+  extra['@/components/domain/TripCover'] = NO_COVER;
+  extra['react-native'] = { ...extra['react-native'], useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }) };
   withSource(extra);
   // 画面の 1 回の描画は `useHistory()` を 1 回呼ぶので、描画の数の目印にする
   const history = extra['@/hooks/use-history'].useHistory;
@@ -167,6 +172,8 @@ test('U6 無料版：読みは 1 回。Pro → 無料版へ下がったら読み
   }
   {
     const { env, extra } = await makeSettingsEnv({ ...scn });
+    extra['@/components/domain/TripCover'] = NO_COVER;
+    extra['react-native'] = { ...extra['react-native'], useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }) };
     env.storage.readConsentStatus = async () => { env.log.kvReads += 1; throw new Error('boom'); };
     const s = await loadSettingsTab(TRIP, env, extra, 'trip.tsx');
     s.render();

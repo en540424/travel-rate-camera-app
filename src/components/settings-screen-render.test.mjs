@@ -8,6 +8,9 @@ import { existsSync } from 'node:fs';
 import { register } from 'node:module';
 import { test } from 'node:test';
 
+/** 表紙の無い旅行（カードが読む物だけ。表紙のある形は trip-cover の試験） */
+const NO_COVER = { useTripCover: () => ({ cover: null, onError: () => {} }), CoverPhoto: () => null, CoverShade: () => null };
+
 globalThis.__DEV__ = false;
 
 register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
@@ -32,6 +35,8 @@ function find(node, name, out = []) {
 
 async function open(scn = {}, { text = readSrc('app/settings.tsx'), flags = null, useHistory = null, aiConsents = null } = {}) {
   const { env, extra, counts } = await makeSettingsEnv(scn);
+  extra['@/components/domain/TripCover'] = NO_COVER;
+  extra['react-native'] = { ...extra['react-native'], useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }) };
   extra['expo-router'] = { ...env.modules['expo-router'], Stack: { Screen: component('Stack.Screen') } };
   if (aiConsents !== null) extra['@/components/domain/AiConsentsRow'] = { AiConsentsRow: component('AiConsentsRow'), useAiConsentsRowVisible: () => aiConsents };
   if (flags) extra['@/config/feature-flags'] = { ...env.modules['@/config/feature-flags'], ...flags };

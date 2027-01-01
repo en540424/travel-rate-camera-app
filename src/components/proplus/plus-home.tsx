@@ -4,12 +4,14 @@
  * 出せない時（終了日の後・旅行や保存が読めない）は `classic`（今の見せ方）をそのまま返す。
  */
 import { router } from 'expo-router';
-import { type ReactNode, useEffect, useMemo } from 'react';
+import { type ReactNode, useLayoutEffect, useMemo, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AiTranslateEntry } from '@/components/domain/AiTranslateEntry';
 import { useDevPlanNoticeText } from '@/components/domain/DevPlanSection';
-import { BudgetCard, CardGrid, HeroCard, HOME_GAP, HomeBand, HomeHeader, HomeNote, HomeRows, SectionHeading } from '@/components/proplus/plus-home-parts';
+import { useTripCover } from '@/components/domain/TripCover';
+import { BudgetCard, CardGrid, HeroCard, HOME_GAP, HomeBand, HomeCoverBand, HomeHeader, HomeNote, HomeRows, SectionHeading } from '@/components/proplus/plus-home-parts';
 import { Notice, pp } from '@/components/proplus/proplus-ui';
 import { ShareInboxNotice } from '@/components/proplus/share-inbox-notice';
 import { ThemedText } from '@/components/themed-text';
@@ -37,8 +39,11 @@ const open = (href: PlusHomeHref) => router.push(internalHref(href));
 
 export function PlusHome({ classic, trip, onSwitch, onBand }: {
   classic: ReactNode; trip: TripRow; onSwitch: () => void;
-  /** 帯の色を置く側へ知らせる（帯が無い時は null）。帯の外の上の安全域を同じ色にするため */
-  onBand?: (color: string | null) => void;
+  /**
+   * 帯の色を置く側へ知らせる（帯が無い時は null）。帯の外の上の安全域を同じ色にするため。
+   * `photo` は帯が写真の時だけ：写真は安全域（`top`）まで敷くので、置く側は空けない。`height` は帯の高さ
+   */
+  onBand?: (color: string | null, photo?: { height: number; top: number } | null) => void;
 }) {
   const t = useT();
   const language = useAppLanguage();
@@ -72,35 +77,55 @@ export function PlusHome({ classic, trip, onSwitch, onBand }: {
     || (plus.kind === 'ready' && plus.today === null);
   const tripColor = tripPalette[tripColorOf(trip)].base;
   const band = useClassic ? null : tripColor;
-  useEffect(() => {
-    onBand?.(band);
+  const { cover, onError } = useTripCover(trip);
+  const { top } = useSafeAreaInsets();
+  const [coverHeight, setCoverHeight] = useState(0);
+  const photoHeight = band !== null && cover !== null ? coverHeight : null;
+  // 描く前に知らせる（安全域と帯の色が、一瞬違って見えない）
+  useLayoutEffect(() => {
+    onBand?.(band, photoHeight === null ? null : { height: photoHeight, top });
     return () => onBand?.(null);
-  }, [band, onBand]);
+  }, [band, photoHeight, top, onBand]);
   if (useClassic) return classic;
 
   if (home === null || base.kind !== 'trip' || plus.kind !== 'ready') {
     return (
       <View style={styles.home}>
-        <HomeBand tripColor={tripColor}>
-          <HomeHeader name={trip.name} tripColor={tripColor} />
-        </HomeBand>
+        {cover === null ? (
+          <HomeBand tripColor={tripColor}>
+            <HomeHeader name={trip.name} tripColor={tripColor} />
+          </HomeBand>
+        ) : (
+          // 期間の行の分を空けておく（読み終わった時に高さが跳ねない）
+          <HomeCoverBand name={trip.name} meta=" " tripColor={tripColor} cover={cover} onError={onError} top={top} onHeight={setCoverHeight} />
+        )}
         <ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText>
       </View>
     );
   }
 
   const budget = <BudgetCard budget={home.budget} open={open} />;
+  const notices = (
+    <>
+      {simulated && <Notice>{t('proplus.home.devNotice')}</Notice>}
+      {devPlanNotice != null && <Notice>{devPlanNotice}</Notice>}
+      {PRO_PLUS_QA && <Notice>{t('proplus.home.qaNotice')}</Notice>}
+      {plus.notice === 'saveUnknown' && <Notice tone="danger">{t('proplus.notes.saveUnknown')}</Notice>}
+      <ShareInboxNotice />
+    </>
+  );
   return (
     <View style={styles.home}>
-      <HomeBand tripColor={tripColor} overlap>
-        <HomeHeader {...home.header} tripColor={tripColor} />
-        {simulated && <Notice>{t('proplus.home.devNotice')}</Notice>}
-        {devPlanNotice != null && <Notice>{devPlanNotice}</Notice>}
-        {PRO_PLUS_QA && <Notice>{t('proplus.home.qaNotice')}</Notice>}
-        {plus.notice === 'saveUnknown' && <Notice tone="danger">{t('proplus.notes.saveUnknown')}</Notice>}
-        <ShareInboxNotice />
-      </HomeBand>
+      {cover === null ? (
+        <HomeBand tripColor={tripColor} overlap>
+          <HomeHeader {...home.header} tripColor={tripColor} />
+          {notices}
+        </HomeBand>
+      ) : (
+        <HomeCoverBand {...home.header} tripColor={tripColor} cover={cover} onError={onError} overlap top={top} onHeight={setCoverHeight} />
+      )}
       <HeroCard hero={home.hero} open={open} onMap={openMapLink} />
+      {cover !== null && notices}
       {home.budgetPlace === 'afterHero' && budget}
       <SectionHeading text={home.heading} />
       <CardGrid cards={home.cards} open={open} />

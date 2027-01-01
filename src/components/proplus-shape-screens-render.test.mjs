@@ -1344,6 +1344,19 @@ const HX98_HISTORY = [
     ],
   ],
 ];
+/** H-X99（文字が大きい時に札の文を切らない）で変えた所 [今, 前]。履歴の画面だけ（中身は `trip-cover-list-render.test.mjs` が見る） */
+const HX99_HISTORY = [
+  ["  // 文字が大きい時は、記録の札の文を切らず、額を品名の下へ送る\n  const large = fontScale >= 1.35;\n", ''],
+  ['<View style={[styles.cardTop, large && styles.cardTopLarge]}>', '<View style={styles.cardTop}>'],
+  ['<View style={[styles.cardMid, large && styles.cardMidLarge]}>', '<View style={styles.cardMid}>'],
+  ...['[styles.cardTitle, !hasMemo && styles.cardTitleMuted]', 'styles.cardSub', 'styles.cardJpy']
+    .map((style) => [`style={${style}} numberOfLines={large ? undefined : 1}>`, `style={${style}} numberOfLines={1}>`]),
+  ["  cardTopLarge: { flexDirection: 'column', alignItems: 'stretch', gap: 3 },\n  cardMidLarge: { flex: 0 },\n", ''],
+];
+const withoutHx99 = (path, code) => (path !== 'app/(tabs)/(records)/history/index.tsx' ? code : HX99_HISTORY.reduce((out, [after, before]) => {
+  equal(out.split(after).length, 2, `${path}: H-X99 の直しが 1 か所に当たらない: ${after}`);
+  return out.replace(after, () => before);
+}, code));
 const withoutHx98 = (path, code) => (path !== 'app/(tabs)/(records)/history/index.tsx' ? code : HX98_HISTORY.reduce((out, [after, before]) => {
   const block = `\n${after.join('\n')}\n`;
   equal(out.split(block).length, 2, `${path}: H-X98 の塊が 1 か所に当たらない: ${after[1]}`);
@@ -1411,7 +1424,7 @@ const withoutUx02 = (path, code) => UX02_U5[path].reduce((out, [after, before]) 
 
 test('履歴とカレンダーは、カードの説明だけをその hook の文にする', () => {
   for (const [path, key] of [['app/(tabs)/(records)/history/index.tsx', 'history.proPlusMap.body'], ['app/(tabs)/(records)/calendar/index.tsx', 'calendar.proPlus.body']]) {
-    const now = NOW_OLD || process.env.SHAPE_REF ? source(path, NOW_OLD) : withoutHx72(path, withoutUx02(path, withoutHx98(path, withoutHx98Calendar(path, source(path, NOW_OLD)))));
+    const now = NOW_OLD || process.env.SHAPE_REF ? source(path, NOW_OLD) : withoutHx72(path, withoutUx02(path, withoutHx98(path, withoutHx98Calendar(path, withoutHx99(path, source(path, NOW_OLD))))));
     const text = withoutHx86(path, now);
     ok(text.includes(`const proPlusBodyKey = useProPlusShortcutBodyKey('${key}');`), path);
     ok(text.includes('body={t(proPlusBodyKey)}'), path);

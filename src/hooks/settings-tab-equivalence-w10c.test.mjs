@@ -11,6 +11,9 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
+/** 表紙の無い旅行（カードが読む物だけ。表紙のある形は trip-cover の試験） */
+const NO_COVER = { useTripCover: () => ({ cover: null, onError: () => {} }), CoverPhoto: () => null, CoverShade: () => null };
+
 const { effectsOf, tripRow, autoTripRow } = await import('../../tools/test-helpers/screen-env-w10b.mjs');
 const { makeSettingsEnv, loadSettingsTab } = await import('../../tools/test-helpers/settings-tab-env-w10c.mjs');
 const { DICTIONARIES } = await import('../i18n/dict/index.ts');
@@ -34,6 +37,8 @@ function countParts(node, name) {
 
 async function run(text, scn, ops, options) {
   const { env, extra, counts } = await makeSettingsEnv(scn, options);
+  extra['@/components/domain/TripCover'] = NO_COVER;
+  extra['react-native'] = { ...extra['react-native'], useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }) };
   // 画面の 1 回の描画は `useHistory()` を 1 回呼ぶので、描画の数の目印にする
   const history = extra['@/hooks/use-history'].useHistory;
   let renders = 0;

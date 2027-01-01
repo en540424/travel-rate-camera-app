@@ -81,6 +81,8 @@ function openDetail(id: number) {
 export default function HistoryScreen() {
   const t = useT();
   const { fontScale, width } = useWindowDimensions();
+  // 文字が大きい時は、記録の札の文を切らず、額を品名の下へ送る
+  const large = fontScale >= 1.35;
   const language = useAppLanguage();
   const rateLabels = useRateLabels();
   // 下タブ「記録」か区切りの「履歴」を押した時だけ先頭へ戻す。
@@ -185,18 +187,18 @@ export default function HistoryScreen() {
         </View>
 
         <View style={styles.cardBody}>
-          <View style={styles.cardTop}>
-            <View style={styles.cardMid}>
-              <ThemedText style={[styles.cardTitle, !hasMemo && styles.cardTitleMuted]} numberOfLines={1}>
+          <View style={[styles.cardTop, large && styles.cardTopLarge]}>
+            <View style={[styles.cardMid, large && styles.cardMidLarge]}>
+              <ThemedText style={[styles.cardTitle, !hasMemo && styles.cardTitleMuted]} numberOfLines={large ? undefined : 1}>
                 {titleText}
               </ThemedText>
-              <ThemedText style={styles.cardSub} numberOfLines={1}>
+              <ThemedText style={styles.cardSub} numberOfLines={large ? undefined : 1}>
                 {subtitle}
               </ThemedText>
             </View>
 
             <View style={styles.cardRight}>
-              <ThemedText style={styles.cardJpy} numberOfLines={1}>
+              <ThemedText style={styles.cardJpy} numberOfLines={large ? undefined : 1}>
                 {formatHomeAmount(item.jpy_amount, item.home_currency)}
               </ThemedText>
               <ThemedText style={styles.cardJpyLabel}>
@@ -556,6 +558,8 @@ const styles = StyleSheet.create({
   cardBody: { flex: 1, minWidth: 0, gap: 4 },
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   cardMid: { flex: 1, minWidth: 0, gap: 3 },
+  cardTopLarge: { flexDirection: 'column', alignItems: 'stretch', gap: 3 },
+  cardMidLarge: { flex: 0 },
   cardBadges: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
   cardTitle: {
     flexShrink: 1,

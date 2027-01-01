@@ -8,12 +8,14 @@ import type { ComponentProps, ReactNode } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { ColorIcon } from '@/components/domain/ColorIcon';
+import { CoverPhoto, CoverShade, CoverTopShade, type CoverView } from '@/components/domain/TripCover';
 import { FEATURE_ICONS, RECORDS_ICON } from '@/components/domain/feature-icons';
 import { ProPlusSearchButton } from '@/components/domain/ProPlusSearchButton';
 import { SettingsGearButton } from '@/components/domain/SettingsGearButton';
 import { ThemedText } from '@/components/themed-text';
+import { COVER_ASPECT } from '@/config/trip-cover';
 import type { HomeIcon, PlusHome, PlusHomeBudget, PlusHomeButton, PlusHomeCard, PlusHomeHero, PlusHomeHref } from '@/lib/proplus/plus-home-core';
-import { color, featureColor, onTripBase, radius, shadow } from '@/theme/tokens';
+import { color, coverColor, featureColor, onTripBase, radius, shadow } from '@/theme/tokens';
 
 type Open = (href: PlusHomeHref) => void;
 type SymbolName = ComponentProps<typeof SymbolView>['name'];
@@ -39,6 +41,11 @@ const SCREEN_MAX_WIDTH = 480;
 export const HOME_GAP = 14;
 /** 濃いカードが帯に重なる高さ */
 const BAND_OVERLAP = 24;
+/** 写真の帯に重なる高さと、旅行名の塊を写真の下の端から上げる分（重なり ＋ 14） */
+const COVER_OVERLAP = 48;
+const COVER_TEXT_BOTTOM = COVER_OVERLAP + 14;
+const COVER_PAD_X = 16;
+const COVER_FADE = 66;
 /** 引っ張った時に帯の上へ地が見えないように延ばす高さ */
 const BAND_OVERSCROLL = 1000;
 
@@ -64,24 +71,64 @@ export function HomeBand({ tripColor, overlap = false, children }: { tripColor: 
   );
 }
 
-export function HomeHeader({ name, badge = null, meta = '', tripColor }: { name: string; badge?: PlusHome['header']['badge']; meta?: string; tripColor: string }) {
+type HeaderProps = { name: string; badge?: PlusHome['header']['badge']; meta?: string; tripColor: string };
+
+function HeaderText({ name, badge = null, meta = '', tripColor, cover = false }: HeaderProps & { cover?: boolean }) {
+  const large = useLargeText();
+  // 写真の帯は、名前が 2 行でもバッジを右に置く（大きい文字だけ下へ送る）
+  const beside = cover && !large;
+  return (
+    <View style={cover ? styles.coverText : styles.headerText}>
+      <View style={beside ? [styles.nameRow, styles.nameRowBeside] : styles.nameRow}>
+        <ThemedText style={cover ? [styles.name, styles.coverName] : styles.name} numberOfLines={2} accessibilityRole="header">{name}</ThemedText>
+        {badge !== null && (
+          <View style={beside ? [styles.badge, styles.badgeBeside] : styles.badge}>
+            <ThemedText style={[styles.badgeText, { color: tripColor }]}>{badge.text}</ThemedText>
+          </View>
+        )}
+      </View>
+      {meta !== '' && <ThemedText style={styles.meta}>{meta}</ThemedText>}
+    </View>
+  );
+}
+
+export function HomeHeader(props: HeaderProps) {
   return (
     <View style={styles.header}>
-      <View style={styles.headerText}>
-        <View style={styles.nameRow}>
-          <ThemedText style={styles.name} numberOfLines={2} accessibilityRole="header">{name}</ThemedText>
-          {badge !== null && (
-            <View style={styles.badge}>
-              <ThemedText style={[styles.badgeText, { color: tripColor }]}>{badge.text}</ThemedText>
-            </View>
-          )}
-        </View>
-        {meta !== '' && <ThemedText style={styles.meta}>{meta}</ThemedText>}
-      </View>
+      <HeaderText {...props} />
       <View style={styles.headerButtons}>
         <ProPlusSearchButton tint={onTripBase.text} />
         <SettingsGearButton tint={onTripBase.text} />
       </View>
+    </View>
+  );
+}
+
+/** 写真の帯。上の安全域（`top`）を中に持つので、置く側は上の安全域を空けない。`onHeight` は文字で伸びた後の高さ */
+export function HomeCoverBand({ cover, onError, overlap = false, top, onHeight, ...header }: HeaderProps & {
+  cover: CoverView; onError: () => void; overlap?: boolean; top: number; onHeight: (height: number) => void;
+}) {
+  const { width } = useWindowDimensions();
+  const outside = Math.max(0, (width - SCREEN_MAX_WIDTH) / 2);
+  const inset = { paddingHorizontal: COVER_PAD_X + outside };
+  return (
+    <View
+      style={[
+        styles.coverBand,
+        { backgroundColor: header.tripColor, marginHorizontal: -(SCREEN_PAD_X + outside), minHeight: Math.min(width, SCREEN_MAX_WIDTH) / COVER_ASPECT },
+        overlap && styles.coverOverlapped,
+      ]}
+      onLayout={({ nativeEvent }) => onHeight(nativeEvent.layout.height)}>
+      <View style={[styles.bandAbove, { backgroundColor: header.tripColor }]} />
+      <CoverPhoto {...cover} onError={onError} />
+      <CoverTopShade />
+      <View style={[styles.coverButtons, inset, { paddingTop: top + SCREEN_PAD_TOP }]}>
+        <ProPlusSearchButton tint={onTripBase.text} boxStyle={styles.coverButton} />
+        <SettingsGearButton tint={onTripBase.text} boxStyle={styles.coverButton} />
+      </View>
+      <CoverShade fade={COVER_FADE} style={[styles.coverShade, inset]}>
+        <HeaderText {...header} cover />
+      </CoverShade>
     </View>
   );
 }
@@ -303,6 +350,19 @@ const styles = StyleSheet.create({
   badgeText: { fontSize: 11, lineHeight: 15, fontWeight: '700' },
   meta: { fontSize: 13, lineHeight: 18, color: onTripBase.text },
   headerButtons: { flexDirection: 'row', alignItems: 'center' },
+
+  // 上にボタン、下に文字を流し込む（文字が伸びたら帯が高くなり、重ならない）
+  coverBand: { marginTop: -SCREEN_PAD_TOP, justifyContent: 'space-between' },
+  coverOverlapped: { marginBottom: -(HOME_GAP + COVER_OVERLAP) },
+  // `zIndex`：帯が低い時は、文字の上の薄い帯がボタンに掛かる
+  coverButtons: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, zIndex: 1 },
+  coverButton: { marginLeft: 0, borderRadius: 12, borderWidth: 1, borderColor: coverColor.buttonLine, backgroundColor: coverColor.button },
+  coverShade: { paddingBottom: COVER_TEXT_BOTTOM },
+  coverText: { gap: 2 },
+  coverName: { fontSize: 26, lineHeight: 33 },
+  nameRowBeside: { flexWrap: 'nowrap' },
+  // 長い言語の札は、名前をつぶさずに札の中で折り返す
+  badgeBeside: { flexShrink: 0, maxWidth: '45%' },
 
   hero: { backgroundColor: color.dark, borderRadius: radius.cardLg, padding: 18, gap: 12, ...shadow.raised },
   heroBody: { gap: 4, minHeight: 44 },

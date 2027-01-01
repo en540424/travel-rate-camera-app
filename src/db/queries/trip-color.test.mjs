@@ -458,10 +458,15 @@ test('Web のほかの読み方も同じ色を返す（使用中の旅行の読�
   globalThis.localStorage = fakeStorage({ 'travelrate:trips': JSON.stringify(LEGACY_ROWS) });
   const reader = loadModule('../../hooks/use-active-trip-reader.ts', {
     react: { useCallback: (f) => f },
+    '@/config/trip-cover': await import('../../config/trip-cover.ts'),
     '@/db/queries/trip-color': C,
     '@/lib/proplus/active-trip-boot-core': await import('../../lib/proplus/active-trip-boot-core.ts'),
   });
   deepEqual((await reader.useActiveTripReader().readActiveTrips()).map((t) => [t.id, t.color]), expected.slice(0, 2), '終了した旅行も順位に数える');
+  const cover = { cover_photo: 'blob:cover', cover_x: 0.2, cover_y: 0.8, cover_scale: 1.5 };
+  globalThis.localStorage.setItem('travelrate:trips', JSON.stringify(LEGACY_ROWS.map((r) => (r.id === 10 ? { ...r, ...cover } : r))));
+  const read10 = (await reader.useActiveTripReader().readActiveTrips())[0];
+  deepEqual(Object.fromEntries(Object.keys(cover).map((k) => [k, read10[k]])), cover, '表紙の欄も落とさない');
 
   // 3 本とも、本文の呼び出しが「全部の行 → 補う → 絞る」の順（終了した旅行を除いた後で補わない）
   const all = read('../../hooks/use-all-history.web.ts');

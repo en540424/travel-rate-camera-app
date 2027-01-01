@@ -1,9 +1,11 @@
 import { router, useFocusEffect, useNavigationContainerRef } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
+import { CoverPhoto, CoverShade, useTripCover } from '@/components/domain/TripCover';
 import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
 import { openHistoryList } from '@/components/navigation/open-history-list';
 import { tripColorOf } from '@/config/trip-colors';
@@ -17,6 +19,7 @@ import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatHomeAmount } from '@/utils/format';
 import { budgetUnitsForHome, isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { useStaleOk } from '@/hooks/use-active-trip-rate';
+import { formatTripPeriod } from '@/utils/trip-period-core';
 import { tripShortRateText } from '@/utils/trip-rate-text';
 import { AMOUNT_BOXES, cardInnerWidth, MIN_AMOUNT_SCALE, shrinkFloorWidth } from '@/utils/text-fit';
 import { type TypedTranslator, useT } from '@/i18n';
@@ -25,6 +28,23 @@ function monthLabel(t: TripRow, tr: TypedTranslator): string {
   const src = t.started_at ?? t.created_at;
   const m = src?.slice(5, 7);
   return m ? tr('tripList.month', { month: parseInt(m, 10) }) : '';
+}
+
+/** ほかの旅行の小さい写真（飾り）。写真が無い・読めない旅行は、色の地にかばん */
+function OtherTripThumb({ trip }: { trip: TripRow }) {
+  const { cover, onError } = useTripCover(trip);
+  return (
+    <View
+      style={[styles.thumb, { backgroundColor: tripPalette[tripColorOf(trip)].base }]}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants">
+      {cover ? (
+        <CoverPhoto {...cover} onError={onError} />
+      ) : (
+        <SymbolView name={{ ios: 'suitcase.fill', android: 'luggage', web: 'luggage' }} tintColor={onTripBase.text} size={28} />
+      )}
+    </View>
+  );
 }
 
 export default function TripListScreen() {
@@ -96,6 +116,7 @@ export default function TripListScreen() {
 
   const active = trips.find((t) => t.id === activeTrip?.id) ?? null;
   const others = trips.filter((t) => t.id !== active?.id);
+  const { cover: activeCover, onError: onActiveCoverError } = useTripCover(active);
   // 旅行ごとの使うレートは `resolveTripRate` で決める（`manual_rate` を直接読まない。自動の旅行を「未設定」に見せない：設計書 §4-2-3）。
   // `now` は自動の旅行がある間だけ1分ごとに進む
   const rateNow = useRateNow(trips.some((trip) => trip.rate_mode === 'auto'));
@@ -121,63 +142,101 @@ export default function TripListScreen() {
           const remaining = computeBudgetStatsFromTotals(s, active.budget_jpy, budgetUnitsForHome(active.target_currency)).remainingBudget;
           const cur = active.base_currency;
           const { base } = tripPalette[tripColorOf(active)];
+          const badge = (
+            <View style={styles.usingBadge}><ThemedText style={[styles.usingBadgeText, { color: base }]}>{tr('trip.badge.inUse')}</ThemedText></View>
+          );
+          const rate = (
+            <View style={styles.rateFlagRow}>
+              <CurrencyFlagImage currency={cur} size={14} outlined />
+              <ThemedText style={styles.activeRate}>
+                {isDomesticTrip(active) ? tr('rateSetup.hero.domestic') : tripShortRateText(active, rateNow, rateLabels, isStaleOk(active))}
+              </ThemedText>
+            </View>
+          );
+          const budget = (
+            <View style={styles.budgetRow}>
+              <View style={[styles.budgetMain, { minWidth: shrinkFloorWidth(active.budget_jpy > 0 ? formatHomeAmount(remaining, tripHomeCurrency(active)) : tr('trip.budgetUnset'), styles.budgetValue.fontSize, fontScale, cardInnerWidth(width, ...AMOUNT_BOXES.tripListActive)) }]}>
+                <ThemedText style={styles.budgetLabel}>{tr('history.summary.remainingBudget')}</ThemedText>
+                <ThemedText
+                  style={styles.budgetValue}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={MIN_AMOUNT_SCALE}>
+                  {active.budget_jpy > 0 ? formatHomeAmount(remaining, tripHomeCurrency(active)) : tr('trip.budgetUnset')}
+                </ThemedText>
+              </View>
+              <View style={styles.budgetMeta}>
+                <ThemedText style={styles.budgetMetaText}>
+                  {tr('tripList.budget', { amount: active.budget_jpy > 0 ? formatHomeAmount(active.budget_jpy, tripHomeCurrency(active)) : '—' })}
+                </ThemedText>
+                {monthLabel(active, tr) !== '' && <ThemedText style={styles.budgetMetaText}>{monthLabel(active, tr)}</ThemedText>}
+              </View>
+            </View>
+          );
+          const stats = (
+            <View style={styles.statBoxes}>
+              <View style={[styles.statBox, styles.statBoxCandidate]}>
+                <ThemedText style={styles.statBoxLabel}>{tr('trip.stat.candidate', { count: s.candidateCount })}</ThemedText>
+                <ThemedText style={[styles.statBoxValue, { color: color.candidateTextOnSoft }]}>{formatHomeAmount(s.candidateTotalJpy, tripHomeCurrency(active))}</ThemedText>
+              </View>
+              <View style={[styles.statBox, styles.statBoxPurchased]}>
+                <ThemedText style={styles.statBoxLabel}>{tr('trip.stat.purchased', { count: s.purchasedCount })}</ThemedText>
+                <ThemedText style={[styles.statBoxValue, { color: color.purchasedText }]}>{formatHomeAmount(s.purchasedTotalJpy, tripHomeCurrency(active))}</ThemedText>
+              </View>
+            </View>
+          );
+          const actions = (
+            <View style={styles.activeActions}>
+              <Pressable
+                onPress={() => router.push({ pathname: '/trip-edit', params: { id: String(active.id) } })}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}>
+                <ThemedText style={styles.actionBtnText}>{tr('common.edit')}</ThemedText>
+              </Pressable>
+              <Pressable
+                // `dismissAll`＋`navigate` は、開いたままの詳細の上に 2 枚目の履歴の一覧を積む
+                onPress={() => openHistoryList(container)}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}>
+                <ThemedText style={styles.actionBtnText}>{tr('tripList.viewHistory')}</ThemedText>
+              </Pressable>
+            </View>
+          );
+          if (activeCover) {
+            const period = formatTripPeriod(active.started_at, active.ended_at, tr);
+            return (
+              <View style={[styles.activeCover, { backgroundColor: base }]}>
+                <View style={styles.coverFrame}>
+                  <CoverPhoto {...activeCover} onError={onActiveCoverError} />
+                  <View style={styles.coverBadgeRow}>{badge}</View>
+                  <CoverShade fade={46} style={styles.coverCaption}>
+                    <ThemedText style={styles.activeName}>{active.name}</ThemedText>
+                    <View style={styles.coverMeta}>
+                      {period != null && <ThemedText style={styles.activeRate}>{period}</ThemedText>}
+                      {rate}
+                    </View>
+                  </CoverShade>
+                </View>
+                <View style={styles.coverBody}>
+                  {budget}
+                  {stats}
+                  {actions}
+                </View>
+              </View>
+            );
+          }
           return (
             <View style={[styles.activeCard, { backgroundColor: base }]}>
               <View style={styles.activeTop}>
                 <View style={styles.nameWrap}>
-                  <ThemedText style={styles.activeName} numberOfLines={1}>{active.name}</ThemedText>
-                  <View style={styles.usingBadge}><ThemedText style={[styles.usingBadgeText, { color: base }]}>{tr('trip.badge.inUse')}</ThemedText></View>
+                  <ThemedText style={styles.activeName} numberOfLines={fontScale >= 1.35 ? undefined : 1}>{active.name}</ThemedText>
+                  {badge}
                 </View>
-                <View style={styles.rateFlagRow}>
-                  <CurrencyFlagImage currency={cur} size={14} outlined />
-                  <ThemedText style={styles.activeRate}>
-                    {isDomesticTrip(active) ? tr('rateSetup.hero.domestic') : tripShortRateText(active, rateNow, rateLabels, isStaleOk(active))}
-                  </ThemedText>
-                </View>
+                {rate}
               </View>
-              <View style={styles.budgetRow}>
-                <View style={[styles.budgetMain, { minWidth: shrinkFloorWidth(active.budget_jpy > 0 ? formatHomeAmount(remaining, tripHomeCurrency(active)) : tr('trip.budgetUnset'), styles.budgetValue.fontSize, fontScale, cardInnerWidth(width, ...AMOUNT_BOXES.tripListActive)) }]}>
-                  <ThemedText style={styles.budgetLabel}>{tr('history.summary.remainingBudget')}</ThemedText>
-                  <ThemedText
-                    style={styles.budgetValue}
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={MIN_AMOUNT_SCALE}>
-                    {active.budget_jpy > 0 ? formatHomeAmount(remaining, tripHomeCurrency(active)) : tr('trip.budgetUnset')}
-                  </ThemedText>
-                </View>
-                <View style={styles.budgetMeta}>
-                  <ThemedText style={styles.budgetMetaText}>
-                    {tr('tripList.budget', { amount: active.budget_jpy > 0 ? formatHomeAmount(active.budget_jpy, tripHomeCurrency(active)) : '—' })}
-                  </ThemedText>
-                  {monthLabel(active, tr) !== '' && <ThemedText style={styles.budgetMetaText}>{monthLabel(active, tr)}</ThemedText>}
-                </View>
-              </View>
-              <View style={styles.statBoxes}>
-                <View style={[styles.statBox, styles.statBoxCandidate]}>
-                  <ThemedText style={styles.statBoxLabel}>{tr('trip.stat.candidate', { count: s.candidateCount })}</ThemedText>
-                  <ThemedText style={[styles.statBoxValue, { color: color.candidateTextOnSoft }]}>{formatHomeAmount(s.candidateTotalJpy, tripHomeCurrency(active))}</ThemedText>
-                </View>
-                <View style={[styles.statBox, styles.statBoxPurchased]}>
-                  <ThemedText style={styles.statBoxLabel}>{tr('trip.stat.purchased', { count: s.purchasedCount })}</ThemedText>
-                  <ThemedText style={[styles.statBoxValue, { color: color.purchasedText }]}>{formatHomeAmount(s.purchasedTotalJpy, tripHomeCurrency(active))}</ThemedText>
-                </View>
-              </View>
-              <View style={styles.activeActions}>
-                <Pressable
-                  onPress={() => router.push({ pathname: '/trip-edit', params: { id: String(active.id) } })}
-                  accessibilityRole="button"
-                  style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}>
-                  <ThemedText style={styles.actionBtnText}>{tr('common.edit')}</ThemedText>
-                </Pressable>
-                <Pressable
-                  // `dismissAll`＋`navigate` は、開いたままの詳細の上に 2 枚目の履歴の一覧を積む
-                  onPress={() => openHistoryList(container)}
-                  accessibilityRole="button"
-                  style={({ pressed }) => [styles.actionBtn, pressed && styles.pressed]}>
-                  <ThemedText style={styles.actionBtnText}>{tr('tripList.viewHistory')}</ThemedText>
-                </Pressable>
-              </View>
+              {budget}
+              {stats}
+              {actions}
             </View>
           );
         })()}
@@ -191,6 +250,7 @@ export default function TripListScreen() {
               const archived = t.archived_at != null;
               const remaining = computeBudgetStatsFromTotals(s, t.budget_jpy, budgetUnitsForHome(t.target_currency)).remainingBudget;
               const cur = t.base_currency;
+              const endBadge = archived && <View style={styles.endBadge}><ThemedText style={styles.endBadgeText}>{tr('trip.badge.ended')}</ThemedText></View>;
               return (
                 <Pressable
                   key={t.id}
@@ -200,28 +260,36 @@ export default function TripListScreen() {
                   // 読み上げではカードが 1 つの要素になるので、中の「この旅行を使う」は操作として出す
                   accessibilityActions={archived ? undefined : [{ name: 'use', label: tr('tripList.useTrip') }]}
                   onAccessibilityAction={({ nativeEvent: { actionName } }) => { if (actionName === 'use' && !archived) void handleSwitchTrip(t.id); }}>
-                  <View style={styles.otherTop}>
-                    <View style={styles.nameWrap}>
-                      <View style={[styles.colorDot, { backgroundColor: tripPalette[tripColorOf(t)].base }]} />
-                      <ThemedText style={styles.otherName} numberOfLines={1}>{t.name}</ThemedText>
-                      {archived && <View style={styles.endBadge}><ThemedText style={styles.endBadgeText}>{tr('trip.badge.ended')}</ThemedText></View>}
-                    </View>
-                    <View style={styles.rateFlagRow}>
-                      <CurrencyFlagImage currency={cur} size={13} outlined />
-                      {!isDomesticTrip(t) && (
-                        <ThemedText style={styles.otherRate}>{tripShortRateText(t, rateNow, rateLabels, isStaleOk(t))}</ThemedText>
-                      )}
+                  <View style={styles.otherHead}>
+                    <OtherTripThumb trip={t} />
+                    <View style={styles.otherBody}>
+                      <View style={styles.otherTop}>
+                        <View style={styles.nameWrap}>
+                          <View style={[styles.colorDot, { backgroundColor: tripPalette[tripColorOf(t)].base }]} />
+                          {/* 小さい写真の分だけ幅が狭いので、1 行で切らない */}
+                          <ThemedText style={styles.otherName} numberOfLines={fontScale >= 1.35 ? undefined : 2}>{t.name}</ThemedText>
+                          {fontScale < 1.35 && endBadge}
+                        </View>
+                        {/* 大きい文字では、札が名前の幅を取らないように行の外へ出す */}
+                        {fontScale >= 1.35 && endBadge}
+                        <View style={styles.rateFlagRow}>
+                          <CurrencyFlagImage currency={cur} size={13} outlined />
+                          {!isDomesticTrip(t) && (
+                            <ThemedText style={styles.otherRate}>{tripShortRateText(t, rateNow, rateLabels, isStaleOk(t))}</ThemedText>
+                          )}
+                        </View>
+                      </View>
+                      {/* アーカイブ済みの「使用」は購入済み合計（候補は支出ではない） */}
+                      <ThemedText style={styles.otherBudget}>
+                        {archived ? tr('trip.used', { amount: formatHomeAmount(s.purchasedTotalJpy, tripHomeCurrency(t)) }) : t.budget_jpy > 0 ? tr('home.hero.remaining', { amount: formatHomeAmount(remaining, tripHomeCurrency(t)) }) : tr('trip.budgetUnset')}
+                      </ThemedText>
+                      <ThemedText style={styles.otherMeta}>
+                        {monthLabel(t, tr) !== ''
+                          ? tr('tripList.metaWithMonth', { candidate: s.candidateCount, purchased: s.purchasedCount, month: monthLabel(t, tr) })
+                          : tr('tripList.meta', { candidate: s.candidateCount, purchased: s.purchasedCount })}
+                      </ThemedText>
                     </View>
                   </View>
-                  {/* アーカイブ済みの「使用」は購入済み合計（候補は支出ではない） */}
-                  <ThemedText style={styles.otherBudget}>
-                    {archived ? tr('trip.used', { amount: formatHomeAmount(s.purchasedTotalJpy, tripHomeCurrency(t)) }) : t.budget_jpy > 0 ? tr('home.hero.remaining', { amount: formatHomeAmount(remaining, tripHomeCurrency(t)) }) : tr('trip.budgetUnset')}
-                  </ThemedText>
-                  <ThemedText style={styles.otherMeta}>
-                    {monthLabel(t, tr) !== ''
-                      ? tr('tripList.metaWithMonth', { candidate: s.candidateCount, purchased: s.purchasedCount, month: monthLabel(t, tr) })
-                      : tr('tripList.meta', { candidate: s.candidateCount, purchased: s.purchasedCount })}
-                  </ThemedText>
                   {archived ? (
                     <ThemedText style={styles.archivedHint}>{tr('tripList.archivedHint')}</ThemedText>
                   ) : (
@@ -291,11 +359,23 @@ const styles = StyleSheet.create({
   actionBtn: { flex: 1, borderRadius: radius.button, borderWidth: 1.5, borderColor: onTripBase.outline, paddingVertical: 11, alignItems: 'center' },
   actionBtnText: { fontSize: 14, fontWeight: '700', color: onTripBase.text },
 
+  // 表紙のあるカード：影は外側、写真を角丸で切るのは内側
+  activeCover: { borderRadius: radius.cardLg, ...shadow.raised },
+  coverFrame: { borderTopLeftRadius: radius.cardLg, borderTopRightRadius: radius.cardLg, overflow: 'hidden', minHeight: 172, justifyContent: 'space-between' },
+  // 下の 46 は、薄くなる帯が「使用中」の札にかからない分
+  coverBadgeRow: { alignItems: 'flex-start', paddingTop: 12, paddingHorizontal: 16, paddingBottom: 46 },
+  coverCaption: { paddingHorizontal: 16, paddingTop: 2, paddingBottom: 12, gap: 4 },
+  coverMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 10, rowGap: 2 },
+  coverBody: { padding: 16, gap: 14 },
+
   sectionLabel: { fontSize: 12, fontWeight: '700', color: color.muted, paddingHorizontal: 4, marginTop: 4 },
   otherCard: { backgroundColor: color.card, borderRadius: radius.card, borderWidth: 1, borderColor: color.line, padding: 14, gap: 6, ...shadow.card },
   otherCardArchived: { opacity: 0.6 },
   // 名前とレートが 1 行に入らない時は、名前を切らずにレートを次の行へ送る
   otherTop: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 8, rowGap: 4 },
+  otherHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  otherBody: { flex: 1, minWidth: 0, gap: 6 },
+  thumb: { width: 64, height: 64, borderRadius: 13, overflow: 'hidden', flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
   colorDot: { width: 10, height: 10, borderRadius: 5, flexShrink: 0 },
   otherName: { fontSize: 15, fontWeight: '700', color: color.text, flexShrink: 1 },
   endBadge: { backgroundColor: color.line2, borderRadius: radius.pill, paddingHorizontal: 7, paddingVertical: 1 },

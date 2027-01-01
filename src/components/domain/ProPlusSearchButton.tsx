@@ -5,20 +5,20 @@
  */
 import { router } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { StyleSheet, TouchableOpacity } from 'react-native';
+import { type StyleProp, StyleSheet, TouchableOpacity, type ViewStyle } from 'react-native';
 
 import { useProPlusAccess } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import { canViewProPlusData } from '@/lib/proplus/proplus-access-core';
 import { color } from '@/theme/tokens';
 
-export function ProPlusSearchButton({ tint = color.text }: { tint?: string } = {}) {
+export function ProPlusSearchButton({ tint = color.text, boxStyle }: { tint?: string; boxStyle?: StyleProp<ViewStyle> } = {}) {
   const t = useT();
   const access = useProPlusAccess();
   if (!canViewProPlusData(access)) return null;
   return (
     <TouchableOpacity
-      style={styles.button}
+      style={boxStyle === undefined ? styles.button : [styles.button, boxStyle]}
       // `navigate`：続けて速く押しても、検索は 2 枚にならない
       onPress={() => router.navigate('/proplus/search')}
       accessibilityRole="button"

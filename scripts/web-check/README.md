@@ -22,7 +22,7 @@ Web は配布していない検証用の画面。実機の前に、画面（`src
 | --- | --- |
 | `--lang ja,en` | 言語（省くと 13 言語） |
 | `--width 320` | 幅（省くと 320 と 393） |
-| `--group core` | 画面の組 `proplus`・`core`・`states`・`home`・`colors`・`all`（省くと `proplus`） |
+| `--group core` | 画面の組 `proplus`・`core`・`states`・`home`・`colors`・`cover`・`all`（省くと `proplus`） |
 | `--screens notes,lists` | 画面（名前は `screens.mjs`。省くと選んだ組の全部。`--group` が無ければ全部の組から選べる） |
 | `--part 1/3` | 画面を分けたうちの 1 つ |
 | `--limit-ms 55000` | 1 回の時間の上限。超えそうなら止め、残りは未実施 |

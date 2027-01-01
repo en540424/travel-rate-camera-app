@@ -282,6 +282,10 @@ async function list(color, text = readSrc('app/trip-list.tsx'), { otherColor = '
   const screen = await loadScreen(text, env, 'trip-list.tsx', {
     extraModules: {
       'react-native': { ...env.modules['react-native'], useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }) },
+      // 表紙の無い旅行だけを動かす（表紙のある形は `trip-cover-list-render.test.mjs`）
+      'expo-symbols': { SymbolView: component('SymbolView') },
+      '@/components/domain/TripCover': { useTripCover: () => ({ cover: null, onError() {} }), CoverPhoto: component('CoverPhoto'), CoverShade: component('CoverShade') },
+      '@/utils/trip-period-core': await real('utils/trip-period-core.ts'),
       'expo-router': { ...env.modules['expo-router'], useNavigationContainerRef: () => ({}) },
       '@/components/navigation/open-history-list': { openHistoryList: () => called.push('history') },
       '@/hooks/use-all-history': { useAllHistory: () => ({ tripMap: new Map(trips.map((x) => [x.id, x])), totalsByTrip: new Map(), reload: async () => {} }) },

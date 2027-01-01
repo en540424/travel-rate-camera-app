@@ -34,6 +34,8 @@ export type CoverPickDeps = {
   /** 小さくする（部品が無い・要らない時は null。投げない） */
   shrink: (source: ShrinkSource) => Promise<ShrunkImage | null>;
   size: (uri: string) => Promise<number | null>;
+  /** 選ぶ部品が作った写しを消す（使わない時だけ呼ぶ。投げない） */
+  dropCopy: (uri: string) => Promise<void>;
 };
 export type CoverPickError =
   | { key: 'proplus.attachments.error.pickFailed' | 'proplus.attachments.error.unsupportedImage' }
@@ -41,16 +43,19 @@ export type CoverPickError =
 export type CoverPickOutcome = { kind: 'canceled' } | { kind: 'failed'; error: CoverPickError } | { kind: 'picked'; uri: string; ext: string };
 
 /**
- * 1 枚選んで小さくする。小さくしなかった時は、選んだ写しそのものを使う（呼び手は消さない）。
+ * 1 枚選んで小さくする。小さくしなかった時は、選んだ写しそのものを使う（呼び手は消さない）。使わない写しはここで消す。
  * 小さくした後も 1 枚の上限を超える物は断る。写真の縦横は返さない（選ぶ画面の申告は、向きを直す前の事がある）。
  */
 export async function pickCoverPhoto(deps: CoverPickDeps): Promise<CoverPickOutcome> {
   const unreadable: CoverPickOutcome = { kind: 'failed', error: { key: 'proplus.attachments.error.pickFailed' } };
+  let original: string | null = null;
+  let used: string | null = null;
   try {
     const picked = await deps.pick();
     if (picked.canceled === true) return { kind: 'canceled' };
     const asset = picked.assets?.[0];
     if (!asset || typeof asset.uri !== 'string' || asset.uri === '') return unreadable;
+    original = asset.uri;
     const type = imageExtension(asset.mimeType, asset.fileName);
     if (type === null) return { kind: 'failed', error: { key: 'proplus.attachments.error.unsupportedImage' } };
     const reported = typeof asset.fileSize === 'number' && asset.fileSize > 0 ? asset.fileSize : null;
@@ -61,9 +66,12 @@ export async function pickCoverPhoto(deps: CoverPickDeps): Promise<CoverPickOutc
       await shrunk?.discard();
       return { kind: 'failed', error: { key: 'proplus.attachments.error.fileTooLarge', maxMb: Math.floor(PROPLUS_LIMITS.imageMaxBytes / BYTES_PER_MIB) } };
     }
+    used = photo.uri;
     return { kind: 'picked', ...photo };
   } catch {
     return unreadable;
+  } finally {
+    if (original !== null && used !== original) await deps.dropCopy(original);
   }
 }
 
@@ -96,6 +104,8 @@ export async function saveTripCover(deps: SaveCoverDeps, tripId: number, draft: 
   let result: SaveCoverResult = { ok: false };
   try {
     const previous = await deps.readPhoto(tripId);
+    // 下書きの元の写真が、今の表紙ではない（ほかで替わった）：書くと、片付いたファイルを指し、今の表紙も消える
+    if (draft?.source.kind === 'saved' && draft.source.photo !== previous) return result;
     if (previous !== null) leftovers.add(previous);
     let photo: string | null = null;
     if (draft?.source.kind === 'saved') photo = draft.source.photo;

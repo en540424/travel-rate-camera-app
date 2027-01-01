@@ -27,8 +27,10 @@ export function useTripCover(trip: TripCoverFields | null | undefined): { cover:
 }
 
 /** 写真だけ。親の形いっぱいに置く（親は `overflow: 'hidden'` と、読み込むまでの地の色を持つ）。写真は飾りなので読み上げない */
-export function CoverPhoto({ uri, x, y, scale, onError, onSize }: CoverView & {
+export function CoverPhoto({ uri, x, y, scale, onError, onSize, allowDownscaling }: CoverView & {
   onError?: () => void;
+  /** 指で大きさを変え続ける画面だけ false（iPhone は置く大きさが変わるたびに画像を縮め直す） */
+  allowDownscaling?: boolean;
   /** 写真の縦横が分かった時（位置を決める画面が、指の動きの計算に使う） */
   onSize?: (size: CoverSize) => void;
 }) {
@@ -49,11 +51,13 @@ export function CoverPhoto({ uri, x, y, scale, onError, onSize }: CoverView & {
         // 縦横が分かるまでは見せない（中心がずれた写真を一瞬出さない）
         style={rect === null ? styles.measuring : [styles.photo, rect]}
         contentFit="fill"
+        allowDownscaling={allowDownscaling}
         onLoad={({ source }) => {
           const next = { width: source.width, height: source.height };
           if (!(next.width > 0 && next.height > 0)) return;
           SIZES.set(uri, next);
-          setMeasured({ uri, size: next });
+          // 置く大きさが変わるたびに届くので、同じ写真なら作り直さない
+          setMeasured((prev) => (prev?.uri === uri ? prev : { uri, size: next }));
           onSize?.(next);
         }}
         onError={onError}

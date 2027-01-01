@@ -174,6 +174,9 @@ export async function makeEnv(rawScn) {
     // 旅行の色の欄（中身は部品の側。画面の試験は渡す値と onChange を見る）
     '@/components/domain/TripColorField': comps('TripColorField'),
     '@/config/trip-colors': COLORS,
+    // 表紙の欄と下書き：為替と無関係（中身は `trip-cover-edit-render.test.mjs`）。書く物が無い下書きとして振る舞う
+    '@/components/domain/TripCoverField': comps('TripCoverField', 'TripCoverHint'),
+    '@/hooks/use-trip-cover-draft': { useTripCoverDraft: () => ({ supported: false, draft: null, save: async () => true, cancelPick: () => {} }) },
     // 行く国・地域（PP-01）：既定は公開の Build と同じ閉じた門。`scn.regionsActive` で開き、保存は `log.regionSaves` に記録する
     '@/components/domain/TripRegionsField': comps('TripRegionsField'),
     '@/lib/trip-regions-flag': { TRIP_REGIONS_ACTIVE: scn.regionsActive === true },

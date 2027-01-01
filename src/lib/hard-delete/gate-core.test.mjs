@@ -677,7 +677,7 @@ describe('静的な守り', () => {
   test('_layout：Stack の画面の一覧と順（`settings` は UX-02 U7a で足した）', () => {
     deepEqual([...layout.matchAll(/<Stack\.Screen\s+name="([^"]+)"/g)].map((m) => m[1]), [
       '(tabs)', 'settings', 'rate-setup', 'data-management', 'ai-consents', 'trip-csv-export', 'help', 'app-info', 'pro', 'purchase-confirm', 'trip-create', 'pro-features', 'trip-list', 'trip-edit',
-      'trip-records', 'trip-record-edit', 'trip-record-add', 'currency-select', 'translation-language-select', 'fx-settings', 'fx-consent',
+      'trip-cover-position', 'trip-records', 'trip-record-edit', 'trip-record-add', 'currency-select', 'translation-language-select', 'fx-settings', 'fx-consent',
       'trip-created', 'purchase-complete', 'purchase-restore',
     ]);
   });

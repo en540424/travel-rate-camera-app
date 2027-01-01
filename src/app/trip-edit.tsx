@@ -5,6 +5,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
 import { TripColorField } from '@/components/domain/TripColorField';
+import { TripCoverField, TripCoverHint } from '@/components/domain/TripCoverField';
 import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
 import { TripRegionsField } from '@/components/domain/TripRegionsField';
 import { useTripDelete } from '@/components/trip-delete';
@@ -23,6 +24,7 @@ import { useRates } from '@/hooks/use-rates';
 import { useTripHomeChange } from '@/hooks/use-trip-home-change';
 import { useTrips } from '@/hooks/use-trips';
 import { useTripRegions } from '@/hooks/use-trip-regions';
+import { useTripCoverDraft } from '@/hooks/use-trip-cover-draft';
 import type { RegionCode } from '@/lib/trip-regions-core';
 import { TRIP_REGIONS_ACTIVE } from '@/lib/trip-regions-flag';
 import { tripRegionsStore } from '@/lib/trip-regions-preferences';
@@ -56,6 +58,7 @@ export default function TripEditScreen() {
   const t = useT();
 
   const trip = tripMap.get(id);
+  const cover = useTripCoverDraft(trip);
   // 為替の入口（W-10b）。入口を出せない間（無料版・出所が無い Build・Web の本番）は何も読まず・通信せず、手動・国内の旅行の画面は今までと同じ。
   // 自動の旅行は、その間もレートの欄を出し、手で入れたら手動へ切り替えて書く（PX-05・設計 :608）
   const fxManualRate = trip?.manual_rate;
@@ -398,6 +401,7 @@ export default function TripEditScreen() {
     // 予備のレート表（saveRate）は、旅行の保存が通った後にだけ書く（基準通貨が円の時だけ：GX-06）。
     if (savingRef.current) return;
     savingRef.current = true;
+    cover.cancelPick();
     // 画面を離れた（`router.back()`）後は、押せるようにしない
     let left = false;
     // 基準通貨を書いた後に失敗した時は、「保存できませんでした」と言い切らない
@@ -430,6 +434,7 @@ export default function TripEditScreen() {
           console.warn('[trip-edit color error]', err);
         }
       }
+      const coverFailed = !(await cover.save(id));
       // 旅行の行は保存できた。行く国・地域は待たない・失敗しても止めない
       if (TRIP_REGIONS_ACTIVE && pickedRegions !== null) {
         void tripRegionsStore.save(id, pickedRegions).then((saved) => {
@@ -464,6 +469,7 @@ export default function TripEditScreen() {
       if ((!autoTrip || manualEntry) && homeCurrency === 'JPY' && cur !== homeCurrency && r > 0) await saveRate(cur, r);
       // 色だけの失敗として知らせ、残り（切り替え・戻る）は続ける
       if (colorFailed) Alert.alert(t('trip.color.label'), t('trip.alert.saveFailed.title'), [{ text: t('common.ok') }]);
+      if (coverFailed) Alert.alert(t('trip.cover.label'), t('trip.alert.saveFailed.title'), [{ text: t('common.ok') }]);
       if (makeActive && activeTrip?.id !== id) {
         const result = await switchTrip(id);
         if (result.blocked) {
@@ -572,7 +578,19 @@ export default function TripEditScreen() {
           <TextInput style={styles.input} value={name} onChangeText={setName} accessibilityLabel={t('trip.form.name.label')} placeholder={t('trip.form.name.label')} placeholderTextColor={color.faint2} />
         </View>
 
+        <TripCoverField
+          cover={cover}
+          name={initedTripId === trip.id ? name : trip.name}
+          color={pickedTripColor ?? savedTripColor}
+          currency={initedTripId === trip.id ? currency : trip.base_currency}
+          home={homeCurrency}
+          startDate={initedTripId === trip.id ? startDate : (trip.started_at ?? '')}
+          endDate={initedTripId === trip.id ? endDate : (trip.ended_at ?? '')}
+          saved={{ start: trip.started_at, end: trip.ended_at }}
+        />
+
         <TripColorField value={pickedTripColor ?? savedTripColor} onChange={setPickedTripColor} />
+        <TripCoverHint cover={cover} />
 
         <View style={styles.field}>
           <ThemedText style={styles.label}>{t('trip.form.currency.label')}</ThemedText>

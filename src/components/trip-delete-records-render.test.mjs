@@ -46,6 +46,7 @@ async function mount({ readOnly = true, archived = true, counts = [1, 2], moves 
   };
   const rn = {
     Platform: { OS: 'ios' },
+    useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
     View: ({ children, pointerEvents }) => {
       if (pointerEvents !== undefined) log.behind.footer = pointerEvents;
       return h('view', null, children);

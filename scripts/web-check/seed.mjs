@@ -44,10 +44,31 @@ const pad = (n) => String(n).padStart(2, '0');
  * 見本の種類：`full`（既定。データがある）・`owners`（予定・メモ・項目に添付を足した `full`。PP-07）・
  * `empty`（旅行はあるが、記録と Pro+ のデータが無い）・`noTrip`（旅行が 1 つも無い）。
  * `colors` は配色（H-X98）用：全部のカテゴリー・候補と購入済み・期間のある旅行 4 つ（2 つは色が無い＝読む時に補う）・同じ日に予定と買い物。
+ * `cover…` は旅行の表紙（H-X99）用：`cover`（`colors` に表紙を足した物。使用中は横長・終了の 1 つは縦長・ほかは表紙なし）・
+ * `coverHome`（`homeDuring` に横長の写真）・`coverWhite`（`homeLong` に真っ白の写真）・`coverBlack`（`homeBefore` に真っ黒の縦長の写真）・`coverBroken`（`homeDuring` に読めない写真）
  * `home…` は Pro+ の旅行ホーム用：`homeDuring`（3日目）・`homeEvening`（中身は同じ。画面の表の時計だけ夜＝次は明日）・`homeLater`（夜で、次は明後日）・
  * `homeOver`（夜で、この後の予定が無い）・`homeBefore`（出発の3日前）・`homeLong`（`homeDuring` の形で、名前が長く・額が大きく・件数が多い）
  */
-export const SEED_VARIANTS = ['full', 'owners', 'empty', 'noTrip', 'homeDuring', 'homeEvening', 'homeLater', 'homeOver', 'homeBefore', 'homeLong', 'colors'];
+export const SEED_VARIANTS = ['full', 'owners', 'empty', 'noTrip', 'homeDuring', 'homeEvening', 'homeLater', 'homeOver', 'homeBefore', 'homeLong', 'colors', 'cover', 'coverHome', 'coverWhite', 'coverBlack', 'coverBroken'];
+
+/** 表紙の見本の絵（利用者の写真の代わり。外から取らず、その場で作る）。縦横は本物の写真と同じ形 */
+const picture = (width, height, shapes) =>
+  `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${shapes}</svg>`)}`;
+const fill = (colors) =>
+  `<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">${colors.map((c, i) => `<stop offset="${i / (colors.length - 1)}" stop-color="${c}"/>`).join('')}</linearGradient></defs><rect width="100%" height="100%" fill="url(#g)"/>`;
+export const COVER_PICTURES = {
+  sea: picture(1600, 1200, `${fill(['#5FB6E5', '#BFE6F5', '#FFE9C7'])}<circle cx="1180" cy="330" r="90" fill="#FFF6D8"/><path d="M0 640 L300 430 L520 600 L760 380 L1100 640 Z" fill="#4E8C78"/><rect y="630" width="1600" height="330" fill="#1E8CA8"/><path d="M0 760 Q400 700 800 770 T1600 740 V960 H0 Z" fill="#3FB0C4"/><path d="M0 930 Q500 860 1000 940 T1600 900 V1200 H0 Z" fill="#F0D9A6"/><path d="M360 1010 L470 700 L580 1010 Z" fill="#E4573D"/><path d="M1180 1040 L1290 740 L1400 1040 Z" fill="#F4A63A"/>`),
+  tower: picture(1200, 1600, `${fill(['#F7B267', '#F4845F', '#7B4B94'])}<path d="M470 1400 L560 560 L600 260 L640 560 L730 1400 Z" fill="#3A2A4D"/><rect y="1380" width="1200" height="220" fill="#2A1E38"/><circle cx="240" cy="380" r="70" fill="#FFE3B3"/>`),
+  white: picture(1600, 1200, '<rect width="100%" height="100%" fill="#FFFFFF"/>'),
+  black: picture(1200, 1600, '<rect width="100%" height="100%" fill="#000000"/>'),
+  broken: 'data:image/png;base64,AAAA',
+};
+const cover = (name, x = 0.5, y = 0.5, scale = 1) => ({ cover_photo: COVER_PICTURES[name], cover_x: x, cover_y: y, cover_scale: scale });
+/** 表紙を足した見本 → 元の見本と、使用中の旅行の表紙 */
+const COVER_SEEDS = {
+  coverHome: ['homeDuring', cover('sea', 0.5, 0.55)], coverWhite: ['homeLong', cover('white')],
+  coverBlack: ['homeBefore', cover('black')], coverBroken: ['homeDuring', cover('broken')],
+};
 
 /** 画面の表の `clock`（`HH:MM`）→ 見本の「今日」のその時刻。`today` は `run.mjs` の時刻帯（Asia/Tokyo）の壁時計を持つ Date */
 export const fixedTime = (today, clock) => new Date(`${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}T${clock}:00+09:00`);
@@ -70,8 +91,10 @@ export function buildSeed(now = new Date(), variant = 'full') {
     id, currency: 'USD', foreign_amount: 12, jpy_amount: 1800, rate_used: 150, trip_id: tripId, memo, image_uri: null,
     is_purchased: 0, purchased_at: null, category: null, entry_date: null, created_at: `${day(-1)} 01:0${id}:00`, updated_at: stamp, ...o,
   });
+  if (variant in COVER_SEEDS) return homeSeed({ variant: COVER_SEEDS[variant][0], day, stamp, base, trip, record, live: COVER_SEEDS[variant][1] });
   if (variant.startsWith('home')) return homeSeed({ variant, day, stamp, base, trip, record });
   if (variant === 'colors') return colorsSeed({ day, base, trip, record });
+  if (variant === 'cover') return colorsSeed({ day, base, trip, record, live: cover('sea', 0.5, 0.55), last: cover('tower', 0.5, 0.35) });
   const trips = [
     trip(LIVE_TRIP_ID, { name: NAMES.liveTrip.long, is_active: 1, started_at: day(-1), ended_at: day(6) }),
     trip(ENDED_TRIP_ID, { name: NAMES.endedTrip.long, started_at: day(-60), ended_at: day(-55), archived_at: `${day(-50)} 00:00:00` }),
@@ -154,15 +177,16 @@ function pack(state, tripRows, historyRows, rates) {
 }
 
 // 配色の見本。旅行の色は「作った順」（created_at）で決まるので、作った日をずらす。2 つは色を持たない（Web の読み取りが補う）
-function colorsSeed({ day, base, trip, record }) {
+/** `live`・`last`：使用中の旅行と、いちばん後に終わった旅行に足す欄（表紙） */
+function colorsSeed({ day, base, trip, record, live = {}, last = {} }) {
   const rate = 4.3;
   const made = (n) => ({ created_at: `${day(n)} 00:00:00`, updated_at: `${day(n)} 00:00:00` });
   const past = (id, name, from, to, o = {}) => trip(id, { name, started_at: day(from), ended_at: day(to), archived_at: `${day(to + 1)} 00:00:00`, ...made(from - 20), ...o });
   const trips = [
     past(ENDED_TRIP_ID, 'ホノルルの休日', -75, -70),
     past(ENDED_TRIP_ID + 1, 'ソウル 週末', -40, -38, { base_currency: 'KRW', manual_rate: 0.11 }),
-    past(ENDED_TRIP_ID + 2, '台北 食べ歩き', -12, -9, { base_currency: 'TWD', manual_rate: 4.7, color: 'forest' }),
-    trip(LIVE_TRIP_ID, { name: COLOR_TRIP_NAME, base_currency: 'THB', manual_rate: rate, budget_jpy: 60000, is_active: 1, started_at: day(-2), ended_at: day(3), color: 'sunset', ...made(-5) }),
+    past(ENDED_TRIP_ID + 2, '台北 食べ歩き', -12, -9, { base_currency: 'TWD', manual_rate: 4.7, color: 'forest', ...last }),
+    trip(LIVE_TRIP_ID, { name: COLOR_TRIP_NAME, base_currency: 'THB', manual_rate: rate, budget_jpy: 60000, is_active: 1, started_at: day(-2), ended_at: day(3), color: 'sunset', ...made(-5), ...live }),
   ];
   const buy = (id, date, title, category, amount, purchased, tripId = LIVE_TRIP_ID, currency = 'THB', r = rate) => record(id, tripId, title, {
     currency, foreign_amount: amount, jpy_amount: Math.round(amount * r), rate_used: r, category,
@@ -198,7 +222,8 @@ function colorsSeed({ day, base, trip, record }) {
 }
 
 // 旅行ホームの見本。予定の時刻帯は、台本の端末と同じ Asia/Tokyo（違うと、固定した時計とずれて時刻帯の注記も出る）
-function homeSeed({ variant, day, stamp, base, trip, record }) {
+/** `live`：使用中の旅行に足す欄（表紙） */
+function homeSeed({ variant, day, stamp, base, trip, record, live = {} }) {
   const before = variant === 'homeBefore';
   const long = variant === 'homeLong';
   const tripId = LIVE_TRIP_ID;
@@ -309,7 +334,7 @@ function homeSeed({ variant, day, stamp, base, trip, record }) {
     ];
   const trips = [trip(tripId, {
     name: long ? NAMES.liveTrip.long : HOME_TRIP_NAME, base_currency: 'THB', manual_rate: rate, budget_jpy: long ? 12345678 : 60000, is_active: 1,
-    started_at: day(before ? 3 : -2), ended_at: day(before ? 7 : 2),
+    started_at: day(before ? 3 : -2), ended_at: day(before ? 7 : 2), ...live,
   })];
   return pack(state, trips, history, { THB: rate });
 }
