@@ -168,15 +168,16 @@ function colorsSeed({ day, base, trip, record }) {
     currency, foreign_amount: amount, jpy_amount: Math.round(amount * r), rate_used: r, category,
     is_purchased: purchased ? 1 : 0, purchased_at: purchased ? `${day(date)} 03:00:00` : null, created_at: `${day(date)} 03:${pad(id)}:00`,
   });
+  // 分析は「今年」の購入済みを出す。年の初めの日でも全部のカテゴリーが出るように、購入済みの 6 種と未分類は今日に置く
   const history = [
     buy(1, 0, '屋台のガパオライス', 'food', 320, true),
     buy(2, 0, COLOR_RECORD_NAME, 'souvenir', 1500, false),
     buy(3, 0, 'トゥクトゥク', 'transport', 280, true),
     buy(4, 0, 'ムエタイの観戦', 'entertainment', 1200, true),
-    buy(5, -1, 'リネンのシャツ', 'clothing', 890, true),
-    buy(6, -1, '日焼け止め', 'other', 260, true),
-    buy(7, -1, 'ドライマンゴー', 'souvenir', 450, true),
-    buy(8, -2, '空港の両替の手数料', null, 150, true),
+    buy(5, 0, 'リネンのシャツ', 'clothing', 890, true),
+    buy(6, 0, '日焼け止め', 'other', 260, true),
+    buy(7, 0, 'ドライマンゴー', 'souvenir', 450, true),
+    buy(8, 0, '空港の両替の手数料', null, 150, true),
     buy(9, -2, '川沿いの夕食', 'food', 780, true),
     buy(10, -10, '夜市の小籠包', 'food', 600, true, ENDED_TRIP_ID + 2, 'TWD', 4.7),
     buy(11, -11, '九份へのバス', 'transport', 420, true, ENDED_TRIP_ID + 2, 'TWD', 4.7),
