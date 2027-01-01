@@ -123,8 +123,8 @@ const styles = StyleSheet.create({
   trHead: { borderTopWidth: 0, backgroundColor: color.bg },
   td: { flex: 1, fontSize: 12, color: color.body, textAlign: 'center' },
   tdLabel: { flex: 1.6, textAlign: 'left', fontWeight: '600', color: color.text },
-  // 列の地が行の上下と右の余白まで届くようにして、縦につなげる（区切り線は行の側に残る）
-  colPlus: { flex: 1, alignSelf: 'stretch', justifyContent: 'center', marginVertical: -10, paddingVertical: 10, marginRight: -10, paddingRight: 10, backgroundColor: color.proSoft },
+  // 列の地が行の上下と右の余白まで届くようにして、縦につなげる（区切り線は行の側に残る）。`flexBasis` は右へ広げた分で、字は地の真ん中に置く
+  colPlus: { flexGrow: 1, flexShrink: 1, flexBasis: 10, alignSelf: 'stretch', justifyContent: 'center', marginVertical: -10, paddingVertical: 10, marginRight: -10, paddingHorizontal: 2, backgroundColor: color.proSoft },
   // 列の箱の中の字。`td` の `flex` は縦の並びでは高さを潰すので付けない
   cell: { fontSize: 12, textAlign: 'center' },
   tdPlus: { fontWeight: '700', color: color.candidateTextOnSoft },
