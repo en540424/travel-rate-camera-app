@@ -270,10 +270,10 @@ test('守りを開けてもう一度流すと v8 になる（閉じた状態の 
     const trips = (await infoOf(db, 'trips')).map((c) => c.name);
     const hist = (await infoOf(db, 'conversion_history')).map((c) => c.name);
     const namesOf = (table) => V8_COLUMNS.filter((s) => s.startsWith(`ALTER TABLE ${table} `)).map((s) => s.match(/ADD COLUMN (\w+)/)[1]);
-    deepEqual(trips.slice(-8), namesOf('trips')); // 為替の7列＋旅行の色
+    deepEqual(trips.slice(-12), namesOf('trips')); // 為替の7列＋旅行の色＋表紙の4列
     deepEqual(hist.slice(-6), namesOf('conversion_history')); // 出所の4列＋H-X18 の2列
     equal(namesOf('trips').length + namesOf('conversion_history').length, V8_NAMES.length);
-    equal(trips.length, 20);
+    equal(trips.length, 24);
     equal(hist.length, 20);
   }
 });

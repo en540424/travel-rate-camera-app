@@ -5,6 +5,7 @@ import { useCallback, useEffect } from 'react';
 
 import { canCreateTrip, canRestoreTrip, canSwitchTrip, isTripReadOnly } from '@/config/limits';
 import { nextTripColor, type TripColorId } from '@/config/trip-colors';
+import { copyCoverColumns } from '@/config/trip-cover';
 import type { CurrencyCode } from '@/constants/currencies';
 import type { TripRow } from '@/db/queries/trips';
 import { assertNewTripColor, fillTripColors } from '@/db/queries/trip-color';
@@ -49,6 +50,7 @@ function loadAll(): TripRow[] {
       auto_rate_fetched_at: t.auto_rate_fetched_at ?? null,
       // 旅行の色：写さないと次の書き戻しで消える。色の無い旧い行は `fillTripColors` が作った順の色で補う
       color: t.color ?? null,
+      ...copyCoverColumns(t),
     })));
   } catch {
     return [];
@@ -288,6 +290,9 @@ export function useTrips() {
     switchTripToManual: tripOps.switchTripToManual,
     changeAutoTripLocalCurrency: tripOps.changeAutoTripLocalCurrency,
     setTripColor: tripOps.setTripColor,
+    setTripCover: tripOps.setTripCover,
+    readTripCoverPhoto: tripOps.readTripCoverPhoto,
+    tripCoverSupported: tripOps.tripCoverSupported,
     hasAnyTripData,
     removeTrip,
     switchTrip,

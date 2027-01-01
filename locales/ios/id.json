@@ -3,7 +3,7 @@
     "CFBundleDisplayName": "Travel Rate Camera",
     "NSCameraUsageDescription": "Pakai kamera untuk memindai label harga dan menu, mengonversi harga ke mata uang Anda, menerjemahkan teks, mengambil foto produk dan foto untuk dilampirkan ke perjalanan.",
     "NSPhotoLibraryAddUsageDescription": "Digunakan untuk menyimpan gambar atau video ke perpustakaan foto saat Anda memilih menyimpannya di layar berbagi.",
-    "NSPhotoLibraryUsageDescription": "Menggunakan gambar yang dipilih dari pustaka foto untuk ditambahkan sebagai foto catatan atau lampiran perjalanan, serta untuk menerjemahkan teks dalam foto.",
+    "NSPhotoLibraryUsageDescription": "Menggunakan gambar yang dipilih dari pustaka foto untuk ditambahkan sebagai foto catatan, sampul atau lampiran perjalanan, serta untuk menerjemahkan teks dalam foto.",
     "NSMicrophoneUsageDescription": "Menggunakan mikrofon untuk input suara agar ucapan Anda dapat diterjemahkan.",
     "NSSpeechRecognitionUsageDescription": "Menggunakan pengenalan ucapan untuk mengubah ucapan Anda menjadi teks agar dapat diterjemahkan.",
     "NSLocationWhenInUseUsageDescription": "Menggunakan lokasi Anda di peta belanja untuk menampilkan jarak dari posisi Anda ke tempat yang tersimpan, dan mencatat tempat Anda berbelanja.",

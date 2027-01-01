@@ -13,7 +13,7 @@ import { Storage } from 'expo-sqlite/kv-store';
 import {
   checkAllTablesEmpty, checkKeptNewer, deleteAllDbData, readIdCeiling,
 } from '@/db/queries/hard-delete';
-import { getImageUris } from '@/db/queries/history';
+import { getPhotosInUse } from '@/db/queries/trip-cover';
 import { createDeviceFxErasers } from '@/lib/fx/fx-storage-erase';
 import { createAllDelete, type AllDeleteItem, type AllDeletePorts } from '@/lib/hard-delete/all-delete-flow-core';
 import { STORAGE_REGISTRY } from '@/lib/hard-delete/storage-registry-core';
@@ -92,7 +92,7 @@ function ports(db: () => SQLiteDatabase): AllDeletePorts {
       keptNewer: (ceiling, waitMs) => checkKeptNewer(db(), ceiling, { waitMs }),
       imageUris: () => {
         const current = db();
-        return readOutside(current, () => getImageUris(current, null));
+        return readOutside(current, () => getPhotosInUse(current));
       },
     },
     proPlus: {

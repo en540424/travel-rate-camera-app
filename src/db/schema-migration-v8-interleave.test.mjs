@@ -1,6 +1,6 @@
 /**
  * W-04（N-2）：同じ接続の上で3者以上の移行が重なっても、「版 8 なのに v8 の列が欠けた DB」が**残らない**こと（残っても次の起動で必ず直ること）。
- * （H-X18 で列が 11 → 13、旅行の色で 14 になった。部分集合は 2048 → 8192 → 16384 通り）
+ * （H-X18 で列が 11 → 13、旅行の色で 14・旅行の表紙で 18 になった。部分集合は 2048 → 8192 → 16384 通りで、表紙からは `v8ColumnMasks`）
  *
  * `withTransactionAsync` は排他ではない（BEGIN → 処理 → COMMIT。同じ接続の別の処理の BEGIN の失敗の後始末の ROLLBACK が、
  * 別の処理の transaction を消し得る）。移行を1つずつにまとめても（同じ db の物は1本にする・版を書く前後に列を確かめる）、
@@ -21,6 +21,7 @@ register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
 const { openExpoSqliteCompat } = await import('../../tools/store-assets/engine/fixtures/expo-sqlite-node.mjs');
 const S = await import('./schema.ts');
 const { assignMissingTripColors } = await import('./queries/trip-color.ts');
+const { V8_MASK_COLUMNS, v8ColumnMasks } = await import('../../tools/test-helpers/v8-column-masks.mjs');
 const { V8_COLUMNS } = S;
 
 const V8_PAIRS = V8_COLUMNS.map((sql) => {
@@ -374,9 +375,9 @@ test('N-2：移行の途中のどの点に旅行の色の割り当てが重な�
   t.diagnostic(`色の割り当て：書いた回 ${wrote}・書かなかった回 ${skipped}`);
 });
 
-test('N-2：版 8 で14列の全部の部分集合（16384通り）が欠けた DB → 次の起動で14列が揃う・版 8・既存の値と、既にあった v8 の列の値が同じ', { timeout: TEST_TIMEOUT_MS }, async () => {
-  equal(V8_COLUMNS.length, 14);
-  for (let mask = 0; mask < 1 << V8_COLUMNS.length; mask++) {
+test('N-2：版 8 で18列の部分集合（#1〜#14 の全部の 16384 通りと、表紙の4列の全部の組）が欠けた DB → 次の起動で18列が揃う・版 8・既存の値と、既にあった v8 の列の値が同じ', { timeout: TEST_TIMEOUT_MS }, async () => {
+  equal(V8_COLUMNS.length, V8_MASK_COLUMNS);
+  for (const mask of v8ColumnMasks()) {
     const raw = await buildV7();
     const present = V8_PAIRS.filter((_, i) => (mask >> i) & 1);
     for (const [t, c] of present) raw.exec(V8_COLUMNS.find((sql) => sql.startsWith(`ALTER TABLE ${t} ADD COLUMN ${c} `)));
@@ -400,7 +401,7 @@ test('N-2：版 8 で14列の全部の部分集合（16384通り）が欠けた 
   }
 });
 
-test('N-2：版 8 で14列が揃っている DB に守りが開いた状態で走らせても、書く文は0（版と table_info の読み取りだけ）・守りが閉じていれば版を読むだけで、欠けた版 8 にも触れない', { timeout: TEST_TIMEOUT_MS }, async () => {
+test('N-2：版 8 で18列が揃っている DB に守りが開いた状態で走らせても、書く文は0（版と table_info の読み取りだけ）・守りが閉じていれば版を読むだけで、欠けた版 8 にも触れない', { timeout: TEST_TIMEOUT_MS }, async () => {
   const raw = await buildV7();
   for (const sql of V8_COLUMNS) raw.exec(sql);
   raw.exec('PRAGMA user_version = 8');

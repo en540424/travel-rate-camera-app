@@ -132,6 +132,7 @@ async function combo(initial, seed, late = false) {
       sweep: (id, options) => Q.sweepTripHistory(db, id, options),
       surviving: (id, waitMs) => Q.readSurvivingHistoryRecords(db, id, { waitMs }),
       imageUris: async () => [],
+      coverPhoto: async () => null,
       liveTrips: () => getActiveTrips(db),
       async activateIfNone(trip) {
         await Q.activateTripIfNoneActive(db, trip.id);

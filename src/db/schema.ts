@@ -110,8 +110,8 @@ async function migrateToV3(db: SQLiteDatabase): Promise<void> {
 }
 
 /**
- * v8：為替の自動取得（GX-14・GX-15）の列と、保存した日時の現地の情報（H-X18）。設計書 `design/world-data-architecture-2026-12.md` §7-1 の表の14列が正本
- * （`trips` に8列：為替の7列と色の1列・`conversion_history` に6列：出所の4列＋保存時の時差・時刻帯の名前の2列）。**足すのは列だけ**：NULL を許す・既定値なし・CHECK なし・表と索引は作らない・
+ * v8：為替の自動取得（GX-14・GX-15）の列と、保存した日時の現地の情報（H-X18）。設計書 `design/world-data-architecture-2026-12.md` §7-1 の表の18列が正本
+ * （`trips` に12列：為替の7列・色の1列・表紙の4列・`conversion_history` に6列：出所の4列＋保存時の時差・時刻帯の名前の2列）。**足すのは列だけ**：NULL を許す・既定値なし・CHECK なし・表と索引は作らない・
  * 既存の行を書き換えない（UPDATE・INSERT・DELETE を含めない。INV-04）。
  *
  * **版 8 の DB でも、起動のたびにこの列が揃っているかを確かめ、欠けていれば足す**（`migrateToV8` の `fromVersion >= 8` の確認。守りが開いている時だけ。
@@ -138,10 +138,15 @@ export const V8_COLUMNS = [
   'ALTER TABLE conversion_history ADD COLUMN created_time_zone TEXT',
   // 旅行の色（`design/app-colors-design-2026-12.md` §3）：`config/trip-colors.ts` の id だけ。旧い行は移行では NULL のまま（割り当ては移行の後の `assignMissingTripColors`）
   'ALTER TABLE trips ADD COLUMN color TEXT',
+  // 旅行の表紙（`design/trip-cover-design-2027-01.md` §1・H-X99）：`photos/` の中のファイル名と、写真の中の中心（割合）・大きさ。旧い行は NULL のまま（表紙なし）。書くのは `db/queries/trip-cover.ts` だけ
+  'ALTER TABLE trips ADD COLUMN cover_photo TEXT',
+  'ALTER TABLE trips ADD COLUMN cover_x REAL',
+  'ALTER TABLE trips ADD COLUMN cover_y REAL',
+  'ALTER TABLE trips ADD COLUMN cover_scale REAL',
 ] as const;
 
 /**
- * v8 の14列のうち、まだ無い物の名前（`PRAGMA table_info`）。列の名前は**大文字小文字を区別せず**比べる
+ * v8 の18列のうち、まだ無い物の名前（`PRAGMA table_info`）。列の名前は**大文字小文字を区別せず**比べる
  * （SQLite の列の名前は大文字小文字を区別しない。`RATE_MODE` が先にある DB でも「ある」と読む）。
  */
 async function missingV8Columns(db: SQLiteDatabase): Promise<string[]> {
@@ -161,9 +166,9 @@ async function missingV8Columns(db: SQLiteDatabase): Promise<string[]> {
 }
 
 /**
- * v8 の14列が全部あるか。欠けていれば投げる。
- * `PRAGMA user_version = 8` を書く直前と直後に呼ぶ：版 8 は「14列が全部ある」ことの印のはずだが、列が欠けたまま版 8 になる DB が
- * 残り得る（次の起動の「版 8 でも14列を確かめる」が足し直す。確かめる前に使うコードは列の欠けに当たる）。`withTransactionAsync` は排他でなく、同じ接続の別の処理の BEGIN／ROLLBACK で
+ * v8 の18列が全部あるか。欠けていれば投げる。
+ * `PRAGMA user_version = 8` を書く直前と直後に呼ぶ：版 8 は「18列が全部ある」ことの印のはずだが、列が欠けたまま版 8 になる DB が
+ * 残り得る（次の起動の「版 8 でも18列を確かめる」が足し直す。確かめる前に使うコードは列の欠けに当たる）。`withTransactionAsync` は排他でなく、同じ接続の別の処理の BEGIN／ROLLBACK で
  * 自分の transaction が途中で消え得る（expo-sqlite の注意）ため、transaction に頼らずここで確かめる。
  * 投げた時は版 7 のまま（重複列は `addColumnIfMissing` が無視するので、次の起動で完成する）。
  */
@@ -175,14 +180,14 @@ async function assertV8ColumnsPresent(db: SQLiteDatabase): Promise<void> {
 }
 
 /**
- * v8：14列の追加と版の更新を**1つのtransaction**にする（v3と同じ流儀）。
+ * v8：18列の追加と版の更新を**1つのtransaction**にする（v3と同じ流儀）。
  * 全部が成功した時だけ版を 8 にし、途中で落ちれば列も版も元のまま（「一部の列だけある v7」を残さない）。
  * それでも別の経路で一部の列だけが先にある状態（版は 7 のまま）になっていた場合は、`addColumnIfMissing` が
  * 重複列だけを無視するので、再実行で同じ結果になる（冪等）。
  * 版を書く直前に、①自分がまだ transaction の中にいること（`isInTransactionAsync`。同じ接続の別の処理の ROLLBACK で
- * transaction が消えていないこと）②14列が全部あること、を確かめ、違えば投げる（版 7 のまま）。書いた直後にも②をもう一度確かめる。
+ * transaction が消えていないこと）②18列が全部あること、を確かめ、違えば投げる（版 7 のまま）。書いた直後にも②をもう一度確かめる。
  *
- * **版 8 でも14列を確かめる**（`fromVersion >= 8`）：3者以上が同じ接続で重なると、上の確認でも「版 8 なのに列が欠けた」DB が
+ * **版 8 でも18列を確かめる**（`fromVersion >= 8`）：3者以上が同じ接続で重なると、上の確認でも「版 8 なのに列が欠けた」DB が
  * 残り得る（他人の transaction の中に入って ROLLBACK で消える順。版を 7 へ戻す前に落ちる場合も）。版 8 を「列が揃っている証拠」と
  * 信じず、揃っていれば何も書かず（`table_info` の読み取りだけ）、欠けていれば同じ手順で足し直す。**守りを外した後（merge の後）もこの確かめは残す**。
  * export しない：呼ぶのは `migrateDatabase` の守りの中だけ（守りの抜け道を作らない）。
@@ -216,7 +221,7 @@ async function migrateToV8(db: SQLiteDatabase, fromVersion: number): Promise<voi
  * SQLiteProvider の onInit に渡す
  *
  * v1の`PRAGMA journal_mode = WAL`はtransaction内で実行できないため、全体は1つのtransactionで包まない。
- * transactionで保護するのはテーブル再作成を伴うv3（`migrateToV3`）と、14列を足すv8（`migrateToV8`）。
+ * transactionで保護するのはテーブル再作成を伴うv3（`migrateToV3`）と、18列を足すv8（`migrateToV8`）。
  * v4〜v7は列追加1つ＋version更新で、列追加の失敗（重複列以外）はversionを進めずに投げる。
  * 版が8より大きいDB（新しいBuildが作ったDB）は何も実行しない（`currentVersion < N` がどれも偽）。
  *
@@ -323,9 +328,9 @@ async function runMigrations(db: SQLiteDatabase, options?: MigrateOptions): Prom
     await db.runAsync('PRAGMA user_version = 7');
   }
 
-  // v8：為替の自動取得と旅行の色の列（14列）。足すのは列だけ（§7-1）。
+  // v8：為替の自動取得・旅行の色・旅行の表紙の列（18列）。足すのは列だけ（§7-1）。
   // HX-1-GUARD: merge の時に外す（`&& options?.allowV8 === true` と `options` の引数を外す。`currentVersion <= 8` と、版 8 でも列を確かめる処理は残す）。
-  // 守りが閉じている時は版 7 のまま何も書かない（版 8 でも何もしない）。版 8 の時は14列が揃っているかを読むだけで、揃っていれば何も書かない
+  // 守りが閉じている時は版 7 のまま何も書かない（版 8 でも何もしない）。版 8 の時は18列が揃っているかを読むだけで、揃っていれば何も書かない
   if (currentVersion <= 8 && options?.allowV8 === true) {
     await migrateToV8(db, currentVersion);
   }

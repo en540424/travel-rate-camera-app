@@ -115,6 +115,20 @@ export const onTripSoft = { sunday: '#A33A27', saturday: '#1B6396' } as const;
 /** 旅行の色の地の上に置く、白い枠だけのボタン（文字は純白） */
 export const onTripBase = { text: '#FFFFFF', outline: 'rgba(255,255,255,0.6)', divider: 'rgba(255,255,255,0.3)' } as const;
 
+/**
+ * 旅行の表紙の写真の上に重ねる色（H-X99）。文字の後ろの `shade` は、真っ白な写真の上でも白い文字との差が 4.8:1 になる濃さで、どの写真でも同じ。
+ * `fadeEnd` は透明だが、同じ色の透明にする（`transparent` だと途中が灰色に濁る）。`remove` は白地の「外す」の字。
+ */
+export const coverColor = {
+  base: '#0B1519',
+  shade: 'rgba(11,21,25,0.6)',
+  fadeMid: 'rgba(11,21,25,0.22)',
+  fadeEnd: 'rgba(11,21,25,0)',
+  button: 'rgba(11,21,25,0.55)',
+  buttonLine: 'rgba(255,255,255,0.45)',
+  remove: '#A8392A',
+} as const;
+
 /** 買い物のカテゴリー（id は `config/categories.ts`。none＝未分類）。chart＝棒と帯の塗り */
 export const categoryColor = {
   food: { strong: '#B4472F', soft: '#FBEDEA', onSoft: '#B4472F', chart: '#B4472F' },

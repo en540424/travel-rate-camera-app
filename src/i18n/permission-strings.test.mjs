@@ -137,8 +137,8 @@ test('(A) ja は app.json の日本語の文と1字も違わない（ja を変�
   for (const [key, ja] of Object.entries(strings)) equal(FILES.ja.json.ios[key], ja, key);
   // app.json 側の文そのものも固定（基準通貨を決め打つ言い方に戻さない。変える時はここも）
   equal(APP_JSON.expo.plugins.find((p) => Array.isArray(p) && p[0] === 'expo-camera')[1].cameraPermission, camera);
-  // 写真の文は GX-17p 中② で、Pro+ の添付・記録の写真・写真の翻訳（写真ライブラリで選ぶ用途の全部）に合わせて直した（2026-12-05。今の Build に出る文が変わる）
-  const photo = '写真ライブラリで選んだ画像を、記録の写真や旅行の添付として追加したり、写真の文章を翻訳したりするために使用します';
+  // 写真の文には 2027-01-01（H-X99）に「旅行の表紙」を足した。その前は GX-17p 中② で、Pro+ の添付・記録の写真・写真の翻訳（写真ライブラリで選ぶ用途の全部）に合わせて直した（2026-12-05。今の Build に出る文が変わる）
+  const photo = '写真ライブラリで選んだ画像を、記録の写真や旅行の表紙、旅行の添付として追加したり、写真の文章を翻訳したりするために使用します';
   equal(APP_JSON.expo.plugins.find((p) => Array.isArray(p) && p[0] === 'expo-image-picker')[1].photosPermission, photo);
   equal(FILES.ja.json.ios.NSPhotoLibraryUsageDescription, photo);
 });
@@ -337,7 +337,7 @@ test('(B)⑩ 用途の表：表から行を外す（converter.tsx・Pro+ の添�
   deepEqual(usesCheck(), []);
   // 走査が見つけるファイルは、今のコードで写真・カメラを使う全部（表とは別に固定する）
   const filesOf = (label) => scanApiUses(SOURCES).filter((x) => x.rule.label.startsWith(label)).map((x) => x.file).sort();
-  deepEqual(filesOf('写真ライブラリ'), [ADD_SCREEN, ATTACH_HOOK, CONVERTER, 'src/app/(tabs)/(records)/history/item-edit.tsx', 'src/app/(tabs)/index.tsx', 'src/app/(tabs)/translation.tsx'].sort());
+  deepEqual(filesOf('写真ライブラリ'), [ADD_SCREEN, ATTACH_HOOK, CONVERTER, 'src/app/(tabs)/(records)/history/item-edit.tsx', 'src/app/(tabs)/index.tsx', 'src/app/(tabs)/translation.tsx', 'src/lib/trip-cover-pick.ts'].sort());
   deepEqual(filesOf('カメラ'), [
     ADD_SCREEN,
     'src/app/(tabs)/(records)/history/item-edit.tsx',
@@ -937,7 +937,7 @@ test('(E) 文に書いた用途のコードが実際にある（用途が消え�
   equal(new Set(ids).size, ids.length);
 });
 
-test('(E) 写真・カメラの用途は、文に書いた用途の全部（写真：記録の写真×4・写真の翻訳・Pro+ の添付／カメラ：値札・翻訳×2・商品の写真×3・Pro+ の添付）', () => {
+test('(E) 写真・カメラの用途は、文に書いた用途の全部（写真：記録の写真×4・写真の翻訳・Pro+ の添付・旅行の表紙／カメラ：値札・翻訳×2・商品の写真×3・Pro+ の添付）', () => {
   const rows = (key) => PERMISSION_USES.filter((u) => u.key === key).map((u) => `${u.concept}:${u.file}`).sort();
   deepEqual(rows(PHOTO_KEY), [
     'attachment:src/hooks/use-attachment-image-add.ts',
@@ -946,6 +946,7 @@ test('(E) 写真・カメラの用途は、文に書いた用途の全部（写�
     'record-photo:src/app/(tabs)/converter.tsx',
     'record-photo:src/app/(tabs)/index.tsx',
     'record-photo:src/app/trip-record-add.tsx',
+    'trip-cover:src/lib/trip-cover-pick.ts',
   ]);
   deepEqual(rows('NSCameraUsageDescription'), [
     'attachment:src/hooks/use-attachment-image-add.ts',

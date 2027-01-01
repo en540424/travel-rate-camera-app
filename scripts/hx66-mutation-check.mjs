@@ -44,7 +44,7 @@ const MUTANTS = [
   { id: '名前の検査を外す（photos/ の外も消す）', file: CORE, find: "photoFileNameInPhotos(uri, deps.docsDir ?? '')", replace: "uri.slice(uri.lastIndexOf('/') + 1)" },
   { id: '例外を外へ出す', file: CORE, find: '  } catch {\n    // 迷う時は残す', replace: '  } catch (e) {\n    throw e;' },
   { id: '写しが無いのに「残した」と返す', file: CORE, find: "if (!uri) return 'none';", replace: "if (!uri) return 'kept';" },
-  { id: '旅行の記録だけを読む（旅行なしの記録を見落とす）', file: HOOK, find: 'getImageUris(db, null)', replace: 'getImageUris(db, 1)' },
+  { id: '旅行の記録だけを読む（旅行なしの記録を見落とす）', file: HOOK, find: 'getPhotosInUse(db)', replace: 'getPhotosInUse(db).then((all) => all.slice(0, 1))' },
   ...screen('ホーム', HOME, 'savedPhotoUri', 'photoToSave ?? undefined', '    // 保存成功トースト'),
   { id: 'ホーム：知らせの前に片付ける', file: HOME, find: "      Alert.alert(\n        t('home.alert.saveFailed.title'),\n        // 保存の直前", replace: "      await discardUnsavedPhoto(savedPhotoUri);\n      Alert.alert(\n        t('home.alert.saveFailed.title'),\n        // 保存の直前" },
   ...screen('換算の画面', CONVERTER, 'savedUri', 'selectedImageUri ?? undefined', "    setAmountText('');\n    setSelectedImageUri(null);\n"),

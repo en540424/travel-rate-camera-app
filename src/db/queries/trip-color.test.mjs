@@ -252,6 +252,7 @@ async function hookModules(stores) {
     react: { useCallback: (f) => f, useEffect: () => {} },
     '@/config/limits': await import('../../config/limits.ts'),
     '@/config/trip-colors': Colors,
+    '@/config/trip-cover': await import('../../config/trip-cover.ts'),
     '@/db/queries/trips': T,
     '@/db/queries/trip-color': C,
     '@/db/queries/trip-auto-rate': A,

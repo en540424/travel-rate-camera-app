@@ -20,6 +20,7 @@ const { migrateDatabase } = await import('../db/schema.ts');
 const T = await import('../db/queries/trips.ts');
 const historyQueries = await import('../db/queries/history.ts');
 const saveFlow = await import('../db/queries/history-save-flow.ts');
+const tripCoverConfig = await import('../config/trip-cover.ts');
 const limits = await import('../config/limits.ts');
 const currencies = await import('../constants/currencies.ts');
 const homeCore = await import('../utils/home-currency-core.ts');
@@ -92,7 +93,7 @@ function loadDiscardHook(db) {
   return load('hooks/use-discard-unsaved-photo.ts', {
     'expo-sqlite': { useSQLiteContext: () => db },
     'expo-file-system/legacy': fileSystem,
-    '@/db/queries/history': historyQueries,
+    '@/db/queries/trip-cover': load('db/queries/trip-cover.ts', { '@/config/trip-cover': tripCoverConfig, '@/db/queries/history': historyQueries }),
     '@/utils/resolve-image-uri': load('utils/resolve-image-uri.ts', {
       'expo-file-system/legacy': fileSystem,
       'react-native': reactNative,

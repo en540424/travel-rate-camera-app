@@ -1,7 +1,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
 
-import { getImageUris } from '@/db/queries/history';
+import { getPhotosInUse } from '@/db/queries/trip-cover';
 import { deleteStoredPhotoFile } from '@/utils/resolve-image-uri';
 import { discardUnsavedPhoto, discardUnsavedPhotos, type DiscardUnsavedPhotoDeps, type DiscardUnsavedPhotoResult } from '@/utils/unsaved-photo-core';
 
@@ -13,11 +13,11 @@ const byDb = new WeakMap<SQLiteDatabase, Discard>();
 
 const depsFor = (db: SQLiteDatabase): DiscardUnsavedPhotoDeps => ({
   docsDir: FileSystem.documentDirectory,
-  readImageUris: () => getImageUris(db, null),
+  readImageUris: () => getPhotosInUse(db),
   deletePhoto: deleteStoredPhotoFile,
 });
 
-/** 使われていない写しを片付ける関数（H-X66・H-X67）。どの記録も使っていない時だけ消す */
+/** 使われていない写しを片付ける関数（H-X66・H-X67）。どの記録も、どの旅行の表紙も使っていない時だけ消す */
 export function useDiscardUnsavedPhoto(): Discard {
   const db = useSQLiteContext();
   let discard = byDb.get(db);

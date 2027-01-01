@@ -58,7 +58,7 @@ export const STORAGE_REGISTRY: readonly StorageEntry[] = [
   entry('web', 'travelrate:rates', 'gate', 'shared fallback rates on web'),
 
   // documentDirectory
-  entry('document', 'photos/', 'gate', 'record photos; only files no remaining record uses'),
+  entry('document', 'photos/', 'gate', 'record photos and trip covers; only files no remaining record or trip uses'),
   entry('document', 'proplus/proplus-v2.json', 'px06', 'Pro+ data', web('proplus_v2')),
   entry('document', 'proplus/proplus-v2.json.tmp', 'px06', 'Pro+ previous state', web('proplus_v2.tmp')),
   entry('document', 'proplus/proplus-v2.json.bak', 'px06', 'Pro+ previous state', web('proplus_v2.bak')),
@@ -170,6 +170,7 @@ export const STORAGE_CODE_FILES = {
     'src/lib/proplus/proplus-storage.ts',
     'src/lib/proplus/share-inbox.ts',
     'src/lib/proplus/widget-bridge-runtime.ts',
+    'src/lib/trip-cover-files.native.ts',
     'src/utils/resolve-image-uri.ts',
   ],
   /** `expo-sqlite` で DB を開く（新しい DB ファイルは `db` の行も足す） */

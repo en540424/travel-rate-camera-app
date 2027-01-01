@@ -48,6 +48,11 @@ export interface TripRow {
   auto_rate_fetched_at?: string | null;
   /** 旅行の色の id（v8 の列 #14）。書くのは `trip-color.ts` だけ・読む時は `tripColorOf`（`config/trip-colors.ts`）を通す */
   color?: string | null;
+  /** 旅行の表紙（v8 の列 #15〜#18）。書くのは `trip-cover.ts` だけ・読む時は `tripCoverOf`（`config/trip-cover.ts`）を通す */
+  cover_photo?: string | null;
+  cover_x?: number | null;
+  cover_y?: number | null;
+  cover_scale?: number | null;
 }
 
 /**

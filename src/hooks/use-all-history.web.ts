@@ -2,6 +2,7 @@
 // Metro は .web.ts を Web ビルドで優先採用する。
 import { useCallback, useEffect, useState } from 'react';
 
+import { copyCoverColumns } from '@/config/trip-cover';
 import type { CurrencyCode } from '@/constants/currencies';
 import type { HistoryRow, StoredHistoryRow } from '@/db/queries/history';
 import type { TripRow } from '@/db/queries/trips';
@@ -55,6 +56,7 @@ function loadAllTrips(): TripRow[] {
       auto_rate_provider: t.auto_rate_provider ?? null,
       auto_rate_fetched_at: t.auto_rate_fetched_at ?? null,
       color: t.color ?? null,
+      ...copyCoverColumns(t),
     })));
   } catch {
     return [];

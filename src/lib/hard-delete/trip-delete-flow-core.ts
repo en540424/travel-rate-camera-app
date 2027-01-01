@@ -57,8 +57,10 @@ export type TripDeletePorts<T extends TripDeleteTrip> = {
     deleteRow(tripId: number, waits: { waitBeforeMs: number; waitAfterMs: number }): Promise<DeleteTripRowResult>;
     sweep(tripId: number, options: { waitMs: number; keepImageUris: (uris: string[]) => Promise<boolean> }): Promise<SweepResult>;
     surviving(tripId: number, waitMs: number): Promise<SurvivingRecordsResult>;
-    /** 全部の記録の `image_uri`（取引の外で読んだ物） */
+    /** 使っている写真の全部：全部の記録の `image_uri` と、全部の旅行の表紙（取引の外で読んだ物） */
     imageUris(): Promise<string[]>;
+    /** この旅行の表紙の写真の名前（無ければ null。取引の外で読んだ物。読めなければ投げる） */
+    coverPhoto(tripId: number): Promise<string | null>;
     /** 終了していない旅行（**取引の外で読んだ物**。読めなければ投げる）。並びは `removeTrip` が選ぶ順 */
     liveTrips(): Promise<T[]>;
     /** 終了していない使用中の旅行が 1 件も無い時だけ使用中にして（1 文）、読み直した行を返す */
@@ -588,7 +590,10 @@ export function createTripDelete<T extends TripDeleteTrip>(ports: TripDeletePort
       const target = await db.presence(tripId, TRIP_DELETE_WAIT_BEFORE_MS);
       if (target.kind === 'absent' || target.kind === 'invalid') return { kind: 'trip_missing', ...told() };
       if (target.kind !== 'present') return { kind: 'not_started', ...told() };
-      marker = { v: 1, tripId, startedAt: ports.now().toISOString(), wasActive: target.isActive, photos: previous.photos, done: false };
+      // 表紙の名前は旅行の行にだけ在るので、行を消す前に印へ入れる。消す時は、ほかで使っていない事をもう一度見る
+      const cover = files ? await db.coverPhoto(tripId) : null;
+      const photos = isPhotoFileName(cover) ? [...previous.photos, cover] : previous.photos;
+      marker = { v: 1, tripId, startedAt: ports.now().toISOString(), wasActive: target.isActive, photos, done: false };
       if ((await writeTripDeleteMarker(kv, marker)).result !== 'written') {
         await giveUp();
         return { kind: 'not_started', ...told() };

@@ -17,6 +17,7 @@ const { migrateDatabase } = await import('../db/schema.ts');
 const T = await import('../db/queries/trips.ts');
 const historyQueries = await import('../db/queries/history.ts');
 const saveFlow = await import('../db/queries/history-save-flow.ts');
+const tripCoverConfig = await import('../config/trip-cover.ts');
 const limits = await import('../config/limits.ts');
 const categories = await import('../config/categories.ts');
 const currencies = await import('../constants/currencies.ts');
@@ -270,7 +271,7 @@ function screenStubs(w, ui) {
       return load('hooks/use-discard-unsaved-photo.ts', {
         'expo-sqlite': { useSQLiteContext: () => w.db },
         'expo-file-system/legacy': fileSystem,
-        '@/db/queries/history': historyQueries,
+        '@/db/queries/trip-cover': load('db/queries/trip-cover.ts', { '@/config/trip-cover': tripCoverConfig, '@/db/queries/history': historyQueries }),
         '@/utils/resolve-image-uri': resolveImageUri,
         '@/utils/unsaved-photo-core': load('utils/unsaved-photo-core.ts', { '@/lib/hard-delete/photo-names-core': photoNames }),
       });

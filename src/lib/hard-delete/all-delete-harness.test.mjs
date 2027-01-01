@@ -187,9 +187,9 @@ await migrateDatabase({
 }, { allowV8: true });
 const SCHEMA = template.prepare("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'").all().map((r) => r.sql);
 
-export function addTrip(dev, id, { active = 0, archived = null } = {}) {
-  dev.raw.prepare('INSERT INTO trips (id, name, base_currency, is_active, archived_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(id, `trip${id}`, 'USD', active, archived, `2026-01-0${Math.min(id, 9)} 00:00:00`, AT);
+export function addTrip(dev, id, { active = 0, archived = null, cover = null } = {}) {
+  dev.raw.prepare('INSERT INTO trips (id, name, base_currency, is_active, archived_at, created_at, updated_at, cover_photo) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(id, `trip${id}`, 'USD', active, archived, `2026-01-0${Math.min(id, 9)} 00:00:00`, AT, cover);
 }
 export function addRecord(dev, id, tripId, image = null) {
   dev.raw.prepare("INSERT INTO conversion_history (id, currency, foreign_amount, jpy_amount, rate_used, trip_id, image_uri) VALUES (?, 'USD', 1, 150, 150, ?, ?)")
@@ -201,15 +201,15 @@ export function device(stored = marker()) {
   const raw = new DatabaseSync(':memory:');
   for (const sql of SCHEMA) raw.exec(sql);
   const dev = { raw, files: new Map(), dirs: new Set(), kv: new Map(), reloads: 0, images: 0, cancelledAll: 0 };
-  addTrip(dev, 1, { active: 1 });
+  addTrip(dev, 1, { active: 1, cover: 'cover1.jpg' });
   addTrip(dev, 2);
-  addTrip(dev, 3, { archived: AT });
+  addTrip(dev, 3, { archived: AT, cover: 'cover3.jpg' });
   for (const [id, tripId, name] of [[1, 1, 'a.jpg'], [2, 1, 'b.jpg'], [3, 2, 'c.jpg'], [4, 2, null], [5, 3, 'd.jpg'], [6, null, 'e.jpg']]) {
     addRecord(dev, id, tripId, name && photo(name));
   }
   raw.prepare("INSERT INTO exchange_rates (currency, rate) VALUES ('USD', 150)").run();
   const put = (p, text) => dev.files.set(p, { text, mtimeMs: Date.parse(AT) });
-  for (const name of ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg', 'e.jpg', 'orphan.jpg', 'odd name.jpg']) put(photo(name), name);
+  for (const name of ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg', 'e.jpg', 'orphan.jpg', 'odd name.jpg', 'cover1.jpg', 'cover3.jpg']) put(photo(name), name);
   put(photo('folder/inner.jpg'), 'inner');
   dev.dirs.add(photo('folder'));
   put(LAYOUT.v2.main, J(PROPLUS));
@@ -408,17 +408,18 @@ export function leftovers(dev) {
   return out;
 }
 
-/** 確認の後に作った旅行（10）・記録（20）・前からある旅行への記録（21）と、その写真 */
+/** 確認の後に作った旅行（10。表紙つき）・記録（20）・前からある旅行への記録（21）と、その写真 */
 export function addNewer(dev) {
-  addTrip(dev, 10);
+  addTrip(dev, 10, { cover: 'new-cover.jpg' });
   addRecord(dev, 20, 10, photo('new.jpg'));
   addRecord(dev, 21, 1, photo('new-old-trip.jpg'));
-  for (const name of ['new.jpg', 'new-old-trip.jpg']) dev.files.set(photo(name), { text: name, mtimeMs: 0 });
+  for (const name of ['new.jpg', 'new-old-trip.jpg', 'new-cover.jpg']) dev.files.set(photo(name), { text: name, mtimeMs: 0 });
 }
 export const newerIntact = (dev) => {
   ok(dev.raw.prepare('SELECT 1 FROM trips WHERE id = 10').get(), '後の旅行が消えた');
   ok(dev.raw.prepare('SELECT 1 FROM conversion_history WHERE id = 20').get(), '後の記録が消えた');
   ok(dev.files.has(photo('new.jpg')), '後の写真が消えた');
+  ok(dev.files.has(photo('new-cover.jpg')), '後の旅行の表紙が消えた');
   // 前の旅行へ後から足した記録は、旅行が残っている限り在る
   if (dev.raw.prepare('SELECT 1 FROM trips WHERE id = 1').get()) ok(dev.raw.prepare('SELECT 1 FROM conversion_history WHERE id = 21').get(), '前の旅行の後の記録だけが消えた');
 };

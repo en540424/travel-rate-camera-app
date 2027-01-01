@@ -18,8 +18,10 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import type { TripColorId } from '@/config/trip-colors';
+import type { TripCover } from '@/config/trip-cover';
 import type { CurrencyCode } from '@/constants/currencies';
 import { setTripColor as setTripColorInDb, setTripColorInRows } from '@/db/queries/trip-color';
+import { getTripCoverPhoto, hasTripCoverColumns, setTripCover as setTripCoverInDb, setTripCoverInRows } from '@/db/queries/trip-cover';
 import {
   changeAutoTripLocalCurrency as changeAutoTripLocalCurrencyInDb,
   changeAutoTripLocalCurrencyInRows,
@@ -181,7 +183,23 @@ export function createDbTripOps(db: SQLiteDatabase, store: TripStoreDeps) {
     return changed;
   }
 
-  return { editTrip, changeTripHomeCurrency, setTripAutoRate, confirmTripAutoRate, switchTripToAuto, switchTripToManual, changeAutoTripLocalCurrency, setTripColor };
+  /** 旅行の表紙（null は外す。列の無い版 7 の DB では false）。L は変わらない。読み直しの失敗の扱いは色と同じ */
+  async function setTripCover(id: number, cover: TripCover | null): Promise<boolean> {
+    const changed = await setTripCoverInDb(db, id, cover);
+    await reload(id, false).catch(() => reload(id, false)).catch((error) => console.warn('[trip cover reload]', error));
+    return changed;
+  }
+
+  /** 今の表紙の写真の名前（替えた・外した後に、前のファイルを片付けるため。画面の行は古い事がある） */
+  const readTripCoverPhoto = (id: number): Promise<string | null> => getTripCoverPhoto(db, id);
+
+  /** 表紙を持てる DB か（版 7 の DB では「表紙」の欄を出さない） */
+  const tripCoverSupported = (): Promise<boolean> => hasTripCoverColumns(db);
+
+  return {
+    editTrip, changeTripHomeCurrency, setTripAutoRate, confirmTripAutoRate, switchTripToAuto, switchTripToManual, changeAutoTripLocalCurrency, setTripColor,
+    setTripCover, readTripCoverPhoto, tripCoverSupported,
+  };
 }
 
 /* ───────────── Web（localStorage の配列） ───────────── */
@@ -265,5 +283,14 @@ export function createWebTripOps(io: WebTripIo, store: TripStoreDeps) {
   const setTripColor = (id: number, color: TripColorId): Promise<boolean> =>
     writeAutoRows(id, (rows, now) => setTripColorInRows(rows, id, color, now), false);
 
-  return { editTrip, changeTripHomeCurrency, setTripAutoRate, confirmTripAutoRate, switchTripToAuto, switchTripToManual, changeAutoTripLocalCurrency, setTripColor };
+  const setTripCover = (id: number, cover: TripCover | null): Promise<boolean> =>
+    writeAutoRows(id, (rows, now) => setTripCoverInRows(rows, id, cover, now), false);
+
+  const readTripCoverPhoto = async (id: number): Promise<string | null> => io.load().find((t) => t.id === id)?.cover_photo ?? null;
+  const tripCoverSupported = async (): Promise<boolean> => true;
+
+  return {
+    editTrip, changeTripHomeCurrency, setTripAutoRate, confirmTripAutoRate, switchTripToAuto, switchTripToManual, changeAutoTripLocalCurrency, setTripColor,
+    setTripCover, readTripCoverPhoto, tripCoverSupported,
+  };
 }

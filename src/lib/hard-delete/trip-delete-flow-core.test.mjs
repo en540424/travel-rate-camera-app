@@ -507,6 +507,76 @@ describe('写真の名前（別の物を消さない）', () => {
   });
 });
 
+describe('旅行の表紙の写真', () => {
+  const setCover = (dev, id, name) => dev.raw.prepare('UPDATE trips SET cover_photo = ? WHERE id = ?').run(name, id);
+
+  test('自分だけの表紙は消え、ほかの旅行の表紙にもなっている写真は残る（自分の記録の写真でも）', async () => {
+    for (const other of ['cov1.jpg', 'a1.jpg', 'COV1.JPG']) {
+      const dev = await device();
+      setCover(dev, 2, other);
+      const before = snapshot(dev);
+      const h = await launch(dev);
+      const result = await h.flow.deleteTrip(1);
+      equal(result.kind, 'done', other);
+      equal(dev.files.has(photo('cov1')), other !== 'a1.jpg', other);
+      equal(dev.files.has(photo('a1')), other === 'a1.jpg', other);
+      deepEqual(rows(dev, 'trips').find((t) => t.id === 2).cover_photo, other);
+      if (other !== 'COV1.JPG') checkFinal(dev, before, 1, other, { markerGone: false });
+    }
+  });
+
+  test('表紙が記録の写真と同じ：その旅行を消すと 1 枚だけ消える。ほかの旅行の記録も使うなら残る', async () => {
+    const dev = await device();
+    setCover(dev, 1, 'a1.jpg');
+    const h = await launch(dev);
+    equal((await h.flow.deleteTrip(1)).kind, 'done');
+    equal(dev.files.has(photo('a1')), false);
+    const shared = await device();
+    setCover(shared, 1, 'b.jpg');
+    const h2 = await launch(shared);
+    equal((await h2.flow.deleteTrip(1)).kind, 'done');
+    equal(shared.files.has(photo('b')), true);
+  });
+
+  test('表紙の名前を読めない：何も消さずに断る。次に押せば消える', async () => {
+    const dev = await device();
+    const before = snapshot(dev);
+    const h = await launch(dev);
+    h.ctl.sticky = [{ match: /^db:SELECT cover_photo FROM trips WHERE id/ }];
+    const result = await h.flow.deleteTrip(1);
+    equal(result.kind, 'not_started');
+    checkTruth(dev, before, 1, result, '読めない');
+    equal(dev.kv.has(PKEY), false);
+    h.ctl.sticky = [];
+    equal((await h.flow.deleteTrip(1)).kind, 'done');
+    equal(dev.files.has(photo('cov1')), false);
+  });
+
+  test('使っている写真に表紙を数えられない：写真を 1 枚も消さない（印に残して、次に続ける）', async () => {
+    const dev = await device();
+    const h = await launch(dev);
+    h.ctl.sticky = [{ match: /^db:SELECT DISTINCT cover_photo/ }];
+    equal((await h.flow.deleteTrip(1)).kind, 'partial');
+    for (const name of ['a1', 'a2', 'cov1', 'cov2', 'shared']) equal(dev.files.has(photo(name)), true, name);
+    ok(JSON.parse(dev.kv.get(PKEY)).photos.includes('cov1.jpg'));
+    const next = await launch(dev);
+    await next.flow.resumeFront();
+    equal((await next.flow.resume()).kind, 'done');
+    equal(dev.files.has(photo('cov1')), false);
+    equal(dev.files.has(photo('cov2')), true);
+  });
+
+  test('変な名前の表紙は印に入れず、消さない', async () => {
+    for (const bad of ['../other/b.jpg', 'folder/x.jpg', 'a.jpg#1', '']) {
+      const dev = await device();
+      setCover(dev, 1, bad);
+      const h = await launch(dev);
+      equal((await h.flow.deleteTrip(1)).kind, 'done', bad);
+      equal(dev.files.has(`${DOC}other/b.jpg`), true, bad);
+    }
+  });
+});
+
 describe('消せない写真があっても、次の削除を止めない', () => {
   test('名前を新しい印へ引き継ぐ。キャッシュと CSV は写真の成否に関係なく消す', async () => {
     const { dev, h } = await stuckPhoto();

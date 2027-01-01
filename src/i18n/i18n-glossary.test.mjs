@@ -231,7 +231,9 @@ const SAME_JA_DIFFERENT_TRANSLATION = {
  */
 const SAME_JA_EXCLUDED_KEYS = {
   // PP-09：相談の「やめる」は送るのを止める（Cancel）。map.draft.cancel の「やめる」は下書きを追加しない（Don’t add）
-  'やめる': { keys: ['proplus.assist.stop'], why: 'proplus.assist.stop は送信を止めるボタン。ほかの「やめる」は「追加しない」の意味で、訳が違う' },
+  // H-X99：位置を決める画面の「やめる」も、写真を替えずに戻る（Cancel）
+  'やめる': { keys: ['proplus.assist.stop', 'trip.cover.position.cancel'], why: 'proplus.assist.stop は送信を止めるボタン、trip.cover.position.cancel は変えずに戻るボタン。ほかの「やめる」は「追加しない」の意味で、訳が違う' },
+  '位置': { keys: ['trip.cover.adjust'], why: 'trip.cover.adjust は写真の見える位置を直すボタン（Position）、proplus.place.coord.name は地図の上の場所（Location）' },
   '円': {
     keys: ['currency.name.JPY'],
     why: 'currency.name.JPY は通貨の名前（Yen／엔・文頭が大文字。W-03 で「国内」を currency.label.domestic へ分けた素の名前）。他の3キー（converter.yen など）は金額の後ろに付く単位の語（yen・小文字）',

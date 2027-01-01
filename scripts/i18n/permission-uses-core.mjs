@@ -73,6 +73,7 @@ export const PERMISSION_USES = [
   { key: PHOTO, use: '終了した旅行への記録の追加：写真を付ける（写真ライブラリから選ぶ）', file: 'src/app/trip-record-add.tsx', needle: 'launchImageLibraryAsync', concept: 'record-photo' },
   { key: PHOTO, use: '手入力の記録に写真を付ける（換算の画面）', file: 'src/app/(tabs)/converter.tsx', needle: 'launchImageLibraryAsync', concept: 'record-photo' },
   { key: PHOTO, use: '写真の文章を翻訳（写真ライブラリから選ぶ）', file: 'src/app/(tabs)/translation.tsx', needle: 'launchImageLibraryAsync', concept: 'photo-translate' },
+  { key: PHOTO, use: '旅行の表紙の写真を選ぶ', file: 'src/lib/trip-cover-pick.ts', needle: 'launchImageLibraryAsync', concept: 'trip-cover' },
   { key: PHOTO, use: 'Pro+ の旅行の添付に画像を追加', file: 'src/hooks/use-attachment-image-add.ts', needle: 'launchImageLibraryAsync', concept: 'attachment' },
   // 共有の窓を出す所のうち、画像・動画を渡し得る物（添付）。CSV の書き出し（`csv-export-service.ts`）は文字のファイルだけなので入れない
   { key: PHOTO_ADD, use: '添付を共有の窓へ渡す（窓の「画像を保存」）', file: 'src/lib/proplus/attachment-share.ts', needle: 'shareAsync', concept: 'photo-save' },
@@ -102,6 +103,10 @@ export const CONCEPTS = {
   'record-photo': {
     ja: ['記録'], en: ['record'], ko: ['기록'], 'zh-Hans': ['记录'], 'zh-Hant': ['記錄'], th: ['รายการ'], es: ['registro'], fr: ['enregistrement'],
     de: ['eintr'], pt: ['registro'], id: ['catatan'], vi: ['bản ghi'], it: ['registrazion'],
+  },
+  'trip-cover': {
+    ja: ['旅行の表紙'], en: ['trip cover'], ko: ['표지'], 'zh-Hans': ['封面'], 'zh-Hant': ['封面'], th: ['ภาพปก'], es: ['portada'], fr: ['couverture'],
+    de: ['titelbild'], pt: ['capa'], id: ['sampul'], vi: ['ảnh bìa'], it: ['copertina'],
   },
   attachment: {
     ja: ['添付'], en: ['attachment', 'to attach to a trip'], ko: ['첨부'], 'zh-Hans': ['附件'], 'zh-Hant': ['附件'], th: ['ไฟล์แนบ'], es: ['adjunto', 'adjuntarlas'], fr: ['pièce', 'à joindre'],

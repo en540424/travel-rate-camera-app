@@ -1,16 +1,17 @@
 /**
- * H-X18（2026-12-05 Human 決定）：v8 を11列から13列（`conversion_history.created_utc_offset_min` INTEGER・`created_time_zone` TEXT）にしたことと、旅行の色で14列（`trips.color` TEXT）にしたことの、
+ * H-X18（2026-12-05 Human 決定）：v8 を11列から13列（`conversion_history.created_utc_offset_min` INTEGER・`created_time_zone` TEXT）にしたことと、旅行の色で14列・旅行の表紙で18列（`trips.color` TEXT）にしたことの、
  * **既存の利用者のデータを壊さない**ことの試験（非破壊の移行の確認は必須）。設計書 `hx18-design` §2・§6-1・§6-2。
  * 本物の `migrateDatabase`（`schema.ts`）を、本物の古い版の DB（`migrateDatabase(db)` が作る版 7）と、版 8 の11列の DB（開発用の端末の形。このファイルに手書きした11個の ALTER）へ掛ける。
  * 列の一覧・型・並びの固定（M-8）・失敗の巻き戻し（M-4）・16384通りの部分集合（M-5）は `schema-migration-v8.test.mjs`、版 8 の端末と守りは `schema-migration-v8-guard.test.mjs`・`-interleave.test.mjs`。
  *
- *  T-4  版 8 の13列の DB（色を足す前の DEV アプリ）：次の起動で `color` だけが足され、ほかの全部の列の値が同じ
+ *  T-5  版 8 の14列の DB（表紙を足す前の DEV アプリ）：次の起動で表紙の4列だけが足され、ほかの全部の列の値が同じ
+ *  T-4  版 8 の13列の DB（色を足す前の DEV アプリ）：次の起動で `color` と表紙の4列だけが足され、ほかの全部の列の値が同じ
  *  T-1  版 7 の実ファイルの DB（WAL・閉じて開き直す）→ 版 8（移行の後にも閉じて開き直してから比べる）：既存の全部の列が全行で**バイトの単位で同じ**（値・保存型 `typeof`・`quote`）・新しい2列は全行 NULL・
  *       予算の合計（本物の `getBudgetTotalsByTrip`・`getBudgetTotalsForTrip`。小数の基準通貨 EUR の旅行の最小単位の道を通る）・全端末の時刻帯での日付・時刻・CSV のバイトが移行の前後で同じ・新しく保存した行だけに時差が入り、旧い行へ書き戻さない
- *  T-2  版 8 の11列の DB（開発用の端末）：開くと足りない3列（#12・#13・#14）だけが足され（表の差がちょうど3列）、行を書く文が無く、**為替のスナップショットの全列（auto_rate・出所の4列）・金額・created_at が同じ**。
+ *  T-2  版 8 の11列の DB（開発用の端末）：開くと足りない7列（#12〜#18）だけが足され（表の差がちょうど7列）、行を書く文が無く、**為替のスナップショットの全列（auto_rate・出所の4列）・金額・created_at が同じ**。
  *       2回目は何も書かない。守りが閉じている時は何も書かない。移行の前（11列）の保存は今までの INSERT で投げず、移行の後は v8 の INSERT で時差が入る（端末の時刻帯を固定した固定値：東京 +540・ホノルル −600）。
- *       **途中の失敗**（#12・#13・#14 の ALTER・版の更新で投げる）：行・列・版が移行の前と同じ（トランザクションが戻る）→ 包みを外して再実行すると14列・旧い行は NULL
- *  T-3  版 7 のコードの SQL が14列の DB を読み書きしても、2列を変えない
+ *       **途中の失敗**（#12・#13・#14・#18 の ALTER・版の更新で投げる）：行・列・版が移行の前と同じ（トランザクションが戻る）→ 包みを外して再実行すると14列・旧い行は NULL
+ *  T-3  版 7 のコードの SQL が18列の DB を読み書きしても、2列を変えない
  *
  * 確かめない範囲：実機の SQLite（expo-sqlite）。`node:sqlite` の上の互換層で、`withTransactionAsync` の排他の挙動は `-interleave.test.mjs`。
  */
@@ -31,6 +32,9 @@ const CSV = await import('../lib/csv-export-core.ts');
 const { ja } = await import('../i18n/dict/ja.ts');
 const { categoryLabelKey } = await import('../config/categories.ts');
 
+/** 旅行の表紙（#15〜#18）。`schema.ts` の定数を借りず手で写す */
+const COVER_COLS = ['cover_photo', 'cover_x', 'cover_y', 'cover_scale'];
+const COVER_INFO = [['cover_photo', 'TEXT', 0, null, 0], ['cover_x', 'REAL', 0, null, 0], ['cover_y', 'REAL', 0, null, 0], ['cover_scale', 'REAL', 0, null, 0]];
 const NEW_COLS = ['created_utc_offset_min', 'created_time_zone'];
 
 /** 端末の時刻帯を一時的に替える（`process.env.TZ` は実行中に替えられる）。終わったら元に戻す */
@@ -225,7 +229,7 @@ async function derived(db) {
   return out;
 }
 
-/* ───────────── T-1 版 7 の実ファイル → 版 8（14列） ───────────── */
+/* ───────────── T-1 版 7 の実ファイル → 版 8（18列） ───────────── */
 
 test('T-1 版 7 の実ファイルの DB（WAL・閉じて開き直す）→ 版 8：既存の全列がバイトの単位で同じ・新しい列は全行 NULL・画面・予算・CSV の値が移行の前後で同じ', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'hx18-mig-'));
@@ -252,7 +256,7 @@ test('T-1 版 7 の実ファイルの DB（WAL・閉じて開き直す）→ 版
     const after = await fingerprint(db);
     equal(after.version, 8);
     assertOnlyAdded(before, after, {
-      trips: ['rate_mode', 'auto_rate', 'auto_rate_local', 'auto_rate_home', 'auto_rate_date', 'auto_rate_provider', 'auto_rate_fetched_at', 'color'],
+      trips: ['rate_mode', 'auto_rate', 'auto_rate_local', 'auto_rate_home', 'auto_rate_date', 'auto_rate_provider', 'auto_rate_fetched_at', 'color', ...COVER_COLS],
       conversion_history: ['rate_source', 'rate_date', 'rate_provider', 'rate_fetched_at', ...NEW_COLS],
     });
     assertNewColumnDefinitions(after);
@@ -261,7 +265,7 @@ test('T-1 版 7 の実ファイルの DB（WAL・閉じて開き直す）→ 版
     ok(log.statements.every((s) => /^ALTER TABLE (trips|conversion_history) ADD COLUMN \w+ (TEXT|REAL|INTEGER)$/.test(s) || s === 'PRAGMA user_version = 8'), log.statements.join('\n'));
     ok(!log.statements.some((s) => ROW_WRITES.test(s)));
     equal(log.statements.filter((s) => s.startsWith('ALTER')).length, S.V8_COLUMNS.length);
-    equal(S.V8_COLUMNS.length, 14);
+    equal(S.V8_COLUMNS.length, 18);
 
     // 画面・予算・CSV が見る値は移行の前後で同じ（時差が NULL の行は今の規則）
     const derivedAfter = await derived(db);
@@ -296,7 +300,7 @@ test('T-1 版 7 の実ファイルの DB（WAL・閉じて開き直す）→ 版
 
 /* ───────────── T-2 版 8 の11列の端末 ───────────── */
 
-test('T-2 版 8 の11列の DB（開発用の端末）：開くと足りない3列（時差・名前・色）だけが足され、行は1バイトも変わらない（為替のスナップショット・金額・created_at）。版は 8 のまま', async () => {
+test('T-2 版 8 の11列の DB（開発用の端末）：開くと足りない7列（時差・名前・色・表紙の4列）だけが足され、行は1バイトも変わらない（為替のスナップショット・金額・created_at）。版は 8 のまま', async () => {
   const db = await openElevenColumns();
   await seedElevenColumns(db);
   const before = await fingerprint(db);
@@ -313,7 +317,7 @@ test('T-2 版 8 の11列の DB（開発用の端末）：開くと足りない3�
   await S.migrateDatabase(db, { allowV8: true });
   const after = await fingerprint(db);
   equal(after.version, 8, '版は 8 のまま');
-  assertOnlyAdded(before, after, { conversion_history: NEW_COLS, trips: ['color'] });
+  assertOnlyAdded(before, after, { conversion_history: NEW_COLS, trips: ['color', ...COVER_COLS] });
   assertNewColumnDefinitions(after);
   equal(after.conversion_history.cols.length, 20);
   // 為替のスナップショットの全列（trips の7列・記録の出所の4列）と、金額・created_at が同じ（assertOnlyAdded が全列を比べた上で、名指しでも）
@@ -331,7 +335,7 @@ test('T-2 版 8 の11列の DB（開発用の端末）：開くと足りない3�
   equal(after.conversion_history.rows[1]['v:jpy_amount'], 1358.005);
   equal(after.conversion_history.rows[1]['v:created_at'], '2026-12-05 15:00:00');
 
-  // 実際に流れた文：行を書く文は無い。足したのは3列（表の差がちょうど3列）。ALTER はすべて V8_COLUMNS の文（重複列は無視される）
+  // 実際に流れた文：行を書く文は無い。足したのは7列（表の差がちょうど7列）。ALTER はすべて V8_COLUMNS の文（重複列は無視される）
   ok(!log.statements.some((s) => ROW_WRITES.test(s)), log.statements.join('\n'));
   for (const s of log.statements) ok(s === 'PRAGMA user_version = 8' || S.V8_COLUMNS.includes(s), s);
   equal(log.transactions, 1);
@@ -339,7 +343,7 @@ test('T-2 版 8 の11列の DB（開発用の端末）：開くと足りない3�
     after.conversion_history.cols.filter((c) => !before.conversion_history.cols.includes(c)),
     NEW_COLS,
   );
-  deepEqual(after.trips.cols, [...before.trips.cols, 'color'], 'trips は色の1列だけ');
+  deepEqual(after.trips.cols, [...before.trips.cols, 'color', ...COVER_COLS], 'trips は色の1列と表紙の4列だけ');
 
   // 画面・予算・CSV の値も同じ
   const derivedAfter = await derived(db);
@@ -404,11 +408,12 @@ test('T-2 版 8 の11列の DB への書き込み：移行の前は今までの 
   await db.closeAsync();
 });
 
-test('T-2 版 8 の11列の DB への移行の途中で投げる（#12・#13・#14 の ALTER・版の更新）：行・列・版が移行の前と同じ（トランザクションが戻る）→ 包みを外して再実行すると14列・旧い行は NULL', async () => {
+test('T-2 版 8 の11列の DB への移行の途中で投げる（#12・#13・#14・#18 の ALTER・版の更新）：行・列・版が移行の前と同じ（トランザクションが戻る）→ 包みを外して再実行すると14列・旧い行は NULL', async () => {
   const cases = [
     ['#12 の ALTER（created_utc_offset_min）', (s) => /^ALTER TABLE conversion_history ADD COLUMN created_utc_offset_min\b/.test(s)],
     ['#13 の ALTER（created_time_zone）', (s) => /^ALTER TABLE conversion_history ADD COLUMN created_time_zone\b/.test(s)],
     ['#14 の ALTER（color）', (s) => /^ALTER TABLE trips ADD COLUMN color\b/.test(s)],
+    ['#18 の ALTER（cover_scale）', (s) => /^ALTER TABLE trips ADD COLUMN cover_scale\b/.test(s)],
     ['版の更新（PRAGMA user_version = 8）', (s) => s === 'PRAGMA user_version = 8'],
   ];
   for (const [label, failOn] of cases) {
@@ -435,11 +440,11 @@ test('T-2 版 8 の11列の DB への移行の途中で投げる（#12・#13・#
     deepEqual(await fingerprint(db), before, `${label}: 失敗の後は移行の前と同じ`);
     equal(await H.hasHistoryV8Columns(db), false, `${label}: 6列がそろっていない扱いのまま`);
 
-    // 包みを外して再実行 → 14列・旧い行は全部 NULL・既存の値は同じ
+    // 包みを外して再実行 → 18列・旧い行は全部 NULL・既存の値は同じ
     await S.migrateDatabase(db, { allowV8: true });
     const after = await fingerprint(db);
     equal(after.version, 8);
-    assertOnlyAdded(before, after, { conversion_history: NEW_COLS, trips: ['color'] }, `${label}・再実行: `);
+    assertOnlyAdded(before, after, { conversion_history: NEW_COLS, trips: ['color', ...COVER_COLS] }, `${label}・再実行: `);
     assertNewColumnDefinitions(after, `${label}・再実行: `);
     equal(after.conversion_history.cols.length, 20);
     deepEqual(await derived(db), derivedBefore, `${label}・再実行: 画面・予算・CSV の値が同じ`);
@@ -465,7 +470,7 @@ async function openThirteenColumns() {
   return db;
 }
 
-test('T-4 版 8 の13列の DB（今の DEV アプリ）→ 次の起動で color だけが足され、ほかの全部の列の値がバイトの単位で同じ・版は 8 のまま・2回目は何も書かない', async () => {
+test('T-4 版 8 の13列の DB（今の DEV アプリ）→ 次の起動で color と表紙の4列だけが足され、ほかの全部の列の値がバイトの単位で同じ・版は 8 のまま・2回目は何も書かない', async () => {
   const db = await openThirteenColumns();
   const before = await fingerprint(db);
   const derivedBefore = await derived(db);
@@ -477,8 +482,8 @@ test('T-4 版 8 の13列の DB（今の DEV アプリ）→ 次の起動で colo
   await S.migrateDatabase(db, { allowV8: true });
   const after = await fingerprint(db);
   equal(after.version, 8);
-  assertOnlyAdded(before, after, { trips: ['color'] });
-  deepEqual(after.trips.info.slice(-1).map((c) => [c.name, c.type, c.notnull, c.dflt_value, c.pk]), [['color', 'TEXT', 0, null, 0]]);
+  assertOnlyAdded(before, after, { trips: ['color', ...COVER_COLS] });
+  deepEqual(after.trips.info.slice(-5).map((c) => [c.name, c.type, c.notnull, c.dflt_value, c.pk]), [['color', 'TEXT', 0, null, 0], ...COVER_INFO]);
   ok(!log.statements.some((s) => ROW_WRITES.test(s)), log.statements.join('\n'));
   equal(log.transactions, 1);
   deepEqual(await derived(db), derivedBefore);
@@ -505,13 +510,64 @@ test('T-4 版 8 の13列の DB：守りが閉じていれば足さない。#14 �
   await rejects(() => S.migrateDatabase(flaky, { allowV8: true }), /disk I\/O error/);
   deepEqual(await fingerprint(db), before, '失敗の後');
   await S.migrateDatabase(db, { allowV8: true });
-  assertOnlyAdded(before, await fingerprint(db), { trips: ['color'] });
+  assertOnlyAdded(before, await fingerprint(db), { trips: ['color', ...COVER_COLS] });
   await db.closeAsync();
 });
 
-/* ───────────── T-3 版 7 のコードの SQL が14列の DB を読み書きしても ───────────── */
+/* ───────────── T-5 版 8 の14列の端末（表紙を足す前の DEV アプリ） ───────────── */
 
-test('T-3 版 7 のコード（10列の INSERT・UPDATE・SELECT *）が14列の DB を読み書きしても、2列を変えない・投げない', async () => {
+/** 14列の全部に NULL でない値がある DB（表紙を足す前の版） */
+async function openFourteenColumns() {
+  const db = await openThirteenColumns();
+  await db.runAsync('ALTER TABLE trips ADD COLUMN color TEXT');
+  await db.runAsync("UPDATE trips SET color = CASE id % 2 WHEN 0 THEN 'sand' ELSE 'forest' END");
+  return db;
+}
+
+test('T-5 版 8 の14列の DB（今の DEV アプリ）→ 次の起動で表紙の4列だけが足され、ほかの全部の列の値がバイトの単位で同じ・版は 8 のまま・旅行は表紙なし・2回目は何も書かない', async () => {
+  const db = await openFourteenColumns();
+  const before = await fingerprint(db);
+  const derivedBefore = await derived(db);
+  equal(before.trips.cols.length, 20);
+
+  // 守りが閉じていれば足さない
+  await S.migrateDatabase(db);
+  deepEqual(await fingerprint(db), before, '守りが閉じている時');
+  // 4列の途中で止まったら移行の前と同じ
+  for (const name of COVER_COLS) {
+    const flaky = {
+      ...db,
+      async runAsync(sql, ...rest) {
+        if (String(sql).startsWith(`ALTER TABLE trips ADD COLUMN ${name} `)) throw new Error('disk I/O error');
+        return db.runAsync(sql, ...rest);
+      },
+    };
+    await rejects(() => S.migrateDatabase(flaky, { allowV8: true }), /disk I\/O error/);
+    deepEqual(await fingerprint(db), before, `${name} の失敗の後`);
+  }
+
+  const log = recordWrites(db);
+  await S.migrateDatabase(db, { allowV8: true });
+  const after = await fingerprint(db);
+  equal(after.version, 8);
+  assertOnlyAdded(before, after, { trips: COVER_COLS });
+  deepEqual(after.trips.info.slice(-4).map((c) => [c.name, c.type, c.notnull, c.dflt_value, c.pk]), COVER_INFO);
+  ok(!log.statements.some((s) => ROW_WRITES.test(s)), log.statements.join('\n'));
+  equal(log.transactions, 1);
+  deepEqual(await derived(db), derivedBefore);
+  const covers = await db.getAllAsync('SELECT cover_photo, cover_x, cover_y, cover_scale FROM trips');
+  ok(covers.length > 0 && covers.every((r) => Object.values(r).every((v) => v === null)));
+
+  const second = recordWrites(db);
+  await S.migrateDatabase(db, { allowV8: true });
+  deepEqual(second.statements, []);
+  equal(second.transactions, 0);
+  await db.closeAsync();
+});
+
+/* ───────────── T-3 版 7 のコードの SQL が18列の DB を読み書きしても ───────────── */
+
+test('T-3 版 7 のコード（10列の INSERT・UPDATE・SELECT *）が18列の DB を読み書きしても、2列を変えない・投げない', async () => {
   const db = await openElevenColumns();
   await seedElevenColumns(db);
   await S.migrateDatabase(db, { allowV8: true });

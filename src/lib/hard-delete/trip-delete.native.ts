@@ -9,7 +9,8 @@ import { Storage } from 'expo-sqlite/kv-store';
 import {
   activateTripIfNoneActive, deleteTripRow, moveActiveTrip, readSurvivingHistoryRecords, readTripPresence, sweepTripHistory,
 } from '@/db/queries/hard-delete';
-import { getHistoryCountForTrip, getImageUris } from '@/db/queries/history';
+import { getHistoryCountForTrip } from '@/db/queries/history';
+import { getPhotosInUse, getTripCoverPhoto } from '@/db/queries/trip-cover';
 import { getActiveTrips, getTripById, type TripRow } from '@/db/queries/trips';
 import { clearImageCache, removeCsvTempFiles } from '@/lib/hard-delete/temp-files';
 import { createTripDelete, createTripDeleteQueue, TRIP_DELETE_WAIT_AFTER_MS } from '@/lib/hard-delete/trip-delete-flow-core';
@@ -69,7 +70,8 @@ export function tripDeleteFor(db: SQLiteDatabase) {
         },
         sweep: (tripId, options) => sweepTripHistory(db, tripId, options),
         surviving: (tripId, waitMs) => readSurvivingHistoryRecords(db, tripId, { waitMs }),
-        imageUris: () => readOutside(db, () => getImageUris(db, null)),
+        imageUris: () => readOutside(db, () => getPhotosInUse(db)),
+        coverPhoto: (tripId) => readOutside(db, () => getTripCoverPhoto(db, tripId)),
         liveTrips: () => readOutside(db, () => getActiveTrips(db)),
         async activateIfNone(trip) {
           await activateTripIfNoneActive(db, trip.id);

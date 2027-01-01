@@ -89,7 +89,7 @@ export async function outcome(dev, before, scenario, pressed, pro, tag, fired = 
   const copies = fired.filter((op) => op && /Library\/Caches|^image\./.test(op));
   const rest = leftovers(dev).filter((x) => !(pro.engineHooks && allowed.has(x)) && !(copies.length && x.startsWith(CACHE)));
   if (scenario.pick === 'keep_new' && !pressed.has('delete_all')) {
-    deepEqual(rest.sort(), ['db:conversion_history', 'db:trips', photo('new.jpg')].sort(), tag);
+    deepEqual(rest.sort(), ['db:conversion_history', 'db:trips', photo('new.jpg'), photo('new-cover.jpg')].sort(), tag);
     deepEqual([now.trips.map((t) => [t.id, t.is_active]), now.history.map((r) => r.id)], [[[10, 1]], [20]], tag);
     return 'kept_newer';
   }

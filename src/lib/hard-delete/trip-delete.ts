@@ -108,6 +108,9 @@ const webDb: TripDeletePorts<TripRow>['db'] = {
   async imageUris() {
     return [];
   },
+  async coverPhoto() {
+    return null;
+  },
   /** 並びは Web の `removeTrip` と同じ（保存の順） */
   async liveTrips() {
     return fillTripColors(readRows(TRIPS_KEY)).filter(isLive).map(toTrip);

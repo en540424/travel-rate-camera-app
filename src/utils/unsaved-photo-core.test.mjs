@@ -1,6 +1,6 @@
 /**
  * H-X66：保存されなかった記録の写しを片付ける核（`unsaved-photo-core.ts`）。消してよい物と、消してはいけない物。
- * 記録の `image_uri` は本物の DB（node:sqlite）を本物の `getImageUris` で読む。消す口だけが偽物。
+ * 記録の `image_uri` と旅行の表紙は本物の DB（node:sqlite）を本物の `getPhotosInUse` で読む。消す口だけが偽物。
  */
 import { deepEqual, equal } from 'node:assert/strict';
 import { register } from 'node:module';
@@ -11,17 +11,17 @@ register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
 const { openExpoSqliteCompat } = await import('../../tools/store-assets/engine/fixtures/expo-sqlite-node.mjs');
 const { migrateDatabase } = await import('../db/schema.ts');
 const T = await import('../db/queries/trips.ts');
-const { getImageUris } = await import('../db/queries/history.ts');
+const { getPhotosInUse } = await import('../db/queries/trip-cover.ts');
 const { discardUnsavedPhoto } = await import('./unsaved-photo-core.ts');
 
 const DOCS = 'file:///var/mobile/Containers/Data/Application/NEW/Documents/';
 const OLD = 'file:///var/mobile/Containers/Data/Application/OLD/Documents/';
 const COPY = `${DOCS}photos/5000.jpg`;
 
-/** `records`：`[trip_id, image_uri]` の並び */
-async function setup(records = []) {
+/** `records`：`[trip_id, image_uri]` の並び。`covers`：`[trip_id, cover_photo]` の並び */
+async function setup(records = [], covers = []) {
   const db = openExpoSqliteCompat(':memory:');
-  await migrateDatabase(db);
+  await migrateDatabase(db, { allowV8: true });
   const trip = () => T.insertTrip(db, { name: 't', budget_jpy: 0, base_currency: 'USD', target_currency: 'JPY', manual_rate: 150 });
   const trips = { current: await trip(), other: await trip(), finished: await trip(), none: null };
   await db.runAsync("UPDATE trips SET archived_at = '2026-01-01 00:00:00' WHERE id = ?", trips.finished);
@@ -32,8 +32,9 @@ async function setup(records = []) {
       uri,
     );
   }
+  for (const [where, name] of covers) await db.runAsync('UPDATE trips SET cover_photo = ? WHERE id = ?', name, trips[where]);
   const deleted = [];
-  const deps = { docsDir: DOCS, readImageUris: () => getImageUris(db, null), deletePhoto: async (uri) => void deleted.push(uri) };
+  const deps = { docsDir: DOCS, readImageUris: () => getPhotosInUse(db), deletePhoto: async (uri) => void deleted.push(uri) };
   return { deps, deleted };
 }
 
@@ -59,6 +60,20 @@ for (const [name, where, uri] of IN_USE) {
     deepEqual(deleted, []);
   });
 }
+
+for (const [name, where, cover] of [['使用中の旅行', 'current', '5000.jpg'], ['終了した旅行', 'finished', '5000.jpg'], ['大小文字違い', 'other', '5000.JPG']]) {
+  test(`残す：旅行の表紙が同じ名前を指す（${name}）`, async () => {
+    const { deps, deleted } = await setup([], [[where, cover]]);
+    equal(await discardUnsavedPhoto(deps, COPY), 'kept');
+    deepEqual(deleted, []);
+  });
+}
+
+test('消す：旅行の表紙が別の写真を指す', async () => {
+  const { deps, deleted } = await setup([], [['current', '5001.jpg']]);
+  equal(await discardUnsavedPhoto(deps, COPY), 'removed');
+  deepEqual(deleted, [COPY]);
+});
 
 test('残す：photos/ の直下の名前でない物は、DB も読まない', async () => {
   const { deps, deleted } = await setup();

@@ -50,6 +50,7 @@ async function mount({ trips = [A(), B()], id = 2, moves = true, deletedBefore =
       sweep: async (x) => (world.counts.delete(x), { kind: 'done' }),
       surviving: async () => ({ kind: 'ok', records: [] }),
       imageUris: async () => [],
+      coverPhoto: async () => null,
       liveTrips: async () => [...world.trips.values()].filter((x) => !x.archived_at),
       activateIfNone: async (x) => ({ ...x, is_active: 1 }),
       moveActive: async () => {},

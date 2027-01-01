@@ -161,7 +161,9 @@ export const PROPLUS = {
 };
 export const SCHEDULED = Object.fromEntries([1, 2, 3].map((t) => [`t${t}-r`, { osId: `os-${t}`, fireAt: AT }]));
 export const SIX = [LAYOUT.v2.main, LAYOUT.v2.tmp, LAYOUT.v2.bak, LAYOUT.v1.main, LAYOUT.v1.tmp, LAYOUT.v1.bak];
-export const PHOTOS = ['a1', 'a2', 'shared', 'b', 'c', 'orphan', 'free'];
+/** `cov1`：旅行 1 の表紙だけが使う。`cov2`：旅行 2・3 の両方の表紙 */
+export const PHOTOS = ['a1', 'a2', 'shared', 'b', 'c', 'orphan', 'free', 'cov1', 'cov2'];
+export const COVERS = { 1: 'cov1.jpg', 2: 'cov2.jpg', 3: 'cov2.jpg' };
 export const photo = (name) => `${DOC}photos/${name}.jpg`;
 
 export const flat = (p) => (p.length === 1 && Array.isArray(p[0]) ? p[0] : p);
@@ -187,7 +189,7 @@ export function wrapDb(raw, ctl, hooks) {
 
 /**
  * 端末 1 台。旅行 1・2（使用中は `active`）と 3（終了）。記録：1=(1,a1)・2=(1,shared)・3=(2,shared)・4=(2,b)・5=(1,写真なし)・6=(3,c)・
- * 7=(1,a2・旧コンテナの URI)・8=(旅行なし,free)・9=(行の無い旅行 99,orphan)・10=(1,外の場所)
+ * 7=(1,a2・旧コンテナの URI)・8=(旅行なし,free)・9=(行の無い旅行 99,orphan)・10=(1,外の場所)。表紙は `COVERS`
  */
 export async function device({ active = 1, only = null, pro = PROPLUS } = {}) {
   const raw = new DatabaseSync(':memory:');
@@ -208,6 +210,8 @@ export async function device({ active = 1, only = null, pro = PROPLUS } = {}) {
   for (const id of tripIds) {
     trip.run(id, `trip${id}`, ['', 'USD', 'EUR', 'KRW'][id], id === active ? 1 : 0, id === 3 ? AT : null, `2026-0${id}-01 00:00:00`, AT);
   }
+  const cover = raw.prepare('UPDATE trips SET cover_photo = ?, cover_x = 0.5, cover_y = 0.25, cover_scale = 2 WHERE id = ?');
+  for (const id of tripIds) cover.run(COVERS[id], id);
   const rec = raw.prepare("INSERT INTO conversion_history (id, currency, foreign_amount, jpy_amount, rate_used, trip_id, image_uri) VALUES (?, 'USD', 1, 150, 150, ?, ?)");
   for (const [id, tripId, image] of [
     [1, 1, photo('a1')], [2, 1, photo('shared')], [3, 2, photo('shared')], [4, 2, photo('b')], [5, 1, null],
@@ -359,8 +363,11 @@ export function checkFinal(dev, before, X, tag, { markerGone = true } = {}) {
   deepEqual(after.seq, before.seq, `${tag}: sqlite_sequence`);
   const others = (list) => list.filter((t) => t.id !== X).map(({ is_active, updated_at, ...t }) => t);
   deepEqual(others(after.trips), others(before.trips), `${tag}: ほかの旅行`);
-  const used = new Set(after.history.map((h) => h.image_uri?.split('/').pop()));
-  const names = new Set(before.history.filter((h) => h.trip_id === X && h.image_uri?.includes('/photos/')).map((h) => h.image_uri.split('/').pop()));
+  const used = new Set([...after.history.map((h) => h.image_uri?.split('/').pop()), ...after.trips.map((t) => t.cover_photo)]);
+  const names = new Set([
+    ...before.history.filter((h) => h.trip_id === X && h.image_uri?.includes('/photos/')).map((h) => h.image_uri.split('/').pop()),
+    before.trips.find((t) => t.id === X)?.cover_photo,
+  ]);
   for (const name of PHOTOS) {
     const file = `${name}.jpg`;
     equal(dev.files.has(photo(name)), !(names.has(file) && !used.has(file)), `${tag}: 写真 ${name}`);
@@ -397,7 +404,7 @@ export function checkTruth(dev, before, X, result, tag) {
     deepEqual(proPlusRows(dev, X), [], `${tag}: done なのに Pro+ の行が在る`);
     equal(JSON.parse(dev.kv.get(LKEY))[X], undefined, `${tag}: done なのに言語の行が在る`);
     equal(JSON.parse(dev.kv.get(RKEY))[X], undefined, `${tag}: done なのに国・地域の行が在る`);
-    for (const name of ['a1', 'a2']) if (X === 1) equal(dev.files.has(photo(name)), false, `${tag}: done なのに写真が在る`);
+    for (const name of ['a1', 'a2', 'cov1']) if (X === 1) equal(dev.files.has(photo(name)), false, `${tag}: done なのに写真が在る`);
   } else if (result.kind === 'partial') {
     equal(exists, false, `${tag}: partial なのに旅行が在る`);
     ok(dev.kv.has(PKEY), `${tag}: partial なのに印が無い`);
