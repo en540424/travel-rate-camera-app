@@ -4,7 +4,7 @@
  * 写真の大きさは「枠をちょうど埋める最小の大きさ × 倍率」。持っている中心を枠の中心に置き、枠に空きが出る分だけ戻す。
  * 枠の形が違う所（旅行ホーム・見本・一覧の小さい写真）も同じ式を通す。
  */
-import { COVER_SCALE, coverPlacement, type CoverPlacement } from '@/config/trip-cover';
+import { coverPlacement, type CoverPlacement } from '@/config/trip-cover';
 
 export type CoverSize = { width: number; height: number };
 export type CoverRect = CoverSize & { left: number; top: number };
@@ -42,7 +42,7 @@ export function moveCover(frame: CoverSize, photo: CoverSize, from: CoverPlaceme
   return settleCover(frame, photo, { x: from.x - dx / rect.width, y: from.y - dy / rect.height, scale: from.scale });
 }
 
-/** 枠の中心を動かさずに大きさを変える（1〜3 倍） */
+/** 枠の中心を動かさずに大きさを変える（`coverPlacement` が 1〜3 倍に収める） */
 export function zoomCover(frame: CoverSize, photo: CoverSize, from: CoverPlacement, scale: number): CoverPlacement {
-  return settleCover(frame, photo, { ...from, scale: Math.min(COVER_SCALE.max, Math.max(COVER_SCALE.min, scale)) });
+  return settleCover(frame, photo, { ...from, scale });
 }

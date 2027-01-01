@@ -573,6 +573,14 @@ describe('旅行の表紙の写真', () => {
       const h = await launch(dev);
       equal((await h.flow.deleteTrip(1)).kind, 'done', bad);
       equal(dev.files.has(`${DOC}other/b.jpg`), true, bad);
+      // 記録の無い旅行：記録の写真を印へ足す所（名前をもう一度確かめる）を通らない
+      const bare = await device();
+      bare.raw.prepare('DELETE FROM conversion_history WHERE trip_id = 3').run();
+      setCover(bare, 3, bad);
+      const h3 = await launch(bare);
+      equal((await h3.flow.deleteTrip(3)).kind, 'done', bad);
+      deepEqual(h3.ctl.log.filter((op) => op.startsWith('fs.') && /delete/i.test(op) && op.includes('/photos/')), [], bad);
+      equal(bare.files.has(`${DOC}other/b.jpg`), true, bad);
     }
   });
 });

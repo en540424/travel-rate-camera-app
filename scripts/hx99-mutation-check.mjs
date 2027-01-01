@@ -15,6 +15,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SAVE = 'src/lib/trip-cover-core.ts';
 const DB = 'src/db/queries/trip-cover.ts';
 const CROP = 'src/utils/cover-crop-core.ts';
+const CONFIG = 'src/config/trip-cover.ts';
 const DRAFT = 'src/hooks/use-trip-cover-draft.ts';
 const POSITION = 'src/app/trip-cover-position.tsx';
 const FIELD = 'src/components/domain/TripCoverField.tsx';
@@ -64,8 +65,8 @@ const MUTANTS = [
   { id: '旅行の削除：名前の形を確かめない', file: DELETE, find: 'isPhotoFileName(cover) ? [...previous.photos, cover]', replace: 'cover !== null ? [...previous.photos, cover]' },
 
   { id: '切り方：端で止めない', file: CROP, find: 'Math.min(0, Math.max(frame - size, frame / 2 - center * size))', replace: 'frame / 2 - center * size' },
-  { id: '切り方：倍率の上限を外す', file: CROP, find: 'Math.min(COVER_SCALE.max, Math.max(COVER_SCALE.min, scale))', replace: 'Math.max(COVER_SCALE.min, scale)' },
-  { id: '切り方：倍率の下限を外す', file: CROP, find: 'Math.min(COVER_SCALE.max, Math.max(COVER_SCALE.min, scale))', replace: 'Math.min(COVER_SCALE.max, scale)' },
+  { id: '切り方：倍率の上限を外す', file: CONFIG, find: 'COVER_SCALE.min, COVER_SCALE.max, 1)', replace: 'COVER_SCALE.min, Infinity, 1)' },
+  { id: '切り方：倍率の下限を外す', file: CONFIG, find: 'COVER_SCALE.min, COVER_SCALE.max, 1)', replace: '0, COVER_SCALE.max, 1)' },
   { id: '切り方：指の向きを逆にする', file: CROP, find: 'from.x - dx / rect.width', replace: 'from.x + dx / rect.width' },
 
   { id: '下書き：触っていない時も書く', file: DRAFT, find: 'if (sameCoverDraft(draft, trip?.id === id ? coverDraftOf(trip) : null)) return true;', replace: '' },
