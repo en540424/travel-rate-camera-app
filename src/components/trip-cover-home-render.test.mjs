@@ -257,24 +257,25 @@ test('「次の予定」は写真の時 48pt・色の帯の時 24pt 重ね、知
 
 test('表紙の無い旅行は今の色の帯のまま。安全域も上の端を空け、送っても帯の部品を置かない', async () => {
   const app = await mount({ trip: trips.plain });
-  assert.equal(app.photoBand(), undefined);
+  assert.ok(app.photoBand() === undefined);
   assert.deepEqual([app.colorBand().style.backgroundColor, app.colorBand().style.paddingHorizontal], [tripPalette.sea.base, 18]);
   assert.deepEqual(app.safe().edges, ['top']);
   assert.equal(flat(app.safe().style).backgroundColor, tripPalette.sea.base);
   await app.to(900);
-  assert.equal(app.strip(), undefined);
+  assert.ok(app.strip() === undefined);
   await app.close();
 });
 
+// 無い事は真偽で比べる（部品をそのまま比べると、落ちた時に画面の木を全部文にして、メモリを使い切る）
 test('写真を読めなかったら色の帯へ戻り、安全域も戻る', async () => {
   const app = await mount();
   await app.to(600);
   assert.equal(app.strip().opacity, 1);
   await app.failPhoto();
-  assert.equal(app.photoBand(), undefined);
+  assert.ok(app.photoBand() === undefined);
   assert.equal(app.colorBand().style.marginBottom, -38);
   assert.deepEqual(app.safe().edges, ['top']);
-  assert.equal(app.strip(), undefined);
+  assert.ok(app.strip() === undefined);
   assert.equal(app.buttons().length, 2);
   await app.close();
 });
@@ -318,7 +319,7 @@ test('旅行を切り替えても濃さは送った位置のまま。表紙の�
   await app.switchTo(trips.photo2);
   assert.deepEqual([app.strip().opacity, app.strip().style.backgroundColor], [0.5, tripPalette.night.base]);
   await app.switchTo(trips.plain);
-  assert.equal(app.strip(), undefined);
+  assert.ok(app.strip() === undefined);
   assert.deepEqual(app.safe().edges, ['top']);
   await app.to(0);
   await app.switchTo(trips.photo);
@@ -346,19 +347,19 @@ test('今の見せ方（classic）と、Pro+ の契約中でない人は何も�
     const app = await mount(o);
     const label = JSON.stringify(o);
     assert.ok(app.nodes().some((n) => n.type === 'x-classic'), label);
-    assert.equal(app.photoBand(), undefined, label);
+    assert.ok(app.photoBand() === undefined, label);
     assert.deepEqual(app.safe().edges, ['top'], label);
     assert.equal(flat(app.safe().style).backgroundColor, undefined, label);
     // 送りを追うのは、写真の帯が出得る Pro+ の契約中だけ
     assert.deepEqual([typeof app.scroll().onScroll, app.scroll().scrollEventThrottle], o.plan ? ['undefined', undefined] : ['function', 16], label);
-    assert.equal(app.strip(), undefined, label);
+    assert.ok(app.strip() === undefined, label);
     assert.ok(!app.nodes().some((n) => n.type === 'x-statusbar'), label);
     await app.close();
   }
   const app = await mount();
   await app.to(600);
   await app.switchTo(trips.ended);
-  assert.equal(app.strip(), undefined);
+  assert.ok(app.strip() === undefined);
   assert.deepEqual(app.safe().edges, ['top']);
   assert.equal(flat(app.safe().style).backgroundColor, undefined);
   // 今の見せ方の間に送った分も、写真の旅行へ戻った時に合っている

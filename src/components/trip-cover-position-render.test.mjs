@@ -102,7 +102,11 @@ test('位置：写真の縦横が分かるまでは動かさず、「これに�
   await s.drag(100, 100);
   await s.a11y('increment');
   deepEqual(s.shown(), { x: 0.5, y: 0.5, scale: 1 });
-  equal(s.log.press.get(t('trip.cover.position.use')).disabled, true);
+  const use = s.log.press.get(t('trip.cover.position.use'));
+  equal(use.disabled, true);
+  // 押せない見た目に替わる前の指が届いても渡さない
+  await s.act(() => use.onPress());
+  deepEqual([s.log.done, s.log.nav], [[], []]);
 });
 
 test('位置：指で動かすと始めた時からの差で動き、端で止まる。つまむと中心はそのままで 1〜3 倍', async () => {
