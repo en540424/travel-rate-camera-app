@@ -557,6 +557,7 @@ const styles = StyleSheet.create({
   resultText: { fontSize: 18, lineHeight: 26, color: translationColor.ink },
   // 淡い藍の地なので `pp.muted` の色は使わない
   resultNote: { color: color.body },
-  speak: { backgroundColor: featureColor.translation.strong },
-  speakActive: { backgroundColor: translationColor.ink },
+  // 緑の影は付けない（翻訳のタブの読み上げと同じ）
+  speak: { backgroundColor: featureColor.translation.strong, shadowOpacity: 0, elevation: 0 },
+  speakActive: { backgroundColor: translationColor.ink, shadowOpacity: 0, elevation: 0 },
 });

@@ -15,6 +15,7 @@ import { Alert, Linking, Pressable, ScrollView, StyleSheet, View } from 'react-n
 import type { PurchasesPackage } from 'react-native-purchases';
 
 import { ColorIcon } from '@/components/domain/ColorIcon';
+import { PLAN_ICON } from '@/components/domain/feature-icons';
 import { ThemedText } from '@/components/themed-text';
 import { ErrorMessage, GhostButton, PrimaryButton, SecondaryButton } from '@/components/ui';
 import { EXTERNAL_LINKS } from '@/config/external-links';
@@ -165,7 +166,7 @@ export default function ProPlusPlansScreen() {
         {rights !== 'settled' ? (
           <View style={styles.currentCard}>
             <View style={styles.currentHead}>
-              <ColorIcon name={{ ios: 'crown.fill', android: 'workspace_premium', web: 'workspace_premium' }} background={settingIconColor.plan} />
+              <ColorIcon name={PLAN_ICON} background={settingIconColor.plan} />
               <View style={styles.currentHeadText}>
                 <ThemedText style={styles.currentTitle}>{t(rights === 'checking' || retrying ? 'currentPlan.checking' : 'currentPlan.failed.title')}</ThemedText>
               </View>
@@ -179,7 +180,7 @@ export default function ProPlusPlansScreen() {
         ) : (
           <View style={styles.currentCard}>
             <View style={styles.currentHead}>
-              <ColorIcon name={{ ios: 'crown.fill', android: 'workspace_premium', web: 'workspace_premium' }} background={settingIconColor.plan} />
+              <ColorIcon name={PLAN_ICON} background={settingIconColor.plan} />
               <View style={styles.currentHeadText}>
                 <ThemedText style={styles.currentTitle}>{t('proplusPlans.current.title', { plan: tierLabel(planTier, t) })}</ThemedText>
               </View>

@@ -66,6 +66,11 @@ const nothing = () => null;
 const button = ({ title }) => h('button', null, title);
 const themed = { ThemedText: record('text') };
 
+const proplusUi = (expoRouter, proplusHooks) => loadReal('components/proplus/proplus-ui.tsx', {
+  'expo-router': expoRouter, 'react-native': reactNative, '@/components/themed-text': themed, '@/hooks/use-proplus': proplusHooks,
+  '@/hooks/use-announce': { useAnnounce() {}, useAnnounceTogether() {} }, '@/i18n': { useT: () => t }, '@/theme/tokens': tokens,
+});
+
 async function draw(file, { params = {}, access = 'full' } = {}) {
   drawn.length = 0;
   const expoRouter = { router: { push() {} }, useLocalSearchParams: () => params, useIsFocused: () => true };
@@ -80,10 +85,7 @@ async function draw(file, { params = {}, access = 'full' } = {}) {
     '@/components/domain/ColorIcon': colorIcon, '@/components/domain/feature-icons': load('components/domain/feature-icons.ts'),
     '@/components/themed-text': themed,
   });
-  const ui = await loadReal('components/proplus/proplus-ui.tsx', {
-    'expo-router': expoRouter, 'react-native': reactNative, '@/components/themed-text': themed, '@/hooks/use-proplus': proplusHooks,
-    '@/hooks/use-announce': { useAnnounce() {}, useAnnounceTogether() {} }, '@/i18n': { useT: () => t }, '@/theme/tokens': tokens,
-  });
+  const ui = await proplusUi(expoRouter, proplusHooks);
   const Screen = (await loadReal(`app/proplus/${file}.tsx`, {
     'expo-router': expoRouter,
     'react-native': reactNative,
@@ -148,7 +150,23 @@ for (const [file, feature, line] of LISTS) {
 test('reminders：「次に鳴る」の案内はリマインダーの淡い地', async () => {
   const text = await draw('reminders', { params: { tripId: '2' } });
   ok(text.includes('薬を飲む'));
-  ok(drawn.some((d) => d.kind === 'view' && d.style.backgroundColor === featureColor.reminder.soft && d.style.padding === tokens.spacing.md && d.style.gap === undefined));
+  const at = drawn.findIndex((d) => d.kind === 'view' && d.style.backgroundColor === featureColor.reminder.soft && d.style.padding === tokens.spacing.md && d.style.gap === undefined);
+  ok(at >= 0);
+  equal(drawn.slice(at).find((d) => d.kind === 'text').style.color, featureColor.reminder.onSoft);
+});
+
+test('札の色（tone）は、選んでいて押せる時だけ。押せない札は押せない形の色のまま', async () => {
+  const { Chip } = await proplusUi({ useIsFocused: () => true }, {});
+  const tone = { bg: '#111111', border: '#222222', fg: '#333333' };
+  const colors = async (props) => {
+    drawn.length = 0;
+    const r = await render(h(Chip, { label: 'x', onPress() {}, ...props }));
+    await r.unmount();
+    return painted();
+  };
+  deepEqual(await colors({ selected: true, tone }), [tone.bg, tone.border, tone.fg]);
+  deepEqual(await colors({ selected: false, tone }), await colors({ selected: false }));
+  deepEqual(await colors({ selected: true, disabled: true, tone }), await colors({ selected: true, disabled: true }));
 });
 
 test('行の頭の四角：メモ・リマインダー・添付は機能の色。持ち物には付けない', async () => {

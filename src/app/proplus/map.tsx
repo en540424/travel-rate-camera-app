@@ -314,15 +314,17 @@ function PlaceCard({
           <ThemedText style={styles.name} numberOfLines={2}>{place.name}</ThemedText>
           <ThemedText style={styles.editLink}>{t(viewOnly ? 'proplus.map.card.view' : 'proplus.map.card.edit')} ›</ThemedText>
         </View>
-        <View style={styles.headBody}>
-          {selected && (
-            <View style={styles.selectedBadge}>
-              <ThemedText style={styles.selectedBadgeText}>{t('proplus.map.card.selected')}</ThemedText>
-            </View>
-          )}
-          {sub ? <ThemedText style={styles.sub}>{sub}</ThemedText> : null}
-          {memo ? <ThemedText style={styles.memo} numberOfLines={2}>{memo}</ThemedText> : null}
-        </View>
+        {(selected || sub !== '' || memo !== '') && (
+          <View style={styles.headBody}>
+            {selected && (
+              <View style={styles.selectedBadge}>
+                <ThemedText style={styles.selectedBadgeText}>{t('proplus.map.card.selected')}</ThemedText>
+              </View>
+            )}
+            {sub ? <ThemedText style={styles.sub}>{sub}</ThemedText> : null}
+            {memo ? <ThemedText style={styles.memo} numberOfLines={2}>{memo}</ThemedText> : null}
+          </View>
+        )}
       </Pressable>
 
       <View style={styles.records}>

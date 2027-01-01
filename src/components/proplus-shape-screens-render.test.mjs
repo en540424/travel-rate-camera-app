@@ -345,8 +345,7 @@ const MAP_PLACE_COLORS = {
     ["<FeatureBand feature=\"schedule\" text={t('proplus.schedule.subtitle', { name: opened.name })} trip={tint} />", "<ThemedText style={pp.muted}>{t('proplus.schedule.subtitle', { name: opened.name })}</ThemedText>"],
   ],
   'app/proplus/map.tsx': [
-    ["        <View style={styles.headBody}>\n", ""],
-    ["          {memo ? <ThemedText style={styles.memo} numberOfLines={2}>{memo}</ThemedText> : null}\n        </View>\n", "          {memo ? <ThemedText style={styles.memo} numberOfLines={2}>{memo}</ThemedText> : null}\n"],
+    ["        {(selected || sub !== '' || memo !== '') && (\n          <View style={styles.headBody}>\n            {selected && (\n              <View style={styles.selectedBadge}>\n                <ThemedText style={styles.selectedBadgeText}>{t('proplus.map.card.selected')}</ThemedText>\n              </View>\n            )}\n            {sub ? <ThemedText style={styles.sub}>{sub}</ThemedText> : null}\n            {memo ? <ThemedText style={styles.memo} numberOfLines={2}>{memo}</ThemedText> : null}\n          </View>\n        )}\n", "        {selected && (\n          <View style={styles.selectedBadge}>\n            <ThemedText style={styles.selectedBadgeText}>{t('proplus.map.card.selected')}</ThemedText>\n          </View>\n        )}\n        {sub ? <ThemedText style={styles.sub}>{sub}</ThemedText> : null}\n        {memo ? <ThemedText style={styles.memo} numberOfLines={2}>{memo}</ThemedText> : null}\n"],
     ["purchased ? color.purchasedText : color.candidateTextOnSoft", "purchased ? color.purchasedText : color.candidateText"],
     ["head: { paddingBottom: spacing.sm, gap: 4 },", "head: { paddingHorizontal: spacing.md, paddingTop: spacing.md, paddingBottom: spacing.sm, gap: 4 },"],
     [", paddingHorizontal: spacing.md, paddingVertical: spacing.sm, backgroundColor: featureColor.map.soft },", " },"],
@@ -1530,6 +1529,8 @@ test('記録の詳細の「場所（Pro+）」の行：確認が済むまで「P
     ok(r.text().includes(text), `${state}: ${r.text()}`);
     equal(r.text().includes('itemDetail.place.upsell'), state === 'settled');
     equal(Boolean(row.disabled), state !== 'settled');
+    // 値は、項目名の横に入らなければ下の行へ送る
+    equal([row.style({ pressed: false })].flat(9).find((x) => x && 'flexWrap' in x)?.flexWrap, 'wrap');
     await r.unmount();
   }
   deepEqual(pushed, []);

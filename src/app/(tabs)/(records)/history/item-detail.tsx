@@ -256,7 +256,7 @@ export default function ItemDetailScreen() {
             {activeTrip != null && item.trip_id === activeTrip.id ? (
               <View style={styles.infoBadge}>
                 {/* label：読み上げを「項目名、旅行名」のままにする */}
-                <TripTag trip={activeTrip} label={activeTrip.name} maxWidth="100%" />
+                <TripTag trip={activeTrip} label={activeTrip.name} maxWidth="100%" wrap />
               </View>
             ) : (
               <ThemedText style={styles.infoValue}>—</ThemedText>

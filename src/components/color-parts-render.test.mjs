@@ -112,6 +112,14 @@ test('TripTag：props の旅行が store より先。色の無い行は id の�
   deepEqual([flat(tag.style).backgroundColor, flat(tag.style).maxWidth], [tripPalette.sunset.base, 90]);
 });
 
+test('TripTag：wrap の時だけ、長い名前を省略せずに折り返す', async () => {
+  const trip = { id: 2, name: 'Un nombre de viaje larguísimo que no cabe en una sola línea', color: 'sea' };
+  for (const [wrap, lines, radius] of [[false, 1, tokens.radius.pill], [true, undefined, tokens.radius.chip]]) {
+    await draw(h(TripTag, { trip, wrap }));
+    deepEqual([all('text')[0].numberOfLines, flat(all('view')[0].style).borderRadius], [lines, radius]);
+  }
+});
+
 test('TripTag：旅行が無ければ何も描かない（null を渡した時も）', async () => {
   await draw(h(TripTag));
   deepEqual([view.text(), drawn.length], ['', 0]);
@@ -256,4 +264,14 @@ test('カメラの画面は CategorySelector に tinted を渡さない（緑の
   const camera = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
   const uses = camera.match(/<CategorySelector[^>]*>/g);
   ok(uses.length > 0 && uses.every((tag) => !tag.includes('tinted')));
+});
+
+test('AI 翻訳：淡い藍の箱の中の補足は濃い文字。藍の読み上げのボタンに緑の影を付けない', () => {
+  const source = readFileSync(new URL('../app/proplus/ai-translate.tsx', import.meta.url), 'utf8');
+  const box = /<SectionCard style=\{styles\.resultCard\}>([\s\S]*?)<\/SectionCard>/.exec(source)[1];
+  const notes = box.match(/style=\{[^}]*pp\.muted[^}]*\}/g);
+  ok(notes.length >= 4);
+  for (const note of notes) equal(note, 'style={[pp.muted, styles.resultNote]}');
+  ok(/resultNote: \{ color: color\.body \}/.test(source));
+  for (const name of ['speak', 'speakActive']) ok(new RegExp(`\\b${name}: \\{[^}]*shadowOpacity: 0, elevation: 0 \\}`).test(source), name);
 });

@@ -207,14 +207,11 @@ export default function TripRecordsScreen() {
           disabled={!item.image_uri}
           onPress={() => item.image_uri && setPhotoUri(item.image_uri)}
           accessibilityRole={item.image_uri ? 'button' : undefined}
-          accessibilityLabel={item.image_uri ? actionFor(t('photoTranslation.zoom.a11y')) : undefined}>
+          accessibilityLabel={item.image_uri ? actionFor(t('photoTranslation.zoom.a11y')) : t('history.noPhoto')}>
           {item.image_uri ? (
             <ResilientPhoto uri={item.image_uri} style={styles.thumbImage} contentFit="cover" />
           ) : (
-            // 写真の無い四角は絵だけなので、読み上げの「写真なし」はここで残す
-            <View accessibilityLabel={t('history.noPhoto')}>
-              <CategoryTile category={item.category} size={styles.thumb.width} />
-            </View>
+            <CategoryTile category={item.category} size={styles.thumb.width} />
           )}
         </Pressable>
 

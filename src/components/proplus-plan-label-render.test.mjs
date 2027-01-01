@@ -90,7 +90,7 @@ function world(a, lang, old) {
       },
     },
     '@/components/ui': { GhostButton: button, PrimaryButton: button },
-    '@/components/domain/DevPlanSection': { DevPlanNotice: () => null }, '@/components/domain/ColorIcon': { ColorIcon: () => null },
+    '@/components/domain/DevPlanSection': { DevPlanNotice: () => null }, '@/components/domain/ColorIcon': { ColorIcon: () => null }, '@/components/domain/feature-icons': {},
     '@/components/proplus/plan-compare': { ProPlusPlanCallout: () => h('text', null, 'CALLOUT'), compareRowLabel: (_, label) => label },
     '@/config/external-links': { EXTERNAL_LINKS: {} },
     // closed＝公開の設定で Pro+ の画面が閉じている版
@@ -418,7 +418,7 @@ function realWorld(customerInfo, { restoreTo = null, lang = 'ja' } = {}) {
     'react-native': rn,
     '@/components/themed-text': { ThemedText: host('text') },
     '@/components/ui': ui,
-    '@/components/domain/DevPlanSection': { DevPlanNotice: () => null }, '@/components/domain/ColorIcon': { ColorIcon: () => null },
+    '@/components/domain/DevPlanSection': { DevPlanNotice: () => null }, '@/components/domain/ColorIcon': { ColorIcon: () => null }, '@/components/domain/feature-icons': {},
     '@/components/proplus/plan-compare': { ProPlusPlanCallout: () => null, compareRowLabel: (_, label) => label, PlanComparisonTable: () => null, ProPlusFeatureList: () => null },
     '@/config/external-links': { EXTERNAL_LINKS: {} },
     '@/config/feature-flags': { SHOW_PRO: true, SHOW_PRO_PLUS: true, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false },

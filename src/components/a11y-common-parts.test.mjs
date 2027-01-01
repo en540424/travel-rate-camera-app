@@ -150,7 +150,7 @@ test('CurrentPlanCard：取得に失敗した時だけ外側を 1 つの要素�
     const k = kit();
     const icons = [];
     const { CurrentPlanCard } = k.part('components/domain/CurrentPlanCard.tsx', {
-      '@/components/domain/ColorIcon': { ColorIcon: (p) => (icons.push(p), null) },
+      '@/components/domain/ColorIcon': { ColorIcon: (p) => (icons.push(p), null) }, '@/components/domain/feature-icons': k.part('components/domain/feature-icons.ts', {}),
       'expo-router': { router: {} },
       '@/config/feature-flags': { SHOW_PRO_PLUS: false, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false },
       '@/config/limits': { FREE_LIMITS: { saves: 1, trips: 1 } },

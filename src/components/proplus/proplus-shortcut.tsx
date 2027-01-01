@@ -89,7 +89,7 @@ export function RecordPlaceRow({ historyId, tripId }: { historyId: number; tripI
           <ThemedText style={styles.badgeText}>Pro+</ThemedText>
         </View>
       </View>
-      <ThemedText style={[styles.rowValue, !place && styles.rowValueAction]} numberOfLines={1}>
+      <ThemedText style={[styles.rowValue, !place && styles.rowValueAction]} numberOfLines={2}>
         {value}{unsettled ? '' : ' ›'}
       </ThemedText>
     </Pressable>
@@ -117,11 +117,14 @@ const styles = StyleSheet.create({
   actionText: { fontSize: 14, fontWeight: '700', color: color.primaryDark, textAlign: 'center' },
   actionTextPrimary: { color: '#FFFFFF' },
   pressed: { opacity: 0.7 },
+  // 値が項目名の横に入らない時は、下の行へ送る
   row: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    columnGap: 12,
+    rowGap: 4,
     paddingVertical: 14,
     paddingHorizontal: 16,
     backgroundColor: color.card,
@@ -131,6 +134,6 @@ const styles = StyleSheet.create({
   },
   rowLabelWrap: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   rowLabel: { fontSize: 13, fontWeight: '600', color: color.muted },
-  rowValue: { fontSize: 14, fontWeight: '600', color: color.text, flexShrink: 1, textAlign: 'right' },
+  rowValue: { fontSize: 14, fontWeight: '600', color: color.text, flexShrink: 1, marginLeft: 'auto', textAlign: 'right' },
   rowValueAction: { color: color.primaryDark },
 });

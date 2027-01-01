@@ -150,6 +150,7 @@ function world(a, lang, { open, old = false } = {}) {
     '@/components/ui': uiButtons,
     '@/components/domain/DevPlanSection': { DevPlanNotice: () => null },
     '@/components/domain/ColorIcon': { ColorIcon: ({ background }) => (icons.push(background), null) },
+    '@/components/domain/feature-icons': {},
     // 渡った鍵を残す（文で引いていないかを 13 言語で比べる）
     '@/components/domain/FeatureHead': { FeatureTile: ({ feature }) => (tiles.push(feature), null) },
     // 「戻る」は戻り先が在る形（`canGoBack` が真）なので呼ばれない。無い時の行き先は `utils/tabs-bottom.test.mjs`
@@ -320,6 +321,8 @@ test('機能の一覧の四角は鍵で引く：13 言語で同じ並び。決�
     ok(features.some((f) => f.key === 'search'), lang);
     const r = await render(h(w.compare.ProPlusFeatureList, { features }));
     deepEqual(w.tiles, expected, lang);
+    // 四角の無い行も、題の左端をそろえる
+    equal(count(w.views, (x) => x.width === 32), 1, lang);
     await r.unmount();
   }
 });
@@ -454,6 +457,7 @@ async function liveWorld({ info = null } = {}) {
     '@/components/ui': { PrimaryButton, GhostButton: plain, SecondaryButton: plain, ErrorMessage: ({ message }) => h('error', null, message) },
     '@/components/domain/DevPlanSection': { DevPlanNotice: () => null },
     '@/components/domain/ColorIcon': { ColorIcon: () => null },
+    '@/components/domain/feature-icons': {},
     '@/components/navigation/open-tab': { openTab() {} },
     '@/components/proplus/plan-compare': { PlanComparisonTable: () => null, ProPlusFeatureList: () => null },
     '@/config/external-links': { EXTERNAL_LINKS: {} },

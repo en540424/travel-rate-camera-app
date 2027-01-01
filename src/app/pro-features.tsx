@@ -124,8 +124,8 @@ const styles = StyleSheet.create({
   featureCell: { flex: 1.4, fontSize: 14, fontWeight: '600', color: color.text },
   valueCell: { fontSize: 13.5, fontWeight: '600', color: color.body, textAlign: 'center' },
   colFree: { flex: 1 },
-  // 列の地が行の上下の余白（`headRow`・`row`）まで届くようにして、縦につなげる
-  colPro: { flex: 1, alignSelf: 'stretch', justifyContent: 'center', backgroundColor: color.proSoft },
+  // 列の地が行の上下と右の余白（`headRow`・`row`）まで届くようにして、縦につなげる
+  colPro: { flex: 1, alignSelf: 'stretch', justifyContent: 'center', marginRight: -14, paddingRight: 14, backgroundColor: color.proSoft },
   colProHead: { marginVertical: -12, paddingVertical: 12 },
   colProRow: { marginVertical: -13, paddingVertical: 13 },
   valuePro: { color: color.candidateTextOnSoft, fontWeight: '700' },

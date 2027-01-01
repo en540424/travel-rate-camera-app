@@ -2,6 +2,7 @@ import { Redirect, router, Stack, useNavigation } from 'expo-router';
 import { Alert, Linking, ScrollView, StyleSheet, View, type ColorValue } from 'react-native';
 
 import { ColorIcon } from '@/components/domain/ColorIcon';
+import { PLAN_ICON } from '@/components/domain/feature-icons';
 import { DevPlanNotice } from '@/components/domain/DevPlanSection';
 import { openTab } from '@/components/navigation/open-tab';
 import { ProPlusBackButton } from '@/components/proplus/proplus-back-button';
@@ -141,7 +142,7 @@ function ProOnlyScreen() {
           {(planLabel != null || expirationLabel != null) && (
             <View style={styles.priceNoteCard}>
               <View style={styles.contractHead}>
-                <ColorIcon name={{ ios: 'crown.fill', android: 'workspace_premium', web: 'workspace_premium' }} background={settingIconColor.plan} />
+                <ColorIcon name={PLAN_ICON} background={settingIconColor.plan} />
                 <View style={styles.contractHeadText}>
                   <ThemedText style={styles.priceNoteTitle}>{t('pro.contract.title')}</ThemedText>
                 </View>

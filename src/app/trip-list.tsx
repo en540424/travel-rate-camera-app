@@ -268,7 +268,7 @@ const styles = StyleSheet.create({
     gap: 14,
     ...shadow.raised,
   },
-  activeTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  activeTop: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 10, rowGap: 4 },
   rateFlagRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   nameWrap: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
   activeName: { fontSize: 18, fontWeight: '700', color: onTripBase.text, flexShrink: 1 },

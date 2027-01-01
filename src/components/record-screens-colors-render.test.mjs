@@ -201,6 +201,15 @@ test('詳細：使用中の旅行の記録は、その旅行の色の札。読�
   equal(screen.texts('台北').length, 1);
 });
 
+test('詳細：長い旅行名は省略しない。札が項目名の横に入らない時は下の行へ', async () => {
+  const name = 'とても長い旅行の名前'.repeat(6);
+  const screen = await detail({ activeTrip: { ...TAIPEI, name } });
+  const [text] = screen.texts(name);
+  equal(text.props_.numberOfLines, undefined);
+  const rows = screen.all('VIEW').filter((n) => flat(n.props_.style).flexWrap === 'wrap' && flat(n.props_.style).justifyContent === 'space-between');
+  ok(rows.some((n) => realNodes(n, 'TEXT').includes(text)), '旅行の行が折り返さない');
+});
+
 test('詳細：写真なしの枠とカテゴリーの札はカテゴリーの色（文字は残す）。状態の札の組', async () => {
   for (const [category, id] of [['souvenir', 'souvenir'], [null, 'none']]) {
     const screen = await detail({ item: row({ category }) });
@@ -321,9 +330,9 @@ async function checkRecordsDot(edits = []) {
 
 test('旅行の記録の一覧：旅行名の前の点は、開いた旅行の色', () => checkRecordsDot());
 
-test('旅行の記録の一覧：写真なしはカテゴリーの四角（読み上げは残す）。状態の札と合計の箱の組', async () => {
+test('旅行の記録の一覧：写真なしはカテゴリーの四角（読み上げは、四角を押す所の名前）。状態の札と合計の箱の組', async () => {
   const screen = await records();
-  equal(screen.all('VIEW').filter((n) => n.props_.accessibilityLabel === 'history.noPhoto').length, 2);
+  equal(screen.all('PRESSABLE').filter((n) => n.props_.accessibilityLabel === 'history.noPhoto').length, 2);
   for (const id of ['food', 'none']) {
     ok(screen.backgrounds().includes(categoryColor[id].soft));
     ok(screen.all('SYMBOL').some((n) => n.props_.tintColor === categoryColor[id].strong), id);
@@ -338,7 +347,7 @@ test('守りを壊すと落ちる', async () => {
   const { AssertionError } = await import('node:assert');
   for (const [check, ...edit] of [
     [checkOtherTripDetail, DETAIL, 'activeTrip != null && item.trip_id === activeTrip.id', 'activeTrip != null'],
-    [checkOtherTripDetail, DETAIL, '<TripTag trip={activeTrip} label={activeTrip.name} maxWidth="100%" />\n              </View>\n            ) : (\n              <ThemedText style={styles.infoValue}>—</ThemedText>', '<TripTag />\n              </View>\n            ) : (\n              <><TripTag /><ThemedText style={styles.infoValue}>—</ThemedText></>'],
+    [checkOtherTripDetail, DETAIL, '<TripTag trip={activeTrip} label={activeTrip.name} maxWidth="100%" wrap />\n              </View>\n            ) : (\n              <ThemedText style={styles.infoValue}>—</ThemedText>', '<TripTag />\n              </View>\n            ) : (\n              <><TripTag /><ThemedText style={styles.infoValue}>—</ThemedText></>'],
     [checkRecordsDot, RECORDS, 'tripPalette[tripColorOf(trip)].base', "tripPalette.sea.base"],
   ]) {
     let error = null;

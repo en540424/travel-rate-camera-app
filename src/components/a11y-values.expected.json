@@ -94,8 +94,7 @@
       "Pressable accessibilityActions={archived ? undefined : [{ name: 'use', label: tr('tripList.useTrip') }]} onAccessibilityAction={({ nativeEvent: { actionName } }) => { if (actionName === 'use' && !archived) void handleSwitchTrip(t.id); }}"
     ],
     "app/trip-records.tsx": [
-      "Pressable accessibilityLabel={item.image_uri ? actionFor(t('photoTranslation.zoom.a11y')) : undefined}",
-      "View accessibilityLabel={t('history.noPhoto')}",
+      "Pressable accessibilityLabel={item.image_uri ? actionFor(t('photoTranslation.zoom.a11y')) : t('history.noPhoto')}",
       "Pressable accessibilityLabel={actionFor(isPurchased ? t('calendar.badge.purchased') : t('converter.status.candidate'))}",
       "Pressable accessibilityLabel={actionFor(t('common.edit'))}",
       "Pressable accessibilityLabel={actionFor(t('common.delete'))}"

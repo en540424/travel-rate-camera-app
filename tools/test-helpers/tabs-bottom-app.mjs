@@ -120,7 +120,7 @@ function realScreens(before) {
         {
           ...common,
           '@/components/domain/DevPlanSection': { DevPlanNotice: () => null },
-          '@/components/domain/ColorIcon': { ColorIcon: () => null },
+          '@/components/domain/ColorIcon': { ColorIcon: () => null }, '@/components/domain/feature-icons': {},
           '@/components/navigation/open-tab': openTabModule(),
           '@/components/proplus/proplus-back-button': { ProPlusBackButton: () => null },
           '@/config/external-links': { EXTERNAL_LINKS: {} },

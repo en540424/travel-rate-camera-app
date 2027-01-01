@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ColorIcon } from '@/components/domain/ColorIcon';
+import { PLAN_ICON } from '@/components/domain/feature-icons';
 import { ThemedText } from '@/components/themed-text';
 import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_PRO_PLUS } from '@/config/feature-flags';
 import { FREE_LIMITS } from '@/config/limits';
@@ -87,7 +88,7 @@ export function CurrentPlanCard() {
         accessibilityLabel={accessibilityLabel}
         style={({ pressed }) => [styles.card, pressed && canNavigate && styles.cardPressed]}>
         <View style={styles.titleRow}>
-          <ColorIcon name={{ ios: 'crown.fill', android: 'workspace_premium', web: 'workspace_premium' }} background={settingIconColor.plan} />
+          <ColorIcon name={PLAN_ICON} background={settingIconColor.plan} />
           <ThemedText style={styles.appName}>{t('app.name')}</ThemedText>
           {isPro && (
             <View style={styles.proTag}>

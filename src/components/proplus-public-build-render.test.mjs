@@ -114,7 +114,7 @@ function world(build, gateway, old = false, lang = 'ja', extraFlags = {}, rights
     '@/config/external-links': { EXTERNAL_LINKS: {} },
     '@/config/feature-flags': flags,
     '@/components/domain/DevPlanSection': { DevPlanNotice: () => null },
-    '@/components/domain/ColorIcon': { ColorIcon: () => null },
+    '@/components/domain/ColorIcon': { ColorIcon: () => null }, '@/components/domain/feature-icons': {},
     '@/components/proplus/plan-compare': compare,
     '@/hooks/use-proplus': hook,
     '@/hooks/use-purchases': {

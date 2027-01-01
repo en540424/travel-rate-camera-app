@@ -355,6 +355,14 @@ test('一覧：使用中のカードは 6 色の地。中の文字は全部 4.5:
   }
 });
 
+test('一覧：名前とレートが 1 行に入らない時は、どの行もレートを次の行へ送る', async () => {
+  const { screen } = await list('sea');
+  for (const name of ['使用中の旅', 'ほかの旅', '終わった旅']) {
+    const row = nodes(screen.tree, 'View').find((v) => styleOf(v).justifyContent === 'space-between' && textOf(v).includes(name) && textOf(v).includes('1 USD = 150円'));
+    equal(styleOf(row).flexWrap, 'wrap', name);
+  }
+});
+
 test('一覧：ほかの旅行は白い地のまま、名前の前に 10pt の旅行の色の点', async () => {
   for (const id of COLORS.TRIP_COLOR_IDS) {
     const { screen } = await list('sea', undefined, { otherColor: id });

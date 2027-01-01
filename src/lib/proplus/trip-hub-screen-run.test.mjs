@@ -620,6 +620,14 @@ test('頭の上の文字は純白・行の四角と見出しと持ち物の進�
   assert.ok(text.includes(`"backgroundColor":"${featureColor.packing.strong}"`));
   assert.ok(text.includes(`"color":"${featureColor.reminder.onSoft}"`));
   assert.ok(text.includes('"color":"color.candidateTextOnSoft"'));
+  // 濃い地の上の期間と、淡い箱の中の小見出しは、薄い灰色（`pp.muted`）のままにしない
+  const period = text.match(/<ThemedText \{"style":\[?"pp\.muted"[^>]*>\|?[^<]*→[^<]*/)?.[0];
+  assert.ok(period?.includes(`"color":"${onTripBase.text}"`), period);
+  for (const key of ['trip.stat.candidate', 'trip.stat.purchased']) {
+    const label = t(key, { count: 0 }).replace(/\s*0.*$/, '');
+    const box = [...text.matchAll(/<ThemedText ([^>]*)>([^<]*)/g)].find((m) => m[2].replaceAll('|', '').startsWith(label));
+    assert.ok(box?.[1].includes('"color":"color.body"'), `${label} ${box?.[1]}`);
+  }
   const none = (await mount({ deep: true, activeTripId: null, data: { ...EMPTY_PROPLUS_STATE_V2, listItems: [listItem('d', 'shopping', { tripId: null })] } })).text();
   assert.ok(none.includes(`"background":"${featureColor.shopping.strong}"`));
 });

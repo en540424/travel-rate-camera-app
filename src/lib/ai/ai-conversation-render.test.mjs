@@ -960,7 +960,7 @@ test('配色：訳文のカードと会話の訳文の行は翻訳の淡い地�
   assert.deepEqual(props('SectionCard').map((p) => p.style).filter(Boolean), [box]);
   const inked = () => props('ThemedText').filter((p) => flat(p.style).color === translationColor.ink).map((p) => p.children);
   assert.deepEqual(inked(), ['x']);
-  assert.deepEqual(flat(props('PrimaryButton').find((p) => p.title === t('translation.speak.label')).style), { backgroundColor: featureColor.translation.strong });
+  assert.deepEqual(flat(props('PrimaryButton').find((p) => p.title === t('translation.speak.label')).style), { backgroundColor: featureColor.translation.strong, shadowOpacity: 0, elevation: 0 });
   await s.press(START);
   await s.say('日本語', 'こんにちは');
   await s.reply();
