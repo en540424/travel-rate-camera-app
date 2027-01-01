@@ -92,11 +92,11 @@ const MUTANTS = [
 
   // ─── GX-17p 中②・中④（2026-12-05）：写真の文の用途・用途の表とコードの走査（⑩）・カレンダー（⑪）・常時の位置情報（⑫）・infoPlist の直書き ───
   // ⑩ 写真・カメラの文から、コードが使っている用途の語を外す（ja は app.json と一緒に直す物なので、ここは他の言語。他の項目で止まらない外し方にしてある）
-  { id: 'P-41 ⑩ en の写真の文から「添付（attachments）」の語を外す', op: 'edit', file: L('en'), find: 'or as trip attachments, and to translate', replace: 'or as trip items, and to translate' },
-  { id: 'P-42 ⑩ de の写真の文から「Anhang」を外す', op: 'edit', file: L('de'), find: 'Reisen als Anhang hinzuzufügen', replace: 'Reisen als Datei hinzuzufügen' },
-  { id: 'P-43 ⑩ ko の写真の文から「기록（記録）」を外す', op: 'edit', file: L('ko'), find: '이미지를 기록의 사진이나', replace: '이미지를 사진이나' },
+  { id: 'P-41 ⑩ en の写真の文から「添付（attachments）」の語を外す', op: 'edit', file: L('en'), find: 'or trip attachments, and to translate', replace: 'or trip items, and to translate' },
+  { id: 'P-42 ⑩ de の写真の文から「Anhang」を外す', op: 'edit', file: L('de'), find: 'Titelbild oder Anhang hinzuzufügen', replace: 'Titelbild oder Datei hinzuzufügen' },
+  { id: 'P-43 ⑩ ko の写真の文から「기록（記録）」を外す', op: 'edit', file: L('ko'), find: '이미지를 기록의 사진, 여행의', replace: '이미지를 사진, 여행의' },
   { id: 'P-44 ⑩ zh-Hant の写真の文から「翻譯照片中的文字」を外す', op: 'edit', file: L('zh-Hant'), find: '，並翻譯照片中的文字。', replace: '。' },
-  { id: 'P-45 ⑩ th の写真の文から「ไฟล์แนบ（添付）」を外す', op: 'edit', file: L('th'), find: 'ของรายการหรือไฟล์แนบของทริป', replace: 'ของรายการหรือเอกสารของทริป' },
+  { id: 'P-45 ⑩ th の写真の文から「ไฟล์แนบ（添付）」を外す', op: 'edit', file: L('th'), find: 'ภาพปกหรือไฟล์แนบของทริป', replace: 'ภาพปกหรือเอกสารของทริป' },
   { id: 'P-46 ⑩ en のカメラの文から「商品の写真」を外す', op: 'edit', file: L('en'), find: ', translate text, and take photos of products and photos to attach to a trip.', replace: ', translate text, and take photos to attach to a trip.' },
   // ⑩ 用途の表・コードの走査
   { id: 'P-47 ⑩ 用途の表から converter.tsx の行を外す（旧い表＝漏れていた用途）', op: 'edit', file: USES_CORE, find: "  { key: PHOTO, use: '手入力の記録に写真を付ける（換算の画面）', file: 'src/app/(tabs)/converter.tsx', needle: 'launchImageLibraryAsync', concept: 'record-photo' },\n", replace: '' },
