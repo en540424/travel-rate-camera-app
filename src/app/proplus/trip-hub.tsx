@@ -87,7 +87,9 @@ function TripHubBody({ route, activeTripId, introHidden, onHideIntro, onRetry, o
   );
 
   // 節ごとの描画は部品（旅行タブと同じ物）
-  const { navRow, section } = tripHubRenderers({ t, hub, settled, onHideIntro, onSwitch });
+  // 頭の色は表示中の旅行（`tripId` で開いた時も、使用中の旅行ではなく）
+  const tint = { trip: hub.base.kind === 'trip' ? hub.base.trip : null };
+  const { navRow, section } = tripHubRenderers({ t, hub, settled, onHideIntro, onSwitch, tint });
 
   const flowDate = todayFlowDate(hub.access, hub.base, hub.plus);
 

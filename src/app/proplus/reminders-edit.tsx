@@ -17,6 +17,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Alert, ScrollView, Switch, View } from 'react-native';
 
+import { FeatureCard } from '@/components/domain/FeatureHead';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Chip, joinSubParts, Notice, pp, ProPlusError } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
@@ -47,7 +48,7 @@ import {
   sameReminderDraft,
 } from '@/lib/proplus/reminders-screen-core';
 import { useTripStore } from '@/stores/trip-store';
-import { spacing } from '@/theme/tokens';
+import { color, featureColor } from '@/theme/tokens';
 
 const KEYBOARD_BAR_ID = 'proplus-reminders-edit';
 
@@ -254,27 +255,27 @@ function ReminderEditForm({ reminderId, eventId, mode, tripId, editable, actions
         {tripEnded && <Notice>{t('proplus.reminders.edit.tripEnded')}</Notice>}
         {notAddedShown({ plain, busy: flow.busy, saveUnknown }) && <Notice>{t('proplus.edit.notAdded')}</Notice>}
         {controls.asText ? (
-          <View style={{ gap: spacing.xs }}>
-            <ThemedText style={pp.muted}>{t('proplus.reminders.field.title')}</ThemedText>
-            <ThemedText selectable style={{ fontWeight: '700' }}>{draft.title}</ThemedText>
+          <FeatureCard feature="reminder" title={t('proplus.reminders.field.title')}>
+            <ThemedText selectable style={{ fontWeight: '700', color: color.text }}>{draft.title}</ThemedText>
             {summary !== null && <ThemedText selectable style={pp.muted}>{joinSubParts(reminderPartTexts(summary.parts, t), t)}</ThemedText>}
-          </View>
+          </FeatureCard>
         ) : (
           <>
             {/* 文字数は核と同じコードポイントで数える。RN の maxLength は UTF-16 の長さで数えて絵文字を早く止めるので使わない */}
-            <FormInput
-              plain={plain}
-              editable={controls.fieldsEditable}
-              label={t('proplus.reminders.field.title')}
-              accessibilityLabel={t('proplus.reminders.field.title')}
-              value={draft.title}
-              onChangeText={(v) => set({ title: v })}
-              returnKeyType="done"
-              inputAccessoryViewID={KEYBOARD_BAR_ID}
-              error={check.titleOver ? counter(check.titleRemaining) : undefined}
-            />
-            {controls.showCounters && !check.titleOver && <ThemedText style={pp.muted}>{counter(check.titleRemaining)}</ThemedText>}
-            <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.reminders.field.trigger')}</ThemedText>
+            <FeatureCard feature="reminder" title={t('proplus.reminders.field.title')}>
+              <FormInput
+                plain={plain}
+                editable={controls.fieldsEditable}
+                accessibilityLabel={t('proplus.reminders.field.title')}
+                value={draft.title}
+                onChangeText={(v) => set({ title: v })}
+                returnKeyType="done"
+                inputAccessoryViewID={KEYBOARD_BAR_ID}
+                error={check.titleOver ? counter(check.titleRemaining) : undefined}
+              />
+              {controls.showCounters && !check.titleOver && <ThemedText style={pp.muted}>{counter(check.titleRemaining)}</ThemedText>}
+            </FeatureCard>
+            <ThemedText style={[pp.h2, { color: featureColor.reminder.onSoft }]} accessibilityRole="header">{t('proplus.reminders.field.trigger')}</ThemedText>
             {plain ? (
               <ThemedText>{t(draft.trigger === 'relative' ? 'proplus.reminders.trigger.relative' : 'proplus.reminders.trigger.absolute')}</ThemedText>
             ) : (
@@ -283,7 +284,7 @@ function ReminderEditForm({ reminderId, eventId, mode, tripId, editable, actions
                 <Chip label={t('proplus.reminders.trigger.absolute')} selected={draft.trigger === 'absolute'} disabled={!controls.fieldsEditable} onPress={() => set({ trigger: 'absolute' })} />
               </View>
             )}
-            <ThemedText style={pp.h2} accessibilityRole="header">{draft.trigger === 'relative' ? t('proplus.reminders.field.event') : t('proplus.reminders.field.target')}</ThemedText>
+            <ThemedText style={[pp.h2, { color: featureColor.reminder.onSoft }]} accessibilityRole="header">{draft.trigger === 'relative' ? t('proplus.reminders.field.event') : t('proplus.reminders.field.target')}</ThemedText>
             {plain ? (
               <ThemedText>{events.find((c) => c.id === selectedTarget)?.title ?? items.find((i) => i.id === selectedTarget)?.title ?? (draft.targetType === 'none' ? t('proplus.reminders.target.none') : '—')}</ThemedText>
             ) : (

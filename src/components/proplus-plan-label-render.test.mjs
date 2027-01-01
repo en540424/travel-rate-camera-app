@@ -154,6 +154,22 @@ async function restoreAlert(a, lang = 'ja', old = false) {
 }
 
 const segments = (text) => text.split('|');
+/** 様式は平らにして比べる（金の列は字の箱が 1 段増えるので、字の様式の配列の形が変わる） */
+const flat = (style) => Object.assign({}, ...[style].flat(Infinity).filter(Boolean));
+const flatStyles = (out) => ({ ...out, styles: out.styles.map(flat) });
+/**
+ * 直前の版の様式を、今の金の文字の色に置き換える（H-X98）。帯の題の `color.pro` と、比較の画面の Pro の列（緑の字だった）だけ。
+ * Pro の列の幅（`flex`）は字を包む箱へ移った
+ */
+const goldStyles = (out) => ({
+  ...out,
+  styles: out.styles.map(flat).map((s) => {
+    if (s.color === 'pro') return { ...s, color: 'candidateTextOnSoft' };
+    if (s.color !== 'primaryDark' || s.flex !== 1) return s;
+    const { flex, ...rest } = s;
+    return { ...rest, color: 'candidateTextOnSoft' };
+  }),
+});
 /** Pro の時の題・文（Pro+ の画面に 1 つも出てはいけない） */
 const proOnly = (t) => [
   'PRO', t('currentPlan.pro.title'), t('currentPlan.pro.body'), t('currentPlan.pro.bodyMonthly'), t('currentPlan.pro.bodyAnnual'),
@@ -177,7 +193,7 @@ test('無料と Pro：現在のプラン・Pro の画面・復元の知らせは
         deepEqual(await card(a, lang), oldCard, where);
         const { titles, ...now } = await proScreen(a, lang);
         const { titles: oldTitles, ...old } = await proScreen(a, lang, true);
-        deepEqual(now, old, where);
+        deepEqual(flatStyles(now), goldStyles(old), where);
         deepEqual([oldTitles, titles], [[], [world(a, lang).t('nav.pro')]], where);
       }
       deepEqual(await restoreAlert(base, lang), await restoreAlert(base, lang, true), `${lang} ${base.tier}`);
@@ -272,8 +288,8 @@ test('比較の画面：本物の契約が Pro+ の人には Pro+ との違い�
   for (const lang of LANGS) {
     const toCurrentPlan = (out) => ({ ...out, presses: out.presses.map((p) => (p.to[0] === '/purchase-confirm' ? { ...p, to: ['/pro'] } : p)) });
     for (const a of FREE_AND_PRO) {
-      const old = await features(a, lang, true);
-      deepEqual(await features(a, lang), a.tier === 'free' ? old : toCurrentPlan(old), `${lang} ${a.tier}`);
+      const old = goldStyles(await features(a, lang, true));
+      deepEqual(flatStyles(await features(a, lang)), a.tier === 'free' ? old : toCurrentPlan(old), `${lang} ${a.tier}`);
     }
     for (const a of PRO_PLUS) {
       const out = await features(a, lang);

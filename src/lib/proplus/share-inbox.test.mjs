@@ -435,6 +435,8 @@ async function screen(w, o = {}) {
   const Screen = load('app/proplus/import.tsx', {
     'expo-router': { useLocalSearchParams: () => ({ from: params((s) => s.from) }) },
     'react-native': { ScrollView: host('scroll'), View: host('view'), Switch: cap('Switch'), Alert: { alert: (...a) => alerts.push(a) } },
+    '@/components/domain/FeatureHead': { FeatureCard: ({ children }) => children },
+    '@/theme/tokens': { featureColor: { schedule: {} } },
     '@/components/proplus/itinerary-read-panel': names('ItineraryReadPanel'),
     '@/components/proplus/itinerary-review': names('ItineraryReview'),
     '@/components/proplus/map-link-paste-button': names('MapLinkPasteButton'),
@@ -472,7 +474,7 @@ async function screen(w, o = {}) {
     texts: () => all('ThemedText').map((p) => p.children),
     act: (run) => view.act(async () => { run(); await flush(); }),
     nameInput: () => find('FormInput', 'label', t('proplus.place.name.label')),
-    input: () => find('FormInput', 'label', t('proplus.import.input.label')),
+    input: () => find('FormInput', 'accessibilityLabel', t('proplus.import.input.label')),
     add: () => find('PrimaryButton', 'title', t('proplus.ui.add')),
     discard: () => find('SecondaryButton', 'title', t('shareInbox.discard')),
     all,

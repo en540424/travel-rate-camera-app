@@ -17,6 +17,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
+import { FeatureCard } from '@/components/domain/FeatureHead';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Notice, pp, ProPlusError } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
@@ -251,18 +252,19 @@ function AttachmentAddForm({ addMode, tripId, owner, banner, flow, imageAdd, edi
         {limit.block !== null && <Notice>{t(limit.blockKeys[limit.block], attachmentBlockParams(limit, limit.block))}</Notice>}
         {notAddedShown({ plain, busy, saveUnknown }) && <Notice>{t('proplus.edit.notAdded')}</Notice>}
         {/* 文字数は core と同じコードポイントで数える。RN の maxLength は UTF-16 の長さで数えて絵文字を早く止めるので使わない */}
-        <FormInput
-          plain={plain}
-          editable={controls.fieldsEditable}
-          label={t('proplus.notes.field.title')}
-          accessibilityLabel={t('proplus.notes.field.title')}
-          value={draft.title}
-          onChangeText={(v) => set({ title: v })}
-          returnKeyType="done"
-          inputAccessoryViewID={KEYBOARD_BAR_ID}
-          error={check.titleOver ? counter(check.titleRemaining) : undefined}
-        />
-        {editable && !check.titleOver && <ThemedText style={pp.muted}>{counter(check.titleRemaining)}</ThemedText>}
+        <FeatureCard feature="attachment" title={t('proplus.notes.field.title')}>
+          <FormInput
+            plain={plain}
+            editable={controls.fieldsEditable}
+            accessibilityLabel={t('proplus.notes.field.title')}
+            value={draft.title}
+            onChangeText={(v) => set({ title: v })}
+            returnKeyType="done"
+            inputAccessoryViewID={KEYBOARD_BAR_ID}
+            error={check.titleOver ? counter(check.titleRemaining) : undefined}
+          />
+          {editable && !check.titleOver && <ThemedText style={pp.muted}>{counter(check.titleRemaining)}</ThemedText>}
+        </FeatureCard>
         {controls.showUrlField && (
           <FormInput
             plain={plain}

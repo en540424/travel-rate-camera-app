@@ -658,3 +658,40 @@ test('PP-07 予定の行：件数は重なりの後・時刻帯の補足の前�
   assert.ok(two.indexOf('時間が重なっています') < two.indexOf('添付2件'), two);
   assert.ok(zoned.indexOf('添付1件') < zoned.indexOf('Europe/Paris'), zoned);
 });
+
+// ─── 配色（設計書 app-colors §5-2） ──────────────────────────────────────────────
+
+const { tripPalette } = await import('../../theme/tokens.ts');
+
+test('帯の点と選んだ日の札は、開いている旅行の色：`tripId` で別の旅行を開いた時と読み込み中に、使用中の旅行の色を出さない', () => {
+  const activeTrip = { id: 1, name: '旅', started_at: null, ended_at: null, color: 'sakura' };
+  const events = [ev('2026-12-08', '09:00'), ev('2026-12-08', '10:00', { tripId: 7 })];
+  const row = (o = {}) => ({ id: 7, name: '京都', ended: false, started_at: null, ended_at: null, ...o });
+  const draw = (o) => {
+    const tree = mountScreen(NEW_SRC, { ...scene({ activeTrip, events, ...o }), openedRows: o.openedRows }).render();
+    return {
+      band: findAll(tree, 'FeatureBand').map((n) => [n.props.feature, n.props.trip]),
+      tones: [...new Set(findAll(tree, 'Chip').map((c) => c.props.tone?.bg))],
+      chips: findAll(tree, 'Chip'),
+    };
+  };
+  const own = draw({});
+  assert.deepEqual(own.band, [['schedule', { id: 1, color: 'sakura' }]]);
+  assert.deepEqual(own.tones, [tripPalette.sakura.base]);
+  assert.deepEqual(own.chips[0].props.tone, { bg: tripPalette.sakura.base, border: tripPalette.sakura.base, fg: '#FFFFFF' });
+  const other = draw({ params: { tripId: '7' }, openedRows: { 7: row({ color: 'night' }) } });
+  assert.deepEqual(other.band, [['schedule', { id: 7, color: 'night' }]]);
+  assert.deepEqual(other.tones, [tripPalette.night.base]);
+  // 色の無い旅行は id から決まる色（7 → sea）
+  assert.deepEqual(draw({ params: { tripId: '7' }, openedRows: { 7: row() } }).tones, [tripPalette.sea.base]);
+  const loading = draw({ params: { tripId: '7' }, openedRows: { 7: 'loading' } });
+  assert.deepEqual([loading.band, loading.chips.length], [[], 0]);
+});
+
+test('日ごとのカードの日付は見出しのまま（予定の無い日も）', () => {
+  for (const o of [{ events: [ev('2026-12-08', '09:00')] }, { events: [ev('2026-12-09', '09:00')], params: { date: '2026-12-08' }, start: '2026-12-07', end: '2026-12-10' }]) {
+    const tree = mountScreen(NEW_SRC, scene(o)).render();
+    const headers = findAll(tree, 'ThemedText').filter((n) => n.props.accessibilityRole === 'header').map((n) => n.children.join(''));
+    assert.deepEqual(headers, ['12月8日（火）'], JSON.stringify(o.params ?? {}));
+  }
+});

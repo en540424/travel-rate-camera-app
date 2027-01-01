@@ -1,5 +1,6 @@
 import { router, useFocusEffect, useLocalSearchParams, usePathname } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
+import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 
@@ -7,7 +8,10 @@ import { FitPhoto } from '@/components/fit-photo';
 import { PhotoModal } from '@/components/photo-modal';
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
-import { categoryLabelKey } from '@/config/categories';
+import { CategoryBadge } from '@/components/domain/CategoryBadge';
+import { CategoryTile } from '@/components/domain/CategoryTile';
+import { TripTag } from '@/components/domain/TripTag';
+import { normalizeCategoryId } from '@/config/categories';
 import { getRecordCurrencyText } from '@/constants/currencies';
 import type { HistoryRow } from '@/db/queries/history';
 import { getHistoryById } from '@/db/queries/history';
@@ -17,7 +21,7 @@ import { useHistory } from '@/hooks/use-history';
 import { useProPlusEntryVisible } from '@/hooks/use-proplus';
 import { useTrips } from '@/hooks/use-trips';
 import { useDeletedTripsStore } from '@/stores/deleted-trips-store';
-import { color, radius, shadow } from '@/theme/tokens';
+import { categoryColor, color, radius, shadow } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { formatForeign, formatHomeAmount, formatTripRate } from '@/utils/format';
 import { type AppLanguage, type TypedTranslator, useAppLanguage, useT } from '@/i18n';
@@ -131,7 +135,8 @@ export default function ItemDetailScreen() {
   const isForeign = !isDomesticRecord(item);
   const statusLabel = isPurchased ? t('converter.status.purchased') : t('converter.status.candidate');
   const statusBg = isPurchased ? color.primarySoft : color.candidateSoft;
-  const statusFg = isPurchased ? color.purchasedText : color.candidateText;
+  const statusFg = isPurchased ? color.purchasedText : color.candidateTextOnSoft;
+  const categoryTone = categoryColor[normalizeCategoryId(item.category) ?? 'none'];
   const title = item.memo?.trim() ? item.memo.trim() : t('itemDetail.noMemo');
   // 無料版で記録対象以外の旅行（終了済み等）の記録も、保存済みの記録は通常どおり編集できる。
   // 新しい記録を追加できないことだけを案内する（2026-10-20 Human確定）
@@ -194,9 +199,10 @@ export default function ItemDetailScreen() {
             accessibilityLabel={t('photoTranslation.zoom.a11y')}
           />
         ) : (
-          <View style={styles.photo}>
+          <View style={[styles.photo, { backgroundColor: categoryTone.soft }]}>
             <View style={styles.photoPlaceholder}>
-              <ThemedText style={styles.photoPlaceholderText}>{t('itemDetail.noPhoto')}</ThemedText>
+              <CategoryTile category={item.category} size={72} />
+              <ThemedText style={[styles.photoPlaceholderText, { color: categoryTone.onSoft }]}>{t('itemDetail.noPhoto')}</ThemedText>
             </View>
           </View>
         )}
@@ -243,19 +249,26 @@ export default function ItemDetailScreen() {
             </View>
           </View>
           <View style={styles.infoSep} />
-          <View style={styles.infoRow}>
+          <View style={[styles.infoRow, styles.infoRowWrap]}>
             <ThemedText style={styles.infoLabel}>{t('itemDetail.info.trip')}</ThemedText>
-            <ThemedText style={styles.infoValue}>
-              {/* fallback取得（他旅行のレコード）ではactiveTrip名を出すと誤情報になるため、
-                  trip_idが一致する場合のみ旅行名を表示する。 */}
-              {item.trip_id === activeTrip?.id ? (activeTrip?.name ?? '—') : '—'}
-            </ThemedText>
+            {/* fallback取得（他旅行のレコード）ではactiveTripの名前と色を出すと誤情報になるため、
+                trip_idが一致する場合のみ旅行の札を出す。 */}
+            {activeTrip != null && item.trip_id === activeTrip.id ? (
+              <View style={styles.infoBadge}>
+                {/* label：読み上げを「項目名、旅行名」のままにする */}
+                <TripTag trip={activeTrip} label={activeTrip.name} maxWidth="100%" />
+              </View>
+            ) : (
+              <ThemedText style={styles.infoValue}>—</ThemedText>
+            )}
           </View>
           <View style={styles.infoSep} />
-          <View style={styles.infoRow}>
+          <View style={[styles.infoRow, styles.infoRowWrap]}>
             <ThemedText style={styles.infoLabel}>{t('itemDetail.info.category')}</ThemedText>
-            {/* 未設定・未知の値はどちらも「未分類」と表示する（categoryLabelKeyが正規化する） */}
-            <ThemedText style={styles.infoValue}>{t(categoryLabelKey(item.category))}</ThemedText>
+            {/* 未設定・未知の値はどちらも「未分類」と表示する（CategoryBadgeが正規化する） */}
+            <View style={styles.infoBadge}>
+              <CategoryBadge category={item.category} />
+            </View>
           </View>
           {rateSourceText != null && (
             <>
@@ -288,7 +301,7 @@ export default function ItemDetailScreen() {
           accessibilityRole="button"
           accessibilityLabel={t('common.delete')}
           style={({ pressed }) => [styles.deleteBtn, pressed && styles.pressed]}>
-          <ThemedText style={styles.deleteIcon}>🗑</ThemedText>
+          <SymbolView name={{ ios: 'trash', android: 'delete', web: 'delete' }} tintColor={color.danger} size={18} />
         </Pressable>
         <Pressable
           onPress={() => router.push({ pathname: itemEditPathnameFor(pathname), params: { id: String(item.id) } })}
@@ -333,10 +346,9 @@ const styles = StyleSheet.create({
     height: 220,
     borderRadius: radius.cardLg,
     overflow: 'hidden',
-    backgroundColor: color.line2,
   },
-  photoPlaceholder: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  photoPlaceholderText: { fontSize: 13, fontWeight: '600', color: color.faint2 },
+  photoPlaceholder: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  photoPlaceholderText: { fontSize: 13, fontWeight: '600' },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -390,6 +402,9 @@ const styles = StyleSheet.create({
   infoLabel: { fontSize: 13, fontWeight: '600', color: color.muted },
   infoValueRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   infoValue: { fontSize: 14, fontWeight: '600', color: color.text, flexShrink: 1, textAlign: 'right' },
+  // 長い旅行名や大きい文字では、札を項目名の下の行へ送る
+  infoRowWrap: { flexWrap: 'wrap' },
+  infoBadge: { flexGrow: 1, flexShrink: 1, maxWidth: '100%', flexDirection: 'row', justifyContent: 'flex-end' },
   infoSep: { height: StyleSheet.hairlineWidth, backgroundColor: color.line2, marginLeft: 16 },
   footer: {
     flexDirection: 'row',
@@ -410,7 +425,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  deleteIcon: { fontSize: 18 },
   editBtn: {
     flex: 1,
     minHeight: 52,

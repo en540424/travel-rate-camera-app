@@ -19,6 +19,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
+import { FeatureBand, FeatureCard } from '@/components/domain/FeatureHead';
 import { openTab } from '@/components/navigation/open-tab';
 import { AssistEntry } from '@/components/proplus/assist-entry';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
@@ -27,7 +28,6 @@ import { ThemedText } from '@/components/themed-text';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
-import { SectionCard } from '@/components/ui/SectionCard';
 import { useApplyFlow } from '@/hooks/use-apply-flow';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
@@ -38,13 +38,13 @@ import {
   noTripMessageKey, parseListKind, parseListScope, resolveListsScreen, rowPartTexts,
   listsEmptyBodyKey, type ListItemView, type ListMovePlan, type ListScope, type RecordSaveHandoff,
 } from '@/lib/proplus/lists-screen-core';
-import { openedTripBannerMessage, openedTripView, parseRouteTripId, routeAddParams, routeTripParams, screenTripId } from '@/lib/proplus/opened-trip-core';
+import { openedTripBannerMessage, openedTripTint, openedTripView, parseRouteTripId, routeAddParams, routeTripParams, screenTripId } from '@/lib/proplus/opened-trip-core';
 import { createTapGate, internalHref } from '@/lib/proplus/screen-flow-core';
 import { scheduleTripSpan } from '@/lib/proplus/schedule-nav-core';
 import type { ListKind } from '@/lib/proplus/proplus-v2-core';
 import { putRecordName } from '@/stores/record-name-handoff';
 import { useTripStore } from '@/stores/trip-store';
-import { spacing } from '@/theme/tokens';
+import { featureColor, spacing } from '@/theme/tokens';
 
 export default function ListsScreen() {
   const t = useT();
@@ -94,7 +94,10 @@ export default function ListsScreen() {
   const chooser = (
     <>
       <View style={pp.chips}>
-        {LIST_KINDS.map((k) => <Chip key={k} label={t(LIST_KIND_LABELS[k])} selected={k === list} onPress={() => pickList(k)} />)}
+        {LIST_KINDS.map((k) => {
+          const { soft, strong, onSoft } = featureColor[k];
+          return <Chip key={k} label={t(LIST_KIND_LABELS[k])} selected={k === list} tone={{ bg: soft, border: strong, fg: onSoft }} onPress={() => pickList(k)} />;
+        })}
       </View>
       {list === 'shopping' && (
         <View style={pp.chips}>
@@ -196,7 +199,11 @@ export default function ListsScreen() {
       {screen.notice !== null && <Notice tone="danger">{t(LISTS_WRITE_NOTICE_KEYS[screen.notice])}</Notice>}
       {banner !== null && <Notice>{t(banner.key, banner.params)}</Notice>}
       {chooser}
-      <ThemedText style={pp.muted}>{t(listsSubtitleKey(screen.list, screen.scope), { name: opened.name ?? '' })}</ThemedText>
+      <FeatureBand
+        feature={screen.list}
+        text={t(listsSubtitleKey(screen.list, screen.scope), { name: opened.name ?? '' })}
+        trip={screen.scope === 'daily' ? null : openedTripTint({ route, activeTrip, loaded: loadedTrip })}
+      />
       {view.showAdd && <PrimaryButton title={t('proplus.lists.add')} onPress={openNew} />}
       {view.showCopy && <SecondaryButton title={t('proplus.lists.copy.action')} onPress={openCopy} />}
       {screen.list === 'packing' && (
@@ -209,10 +216,10 @@ export default function ListsScreen() {
           body={t(listsEmptyBodyKey(screen.list, view.empty))}
         />
       ) : (
-        <>
-          <ThemedText style={pp.muted}>{t('proplus.lists.progress', { checked: view.progress.checked, total: view.progress.total })}</ThemedText>
-          <SectionCard>{view.items.map(renderItem)}</SectionCard>
-        </>
+        <FeatureCard feature={screen.list} icon={false} title={t('proplus.lists.progress', { checked: view.progress.checked, total: view.progress.total })}>
+          {/* カードの中の間隔が行の間に入らないように、1 つにまとめる */}
+          <View>{view.items.map(renderItem)}</View>
+        </FeatureCard>
       )}
     </ScrollView>
   );

@@ -4,11 +4,13 @@ import { useCallback, useRef, useState } from 'react';
 import { Alert, FlatList, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { CurrencyFlagImage } from '@/components/domain';
+import { CategoryTile } from '@/components/domain/CategoryTile';
 import { PhotoModal } from '@/components/photo-modal';
 import { ResilientPhoto } from '@/components/resilient-photo';
 import { ThemedText } from '@/components/themed-text';
 import { useTripDelete } from '@/components/trip-delete';
 import { PrimaryButton, SecondaryButton, SettingRow, SettingSection } from '@/components/ui';
+import { tripColorOf } from '@/config/trip-colors';
 import type { HistoryRow } from '@/db/queries/history';
 import {
   deleteHistory,
@@ -25,7 +27,7 @@ import { useIsPro } from '@/hooks/use-purchases';
 import { useTrips } from '@/hooks/use-trips';
 import { TRIP_RECORD_ADD_PATHNAME, tripRecordsEntry } from '@/lib/trip-records-entry-core';
 import { useDeletedTripsStore } from '@/stores/deleted-trips-store';
-import { color, radius, shadow, statusColor } from '@/theme/tokens';
+import { color, radius, shadow, statusColor, tripPalette } from '@/theme/tokens';
 import { EMPTY_BUDGET_TOTALS, type BudgetTotals } from '@/utils/budget-core';
 import { formatForeign, formatHomeAmount } from '@/utils/format';
 import { deviceOffsetMinutesAt, recordDateKey } from '@/utils/history-date-core';
@@ -209,8 +211,9 @@ export default function TripRecordsScreen() {
           {item.image_uri ? (
             <ResilientPhoto uri={item.image_uri} style={styles.thumbImage} contentFit="cover" />
           ) : (
-            <View style={styles.thumbPlaceholder}>
-              <ThemedText style={styles.thumbPlaceholderText}>{t('history.noPhoto')}</ThemedText>
+            // 写真の無い四角は絵だけなので、読み上げの「写真なし」はここで残す
+            <View accessibilityLabel={t('history.noPhoto')}>
+              <CategoryTile category={item.category} size={styles.thumb.width} />
             </View>
           )}
         </Pressable>
@@ -227,7 +230,8 @@ export default function TripRecordsScreen() {
               accessibilityLabel={actionFor(isPurchased ? t('calendar.badge.purchased') : t('converter.status.candidate'))}
               hitSlop={6}
               style={[styles.statusBtn, { backgroundColor: tone.badgeBg }]}>
-              <ThemedText style={[styles.statusBtnText, { color: tone.text }]}>
+              {/* 候補の `tone.text` は淡い琥珀の上で 4.5:1 に届かない */}
+              <ThemedText style={[styles.statusBtnText, { color: isPurchased ? tone.text : color.candidateTextOnSoft }]}>
                 {isPurchased ? t('calendar.badge.purchased') : t('converter.status.candidate')}
               </ThemedText>
             </Pressable>
@@ -258,6 +262,7 @@ export default function TripRecordsScreen() {
     <View style={styles.headerWrap}>
       <View style={styles.summary}>
         <View style={styles.summaryTop}>
+          <View style={[styles.colorDot, { backgroundColor: tripPalette[tripColorOf(trip)].base }]} />
           <ThemedText style={styles.tripName} numberOfLines={1}>{trip.name}</ThemedText>
           <View style={[styles.badge, !archived && !readOnly && styles.badgeLive]}>
             <ThemedText style={[styles.badgeText, !archived && !readOnly && styles.badgeTextLive]}>
@@ -276,7 +281,7 @@ export default function TripRecordsScreen() {
         <View style={styles.statBoxes}>
           <View style={[styles.statBox, { backgroundColor: color.candidateSoft }]}>
             <ThemedText style={styles.statBoxLabel}>{t('trip.stat.candidate', { count: totals.candidateCount })}</ThemedText>
-            <ThemedText style={[styles.statBoxValue, { color: color.candidateText }]}>{formatHomeAmount(totals.candidateTotalJpy, tripHomeCurrency(trip))}</ThemedText>
+            <ThemedText style={[styles.statBoxValue, { color: color.candidateTextOnSoft }]}>{formatHomeAmount(totals.candidateTotalJpy, tripHomeCurrency(trip))}</ThemedText>
           </View>
           <View style={[styles.statBox, { backgroundColor: color.primarySoft }]}>
             <ThemedText style={styles.statBoxLabel}>{t('trip.stat.purchased', { count: totals.purchasedCount })}</ThemedText>
@@ -349,6 +354,7 @@ const styles = StyleSheet.create({
   headerWrap: { gap: 10, marginBottom: 14 },
   summary: { backgroundColor: color.card, borderRadius: radius.card, borderWidth: 1, borderColor: color.line, padding: 14, gap: 10, ...shadow.card },
   summaryTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  colorDot: { width: 10, height: 10, borderRadius: 5, flexShrink: 0 },
   tripName: { fontSize: 17, fontWeight: '700', color: color.text, flexShrink: 1 },
   badge: { backgroundColor: color.line2, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 },
   badgeLive: { backgroundColor: color.primarySoft },
@@ -379,8 +385,6 @@ const styles = StyleSheet.create({
   },
   thumb: { width: 58, height: 58, borderRadius: radius.chip, overflow: 'hidden', flexShrink: 0 },
   thumbImage: { width: '100%', height: '100%', backgroundColor: color.line2 },
-  thumbPlaceholder: { width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center', backgroundColor: color.line2 },
-  thumbPlaceholderText: { fontSize: 10, fontWeight: '600', color: color.faint2 },
   cardMid: { flex: 1, minWidth: 0, gap: 3 },
   cardTitle: { fontSize: 13, fontWeight: '600', color: color.text, letterSpacing: -0.2 },
   cardTitleMuted: { color: color.faint },

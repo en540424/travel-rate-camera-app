@@ -6,6 +6,7 @@
 import { router } from 'expo-router';
 import { useRef } from 'react';
 
+import { FEATURE_ICONS } from '@/components/domain/feature-icons';
 import { pp } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { SectionCard } from '@/components/ui/SectionCard';
@@ -16,6 +17,7 @@ import type { ItemOwner } from '@/lib/proplus/attachment-owner-core';
 import { attachmentEntryView } from '@/lib/proplus/attachments-screen-core';
 import { createTapGate } from '@/lib/proplus/screen-flow-core';
 import { useProPlusStore } from '@/stores/proplus-store';
+import { featureColor } from '@/theme/tokens';
 
 export function AttachmentEntry({ ownerType, ownerId, daily = false, locked }: {
   ownerType: ItemOwner['type'];
@@ -43,7 +45,7 @@ export function AttachmentEntry({ ownerType, ownerId, daily = false, locked }: {
   };
   return (
     <SectionCard padding={0}>
-      <SettingRow label={t('proplus.attachments.title')} value={t('proplus.attachments.home.count', { count: view.count })} onPress={locked ? undefined : open} />
+      <SettingRow icon={{ name: FEATURE_ICONS.attachment, background: featureColor.attachment.strong }} label={t('proplus.attachments.title')} value={t('proplus.attachments.home.count', { count: view.count })} onPress={locked ? undefined : open} />
     </SectionCard>
   );
 }

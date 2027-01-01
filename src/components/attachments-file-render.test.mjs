@@ -124,6 +124,7 @@ async function screen(d, file, params = {}) {
     },
   });
   const Screen = (await loadReal(`app/proplus/${file}.tsx`, {
+    '@/components/domain/FeatureHead': { FeatureBand: ({ text }) => h('band', null, text), FeatureCard: ({ title, children }) => h('head-card', null, h('text', null, title), children), FeatureTile: () => null },
     ...hookStubs,
     'expo-image': { Image: () => h('text', null, 'IMAGE') },
     '@/components/themed-text': { ThemedText: host('text') },

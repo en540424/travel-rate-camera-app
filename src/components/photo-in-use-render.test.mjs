@@ -227,6 +227,7 @@ function screenStubs(w, ui) {
       }),
     }),
     '@/components/domain': { CategorySelector: nothing },
+    '@/components/domain/CategoryTile': { CategoryTile: nothing },
     '@/components/domain/PhotoChangeSheet': {
       PhotoChangeSheet: ({ onPickLibrary, onTakePhoto, onDelete }) => {
         Object.assign(ui, { pick: onPickLibrary, take: onTakePhoto, remove: onDelete });
@@ -253,7 +254,7 @@ function screenStubs(w, ui) {
     '@/hooks/use-rate-labels': { useRateLabels: () => ({}) },
     '@/i18n': { useT: () => t },
     '@/i18n/device-number-format': { deviceDecimalSeparator: () => '.' },
-    '@/theme/tokens': { color: {}, radius: {}, shadow: { card: {}, cta: {} } },
+    '@/theme/tokens': { categoryColor: load('theme/tokens.ts').categoryColor, color: {}, radius: {}, shadow: { card: {}, cta: {} } },
     '@/utils/decimal-input': decimalInput,
     '@/utils/format': {
       formatForeign: String,

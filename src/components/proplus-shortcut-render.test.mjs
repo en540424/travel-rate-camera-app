@@ -35,6 +35,8 @@ async function card({ fontScale = 1 } = {}) {
   const { ProPlusShortcut } = load('components/proplus/proplus-shortcut.tsx', {
     'expo-router': { router: {} },
     'react-native': rn,
+    '@/components/domain/ColorIcon': {},
+    '@/components/domain/feature-icons': {},
     '@/components/themed-text': { ThemedText },
     '@/hooks/use-proplus': {},
     '@/hooks/use-stack-when-wrapped': load('hooks/use-stack-when-wrapped.ts', { 'react-native': rn, '@/theme/tokens': theme }),

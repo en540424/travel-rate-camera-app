@@ -51,6 +51,7 @@ async function mount(screen, { row = record(), fromHistory = true } = {}) {
     '@/components/fit-photo': { FitPhoto: nothing },
     '@/components/photo-modal': { PhotoModal: nothing },
     '@/components/themed-text': { ThemedText: host('text') },
+    '@/components/domain/CategoryTile': { CategoryTile: nothing },
     '@/components/domain': { CategorySelector: nothing, CurrencyFlagImage: nothing },
     '@/config/categories': { categoryLabelKey: () => 'category', normalizeCategoryId: (v) => v },
     '@/db/queries/history': { getHistoryById: async () => (env.gone ? null : row) },
@@ -64,7 +65,7 @@ async function mount(screen, { row = record(), fromHistory = true } = {}) {
     },
     '@/hooks/use-rate-labels': { useRateLabels: () => ({}) },
     '@/stores/deleted-trips-store': store,
-    '@/theme/tokens': { color: {}, radius: {}, shadow: { card: {}, cta: {} } },
+    '@/theme/tokens': { categoryColor: load('theme/tokens.ts').categoryColor, color: {}, radius: {}, shadow: { card: {}, cta: {} } },
     '@/utils/home-currency-core': { isDomesticRecord: () => false, normalizeHomeCurrency: (v) => v, editHomeContextFor: () => ({}) },
     '@/utils/item-route-core': { itemExitPathFor: () => '/history', itemEditPathnameFor: () => '/history/item-edit' },
     '@/utils/text-fit': { AMOUNT_BOXES: { historySummary: [430, 60], itemDetailHero: [480, 36], tripListActive: [480, 68] }, cardInnerWidth: () => 0, MIN_AMOUNT_SCALE: 0.6, shrinkFloorWidth: () => 0 },
@@ -74,6 +75,9 @@ async function mount(screen, { row = record(), fromHistory = true } = {}) {
     '@/i18n': { useT: () => (key) => key, useAppLanguage: () => 'ja' },
   };
   const detail = {
+    'expo-symbols': { SymbolView: nothing },
+    '@/components/domain/CategoryBadge': { CategoryBadge: nothing },
+    '@/components/domain/TripTag': { TripTag: nothing },
     '@/constants/currencies': { getRecordCurrencyText: () => 'USD' },
     '@/components/proplus/proplus-shortcut': { RecordPlaceRow: nothing },
     '@/hooks/use-proplus': { useProPlusEntryVisible: () => false, useProPlusShortcutBodyKey: (key) => key },

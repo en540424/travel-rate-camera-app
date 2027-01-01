@@ -189,7 +189,9 @@ test('B1-6 メモの一覧の画面：経路の引数 tripId を1回だけ厳密
   assert.match(LIST, /if \(screen\.kind === 'tripNotFound'\)[\s\S]*?t\('proplus\.openedTrip\.notFound'\)[\s\S]*?if \(screen\.kind === 'noTrip'\)/, '見つからないは noTrip より前・別の文');
   // 使用中の旅行は、取り方・一覧の旅行・見え方の3か所だけ
   const rest = LIST.replace(/import[\s\S]*?;\n/g, '').replace(/const activeTrip = useTripStore\(\(s\) => s\.activeTrip\);\n/, '').replace(/const activeTripId = activeTrip\?\.id \?\? null;\n/, '')
-    .replace('screenTripId(route, activeTripId)', '').replace('openedTripView({ route, activeTrip, loaded: loadedTrip })', '');
+    .replace('screenTripId(route, activeTripId)', '').replace('openedTripView({ route, activeTrip, loaded: loadedTrip })', '')
+    // 帯の旅行の色の点（画面に名前を出している旅行と同じ旅行の色だけを返す）
+    .replace('trip={openedTripTint({ route, activeTrip, loaded: loadedTrip })}', '');
   assert.equal(/\bactiveTrip(?:Id)?\b/.test(rest), false, '使用中の旅行を他の所で使わない');
   // 書き込み・選択・設定の変更をしない
   assert.equal(/setActiveTrip|useTrips\b|setSelectedCurrency|useSettingsStore/.test(LIST), false);

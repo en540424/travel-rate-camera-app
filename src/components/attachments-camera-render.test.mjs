@@ -142,6 +142,7 @@ async function screen(init = {}, params = { mode: 'image' }, os = 'ios') {
   });
   const state = () => engine.getState();
   const Screen = (await loadReal(`app/proplus/attachments-add.tsx`, {
+    '@/components/domain/FeatureHead': { FeatureBand: ({ text }) => h('band', null, text), FeatureCard: ({ title, children }) => h('head-card', null, h('text', null, title), children), FeatureTile: () => null },
     ...hookStubs,
     '@/components/themed-text': { ThemedText: host('text') },
     '@/components/proplus/no-trip-guide': { NoTripGuide: () => null },

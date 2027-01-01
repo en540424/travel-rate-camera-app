@@ -1,6 +1,7 @@
 import { Redirect, router, Stack, useNavigation } from 'expo-router';
 import { Alert, Linking, ScrollView, StyleSheet, View, type ColorValue } from 'react-native';
 
+import { ColorIcon } from '@/components/domain/ColorIcon';
 import { DevPlanNotice } from '@/components/domain/DevPlanSection';
 import { openTab } from '@/components/navigation/open-tab';
 import { ProPlusBackButton } from '@/components/proplus/proplus-back-button';
@@ -13,7 +14,7 @@ import { useProPlusEntryVisible } from '@/hooks/use-proplus';
 import { usePlanTier, usePurchases, useProPlanDetails } from '@/hooks/use-purchases';
 import { type MessageKey, type Params, type TypedTranslator, useT } from '@/i18n';
 import { contractPeriod } from '@/lib/proplus/proplus-purchase-core';
-import { color, radius, shadow } from '@/theme/tokens';
+import { color, radius, settingIconColor, shadow } from '@/theme/tokens';
 import { deviceOffsetMinutesAt, isoToLocalDateKey } from '@/utils/history-date-core';
 import ProPlusPlansScreen from './proplus/plans';
 
@@ -139,7 +140,12 @@ function ProOnlyScreen() {
 
           {(planLabel != null || expirationLabel != null) && (
             <View style={styles.priceNoteCard}>
-              <ThemedText style={styles.priceNoteTitle}>{t('pro.contract.title')}</ThemedText>
+              <View style={styles.contractHead}>
+                <ColorIcon name={{ ios: 'crown.fill', android: 'workspace_premium', web: 'workspace_premium' }} background={settingIconColor.plan} />
+                <View style={styles.contractHeadText}>
+                  <ThemedText style={styles.priceNoteTitle}>{t('pro.contract.title')}</ThemedText>
+                </View>
+              </View>
               {planLabel != null && (
                 <ThemedText style={styles.priceNoteBody}>{t('pro.contract.plan', { plan: planLabel })}</ThemedText>
               )}
@@ -312,7 +318,9 @@ const styles = StyleSheet.create({
     padding: 14,
     gap: 4,
   },
-  priceNoteTitle: { fontSize: 14, fontWeight: '700', color: color.pro },
+  contractHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  contractHeadText: { flex: 1 },
+  priceNoteTitle: { fontSize: 14, fontWeight: '700', color: color.candidateTextOnSoft },
   priceNoteBody: { fontSize: 12.5, fontWeight: '500', color: color.body, lineHeight: 20 },
   actions: { gap: 10, marginTop: 4 },
 });

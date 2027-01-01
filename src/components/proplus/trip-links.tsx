@@ -8,6 +8,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useRef } from 'react';
 
+import { FeatureTile } from '@/components/domain/FeatureHead';
 import { pp, Row } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { GhostButton } from '@/components/ui/GhostButton';
@@ -18,6 +19,7 @@ import type { RouteTripId } from '@/lib/proplus/opened-trip-core';
 import { createTapGate } from '@/lib/proplus/screen-flow-core';
 import { arrivedByLink, eventNoteRows, noteEventLink, noteOpenParams } from '@/lib/proplus/trip-links-core';
 import { useProPlusStore } from '@/stores/proplus-store';
+import { featureColor } from '@/theme/tokens';
 
 export function NoteEventLink({ noteId, eventId, linkTripId, route, locked }: {
   /** まだ保存していないメモは null（出さない） */
@@ -77,9 +79,9 @@ export function EventNotes({ eventId, linkTripId, route, locked }: {
   const closed = linked || locked || saveUnknown;
   return (
     <>
-      <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.event.notes.heading', { count: rows.length })}</ThemedText>
+      <ThemedText style={[pp.h2, { color: featureColor.note.onSoft }]} accessibilityRole="header">{t('proplus.event.notes.heading', { count: rows.length })}</ThemedText>
       <SectionCard>
-        {rows.map((r) => <Row key={r.note.id} title={r.note.title} sub={r.preview} onPress={closed ? undefined : () => open(r.note.id)} />)}
+        {rows.map((r) => <Row key={r.note.id} title={r.note.title} sub={r.preview} left={<FeatureTile feature="note" />} onPress={closed ? undefined : () => open(r.note.id)} />)}
       </SectionCard>
     </>
   );

@@ -50,6 +50,8 @@ const newWorld = (o = {}) => ({
 const storeOf = (w) => ({ data: w.data, loadStatus: w.loadStatus, deleteIncomplete: w.deleteIncomplete, saveUnknown: w.saveUnknown });
 
 const linksOf = (w) => load('components/proplus/trip-links.tsx', {
+  '@/components/domain/FeatureHead': { FeatureTile: () => null },
+  '@/theme/tokens': REAL['@/theme/tokens'],
   'expo-router': { router: { push: (x) => w.pushes.push(x) }, useLocalSearchParams: () => w.params },
   '@/components/proplus/proplus-ui': { pp: {}, Row: (p) => { w.rows.push(p); return h('row', null, `${p.title}/${p.sub}`); } },
   '@/components/themed-text': { ThemedText: (p) => { if (p.accessibilityRole !== undefined) w.roles.set([p.children].flat().join(''), p.accessibilityRole); return h('text', null, ...[p.children].flat()); } },
@@ -77,12 +79,13 @@ async function open(kind, w) {
     },
     'react-native': { Alert: { alert() {} }, ScrollView: host('scroll'), View: host('view'), Switch: () => null },
     '@/components/proplus/trip-links': linksOf(w),
+      '@/components/domain/FeatureHead': { FeatureBand: ({ text }) => h('band', null, text), FeatureCard: ({ title, children }) => h('head-card', null, h('text', null, title), children), FeatureTile: () => null },
     '@/components/proplus/attachment-entry': { AttachmentEntry: () => null },
     '@/components/proplus/assist-entry': { AssistEntry: () => null },
     '@/components/proplus/no-trip-guide': { NoTripGuide: () => null },
     '@/components/proplus/proplus-ui': { pp: {}, ProPlusError: () => null, AccessNotice: () => null, Notice: host('notice'), Chip: ({ label, onPress }) => { w.chips ??= new Map(); w.chips.set(label, onPress); return h('chip', null, label); }, joinSubParts: (parts) => parts.filter(Boolean).join(' · ') },
     '@/components/themed-text': { ThemedText: host('text') },
-    '@/components/ui/FormInput': { FormInput: ({ label, value, onChangeText }) => { w.inputs.set(label, onChangeText); w.values.set(label, value); return h('field', null, value); } },
+    '@/components/ui/FormInput': { FormInput: ({ label = undefined, accessibilityLabel, value, onChangeText }) => { const name = label ?? accessibilityLabel; w.inputs.set(name, onChangeText); w.values.set(name, value); return h('field', null, value); } },
     '@/components/ui/GhostButton': { GhostButton: ({ title }) => h('button', null, title) },
     '@/components/ui/KeyboardDoneBar': { KeyboardDoneBar: () => null },
     '@/components/ui/PrimaryButton': { PrimaryButton: ({ title }) => h('save', null, title) },
@@ -190,6 +193,8 @@ test('押せないメモの行は、読み上げで「ボタン」にならな�
     });
     const w = newWorld({ params });
     const { EventNotes } = load('components/proplus/trip-links.tsx', {
+      '@/components/domain/FeatureHead': { FeatureTile: () => null },
+      '@/theme/tokens': REAL['@/theme/tokens'],
       'expo-router': { router: { push() {} }, useLocalSearchParams: () => w.params },
       '@/components/proplus/proplus-ui': { pp: {}, Row },
       '@/components/themed-text': { ThemedText: host('text') },

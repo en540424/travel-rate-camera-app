@@ -6,7 +6,7 @@ import { ThemedText } from '@/components/themed-text';
 import { GhostButton, PrimaryButton, SecondaryButton } from '@/components/ui';
 import { SHOW_PRO } from '@/config/feature-flags';
 import { type MessageKey, useT } from '@/i18n';
-import { color, radius, shadow } from '@/theme/tokens';
+import { color, radius, settingIconColor, shadow } from '@/theme/tokens';
 
 /** 購入画面（purchase-confirm.tsx の INCLUDED）と同じ現行Pro 5項目。片方だけ増減させない */
 const UNLOCKED: { labelKey: MessageKey; valueKey: MessageKey }[] = [
@@ -67,9 +67,9 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bgScreen },
   scroll: { padding: 24, paddingTop: 48, gap: 12, alignItems: 'center', maxWidth: 480, width: '100%', alignSelf: 'center' },
   checkWrap: { width: 80, height: 80, marginBottom: 8 },
-  check: { width: 72, height: 72, borderRadius: 36, backgroundColor: color.primary, alignItems: 'center', justifyContent: 'center', ...shadow.cta },
+  check: { width: 72, height: 72, borderRadius: 36, backgroundColor: settingIconColor.plan, alignItems: 'center', justifyContent: 'center', ...shadow.card },
   checkMark: { fontSize: 36, fontWeight: '800', color: '#FFFFFF' },
-  star: { position: 'absolute', top: -2, right: -2, width: 28, height: 28, borderRadius: 14, backgroundColor: color.proGoldB, alignItems: 'center', justifyContent: 'center' },
+  star: { position: 'absolute', top: -2, right: -2, width: 28, height: 28, borderRadius: 14, backgroundColor: color.proGoldB, borderWidth: 2, borderColor: color.bgScreen, alignItems: 'center', justifyContent: 'center' },
   starMark: { fontSize: 14, color: '#FFFFFF' },
   title: { fontSize: 21, fontWeight: '700', color: color.text, textAlign: 'center', letterSpacing: -0.3 },
   body: { fontSize: 13.5, fontWeight: '500', color: color.muted, textAlign: 'center', lineHeight: 21, paddingHorizontal: 8 },

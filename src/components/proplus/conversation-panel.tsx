@@ -10,7 +10,7 @@ import { SectionCard } from '@/components/ui/SectionCard';
 import { Announce } from '@/hooks/use-announce';
 import type { ConversationSide } from '@/lib/ai/ai-conversation-core';
 import type { ConversationView } from '@/lib/ai/ai-conversation-screen-core';
-import { button, spacing, typography } from '@/theme/tokens';
+import { button, featureColor, radius, spacing, translationColor, typography } from '@/theme/tokens';
 
 export function ConversationPanel({ view, onStart, onEnd, onTalk, onDoneTalking, onStopSpeech, onRecovery }: {
   view: ConversationView;
@@ -65,7 +65,11 @@ export function ConversationPanel({ view, onStart, onEnd, onTalk, onDoneTalking,
         <SectionCard key={r.id}>
           <ThemedText style={pp.muted}>{r.pair}</ThemedText>
           <ThemedText selectable>{r.text}</ThemedText>
-          {r.translation && <ThemedText selectable style={styles.translation}>{r.translation}</ThemedText>}
+          {r.translation && (
+            <View style={styles.translationBox}>
+              <ThemedText selectable style={styles.translation}>{r.translation}</ThemedText>
+            </View>
+          )}
           {r.status && <ThemedText style={pp.warn}>{r.status}</ThemedText>}
           {r.speech && <ThemedText style={pp.muted}>{r.speech}</ThemedText>}
         </SectionCard>
@@ -88,5 +92,6 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.85 },
   talkText: { ...typography.title, color: button.primary.fg, textAlign: 'center' },
   talkTextDisabled: { color: button.disabled.fg },
-  translation: { fontSize: 18, lineHeight: 26 },
+  translationBox: { backgroundColor: featureColor.translation.soft, borderWidth: 1, borderColor: translationColor.border, borderRadius: radius.chip, padding: spacing.sm },
+  translation: { fontSize: 18, lineHeight: 26, color: translationColor.ink },
 });

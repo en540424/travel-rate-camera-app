@@ -120,6 +120,7 @@ async function screen(file, params, s = {}) {
   };
   const { FormInput } = load('components/ui/FormInput.tsx', { 'react-native': rn, '@/hooks/use-announce': { useAnnounce() {} }, '@/theme/tokens': tokens });
   const Screen = (await loadReal(`app/proplus/${file}.tsx`, {
+    '@/components/domain/FeatureHead': { FeatureBand: ({ text }) => h('band', null, text), FeatureCard: ({ title, children }) => h('head-card', null, h('text', null, title), children), FeatureTile: () => null },
     'expo-router': expoRouter,
     'react-native': rn,
     '@/components/themed-text': { ThemedText: host('text') },

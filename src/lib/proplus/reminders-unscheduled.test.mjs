@@ -37,6 +37,7 @@ const TRIP = { id: 1, name: '旅', started_at: '2026-12-01', ended_at: '2026-12-
 async function open(data, permission = 'granted') {
   const w = { rows: new Map(), permission: null };
   const component = load('app/proplus/reminders.tsx', {
+    '@/components/domain/FeatureHead': { FeatureBand: ({ text }) => h('band', null, text), FeatureCard: ({ title, children }) => h('head-card', null, h('text', null, title), children), FeatureTile: () => null },
     ...REAL,
     'expo-router': { router: { push() {} }, useLocalSearchParams: () => ({}) },
     'react-native': { ScrollView: host('scroll'), View: host('view') },

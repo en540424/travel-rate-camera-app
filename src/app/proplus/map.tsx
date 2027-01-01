@@ -51,7 +51,7 @@ import {
 import { coordText } from '@/lib/proplus/proplus-nav-core';
 import { navGate, navUpsellOnly, parsePlaceParam, resolveMapScreen } from '@/lib/proplus/schedule-nav-core';
 import { useTripStore } from '@/stores/trip-store';
-import { color, radius, spacing } from '@/theme/tokens';
+import { color, featureColor, radius, spacing } from '@/theme/tokens';
 import { formatDisplayNumberText, formatHomeAmount } from '@/utils/format';
 
 /** カードに並べる記録の数（それより多い時は「ほか n件」） */
@@ -314,13 +314,15 @@ function PlaceCard({
           <ThemedText style={styles.name} numberOfLines={2}>{place.name}</ThemedText>
           <ThemedText style={styles.editLink}>{t(viewOnly ? 'proplus.map.card.view' : 'proplus.map.card.edit')} ›</ThemedText>
         </View>
-        {selected && (
-          <View style={styles.selectedBadge}>
-            <ThemedText style={styles.selectedBadgeText}>{t('proplus.map.card.selected')}</ThemedText>
-          </View>
-        )}
-        {sub ? <ThemedText style={styles.sub}>{sub}</ThemedText> : null}
-        {memo ? <ThemedText style={styles.memo} numberOfLines={2}>{memo}</ThemedText> : null}
+        <View style={styles.headBody}>
+          {selected && (
+            <View style={styles.selectedBadge}>
+              <ThemedText style={styles.selectedBadgeText}>{t('proplus.map.card.selected')}</ThemedText>
+            </View>
+          )}
+          {sub ? <ThemedText style={styles.sub}>{sub}</ThemedText> : null}
+          {memo ? <ThemedText style={styles.memo} numberOfLines={2}>{memo}</ThemedText> : null}
+        </View>
       </Pressable>
 
       <View style={styles.records}>
@@ -370,7 +372,7 @@ function RecordLine({ record, divider }: { record: HistoryRow; divider: boolean 
         <ThemedText style={[styles.recordName, src.kind !== 'memo' && styles.recordNameFallback]} numberOfLines={2}>{name}</ThemedText>
         <View style={styles.recordMeta}>
           <View style={[styles.statusPill, purchased ? styles.statusPurchased : styles.statusCandidate]}>
-            <ThemedText style={[styles.statusText, { color: purchased ? color.purchasedText : color.candidateText }]}>{status}</ThemedText>
+            <ThemedText style={[styles.statusText, { color: purchased ? color.purchasedText : color.candidateTextOnSoft }]}>{status}</ThemedText>
           </View>
           <ThemedText style={styles.amount}>{amount}</ThemedText>
         </View>
@@ -385,10 +387,12 @@ const styles = StyleSheet.create({
   card: { backgroundColor: color.card, borderRadius: radius.card, borderWidth: 1, borderColor: color.line3, overflow: 'hidden' },
   cardSelected: { borderColor: color.primary, borderWidth: 2, backgroundColor: color.primarySoft2 },
   pressed: { opacity: 0.6 },
-  head: { paddingHorizontal: spacing.md, paddingTop: spacing.md, paddingBottom: spacing.sm, gap: 4 },
-  headRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  head: { paddingBottom: spacing.sm, gap: 4 },
+  // 場所のカードの頭は `FeatureCard` と同じ淡い地。頭ごと押せて、選んだ枠も付くので、部品は使わずここで塗る
+  headRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, backgroundColor: featureColor.map.soft },
+  headBody: { paddingHorizontal: spacing.md, gap: 4 },
   dot: { width: 10, height: 10, borderRadius: 5, marginTop: 7 },
-  name: { flex: 1, fontSize: 17, fontWeight: '700', color: color.text, lineHeight: 24 },
+  name: { flex: 1, fontSize: 17, fontWeight: '700', color: featureColor.map.onSoft, lineHeight: 24 },
   editLink: { fontSize: 13, fontWeight: '700', color: color.primaryDark, marginTop: 3, flexShrink: 0 },
   selectedBadge: { alignSelf: 'flex-start', marginLeft: 18, backgroundColor: color.primary, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 },
   selectedBadgeText: { fontSize: 11, fontWeight: '700', color: '#fff' },
@@ -404,7 +408,7 @@ const styles = StyleSheet.create({
   recordNameFallback: { color: color.body, fontWeight: '500' },
   recordMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   statusPill: { borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 },
-  statusPurchased: { backgroundColor: color.purchasedSoft },
+  statusPurchased: { backgroundColor: color.primarySoft },
   statusCandidate: { backgroundColor: color.candidateSoft },
   statusText: { fontSize: 11, fontWeight: '700' },
   amount: { fontSize: 14, fontWeight: '700', color: color.text, fontVariant: ['tabular-nums'] },

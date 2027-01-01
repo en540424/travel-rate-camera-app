@@ -22,6 +22,7 @@ import {
   typeItineraryZone, type ItineraryLine, type ItineraryReviewView,
 } from '@/lib/proplus/itinerary-screen-core';
 import type { Place } from '@/lib/proplus/places-core';
+import { featureColor } from '@/theme/tokens';
 
 function dayLabel(date: string, t: TypedTranslator): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
@@ -58,7 +59,7 @@ export function ItineraryReview({ itinerary, view, places, tripId, deviceTz, pre
 
   const lines = (heading: string, list: readonly ItineraryLine[]) => list.length > 0 && (
     <>
-      <ThemedText style={pp.h2} accessibilityRole="header">{heading}</ThemedText>
+      <ThemedText style={[pp.h2, { color: featureColor.schedule.onSoft }]} accessibilityRole="header">{heading}</ThemedText>
       {list.map((l) => <ThemedText key={`${l.rootTextId}:${l.line}`} style={pp.muted}>{`${l.line}  ${l.text}`}</ThemedText>)}
     </>
   );
@@ -84,7 +85,7 @@ export function ItineraryReview({ itinerary, view, places, tripId, deviceTz, pre
 
   return (
     <>
-      <ThemedText style={pp.h2} accessibilityRole="header" accessibilityLiveRegion="polite">{t('proplus.itinerary.result', { count: view.count })}</ThemedText>
+      <ThemedText style={[pp.h2, { color: featureColor.schedule.onSoft }]} accessibilityRole="header" accessibilityLiveRegion="polite">{t('proplus.itinerary.result', { count: view.count })}</ThemedText>
       {rejected && (
         <>
           <Notice tone="danger">{t('proplus.itinerary.error.rejected')}</Notice>
@@ -117,7 +118,7 @@ export function ItineraryReview({ itinerary, view, places, tripId, deviceTz, pre
 
       {view.groups.map((g) => (
         <View key={g.date}>
-          <ThemedText style={pp.h2} accessibilityRole="header">{dayLabel(g.date, t)}</ThemedText>
+          <ThemedText style={[pp.h2, { color: featureColor.schedule.onSoft }]} accessibilityRole="header">{dayLabel(g.date, t)}</ThemedText>
           {g.rows.map((row) => {
             const open = screen.editing?.key === row.key;
             return (

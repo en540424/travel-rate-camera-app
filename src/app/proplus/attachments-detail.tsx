@@ -36,6 +36,7 @@ import {
 import { initialOpenedPin, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin } from '@/lib/proplus/opened-trip-core';
 import type { Attachment } from '@/lib/proplus/proplus-v2-core';
 import { useTripStore } from '@/stores/trip-store';
+import { featureColor } from '@/theme/tokens';
 import { formatDisplayNumberText } from '@/utils/format';
 
 export default function AttachmentDetailScreen() {
@@ -128,7 +129,7 @@ function AttachmentDetail({ attachment, activeTripId, actions, notice, flow }: D
       {otherTrip !== null && (
         <Notice>{otherTrip.name !== null ? t('proplus.attachments.detail.otherTrip', { name: otherTrip.name }) : t('proplus.attachments.detail.otherTripUnknown')}</Notice>
       )}
-      <ThemedText selectable style={{ fontWeight: '700' }}>{attachment.title}</ThemedText>
+      <ThemedText selectable style={{ fontWeight: '700', color: featureColor.attachment.onSoft }}>{attachment.title}</ThemedText>
       <ThemedText style={pp.muted}>{t(detail.kindKey)}</ThemedText>
       {detail.ownerKey !== null && <ThemedText style={pp.muted}>{t(detail.ownerKey, detail.ownerParams)}</ThemedText>}
       {detail.sizeMb !== null && <ThemedText style={pp.muted}>{t('proplus.attachments.row.size', { mb: formatDisplayNumberText(detail.sizeMb) })}</ThemedText>}

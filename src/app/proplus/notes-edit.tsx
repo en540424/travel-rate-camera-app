@@ -13,6 +13,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
 import { Alert, ScrollView, Switch, View } from 'react-native';
 
+import { FeatureCard } from '@/components/domain/FeatureHead';
 import { AssistEntry } from '@/components/proplus/assist-entry';
 import { AttachmentEntry } from '@/components/proplus/attachment-entry';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
@@ -40,7 +41,7 @@ import {
   initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin, type OpenedTripBanner, type RouteTripId,
 } from '@/lib/proplus/opened-trip-core';
 import { useTripStore } from '@/stores/trip-store';
-import { spacing } from '@/theme/tokens';
+import { color, featureColor, spacing } from '@/theme/tokens';
 
 const KEYBOARD_BAR_ID = 'proplus-notes-edit';
 
@@ -233,17 +234,15 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
         )}
         {notAddedShown({ plain, busy: flow.busy, saveUnknown }) && <Notice>{t('proplus.edit.notAdded')}</Notice>}
         {controls.asText ? (
-          <View style={{ gap: spacing.xs }}>
-            <ThemedText style={pp.muted}>{t('proplus.notes.field.title')}</ThemedText>
-            <ThemedText selectable style={{ fontWeight: '700' }}>{draft.title}</ThemedText>
-          </View>
+          <FeatureCard feature="note" title={t('proplus.notes.field.title')}>
+            <ThemedText selectable style={{ fontWeight: '700', color: color.text }}>{draft.title}</ThemedText>
+          </FeatureCard>
         ) : (
-          <>
+          <FeatureCard feature="note" title={t('proplus.notes.field.title')}>
             {/* 文字数は core と同じコードポイントで数える。RN の maxLength は UTF-16 の長さで数えて絵文字を早く止めるので使わない */}
             <FormInput
               plain={plain}
               editable={controls.fieldsEditable}
-              label={t('proplus.notes.field.title')}
               accessibilityLabel={t('proplus.notes.field.title')}
               value={draft.title}
               onChangeText={(v) => set({ title: v })}
@@ -253,7 +252,7 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
               error={check.titleOver ? counter(check.titleRemaining) : undefined}
             />
             {controls.showCounters && !check.titleOver && <ThemedText style={pp.muted}>{counter(check.titleRemaining)}</ThemedText>}
-          </>
+          </FeatureCard>
         )}
         {controls.showBody && (controls.asText ? (
           <View style={{ gap: spacing.xs }}>
@@ -293,7 +292,7 @@ function NoteEditForm({ noteId, mode, tripId, activeTripId, editable, actions, n
         )}
         {choices.length > 0 && (
           <>
-            <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.notes.field.event')}</ThemedText>
+            <ThemedText style={[pp.h2, { color: featureColor.note.onSoft }]} accessibilityRole="header">{t('proplus.notes.field.event')}</ThemedText>
             {plain ? (
               <ThemedText>{choices.find((c) => c.id === selectedEvent)?.title ?? t('proplus.notes.event.none')}</ThemedText>
             ) : (

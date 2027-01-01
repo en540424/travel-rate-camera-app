@@ -142,6 +142,7 @@ async function screen(file, s) {
   const data = { ...EMPTY_PROPLUS_STATE_V2, places: s.places ?? [PLACE], events: s.events ?? [EVENT], links: s.links ?? [{ placeId: 'p1', historyId: 1, tripId: 1 }] };
   const activeTrip = { id: 1, name: '旅', started_at: null, ended_at: null };
   const Screen = (await loadReal(`app/proplus/${file}.tsx`, {
+    '@/components/domain/FeatureHead': { FeatureBand: ({ text }) => h('band', null, text), FeatureCard: ({ title, children }) => h('head-card', null, h('text', null, title), children), FeatureTile: () => null },
     'expo-router': { router: { push() {} }, useLocalSearchParams: () => (s.create ? (s.params ?? {}) : { id: file === 'event-edit' ? 'e1' : 'p1' }), useIsFocused: () => true },
     'react-native': rn,
     '@/components/themed-text': { ThemedText: host('text') },

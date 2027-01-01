@@ -228,7 +228,7 @@ const M = [
   ['B1-01 一覧：追加の画面へ tripId を渡さない（params を外す）', NLIST, [["router.push({ pathname: '/proplus/notes-edit', params: addParams });", "router.push({ pathname: '/proplus/notes-edit' });"]], { by: ['B1-S2', 'B1-6'] }],
   ['B1-02 一覧：追加の画面への行き先を文字列にする', NLIST, [["router.push({ pathname: '/proplus/notes-edit', params: addParams });", "router.push('/proplus/notes-edit');"]], { by: ['B1-S2', 'B1-6'] }],
   ['B1-03 一覧：追加の画面へ使用中の旅行を渡す', NLIST, [["const addParams = routeTripParams(route);", "const addParams = { tripId: String(activeTripId) };"]], { by: ['B1-S2', 'B1-6'] }],
-  ['B1-04 一覧：題を使用中の旅行の名前にする', NLIST, [["{opened.name !== null && <ThemedText style={pp.muted}>{t('proplus.notes.subtitle', { name: opened.name })}</ThemedText>}", "{activeTrip !== null && <ThemedText style={pp.muted}>{t('proplus.notes.subtitle', { name: activeTrip.name })}</ThemedText>}"]], { by: ['B1-S2', 'B1-6'] }],
+  ['B1-04 一覧：題を使用中の旅行の名前にする', NLIST, [["{opened.name !== null && <FeatureBand feature=\"note\" text={t('proplus.notes.subtitle', { name: opened.name })}", "{activeTrip !== null && <FeatureBand feature=\"note\" text={t('proplus.notes.subtitle', { name: activeTrip.name })}"]], { by: ['B1-S2', 'B1-6'] }],
   ['B1-05 一覧：案内を出さない', NLIST, [['      {banner !== null && <Notice>{t(banner.key, banner.params)}</Notice>}\n', '']], { by: ['B1-S2', 'B1-6'] }],
   ['B1-06 一覧：案内の文へ旅行の名前を渡さない', NLIST, [['t(banner.key, banner.params)', 't(banner.key)']], { by: ['B1-S2', 'B1-6'] }],
   ['B1-07 一覧：状態へ使用中の旅行を渡す（経路の旅行が効かない）', NLIST, [['tripId: listTripId, openedGate: opened.gate }', 'tripId: activeTripId, openedGate: opened.gate }']], { by: ['B1-S2', 'B1-6'] }],
@@ -532,7 +532,7 @@ const M = [
   ['B3a-66 写す画面：フォームの key から経路の鍵を外す（別の旅行へ持ち越す）', LCOPY, [["key={`copy:${settledPin.key}`}", "key=\"copy\""]], { by: ['B3a-17', '誤った書き方を実際の画面（メモ'] }],
   ['B3a-67 写す画面：見つからない旅行の案内を別の文にする', LCOPY, [["t('proplus.openedTrip.notFound')", "t('proplus.openedTrip.other')"]], { by: ['B3a-17'] }],
   ['B3a-68 写す画面：経路の引数を読まない（常に none）', LCOPY, [["const route = parseRouteTripId(tripParam);", "const route = parseRouteTripId(undefined);"]], { by: ['B3a-17', '誤った書き方を実際の画面（メモ'] }],
-  ['B3a-69 写す画面：どの旅行へ写すかの案内（フォームの上）を渡さない', LCOPY, [["banner={opened.banner} route={route}", "banner={{ kind: 'none' }} route={route}"]], { by: ['B3a-17'] }],
+  ['B3a-69 写す画面：どの旅行へ写すかの案内（フォームの上）を渡さない', LCOPY, [["banner={opened.banner} tint=", "banner={{ kind: 'none' }} tint="]], { by: ['B3a-17'] }],
   // ── 静的な規則（listPin の追加）・許可リスト ──
   // （B3b の検品の直しで、例外の式を `openSave` の中の1回だけに絞ったので、B3a-70・71・74 の from を新しい式へ合わせた。意味は同じ：例外を広げる／対象を広げる／変数の確かめを外す）
   ['B3a-70 listPin：保存の画面を開く openTab の例外を、どの画面にも許す', STATIC, [["const handoff = call !== null && saveOk && /^\\s*internalHref\\(\\s*h\\s*\\)\\s*$/.test(inner) && m.index >= saveSpan.start && m.index < saveSpan.end && saveUses === 0;", "const handoff = call !== null && /^\\s*internalHref\\(\\s*h\\s*\\)\\s*$/.test(inner);"]], { by: ['B3a-S1', 'B3a-S2'] }],

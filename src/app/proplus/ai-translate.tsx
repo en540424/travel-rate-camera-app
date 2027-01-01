@@ -8,7 +8,7 @@
  */
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Keyboard, ScrollView, View } from 'react-native';
+import { Alert, Keyboard, ScrollView, StyleSheet, View } from 'react-native';
 
 import { openTab } from '@/components/navigation/open-tab';
 import { ConversationPanel } from '@/components/proplus/conversation-panel';
@@ -18,7 +18,6 @@ import { FormInput } from '@/components/ui/FormInput';
 import { KeyboardDoneBar } from '@/components/ui/KeyboardDoneBar';
 import { GhostButton } from '@/components/ui/GhostButton';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
-import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { EXTERNAL_LINKS } from '@/config/external-links';
 import { resolveTtsRate, resolveVoiceSelection } from '@/config/speech-locales';
@@ -45,6 +44,7 @@ import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
 import { newLocalId } from '@/lib/proplus/proplus-store-core';
 import { getSpeechSynthesisEnvironment, speakText, stopSpeaking } from '@/lib/speech-synthesis-service';
 import { getVoicePreferences } from '@/lib/tts-voice-preferences';
+import { color, featureColor, translationColor } from '@/theme/tokens';
 
 const KEYBOARD_BAR_ID = 'proplus-ai-translate';
 /** 会話の終わった理由の読み上げを、地域の見分けの答えのために待たせる上限 */
@@ -426,7 +426,7 @@ function AiTranslateScreen() {
 
       {consent === false && offered && (
         <SectionCard>
-          <ThemedText style={pp.h2} accessibilityRole="header">{t('aiTranslate.consent.title')}</ThemedText>
+          <ThemedText style={[pp.h2, styles.heading]} accessibilityRole="header">{t('aiTranslate.consent.title')}</ThemedText>
           <ThemedText style={pp.muted}>{t('aiTranslate.consent.body', { app: t('app.name') })}</ThemedText>
           <PrimaryButton title={t('aiTranslate.consent.agree')} onPress={agree} disabled={!usable} />
         </SectionCard>
@@ -453,7 +453,7 @@ function AiTranslateScreen() {
       </View>
       {aiBlocked && <Notice>{t('aiTranslate.selfUnsupported')}</Notice>}
 
-      <ThemedText style={pp.h2} accessibilityRole="header">{t('aiTranslate.text.heading')}</ThemedText>
+      <ThemedText style={[pp.h2, styles.heading]} accessibilityRole="header">{t('aiTranslate.text.heading')}</ThemedText>
       <FormInput
         label={t('aiTranslate.text.label', { count: n, max: DEFAULT_TEXT_MAX_CHARS })}
         value={text}
@@ -472,49 +472,51 @@ function AiTranslateScreen() {
       {busy && <ThemedText style={pp.muted} accessibilityLiveRegion="polite">{t('aiTranslate.text.translating')}</ThemedText>}
       {busy && <Announce message={t('aiTranslate.text.translating')} quiet={conversationView.voiceBusy} />}
       {result && (
-        <SectionCard>
+        <SectionCard style={styles.resultCard}>
           {/* 結果の見出し：向き（日本語 → 英語 等）。模擬の時は「翻訳ではない」ことを本文と分けて先に出す */}
-          <ThemedText style={pp.muted}>
+          <ThemedText style={[pp.muted, styles.resultNote]}>
             {t('aiTranslate.result.pair', {
               source: getLanguageDisplayName(languagePair(aiResultRequest(result)).source, t),
               target: getLanguageDisplayName(languagePair(aiResultRequest(result)).target, t),
             })}
           </ThemedText>
           {gateway.kind === 'mock' && <Notice>{t('aiTranslate.result.mockNote')}</Notice>}
-          <ThemedText style={pp.h2} accessibilityRole="header">{gateway.kind === 'mock' ? t('aiTranslate.result.mockHeading') : t('aiTranslate.result.heading')}</ThemedText>
-          <ThemedText selectable style={{ fontSize: 18, lineHeight: 26 }}>
+          <ThemedText style={[pp.h2, styles.heading]} accessibilityRole="header">{gateway.kind === 'mock' ? t('aiTranslate.result.mockHeading') : t('aiTranslate.result.heading')}</ThemedText>
+          <ThemedText selectable style={styles.resultText}>
             {gateway.kind === 'mock' ? speechForResult(result.text, aiResultRequest(result), true).text : result.text}
           </ThemedText>
-          <ThemedText style={pp.muted}>{t('aiTranslate.result.original', { text: result.source })}</ThemedText>
+          <ThemedText style={[pp.muted, styles.resultNote]}>{t('aiTranslate.result.original', { text: result.source })}</ThemedText>
           {gateway.kind !== 'mock' && (
             <>
-              <ThemedText style={pp.muted}>{t('aiTranslate.result.aiNote')}</ThemedText>
+              <ThemedText style={[pp.muted, styles.resultNote]}>{t('aiTranslate.result.aiNote')}</ThemedText>
               <GhostButton title={t('aiTranslate.report')} tone="primary" onPress={() => { void openExternalUrl(EXTERNAL_LINKS.contact); }} />
             </>
           )}
           {/* 読み上げ中は「停止」のボタン（塗り）と状態の行に変わる。押すと即時に止まる */}
           {speaking ? (
             <>
-              <ThemedText style={pp.muted} accessibilityLiveRegion="polite">{t('aiTranslate.speech.speaking')}</ThemedText>
-              <PrimaryButton title={t('translation.speak.stopLabel')} onPress={() => { void pressSpeech(); }} />
+              <ThemedText style={[pp.muted, styles.resultNote]} accessibilityLiveRegion="polite">{t('aiTranslate.speech.speaking')}</ThemedText>
+              <PrimaryButton title={t('translation.speak.stopLabel')} onPress={() => { void pressSpeech(); }} style={styles.speakActive} />
             </>
           ) : (
-            <SecondaryButton
+            <PrimaryButton
               title={t('translation.speak.label')}
               onPress={() => { void pressSpeech(); }}
               // リアルタイム音声の間は読み上げを始めない（音が重なる）
               disabled={voiceActive}
+              // 翻訳のタブの読み上げと同じ藍。押せない間は部品の灰色のまま
+              style={voiceActive ? undefined : styles.speak}
             />
           )}
           {/* 読み上げの失敗は、声が止まった後に 1 回読む */}
           <Announce message={!speaking && speech.issue ? t(speech.issue === 'unsupported' ? 'translation.tts.unsupported' : 'translation.tts.failed') : null} hold={conversationView.voiceBusy} />
           {!speaking && speech.issue && (
-            <ThemedText style={pp.muted}>{t(speech.issue === 'unsupported' ? 'translation.tts.unsupported' : 'translation.tts.failed')}</ThemedText>
+            <ThemedText style={[pp.muted, styles.resultNote]}>{t(speech.issue === 'unsupported' ? 'translation.tts.unsupported' : 'translation.tts.failed')}</ThemedText>
           )}
         </SectionCard>
       )}
 
-      {hasVoice && <ThemedText style={pp.h2} accessibilityRole="header">{t('aiTranslate.voice.heading')}</ThemedText>}
+      {hasVoice && <ThemedText style={[pp.h2, styles.heading]} accessibilityRole="header">{t('aiTranslate.voice.heading')}</ThemedText>}
       {hasVoice && <ConversationPanel
         // 地域の断りかを確かめている間は、終わった理由を読まない（終わった後の節で voiceBusy が効くのは、終わった理由の知らせだけ）
         view={checkingLoss ? { ...conversationView, voiceBusy: true } : conversationView}
@@ -548,3 +550,13 @@ function AiTranslateScreen() {
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  heading: { color: featureColor.translation.onSoft },
+  resultCard: { backgroundColor: featureColor.translation.soft, borderColor: translationColor.border },
+  resultText: { fontSize: 18, lineHeight: 26, color: translationColor.ink },
+  // 淡い藍の地なので `pp.muted` の色は使わない
+  resultNote: { color: color.body },
+  speak: { backgroundColor: featureColor.translation.strong },
+  speakActive: { backgroundColor: translationColor.ink },
+});

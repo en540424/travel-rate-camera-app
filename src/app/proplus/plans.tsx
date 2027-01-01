@@ -14,6 +14,7 @@ import { useState } from 'react';
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { PurchasesPackage } from 'react-native-purchases';
 
+import { ColorIcon } from '@/components/domain/ColorIcon';
 import { ThemedText } from '@/components/themed-text';
 import { ErrorMessage, GhostButton, PrimaryButton, SecondaryButton } from '@/components/ui';
 import { EXTERNAL_LINKS } from '@/config/external-links';
@@ -40,7 +41,7 @@ import {
   type PeriodLike,
   type ResultMessage,
 } from '@/lib/proplus/proplus-purchase-core';
-import { color, radius, shadow } from '@/theme/tokens';
+import { color, radius, settingIconColor, shadow } from '@/theme/tokens';
 import { deviceOffsetMinutesAt, isoToLocalDateKey } from '@/utils/history-date-core';
 
 async function openUrl(t: TypedTranslator, label: string, url: string) {
@@ -163,7 +164,12 @@ export default function ProPlusPlansScreen() {
         {/* 現在の契約（本物の CustomerInfo） */}
         {rights !== 'settled' ? (
           <View style={styles.currentCard}>
-            <ThemedText style={styles.currentTitle}>{t(rights === 'checking' || retrying ? 'currentPlan.checking' : 'currentPlan.failed.title')}</ThemedText>
+            <View style={styles.currentHead}>
+              <ColorIcon name={{ ios: 'crown.fill', android: 'workspace_premium', web: 'workspace_premium' }} background={settingIconColor.plan} />
+              <View style={styles.currentHeadText}>
+                <ThemedText style={styles.currentTitle}>{t(rights === 'checking' || retrying ? 'currentPlan.checking' : 'currentPlan.failed.title')}</ThemedText>
+              </View>
+            </View>
             {rights === 'failed' && (
               <Pressable onPress={retry} disabled={retrying} hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }} accessibilityRole="button" accessibilityState={{ disabled: retrying, busy: retrying }}>
                 <ThemedText style={styles.link}>{t('currentPlan.retry')}</ThemedText>
@@ -172,7 +178,12 @@ export default function ProPlusPlansScreen() {
           </View>
         ) : (
           <View style={styles.currentCard}>
-            <ThemedText style={styles.currentTitle}>{t('proplusPlans.current.title', { plan: tierLabel(planTier, t) })}</ThemedText>
+            <View style={styles.currentHead}>
+              <ColorIcon name={{ ios: 'crown.fill', android: 'workspace_premium', web: 'workspace_premium' }} background={settingIconColor.plan} />
+              <View style={styles.currentHeadText}>
+                <ThemedText style={styles.currentTitle}>{t('proplusPlans.current.title', { plan: tierLabel(planTier, t) })}</ThemedText>
+              </View>
+            </View>
             {planTier !== 'free' && (
               <>
                 {periodLabel(currentPeriod, t) && <ThemedText style={styles.currentBody}>{t('proplusPlans.current.period', { period: periodLabel(currentPeriod, t) ?? '' })}</ThemedText>}
@@ -277,7 +288,9 @@ const styles = StyleSheet.create({
   heroTitle: { fontSize: 21, fontWeight: '700', color: '#FFFFFF', letterSpacing: -0.4, lineHeight: 29 },
   heroBody: { fontSize: 13, fontWeight: '500', color: color.darkSub, lineHeight: 20 },
   currentCard: { backgroundColor: color.proSoft, borderRadius: radius.card, borderWidth: 1, borderColor: color.candidateBorder, padding: 14, gap: 4 },
-  currentTitle: { fontSize: 14, fontWeight: '700', color: color.pro },
+  currentHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  currentHeadText: { flex: 1 },
+  currentTitle: { fontSize: 14, fontWeight: '700', color: color.candidateTextOnSoft },
   currentBody: { fontSize: 12.5, fontWeight: '500', color: color.body, lineHeight: 20 },
   sectionLabel: { fontSize: 12, fontWeight: '700', color: color.muted, paddingHorizontal: 4, marginTop: 2 },
   note: { fontSize: 12, fontWeight: '500', color: color.muted, paddingHorizontal: 4, lineHeight: 18 },

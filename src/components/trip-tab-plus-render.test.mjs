@@ -136,6 +136,10 @@ async function mount(o = {}) {
   const row = ({ label, value, onPress }) => { press(label, onPress); see(`${label}=${value ?? ''}`); return h('row', null, `${label}=${value ?? ''}`, '\n'); };
   const parts = {
     '@/components/themed-text': { ThemedText: Text },
+    // 節の部品が配色のために読む物。旅行タブは配色を渡さないので、四角は描かれない（描かれたら落ちる）
+    '@/components/domain/ColorIcon': { ColorIcon: () => { throw new Error('旅行タブに配色の四角は出さない'); } },
+    '@/components/domain/feature-icons': load('components/domain/feature-icons.ts'),
+    '@/config/trip-colors': load('config/trip-colors.ts'),
     '@/components/ui/SecondaryButton': { SecondaryButton: ({ title, onPress }) => { press(title, onPress); return h('button', null, title, '\n'); } },
     '@/components/ui/SectionCard': { SectionCard: View },
     '@/components/ui/SettingRow': { SettingRow: row },

@@ -93,7 +93,7 @@ function scene(o = {}) {
 const draw = (src, state) => mountScreen(src, state).render();
 const rowTitles = (tree) => summarize(tree).sections.flatMap((s) => s.rows.map((r) => r.title)).sort();
 const noticeTexts = (tree, danger) => findAll(tree, 'Notice').filter((n) => (n.props.tone === 'danger') === danger).map(textOf);
-const subtitleOf = (tree, key) => findAll(tree, 'ThemedText').filter((n) => n.props.style === 'muted').map(textOf).find((s) => s === key) ?? null;
+const subtitleOf = (tree, key) => [...findAll(tree, 'FeatureBand').map((n) => n.props.text), ...findAll(tree, 'ThemedText').filter((n) => n.props.style === 'muted').map(textOf)].find((s) => s === key) ?? null;
 const SUB = (name) => T('proplus.schedule.subtitle', { name });
 const ENDED = (name) => T('proplus.openedTrip.ended', { name });
 const OTHER = (name) => T('proplus.openedTrip.other', { name });
@@ -169,7 +169,7 @@ function facts(m, tree) {
     titles: rowTitles(tree),
     danger: noticeTexts(tree, true),
     banner: noticeTexts(tree, false),
-    sub: findAll(tree, 'ThemedText').filter((n) => n.props.style === 'muted').map(textOf).filter((s) => s.startsWith('旅行：') || s === SUB('旅') || s === SUB('沖縄') || s === SUB('京都') || s === LOADING),
+    sub: [...findAll(tree, 'FeatureBand').map((n) => n.props.text), ...findAll(tree, 'ThemedText').filter((n) => n.props.style === 'muted').map(textOf)].filter((s) => s.startsWith('旅行：') || s === SUB('旅') || s === SUB('沖縄') || s === SUB('京都') || s === LOADING),
     noTripGuide: findAll(tree, 'NoTripGuide').length,
     emptyState: findAll(tree, 'EmptyState').length,
     add,
@@ -387,7 +387,7 @@ const mapFacts = (o) => {
   const m = mountScreen(MAP_SRC, mapScene(o));
   const tree = m.render();
   const c = canvas(tree);
-  return { m, tree, ids: cardIds(tree), selectedId: c?.selectedId ?? null, center: c?.center ?? null, canvas: c !== null, danger: noticeTexts(tree, true), banner: noticeTexts(tree, false).filter((x) => x !== T('proplus.map.notice')), chips: chipLabels(tree), loading: findAll(tree, 'ThemedText').map(textOf).includes(LOADING) };
+  return { m, tree, ids: cardIds(tree), selectedId: c?.selectedId ?? null, center: c?.center ?? null, canvas: c !== null, danger: noticeTexts(tree, true), banner: [...findAll(tree, 'FeatureBand').map((n) => n.props.text), ...noticeTexts(tree, false)].filter((x) => x !== T('proplus.map.notice')), chips: chipLabels(tree), loading: findAll(tree, 'ThemedText').map(textOf).includes(LOADING) };
 };
 
 test('B3b-9 地図の画面の状態の表：経路なし・使用中と同じ・終了した旅行・別の旅行・形が違う・消えた/読めない・読み込み中・旅行なし。使用中の旅行の地図へ落とさない', () => {
@@ -572,7 +572,7 @@ test('B3b-S1 listPin（予定・地図）：実物は規則を守り、1か所�
   bad(SCHED_PATH, 'tripId: listTripId, openedGate: opened.gate', 'tripId: activeTripId, openedGate: opened.gate', '状態へ使用中の旅行');
   bad(SCHED_PATH, 'tripId: listTripId, openedGate: opened.gate', 'tripId: listTripId', '旅行の読み込みの門を渡さない');
   bad(SCHED_PATH, 'resolveScheduleScreen(', 'resolveMapScreen(', '状態を決める関数を別の画面の物にする');
-  bad(SCHED_PATH, "{opened.name !== null && <ThemedText style={pp.muted}>{t('proplus.schedule.subtitle', { name: opened.name })}</ThemedText>}", "{activeTrip !== null && <ThemedText style={pp.muted}>{t('proplus.schedule.subtitle', { name: activeTrip.name })}</ThemedText>}", '題を使用中の旅行の名前にする');
+  bad(SCHED_PATH, "{opened.name !== null && <FeatureBand feature=\"schedule\" text={t('proplus.schedule.subtitle', { name: opened.name })}", "{activeTrip !== null && <FeatureBand feature=\"schedule\" text={t('proplus.schedule.subtitle', { name: activeTrip.name })}", '題を使用中の旅行の名前にする');
   bad(SCHED_PATH, "{banner !== null && <Notice>{t(banner.key, banner.params)}</Notice>}", '', '案内を出さない');
   bad(SCHED_PATH, "<Notice tone=\"danger\">{t('proplus.openedTrip.notFound')}</Notice>", '', '見つからない旅行の案内を出さない');
   bad(SCHED_PATH, 'const span = scheduleTripSpan({ route, activeTrip, loaded: loadedTrip });', 'const span = scheduleTripSpan({ route: ROUTE_TRIP_NONE, activeTrip, loaded: loadedTrip });', '日程・終了の印を、経路なしで求める');

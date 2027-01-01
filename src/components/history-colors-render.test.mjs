@@ -35,7 +35,7 @@ const rn = {
   Pressable: host('pressable'),
   TouchableOpacity: host('button'),
   StyleSheet: { create: (o) => o },
-  useWindowDimensions: () => ({ width: 320, height: 640, fontScale: 1 }),
+  useWindowDimensions: () => ({ width: 393, height: 640, fontScale: 1 }),
   FlatList: ({ data, renderItem, ListHeaderComponent, ListEmptyComponent }) =>
     h(View, null, ListHeaderComponent, data.length === 0 ? ListEmptyComponent : data.map((item) => h(View, { key: item.id }, renderItem({ item })))),
 };

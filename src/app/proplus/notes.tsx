@@ -13,6 +13,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
+import { FeatureBand, FeatureTile } from '@/components/domain/FeatureHead';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Chip, joinSubParts, Notice, pp, ProPlusError, Row } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
@@ -29,7 +30,7 @@ import {
   buildNotesListView, NOTE_ACTION_HIT_SLOP, noTripMessageKey, resolveNotesScreen, WRITE_NOTICE_KEYS,
   type NoteFilter, type NoteListItem, type NoteMovePlan,
 } from '@/lib/proplus/notes-screen-core';
-import { openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, screenTripId } from '@/lib/proplus/opened-trip-core';
+import { openedTripBannerMessage, openedTripTint, openedTripView, parseRouteTripId, routeTripParams, screenTripId } from '@/lib/proplus/opened-trip-core';
 import { createTapGate } from '@/lib/proplus/screen-flow-core';
 import { useTripStore } from '@/stores/trip-store';
 import { spacing } from '@/theme/tokens';
@@ -107,6 +108,7 @@ export default function NotesScreen() {
           rowMark(row.note.id),
           row.preview,
         ], t)}
+        left={<FeatureTile feature="note" />}
         onPress={() => openNote(row.note.id)}
       />
       {(pin !== null || up !== null || down !== null) && (
@@ -146,7 +148,7 @@ export default function NotesScreen() {
       <AccessNotice access={access} />
       {screen.notice !== null && <Notice tone="danger">{t(WRITE_NOTICE_KEYS[screen.notice])}</Notice>}
       {banner !== null && <Notice>{t(banner.key, banner.params)}</Notice>}
-      {opened.name !== null && <ThemedText style={pp.muted}>{t('proplus.notes.subtitle', { name: opened.name })}</ThemedText>}
+      {opened.name !== null && <FeatureBand feature="note" text={t('proplus.notes.subtitle', { name: opened.name })} trip={openedTripTint({ route, activeTrip, loaded: loadedTrip })} />}
       {view.showAdd && <PrimaryButton title={t('proplus.notes.add')} onPress={openNew} />}
       <ProPlusError quiet={screen.notice !== null} token={flow.errors}>{flow.errors}</ProPlusError>
       {view.empty !== null ? (

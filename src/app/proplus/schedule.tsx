@@ -29,6 +29,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, ScrollView, View } from 'react-native';
 
+import { FeatureBand, FeatureCard } from '@/components/domain/FeatureHead';
 import { AssistEntry } from '@/components/proplus/assist-entry';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { ShareInboxNotice } from '@/components/proplus/share-inbox-notice';
@@ -37,7 +38,7 @@ import { ThemedText } from '@/components/themed-text';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
-import { SectionCard } from '@/components/ui/SectionCard';
+import { tripColorOf } from '@/config/trip-colors';
 import { useOpenMapLink } from '@/hooks/use-open-map-link';
 import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
@@ -47,7 +48,7 @@ import { REGION_FORMAT } from '@/i18n/region-format';
 import { continuingUntil, formatEventTimeLocal } from '@/utils/locale-date-core';
 import { canEditProPlusData } from '@/lib/proplus/proplus-access-core';
 import { deviceTimeZone } from '@/lib/proplus/device-services';
-import { openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, screenTripId } from '@/lib/proplus/opened-trip-core';
+import { openedTripBannerMessage, openedTripTint, openedTripView, parseRouteTripId, routeTripParams, screenTripId } from '@/lib/proplus/opened-trip-core';
 import {
   buildScheduleView, formatDayLabel, navGate, navUpsellOnly, paramKey, resolveScheduleScreen, routeMapHref, scheduleAutoKey, scheduleOverlaps, scheduleRevealKey, scheduleRowExtras, scheduleTripSpan, todayInTimeZone, tripTimeZone,
   type DaySelection,
@@ -58,7 +59,7 @@ import { internalHref } from '@/lib/proplus/screen-flow-core';
 import { eventNoteRowPart } from '@/lib/proplus/trip-links-core';
 import { eventKindLabel, eventZoneNote, groupEventsByDay, timeZoneNote, type TripEvent } from '@/lib/proplus/trip-events-core';
 import { useTripStore } from '@/stores/trip-store';
-import { spacing } from '@/theme/tokens';
+import { onTripBase, spacing, tripPalette } from '@/theme/tokens';
 
 export default function ScheduleScreen() {
   const t = useT();
@@ -75,6 +76,9 @@ export default function ScheduleScreen() {
   const loadedTrip = useOpenedTrip(route);
   const opened = openedTripView({ route, activeTrip, loaded: loadedTrip });
   const span = scheduleTripSpan({ route, activeTrip, loaded: loadedTrip });
+  // 名前を出している旅行の色。決まらない間（読み込み中・無い旅行）は null で、使用中の旅行の色を出さない
+  const tint = openedTripTint({ route, activeTrip, loaded: loadedTrip });
+  const tripColor = tint === null ? null : tripPalette[tripColorOf(tint)].base;
   const screen = useMemo(() => resolveScheduleScreen({ tripId: listTripId, openedGate: opened.gate }), [listTripId, opened.gate]);
   const shownTripId = screen.kind === 'ready' ? screen.tripId : null;
   const addParams = routeTripParams(route);
@@ -182,7 +186,7 @@ export default function ScheduleScreen() {
           chipX.current.set(k, e.nativeEvent.layout.x);
           if (on && revealKey !== null) revealAuto(k, revealKey);
         }}>
-        <Chip label={label} selected={on} onPress={() => choose(selection)} />
+        <Chip label={label} selected={on} onPress={() => choose(selection)} tone={tripColor === null ? undefined : { bg: tripColor, border: tripColor, fg: onTripBase.text }} />
       </View>
     );
   };
@@ -287,7 +291,7 @@ export default function ScheduleScreen() {
       ) : (
         <>
           {banner !== null && <Notice>{t(banner.key, banner.params)}</Notice>}
-          {opened.name !== null && <ThemedText style={pp.muted}>{t('proplus.schedule.subtitle', { name: opened.name })}</ThemedText>}
+          {opened.name !== null && <FeatureBand feature="schedule" text={t('proplus.schedule.subtitle', { name: opened.name })} trip={tint} />}
         </>
       )}
       {view.dayList.length > 0 && (
@@ -306,11 +310,13 @@ export default function ScheduleScreen() {
       <AssistEntry consultTripId={shownTripId} use="schedule_improve" />
       {overlaps.length > 0 && <Notice>{t('proplus.schedule.overlapNotice', { count: overlaps.length })}</Notice>}
       {view.emptyDay !== null ? (
-        <SectionCard>
-          <ThemedText style={pp.h2} accessibilityRole="header">{formatDayLabel(view.emptyDay, t)}</ThemedText>
-          <ThemedText style={pp.muted}>{t('proplus.schedule.day.empty')}</ThemedText>
-          {flowBody}
-        </SectionCard>
+        <FeatureCard feature="schedule" heading icon={false} title={formatDayLabel(view.emptyDay, t)}>
+          {/* カードの中の間隔を行の間に入れない */}
+          <View>
+            <ThemedText style={pp.muted}>{t('proplus.schedule.day.empty')}</ThemedText>
+            {flowBody}
+          </View>
+        </FeatureCard>
       ) : days.length === 0 ? (
         // 読み込みの途中は「ありません」と言わない。読めなかった時は上の知らせだけ。書けない時は促さない（メモ・リストと同じ形）
         shownTripId !== null && !blockedReason && (status !== 'ready' ? (
@@ -320,16 +326,17 @@ export default function ScheduleScreen() {
         ))
       ) : (
         view.visibleDays.map((d) => (
-          <SectionCard key={d.date}>
-            <ThemedText style={pp.h2} accessibilityRole="header">{formatDayLabel(d.date, t)}</ThemedText>
-            {continuing.length > 0 && (
-              <View style={d.events.length > 0 || (flow !== null && flow.timeline.length > 0) ? { marginBottom: spacing.md } : undefined}>
-                <ThemedText style={pp.muted}>{t('proplus.event.continuing.heading')}</ThemedText>
-                {continuing.map((e) => eventRow(e, continuingUntil(e, d.date, t, REGION_FORMAT.clock, language), false, overlapIds.has(e.id)))}
-              </View>
-            )}
-            <View>{flow === null ? d.events.map(startRow) : flowBody}</View>
-          </SectionCard>
+          <FeatureCard key={d.date} feature="schedule" heading icon={false} title={formatDayLabel(d.date, t)}>
+            <View>
+              {continuing.length > 0 && (
+                <View style={d.events.length > 0 || (flow !== null && flow.timeline.length > 0) ? { marginBottom: spacing.md } : undefined}>
+                  <ThemedText style={pp.muted}>{t('proplus.event.continuing.heading')}</ThemedText>
+                  {continuing.map((e) => eventRow(e, continuingUntil(e, d.date, t, REGION_FORMAT.clock, language), false, overlapIds.has(e.id)))}
+                </View>
+              )}
+              <View>{flow === null ? d.events.map(startRow) : flowBody}</View>
+            </View>
+          </FeatureCard>
         ))
       )}
     </ScrollView>

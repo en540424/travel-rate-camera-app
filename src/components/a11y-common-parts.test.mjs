@@ -174,6 +174,7 @@ test('比較の表の 1 行は 1 つの要素：項目・列の名前と値。�
   const k = kit();
   const compare = k.part('components/proplus/plan-compare.tsx', {
     'expo-router': { router: {} },
+    '@/components/domain/FeatureHead': { FeatureTile: k.rec('FeatureTile') },
     '@/components/ui': { GhostButton: k.rec('GhostButton') },
     '@/config/feature-flags': { SHOW_PRO_PLUS: false },
     '@/hooks/use-proplus': {},

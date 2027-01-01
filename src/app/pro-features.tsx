@@ -49,14 +49,18 @@ export default function ProFeaturesScreen() {
           <View style={styles.headRow}>
             <ThemedText style={[styles.headCell, styles.headFeature]}>{t('proFeatures.head.feature')}</ThemedText>
             <ThemedText style={[styles.headCell, styles.colFree]}>{t('proFeatures.head.free')}</ThemedText>
-            <ThemedText style={[styles.headCell, styles.colPro, styles.headPro]}>Pro</ThemedText>
+            <View style={[styles.colPro, styles.colProHead]}>
+              <ThemedText style={[styles.headCell, styles.headPro]}>Pro</ThemedText>
+            </View>
           </View>
           {ROWS.map((r, i) => (
             <View key={r.labelKey} style={[styles.row, i % 2 === 1 && styles.rowAlt]} accessible
               accessibilityLabel={compareRowLabel(t, t(r.labelKey), [[t('proFeatures.head.free'), cell(r.free)], ['Pro', cell(r.pro)]])}>
               <ThemedText style={styles.featureCell}>{t(r.labelKey)}</ThemedText>
               <ThemedText style={[styles.valueCell, styles.colFree]}>{cell(r.free)}</ThemedText>
-              <ThemedText style={[styles.valueCell, styles.colPro, styles.valuePro]}>{cell(r.pro)}</ThemedText>
+              <View style={[styles.colPro, styles.colProRow]}>
+                <ThemedText style={[styles.valueCell, styles.valuePro]}>{cell(r.pro)}</ThemedText>
+              </View>
             </View>
           ))}
         </View>
@@ -109,7 +113,7 @@ const styles = StyleSheet.create({
   },
   headCell: { fontSize: 12.5, fontWeight: '700', color: color.muted, textAlign: 'center' },
   headFeature: { flex: 1.4, textAlign: 'left' },
-  headPro: { color: color.primaryDark },
+  headPro: { color: color.candidateTextOnSoft },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -120,8 +124,11 @@ const styles = StyleSheet.create({
   featureCell: { flex: 1.4, fontSize: 14, fontWeight: '600', color: color.text },
   valueCell: { fontSize: 13.5, fontWeight: '600', color: color.body, textAlign: 'center' },
   colFree: { flex: 1 },
-  colPro: { flex: 1 },
-  valuePro: { color: color.primaryDark, fontWeight: '700' },
+  // 列の地が行の上下の余白（`headRow`・`row`）まで届くようにして、縦につなげる
+  colPro: { flex: 1, alignSelf: 'stretch', justifyContent: 'center', backgroundColor: color.proSoft },
+  colProHead: { marginVertical: -12, paddingVertical: 12 },
+  colProRow: { marginVertical: -13, paddingVertical: 13 },
+  valuePro: { color: color.candidateTextOnSoft, fontWeight: '700' },
   scopeNote: { fontSize: 12, fontWeight: '500', color: color.muted, paddingHorizontal: 4, lineHeight: 18 },
   actions: { gap: 10, marginTop: 2 },
 });

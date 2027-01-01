@@ -40,19 +40,19 @@ export interface FeatureCardProps {
   title: string;
   /** 題が見出しの時（入力欄の名前・件数の行では付けない） */
   heading?: boolean;
-  /** 頭の四角のアイコン。同じ機能のカードが続く画面では外す */
-  icon?: boolean;
+  /** 頭の四角のアイコン（渡さなければ機能の物）。同じ機能のカードが続く画面では `false` で外す */
+  icon?: SymbolViewProps['name'] | false;
   /** 中の余白。行の区切り線を端まで引く時は 0 */
   padding?: number;
   children?: ReactNode;
 }
 
-export function FeatureCard({ feature, title, heading = false, icon = true, padding = spacing.lg, children }: FeatureCardProps) {
+export function FeatureCard({ feature, title, heading = false, icon = FEATURE_ICONS[feature], padding = spacing.lg, children }: FeatureCardProps) {
   const tone = featureColor[feature];
   return (
     <View style={styles.card}>
       <View style={[styles.head, { backgroundColor: tone.soft }]}>
-        {icon && <ColorIcon name={FEATURE_ICONS[feature]} background={tone.strong} size={28} />}
+        {icon !== false && <ColorIcon name={icon} background={tone.strong} size={28} />}
         <ThemedText style={[styles.title, { color: tone.onSoft }]} accessibilityRole={heading ? 'header' : undefined}>{title}</ThemedText>
       </View>
       <View style={[styles.body, { padding }]}>{children}</View>

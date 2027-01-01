@@ -1242,7 +1242,7 @@ const MUTANTS = [
   // DAYF-17 は「要約の時刻帯を端末にする」だった。画面の動きが変わらないので替えた：要約の時刻帯を使うのは、自分の時刻帯を持たないリマインダーの日と表示だけで、
   // 鳴る時刻が決まるリマインダーは必ず時刻帯を持つ（`reminderFireAt` は時刻帯が読めなければ null）。空きの時刻の文は時刻帯を読まない
   { id: "DAYF-17 画面：日を替えても流れを作り直さない", file: "src/app/proplus/schedule.tsx", find: "[input, date]);", replace: "[input]);", tests: ["src/lib/proplus/schedule-day-flow-screen.test.mjs"] },
-  { id: "DAYF-18 画面：予定の無い日にリマインダーを出さない", file: "src/app/proplus/schedule.tsx", find: "          {flowBody}\n        </SectionCard>", replace: "        </SectionCard>", tests: ["src/lib/proplus/schedule-day-flow-screen.test.mjs"] },
+  { id: "DAYF-18 画面：予定の無い日にリマインダーを出さない", file: "src/app/proplus/schedule.tsx", find: "            {flowBody}\n          </View>\n        </FeatureCard>", replace: "          </View>\n        </FeatureCard>", tests: ["src/lib/proplus/schedule-day-flow-screen.test.mjs"] },
   { id: "DAYF-19 画面：読めない時の 1 行を出さない", file: "src/app/proplus/schedule.tsx", find: "{flow.remindersFailed && <ThemedText", replace: "{false && <ThemedText", tests: ["src/lib/proplus/schedule-day-flow-screen.test.mjs"] },
   { id: "DAYF-20 画面：仮の長さの注記を出さない", file: "src/app/proplus/schedule.tsx", find: "{item.endAssumed && <ThemedText", replace: "{false && <ThemedText", tests: ["src/lib/proplus/schedule-day-flow-screen.test.mjs"] },
   { id: "DAYF-21 画面：経路の旅行をリマインダーの画面へ渡さない", file: "src/app/proplus/schedule.tsx", find: "pathname: '/proplus/reminders', params: reminderParams", replace: "pathname: '/proplus/reminders', params: undefined", tests: ["src/lib/proplus/schedule-day-flow-screen.test.mjs"] },
@@ -1311,7 +1311,7 @@ const MUTANTS = [
   { id: "HUBS-53 終日の主役に時刻帯の注記を出す", file: "src/lib/proplus/trip-hub-screen-core.ts", find: "e.allDay ? null : eventZoneNote(e, i.deviceTz, t)", replace: "eventZoneNote(e, i.deviceTz, t)", tests: ["src/lib/proplus/trip-hub-screen-core.test.mjs"] },
   { id: "HUBS-54 ちょうど今始まる予定を「いま」に入れない", file: "src/lib/proplus/trip-hub-core.ts", find: "!shown.has(e.id) && ms <= now.getTime()", replace: "!shown.has(e.id) && ms < now.getTime()", tests: ["src/lib/proplus/trip-hub-screen-core.test.mjs"] },
   { id: "HUBS-55 ちょうど今始まる予定を「これから」に入れる", file: "src/lib/proplus/trip-hub-core.ts", find: "filter(({ ms }) => ms > now.getTime()).map", replace: "filter(({ ms }) => ms >= now.getTime()).map", tests: ["src/lib/proplus/trip-hub-screen-core.test.mjs"] },
-  { id: "HUBS-56 買い物の行の「日常」を描かない", file: "src/components/proplus/trip-hub-sections.tsx", find: "{row.sub !== null && <ThemedText style={[pp.muted, styles.rowSub]}>{row.sub}</ThemedText>}", replace: "{null}", tests: ["src/lib/proplus/trip-hub-screen-run.test.mjs"] },
+  { id: "HUBS-56 買い物の行の「日常」を描かない", file: "src/components/proplus/trip-hub-sections.tsx", find: "{row.sub !== null && <ThemedText style={icon ? [pp.muted, styles.rowSub, styles.rowSubIcon] : [pp.muted, styles.rowSub]}>{row.sub}</ThemedText>}", replace: "{null}", tests: ["src/lib/proplus/trip-hub-screen-run.test.mjs"] },
   { id: "HUBS-57 終わりの日が今日より前の「いま」の予定を落とす", file: "src/lib/proplus/trip-hub-core.ts", find: "now.getTime() - 2 * 86_400_000", replace: "now.getTime() + 86_400_000", tests: ["src/lib/proplus/trip-hub-screen-core.test.mjs"] },
 // PP-01 Pro+ の旅行ホームの値と文
   { id: "HOME-01 時期が決まらない旅行を出発前の形にする", file: "src/lib/proplus/plus-home-core.ts", find: "const before = base.phase === 'before';", replace: "const before = base.phase !== 'during';", tests: ["src/lib/proplus/plus-home-core.test.mjs"] },

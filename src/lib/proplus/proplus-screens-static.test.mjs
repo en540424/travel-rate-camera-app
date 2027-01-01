@@ -1254,7 +1254,7 @@ test('B1-S2 listPin：誤った書き方を実際のメモの一覧へ入れる�
     ['L3 追加の画面へ別の params を渡す', "router.push({ pathname: '/proplus/notes-edit', params: addParams })", "router.push({ pathname: '/proplus/notes-edit', params: { tripId: String(activeTripId) } })"],
     ['L4 追加の画面へ navigate で行き先を文字列にする', "router.push({ pathname: '/proplus/notes-edit', params: addParams })", "router.navigate('/proplus/notes-edit')"],
     ['L5 題名を使用中の旅行の名前にする', "t('proplus.notes.subtitle', { name: opened.name })", "t('proplus.notes.subtitle', { name: activeTrip.name })"],
-    ['L6 題名を使用中の旅行の名前（?.）にする', "{opened.name !== null && <ThemedText style={pp.muted}>{t('proplus.notes.subtitle', { name: opened.name })}</ThemedText>}", "{activeTrip !== null && <ThemedText style={pp.muted}>{t('proplus.notes.subtitle', { name: activeTrip.name })}</ThemedText>}"],
+    ['L6 題名を使用中の旅行の名前（?.）にする', "{opened.name !== null && <FeatureBand feature=\"note\" text={t('proplus.notes.subtitle', { name: opened.name })}", "{activeTrip !== null && <FeatureBand feature=\"note\" text={t('proplus.notes.subtitle', { name: activeTrip.name })}"],
     ['L7 案内を出さない（banner の行を消す）', "{banner !== null && <Notice>{t(banner.key, banner.params)}</Notice>}", ''],
     ['L8 案内の文を引数なしで出す（名前が入らない）', 't(banner.key, banner.params)', 't(banner.key)'],
     ['L9 状態へ渡す旅行を使用中の旅行にする', 'tripId: listTripId, openedGate: opened.gate', 'tripId: activeTripId, openedGate: opened.gate'],

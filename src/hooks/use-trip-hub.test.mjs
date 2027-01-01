@@ -131,9 +131,10 @@ function mount({ platform = 'native', db, env: over = {}, compiled = false }) {
 const flush = () => new Promise((resolve) => setTimeout(resolve, 5));
 const settle = async (h, ...args) => { h.render(...args); await flush(); return h.render(); };
 
-async function seeded() {
+/** `allowV8`：色の列がある DB（Web は読む時に色を補うので、ネイティブと比べる試験はこちらを使う） */
+async function seeded({ allowV8 = false } = {}) {
   const db = openExpoSqliteCompat(':memory:');
-  await migrateDatabase(db);
+  await migrateDatabase(db, { allowV8 });
   const add = async (name, over = {}) => T.insertTrip(db, { name, budget_jpy: 10000, base_currency: 'USD', target_currency: 'JPY', manual_rate: 150, ...over });
   const a = await add('A');
   const b = await add('B', { budget_jpy: 500 });
@@ -145,6 +146,8 @@ async function seeded() {
   await record(a, 300, 0, null);
   await record(a, 50, 1, null);
   await record(b, 7, 1, 'other');
+  // アプリの起動の時と同じく、色の無い旅行に色を割り当てる（版 7 の DB では何もしない）
+  await REAL['@/db/queries/trip-color'].assignMissingTripColors(db);
   return { db, a, b, row: async (id) => T.getTripById(db, id) };
 }
 
@@ -416,11 +419,12 @@ async function webHub(storage, tripId, env) {
 }
 
 test('Web：同じデータならネイティブと同じ値・書かない', async () => {
-  const s = await seeded();
+  const s = await seeded({ allowV8: true });
   const data = await dump(s.db);
   const storage = { 'travelrate:trips': JSON.stringify(data.trips), 'travelrate:history': JSON.stringify(data.history) };
   const web = await webHub(storage, s.a, {});
   const native = await settle(mount({ db: s.db }), s.a, { categories: true });
+  assert.equal(native.base.trip.color, 'sea');
   assert.deepEqual(web.base, native.base);
   assert.deepEqual(web.categories, native.categories);
 });
@@ -440,7 +444,7 @@ test('Web：キーが無ければ空・壊れた保存は failed（0 にしな�
 });
 
 test('Web とネイティブは、小数の通貨の旅行でも終了した旅行でも同じ値（合計・分類別・自動のレート）', async () => {
-  const s = await seeded();
+  const s = await seeded({ allowV8: true });
   await s.db.runAsync("UPDATE trips SET target_currency = 'USD', base_currency = 'EUR', budget_jpy = 100.5 WHERE id = ?", s.a);
   await s.db.runAsync('UPDATE conversion_history SET jpy_amount = jpy_amount + 0.33 WHERE trip_id = ?', s.a);
   await s.db.runAsync("UPDATE trips SET archived_at = datetime('now'), is_active = 0 WHERE id = ?", s.b);

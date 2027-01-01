@@ -17,6 +17,7 @@ const { internalHref } = await import('./screen-flow-core.ts');
 const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
 const { createTranslator } = await import('../../i18n/i18n-core.ts');
 const tokens = await import('../../theme/tokens.ts');
+const featureIcons = await import('../../components/domain/feature-icons.ts');
 const t = createTranslator(DICTIONARIES, 'ja');
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -200,7 +201,11 @@ test('画面：行は行き先へ・2 つのボタンは旅行タブへ', async 
   const press = new Map();
   const button = ({ title, onPress }) => { press.set(title, onPress); return h('button', null, title); };
   const world = { access: 'full', trip: TRIP };
+  const icons = [];
   const Screen = load('app/proplus/welcome.tsx', {
+    // 行の四角は、行き先の機能の色とアイコン
+    '@/components/domain/ColorIcon': { ColorIcon: (props) => { icons.push(props); return null; } },
+    '@/components/domain/feature-icons': featureIcons,
     'expo-router': { router: { navigate: (x) => calls.push(['navigate', x]) } },
     'expo-symbols': { SymbolView: () => null },
     'react-native': {
@@ -223,6 +228,11 @@ test('画面：行は行き先へ・2 つのボタンは旅行タブへ', async 
   }).default;
   const r = await render(h(Screen, { n: 0 }));
   const shown = view({ itineraryOpen: false });
+  assert.deepEqual(
+    icons.slice(0, shown.rows.length).map((i) => [i.name, i.background, i.size]),
+    shown.rows.map((row) => [featureIcons.FEATURE_ICONS[row.key], tokens.featureColor[row.key].strong, 44]),
+  );
+  assert.deepEqual(shown.rows.map((row) => row.key), ['schedule', 'packing', 'shopping']);
   for (const row of shown.rows) await r.act(() => press.get(row.a11y)());
   await r.act(() => press.get(shown.open)());
   await r.act(() => press.get(shown.later)());

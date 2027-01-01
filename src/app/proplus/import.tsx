@@ -14,6 +14,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, ScrollView, Switch, View } from 'react-native';
 
+import { FeatureCard } from '@/components/domain/FeatureHead';
 import { ItineraryReadPanel } from '@/components/proplus/itinerary-read-panel';
 import { ItineraryReview } from '@/components/proplus/itinerary-review';
 import { MapLinkPasteButton } from '@/components/proplus/map-link-paste-button';
@@ -47,6 +48,7 @@ import { inboxInputText, inboxItemLinks, inboxLinkCompletes, isShareEntry, type 
 import { EVENT_KIND_KEYS, EVENT_KINDS } from '@/lib/proplus/trip-events-core';
 import { consumeSharedItem, useShareInboxStore } from '@/stores/share-inbox-store';
 import { useTripStore } from '@/stores/trip-store';
+import { featureColor } from '@/theme/tokens';
 
 const KEYBOARD_BAR_ID = 'proplus-import';
 
@@ -340,15 +342,17 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
       {lock?.kind === 'writeBlocked' && <Notice tone="danger">{t(EDIT_WRITE_NOTICE_KEYS[lock.notice])}</Notice>}
       {lock?.kind === 'tripNotFound' && <Notice tone="danger">{t('proplus.openedTrip.notFound')}</Notice>}
       {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
-      <FormInput label={inputLabel} accessibilityLabel={inputLabel} value={held ?? draft.text} onChangeText={(v) => { setRetyped(true); itinerary.input({ kind: 'type', text: v }); }} onBlur={() => { if (held === null) change({ kind: 'commit', context }); }}
-        editable={inputEditable} placeholder={t('proplus.import.input.placeholder')} multiline autoCapitalize="none" autoCorrect={false} inputAccessoryViewID={KEYBOARD_BAR_ID} />
+      <FeatureCard feature="schedule" title={inputLabel}>
+        <FormInput accessibilityLabel={inputLabel} value={held ?? draft.text} onChangeText={(v) => { setRetyped(true); itinerary.input({ kind: 'type', text: v }); }} onBlur={() => { if (held === null) change({ kind: 'commit', context }); }}
+          editable={inputEditable} placeholder={t('proplus.import.input.placeholder')} multiline autoCapitalize="none" autoCorrect={false} inputAccessoryViewID={KEYBOARD_BAR_ID} />
+      </FeatureCard>
       {inputEditable && <MapLinkPasteButton onPaste={(text) => { setRetyped(true); itinerary.input({ kind: 'paste', text, at: Date.now() }); }} />}
       <ItineraryReadPanel itinerary={itinerary} tripId={openedTripId} />
       <ProPlusError onAppear>{textIssues.map((k) => t(k))}</ProPlusError>
       {held === null && draft.notices.map((k) => <ThemedText key={k} style={pp.muted}>{t(k)}</ThemedText>)}
       {held === null && draft.text.trim() === '' && choices.length > 1 && (
         <>
-          <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.mapLink.many')}</ThemedText>
+          <ThemedText style={[pp.h2, { color: featureColor.schedule.onSoft }]} accessibilityRole="header">{t('proplus.mapLink.many')}</ThemedText>
           <View style={pp.chips}>
             {choices.map((c) => (
               <Chip
@@ -366,7 +370,7 @@ function ImportForm({ state, tripId: openedTripId, entry, banner, openedLoad, fl
           <ThemedText>{t(form.link.app === 'google' ? 'proplus.mapLink.found.google' : 'proplus.mapLink.found.apple')}</ThemedText>
           {placeView !== null && placeView.show && (
             <>
-              <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.mapLink.duplicate.title')}</ThemedText>
+              <ThemedText style={[pp.h2, { color: featureColor.schedule.onSoft }]} accessibilityRole="header">{t('proplus.mapLink.duplicate.title')}</ThemedText>
               {placeView.existing !== null && <ThemedText>{placeView.existing.name}</ThemedText>}
               <View style={pp.chips}>
                 {placeView.existing !== null && (

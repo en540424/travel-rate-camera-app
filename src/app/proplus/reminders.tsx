@@ -15,6 +15,7 @@ import { useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
 import { PROPLUS_LIMITS } from '@/config/proplus-limits';
+import { FeatureBand, FeatureTile } from '@/components/domain/FeatureHead';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { NotificationPermissionNotice } from '@/components/proplus/notification-permission-notice';
 import { AccessNotice, Chip, joinSubParts, Notice, pp, ProPlusError, Row } from '@/components/proplus/proplus-ui';
@@ -29,7 +30,7 @@ import { useOpenedTrip } from '@/hooks/use-opened-trip';
 import { useProPlusAccess, useProPlusData } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
 import type { NotificationPermission } from '@/lib/proplus/notification-scheduler';
-import { openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, screenTripId } from '@/lib/proplus/opened-trip-core';
+import { openedTripBannerMessage, openedTripTint, openedTripView, parseRouteTripId, routeTripParams, screenTripId } from '@/lib/proplus/opened-trip-core';
 import { buildDoneReminderOp } from '@/lib/proplus/reminders-ops-core';
 import {
   buildNextRingsView, buildRemindersView, endedTripIdsOf, noTripMessageKey, REMINDER_ACTION_HIT_SLOP, reminderPartTexts, REMINDERS_WRITE_NOTICE_KEYS, resolveRemindersScreen,
@@ -111,7 +112,7 @@ export default function RemindersScreen() {
       {rings.kind === 'hidden' && rings.ringsOff && <Notice contract>{t('proplus.reminders.ringsOff')}</Notice>}
       {rings.kind === 'ended' && <Notice>{t('proplus.reminders.edit.tripEnded')}</Notice>}
       {rings.kind === 'next' && (
-        <Notice>
+        <Notice feature="reminder">
           {rings.more > 0
             ? t('proplus.reminders.next.more', { title: rings.next.title, date: rings.next.fire.date, time: rings.next.fire.time, tz: rings.next.fire.zone, count: rings.more })
             : t('proplus.reminders.next', { title: rings.next.title, date: rings.next.fire.date, time: rings.next.fire.time, tz: rings.next.fire.zone })}
@@ -122,7 +123,7 @@ export default function RemindersScreen() {
         <ThemedText style={pp.muted}>{t('proplus.reminders.next.overflow', { limit: PROPLUS_LIMITS.notificationMaxScheduled, count: waiting.unscheduled })}</ThemedText>
       )}
       {(rings.kind === 'next' || rings.kind === 'none') && view.items.length > 0 && <NotificationPermissionNotice onPermission={setPermission} />}
-      {opened.name !== null && <ThemedText style={pp.muted}>{t('proplus.reminders.subtitle', { name: opened.name })}</ThemedText>}
+      {opened.name !== null && <FeatureBand feature="reminder" text={t('proplus.reminders.subtitle', { name: opened.name })} trip={openedTripTint({ route, activeTrip, loaded: loadedTrip })} />}
       {view.showAdd && <PrimaryButton title={t('proplus.reminders.add')} onPress={openNew} />}
       <ProPlusError quiet={screen.notice !== null} token={flow.errors}>{flow.errors}</ProPlusError>
       {view.empty !== null ? (
@@ -144,7 +145,7 @@ function ReminderRows({ items, unscheduledIds, flow, onOpen }: { items: Reminder
     <SectionCard>
       {items.map(({ row, done }) => (
         <View key={row.reminder.id}>
-          <Row title={row.reminder.title} sub={joinSubParts((unscheduledIds.includes(row.reminder.id) ? [t('proplus.reminders.row.unscheduled')] : []).concat(reminderPartTexts(row.parts, t)), t)} onPress={() => onOpen(row.reminder.id)} />
+          <Row title={row.reminder.title} sub={joinSubParts((unscheduledIds.includes(row.reminder.id) ? [t('proplus.reminders.row.unscheduled')] : []).concat(reminderPartTexts(row.parts, t)), t)} left={<FeatureTile feature="reminder" />} onPress={() => onOpen(row.reminder.id)} />
           {done !== null && (
             <View style={[pp.chips, { paddingVertical: 8 }]}>
               <Chip

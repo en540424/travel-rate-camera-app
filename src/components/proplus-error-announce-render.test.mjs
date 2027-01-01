@@ -145,6 +145,7 @@ test('添付の追加の画面：開いただけでは読まない。追加の�
   const setErrors = (next) => { errors = next; for (const f of listeners) f(); };
   const none = () => null;
   const Screen = load('app/proplus/attachments-add.tsx', {
+    '@/components/domain/FeatureHead': { FeatureCard: ({ title, children }) => h('view', null, title, children) },
     'expo-router': { useLocalSearchParams: () => ({ mode: 'url' }) },
     'react-native': { ScrollView: host('scroll'), View: host('view') },
     '@/components/proplus/no-trip-guide': { NoTripGuide: none },
@@ -305,6 +306,7 @@ test('旅程の確認（本物）：件数と止める理由は 1 つの知ら�
     '@/i18n': { useT: () => (key, params) => (params?.titles !== undefined ? `${key}:${params.titles}` : params?.count !== undefined ? `${key}:${params.count}` : key) },
     '@/i18n/weekday-keys': { WEEKDAY_SHORT_KEYS: [] },
     '@/lib/proplus/itinerary-screen-core': { itineraryAddEnabled: () => false, itineraryZonePending: () => false, itineraryCanLoadContinuation: () => false },
+    '@/theme/tokens': { featureColor: { schedule: {} } },
   }).ItineraryReview;
   const screen = { hold: null, texts: {}, zoneInput: null, continuation: { kind: 'done' }, skipped: [], remainder: [], held: null, zoneInvalid: false };
   const at = (count, blocks, errorTitles = ['A']) => h(Review, {

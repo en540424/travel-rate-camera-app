@@ -439,7 +439,7 @@ function AddForm({ add, trip, plan, onDiscard }: { add: AddHook; trip: AddTrip; 
           {/* カテゴリー */}
           <View style={styles.field}>
             <ThemedText style={styles.label}>{t('itemEdit.category.label')}</ThemedText>
-            <CategorySelector value={category} onChange={setCategory} />
+            <CategorySelector value={category} onChange={setCategory} tinted />
           </View>
 
           {/* 候補／購入済み */}
@@ -572,9 +572,9 @@ const styles = StyleSheet.create({
   toggle: { flexDirection: 'row', borderRadius: radius.chip, borderWidth: 1.5, borderColor: color.inputBorder, overflow: 'hidden' },
   toggleBtn: { flex: 1, paddingVertical: 12, alignItems: 'center' },
   toggleBtnCandidate: { backgroundColor: color.candidateSoft },
-  toggleBtnPurchased: { backgroundColor: color.primaryBorder },
+  toggleBtnPurchased: { backgroundColor: color.primarySoft },
   toggleText: { fontSize: 14, fontWeight: '700', color: color.muted },
-  toggleTextCandidate: { color: color.candidateText },
+  toggleTextCandidate: { color: color.candidateTextOnSoft },
   toggleTextPurchased: { color: color.purchasedText, fontWeight: '800' },
   pressed: { opacity: 0.85 },
   disabled: { opacity: 0.4 },

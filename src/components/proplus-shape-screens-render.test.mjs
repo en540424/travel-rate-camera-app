@@ -337,6 +337,39 @@ function withoutHx72(path, code) {
   }, code);
 }
 
+/** H-X98（配色）で変えた見た目 [今, 前]。前の版と比べる時はここだけを戻す（1 か所ずつ完全一致） */
+const MAP_PLACE_COLORS = {
+  // 日ごとのカード（`FeatureCard`）は、代役が直す前の形に開く
+  'app/proplus/schedule.tsx': [
+    [" tone={tripColor === null ? undefined : { bg: tripColor, border: tripColor, fg: onTripBase.text }}", ""],
+    ["<FeatureBand feature=\"schedule\" text={t('proplus.schedule.subtitle', { name: opened.name })} trip={tint} />", "<ThemedText style={pp.muted}>{t('proplus.schedule.subtitle', { name: opened.name })}</ThemedText>"],
+  ],
+  'app/proplus/map.tsx': [
+    ["        <View style={styles.headBody}>\n", ""],
+    ["          {memo ? <ThemedText style={styles.memo} numberOfLines={2}>{memo}</ThemedText> : null}\n        </View>\n", "          {memo ? <ThemedText style={styles.memo} numberOfLines={2}>{memo}</ThemedText> : null}\n"],
+    ["purchased ? color.purchasedText : color.candidateTextOnSoft", "purchased ? color.purchasedText : color.candidateText"],
+    ["head: { paddingBottom: spacing.sm, gap: 4 },", "head: { paddingHorizontal: spacing.md, paddingTop: spacing.md, paddingBottom: spacing.sm, gap: 4 },"],
+    [", paddingHorizontal: spacing.md, paddingVertical: spacing.sm, backgroundColor: featureColor.map.soft },", " },"],
+    ["  headBody: { paddingHorizontal: spacing.md, gap: 4 },\n", ""],
+    ["color: featureColor.map.onSoft, lineHeight: 24 },", "color: color.text, lineHeight: 24 },"],
+    ["statusPurchased: { backgroundColor: color.primarySoft },", "statusPurchased: { backgroundColor: color.purchasedSoft },"],
+  ],
+  'app/proplus/place-edit.tsx': [
+    ["      <FeatureCard feature=\"map\" title={t('proplus.place.name.label')}>\n        <FormInput plain={plain} accessibilityLabel=", "      <FormInput plain={plain} label="],
+    ["inputAccessoryViewID={KEYBOARD_BAR_ID} />\n      </FeatureCard>\n", "inputAccessoryViewID={KEYBOARD_BAR_ID} />\n"],
+    ["<ThemedText style={[pp.h2, HEADING]} accessibilityRole=\"header\">{t('proplus.mapLink.label')}", "<ThemedText style={pp.h2} accessibilityRole=\"header\">{t('proplus.mapLink.label')}"],
+    ["<ThemedText style={[pp.h2, HEADING]} accessibilityRole=\"header\">{t(plain ?", "<ThemedText style={pp.h2} accessibilityRole=\"header\">{t(plain ?"],
+    ["<ThemedText style={[pp.h2, HEADING]} accessibilityRole=\"header\">{t('proplus.place.events.title'", "<ThemedText style={pp.h2} accessibilityRole=\"header\">{t('proplus.place.events.title'"],
+    ["<ThemedText style={[pp.h2, HEADING]} accessibilityRole=\"header\">{t('proplus.place.records.heading')", "<ThemedText style={pp.h2} accessibilityRole=\"header\">{t('proplus.place.records.heading')"],
+  ],
+};
+function withoutColors(path, code) {
+  return (MAP_PLACE_COLORS[path] ?? []).reduce((text, [after, before]) => {
+    equal(text.split(after).length, 2, `${path}: 配色の塊が 1 か所に当たらない: ${after}`);
+    return text.replace(after, () => before);
+  }, code);
+}
+
 /** `path` の画面を読み込む。代役に無い取り込みは本物（直した物は `old` に合わせたソース）を使う */
 async function loadScreen(path, stubs, old) {
   const text = source(path, old);
@@ -384,7 +417,7 @@ function drawScreen(file, o, old = NOW_OLD) {
   };
   // 代役の JSX の組み立て関数は `h`。地図の記録の行の引数 `h` と重なるので、名前を替えて読む
   const path = `app/proplus/${file}.tsx`;
-  const text = (old || process.env.SHAPE_REF ? source(path, old) : withoutHx72(path, source(path, old))).replace('shown.map((h, i)', 'shown.map((row, i)').replace('key={h.id} record={h}', 'key={row.id} record={row}');
+  const text = (old || process.env.SHAPE_REF ? source(path, old) : withoutColors(path, withoutHx72(path, source(path, old)))).replace('shown.map((h, i)', 'shown.map((row, i)').replace('key={h.id} record={h}', 'key={row.id} record={row}');
   // 入れ子の中の関数（`action.onPress` など）は、比べる前に落とす
   return JSON.parse(JSON.stringify(expand(mountScreen(text, state).render())));
 }
@@ -463,6 +496,7 @@ async function drawEdit(file, o = {}, old = NOW_OLD) {
     },
     '@/components/themed-text': { ThemedText: host('text') },
     '@/components/proplus/attachment-entry': { AttachmentEntry: nothing },
+      '@/components/domain/FeatureHead': { FeatureBand: ({ text }) => h('band', null, text), FeatureCard: ({ title, children }) => h('head-card', null, h('text', null, title), children), FeatureTile: () => null },
     '@/components/proplus/assist-entry': { AssistEntry: nothing },
     '@/components/proplus/no-trip-guide': { NoTripGuide: nothing },
     '@/components/proplus/map-canvas': { MapCanvas: nothing },
@@ -491,6 +525,8 @@ async function drawEdit(file, o = {}, old = NOW_OLD) {
   };
   // PP-04：メモと予定の移動の部品は本物を描く（比べる時に、足した文だけを外す）
   stubs['@/components/proplus/trip-links'] = load('components/proplus/trip-links.tsx', {
+    '@/components/domain/FeatureHead': { FeatureTile: () => null },
+    '@/theme/tokens': MAP_OVERRIDES['@/theme/tokens'],
     'expo-router': { router: { push() {} }, useLocalSearchParams: () => ({}) },
     '@/components/proplus/proplus-ui': { pp: {}, Row: ({ title }) => h('row', null, title) },
     '@/components/themed-text': { ThemedText: host('text') },
@@ -1480,12 +1516,13 @@ test('記録の詳細の「場所（Pro+）」の行：確認が済むまで「P
   const { RecordPlaceRow } = await loadScreen('components/proplus/proplus-shortcut.tsx', {
     'expo-router': { router: { push: (p) => pushed.push(p) } },
     'react-native': { Pressable: (props) => { row = props; return h('pressable', null, typeof props.children === 'function' ? props.children({ pressed: false }) : props.children); }, View: host('view'), StyleSheet: { create: (x) => x } },
+    '@/components/domain/ColorIcon': { ColorIcon: () => null },
     '@/components/themed-text': { ThemedText: host('text') },
     '@/hooks/use-proplus': { useProPlusAccess: () => 'upsell', useProPlusData: () => ({ data: { places: [], links: [] }, status: 'ready' }), useRightsState: () => rights },
     // 同じファイルのボタンのカードだけが使う（この行は使わない）
     '@/hooks/use-stack-when-wrapped': {},
     '@/i18n': { useT: () => (key) => key },
-    '@/theme/tokens': { color: {}, radius: {}, spacing: {}, typography: {}, shadow: {} },
+    '@/theme/tokens': { color: {}, featureColor: { map: {} }, radius: {}, spacing: {}, typography: {}, shadow: {} },
   }, false);
   for (const [state, text] of [['checking', 'currentPlan.checking'], ['failed', 'currentPlan.failed.title'], ['settled', 'itemDetail.place.upsell']]) {
     rights = state;

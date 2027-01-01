@@ -63,6 +63,8 @@ const newWorld = (o = {}) => ({
 const storeOf = (w) => ({ data: w.data, loadStatus: w.loadStatus, deleteIncomplete: w.deleteIncomplete, saveUnknown: w.saveUnknown });
 
 const entryOf = (w) => load('components/proplus/attachment-entry.tsx', {
+  '@/components/domain/feature-icons': load('components/domain/feature-icons.ts'),
+  '@/theme/tokens': REAL['@/theme/tokens'],
   'expo-router': { router: { push: (x) => w.pushes.push(x) } },
   '@/components/proplus/proplus-ui': { pp: {} },
   '@/components/themed-text': { ThemedText: host('text') },
@@ -82,12 +84,13 @@ async function open(kind, w) {
     'expo-router': { router: { push: (x) => w.pushes.push(x), navigate() {} }, useLocalSearchParams: () => w.params },
     'react-native': { Alert: { alert: (title, body, buttons) => w.alerts.push({ title, body, buttons }) }, ScrollView: host('scroll'), View: host('view'), Switch: () => null },
     '@/components/proplus/attachment-entry': entryOf(w),
+    '@/components/domain/FeatureHead': { FeatureBand: ({ text }) => h('band', null, text), FeatureCard: ({ title, children }) => h('head-card', null, h('text', null, title), children), FeatureTile: () => null },
     '@/components/proplus/trip-links': { NoteEventLink: () => null, EventNotes: () => null },
     '@/components/proplus/assist-entry': { AssistEntry: () => null },
     '@/components/proplus/no-trip-guide': { NoTripGuide: () => null },
     '@/components/proplus/proplus-ui': { pp: {}, ProPlusError: ({ children }) => h('text', null, ...[children].flat()), AccessNotice: () => null, Notice: host('notice'), Chip: ({ label }) => h('chip', null, label), joinSubParts: (parts) => parts.filter(Boolean).join(' · ') },
     '@/components/themed-text': { ThemedText: host('text') },
-    '@/components/ui/FormInput': { FormInput: ({ label, value, onChangeText }) => { w.inputs.set(label, onChangeText); w.values.set(label, value); return h('field', null, value); } },
+    '@/components/ui/FormInput': { FormInput: ({ label = undefined, accessibilityLabel, value, onChangeText }) => { const name = label ?? accessibilityLabel; w.inputs.set(name, onChangeText); w.values.set(name, value); return h('field', null, value); } },
     '@/components/ui/GhostButton': { GhostButton: ({ title, onPress }) => { w.ghost.set(title, onPress); return h('button', null, title); } },
     '@/components/ui/KeyboardDoneBar': { KeyboardDoneBar: () => null },
     '@/components/ui/PrimaryButton': { PrimaryButton: ({ title }) => { w.save = title; return h('save', null, title); } },
@@ -215,6 +218,7 @@ test('メモの一覧の行：0 件は今のまま。件数は予定の後・冒
     const out = [];
     const data = { ...DATA, notes: [note('n1', 7, { eventId: 'e1', pinned: true })], attachments };
     const component = load('app/proplus/notes.tsx', {
+      '@/components/domain/FeatureHead': { FeatureBand: ({ text }) => h('band', null, text), FeatureCard: ({ title, children }) => h('head-card', null, h('text', null, title), children), FeatureTile: () => null },
       ...REAL,
       'expo-router': { router: { push() {} }, useLocalSearchParams: () => ({}) },
       'react-native': { ScrollView: host('scroll'), View: host('view') },
@@ -252,6 +256,7 @@ test('写す画面：写せる持ち物に添付があれば文を出し、無�
   for (const [attachments, shown] of [[[att('listItem', 'i9')], true], [[att('listItem', 'i1'), att('trip')], false]]) {
     const data = { ...DATA, attachments };
     const component = load('app/proplus/lists-copy.tsx', {
+      '@/components/domain/FeatureHead': { FeatureBand: ({ text }) => h('band', null, text), FeatureCard: ({ title, children }) => h('head-card', null, h('text', null, title), children), FeatureTile: () => null },
       ...REAL,
       'expo-router': { useLocalSearchParams: () => ({}) },
       'react-native': { Alert: { alert() {} }, ScrollView: host('scroll'), View: host('view') },

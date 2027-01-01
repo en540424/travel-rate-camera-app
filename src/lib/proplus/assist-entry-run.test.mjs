@@ -91,6 +91,7 @@ function common(world) {
     'expo-router': { router: { push: (x) => world.pushes.push(x), navigate() {} }, useLocalSearchParams: () => world.params },
     '@/components/proplus/assist-entry': world.stubEntry ? { AssistEntry: () => null } : entry(world),
     '@/components/proplus/attachment-entry': { AttachmentEntry: () => null },
+      '@/components/domain/FeatureHead': { FeatureBand: ({ text }) => h('band', null, text), FeatureCard: ({ title, children }) => h('head-card', null, h('text', null, title), children), FeatureTile: () => null },
     '@/components/proplus/trip-links': { NoteEventLink: () => null, EventNotes: () => null },
     '@/components/proplus/no-trip-guide': { NoTripGuide: () => null },
     '@/components/proplus/proplus-ui': {
@@ -99,7 +100,7 @@ function common(world) {
     },
     '@/components/themed-text': { ThemedText: host('text') },
     '@/components/ui/EmptyState': { EmptyState: ({ title }) => h('empty', null, title) },
-    '@/components/ui/FormInput': { FormInput: ({ label, value, onChangeText }) => { world.inputs.set(label, onChangeText); return h('field', null, value); } },
+    '@/components/ui/FormInput': { FormInput: ({ label, accessibilityLabel, value, onChangeText }) => { world.inputs.set(label ?? accessibilityLabel, onChangeText); return h('field', null, value); } },
     '@/components/ui/GhostButton': { GhostButton: ({ title }) => h('button', null, title) },
     '@/components/ui/KeyboardDoneBar': { KeyboardDoneBar: () => null },
     '@/components/ui/PrimaryButton': { PrimaryButton: ({ title, onPress, disabled }) => { world.buttons.set(title, disabled ? null : onPress); return h('button', null, title); } },
@@ -119,7 +120,7 @@ function common(world) {
     '@/stores/record-name-handoff': { putRecordName() {} },
     '@/components/navigation/open-tab': { openTab() {} },
     '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: world.activeTrip }) },
-    '@/theme/tokens': { spacing: {} },
+    '@/theme/tokens': { spacing: {}, featureColor: REAL['@/theme/tokens'].featureColor, color: REAL['@/theme/tokens'].color },
   };
 }
 

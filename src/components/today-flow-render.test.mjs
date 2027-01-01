@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { h, load, render } from '../../tools/test-helpers/mini-render.mjs';
 
 register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
+const { featureColor } = await import('../theme/tokens.ts');
 const flowCore = await import('../lib/proplus/screen-flow-core.ts');
 
 const textOf = (node) => (node == null || typeof node === 'boolean' ? '' : Array.isArray(node) ? node.map(textOf).join('') : typeof node === 'object' ? textOf(node.props?.children) : String(node));
@@ -32,7 +33,9 @@ async function mount(flow) {
     '@/components/ui/PrimaryButton': { PrimaryButton: button('primary') },
     '@/components/ui/SecondaryButton': { SecondaryButton: button('secondary') },
     '@/lib/proplus/screen-flow-core': flowCore,
-    '@/theme/tokens': { color: names('color'), radius: names('radius'), spacing: names('spacing') },
+    '@/theme/tokens': { color: names('color'), radius: names('radius'), spacing: names('spacing'), featureColor },
+    '@/components/domain/ColorIcon': { ColorIcon: () => null },
+    '@/components/domain/feature-icons': load('components/domain/feature-icons.ts'),
   });
   const app = await render(h(TodayFlowSection, { flow }));
   return {
@@ -82,6 +85,7 @@ test('見た目：済みは打ち消し線と薄い色・次は背景・これ�
   // 時刻の列は固定の幅にしない（12 時間の書式・長い言語が切れない）
   assert.equal(s.styleOf('時n').width, undefined);
   assert.equal(s.styleOf('今 13:20').color, 'color.danger');
+  assert.equal(s.styleOf(FLOW.heading).color, featureColor.schedule.onSoft);
   const rowStyle = (name) => Object.assign({}, ...s.pressables.find((p) => p.name === name).style.flatMap((x) => (typeof x === 'function' ? [x({ pressed: false })].flat() : [x])).filter(Boolean));
   assert.equal(rowStyle('読n').backgroundColor, 'color.primarySoft2');
   assert.equal(rowStyle('読l').backgroundColor, undefined);

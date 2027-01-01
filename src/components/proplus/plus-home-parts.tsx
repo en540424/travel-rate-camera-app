@@ -8,7 +8,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { ColorIcon } from '@/components/domain/ColorIcon';
-import { FEATURE_ICONS } from '@/components/domain/feature-icons';
+import { FEATURE_ICONS, RECORDS_ICON } from '@/components/domain/feature-icons';
 import { ProPlusSearchButton } from '@/components/domain/ProPlusSearchButton';
 import { SettingsGearButton } from '@/components/domain/SettingsGearButton';
 import { ThemedText } from '@/components/themed-text';
@@ -20,7 +20,7 @@ type SymbolName = ComponentProps<typeof SymbolView>['name'];
 
 const ICONS: Record<HomeIcon, SymbolName> = {
   ...FEATURE_ICONS,
-  records: { ios: 'list.bullet.rectangle', android: 'receipt_long', web: 'receipt_long' },
+  records: RECORDS_ICON,
 };
 
 const featureOf = (icon: HomeIcon) => featureColor[icon === 'records' ? 'shopping' : icon];

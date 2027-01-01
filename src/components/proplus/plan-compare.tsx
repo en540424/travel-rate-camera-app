@@ -7,12 +7,14 @@
 import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
+import { FeatureTile } from '@/components/domain/FeatureHead';
+import type { FeatureId } from '@/components/domain/feature-icons';
 import { ThemedText } from '@/components/themed-text';
 import { GhostButton } from '@/components/ui';
 import { SHOW_PRO_PLUS } from '@/config/feature-flags';
 import { useProPlusEntryVisible, useProPlusFeatures } from '@/hooks/use-proplus';
 import { type TypedTranslator, useT } from '@/i18n';
-import type { ComparisonRow, FeatureStatus, ProPlusFeature } from '@/lib/proplus/proplus-purchase-core';
+import type { ComparisonRow, FeatureStatus, ProPlusFeature, ProPlusFeatureKey } from '@/lib/proplus/proplus-purchase-core';
 import { color, radius, shadow } from '@/theme/tokens';
 
 /** 比較の表の 1 行を、読み上げで「項目・列名 値・…」の 1 文にする。記号（○・—）は言葉にする */
@@ -29,7 +31,9 @@ export function PlanComparisonTable({ rows }: { rows: ComparisonRow[] }) {
         <ThemedText style={[styles.td, styles.tdLabel, styles.th]}> </ThemedText>
         <ThemedText style={[styles.td, styles.th]}>{t('proplusPlans.head.free')}</ThemedText>
         <ThemedText style={[styles.td, styles.th]}>Pro</ThemedText>
-        <ThemedText style={[styles.td, styles.th, styles.thPlus]}>Pro+</ThemedText>
+        <View style={styles.colPlus}>
+          <ThemedText style={[styles.cell, styles.th, styles.thPlus]}>Pro+</ThemedText>
+        </View>
       </View>
       {rows.map((row) => (
         <View key={row.label} style={styles.tr} accessible
@@ -37,7 +41,9 @@ export function PlanComparisonTable({ rows }: { rows: ComparisonRow[] }) {
           <ThemedText style={[styles.td, styles.tdLabel]}>{row.label}</ThemedText>
           <ThemedText style={styles.td}>{row.free}</ThemedText>
           <ThemedText style={styles.td}>{row.pro}</ThemedText>
-          <ThemedText style={[styles.td, styles.tdPlus]}>{row.proPlus}</ThemedText>
+          <View style={styles.colPlus}>
+            <ThemedText style={[styles.cell, styles.tdPlus]}>{row.proPlus}</ThemedText>
+          </View>
         </View>
       ))}
     </View>
@@ -51,23 +57,41 @@ export function useFeatureStatusLabel(): (status: FeatureStatus) => string {
     status === 'available' ? t('plan.value.available') : status === 'devMock' ? t('proplusPlans.badge.devMock') : t('proplusPlans.badge.preparing');
 }
 
+/** 行の頭の四角。決めた色が無い機能（横断検索）は null */
+const FEATURE_TILE: Record<ProPlusFeatureKey, FeatureId | null> = {
+  map: 'map',
+  schedule: 'schedule',
+  notes: 'note',
+  packing: 'packing',
+  shopping: 'shopping',
+  reminders: 'reminder',
+  attachments: 'attachment',
+  search: null,
+  aiText: 'translation',
+  aiVoice: 'translation',
+};
+
 /** Pro+ の機能一覧（行は押せない。Pro+ のプランの画面が出す） */
 export function ProPlusFeatureList({ features }: { features: ProPlusFeature[] }) {
   const statusLabel = useFeatureStatusLabel();
   return (
     <View style={styles.featureCard}>
-      {features.map((f, i) => (
-        <View key={f.label}>
-          {i > 0 && <View style={styles.sep} />}
-          <View style={styles.featureRow}>
-            <View style={styles.featureText}>
-              <ThemedText style={styles.featureTitle}>{f.label}</ThemedText>
-              <ThemedText style={styles.featureSub}>{f.sub}</ThemedText>
+      {features.map((f, i) => {
+        const tile = FEATURE_TILE[f.key];
+        return (
+          <View key={f.label}>
+            {i > 0 && <View style={styles.sep} />}
+            <View style={styles.featureRow}>
+              {tile ? <FeatureTile feature={tile} /> : <View style={styles.tileSpace} />}
+              <View style={styles.featureText}>
+                <ThemedText style={styles.featureTitle}>{f.label}</ThemedText>
+                <ThemedText style={styles.featureSub}>{f.sub}</ThemedText>
+              </View>
+              <ThemedText style={[styles.badge, f.status !== 'available' && styles.badgePreparing]}>{statusLabel(f.status)}</ThemedText>
             </View>
-            <ThemedText style={[styles.badge, f.status !== 'available' && styles.badgePreparing]}>{statusLabel(f.status)}</ThemedText>
           </View>
-        </View>
-      ))}
+        );
+      })}
     </View>
   );
 }
@@ -99,15 +123,21 @@ const styles = StyleSheet.create({
   trHead: { borderTopWidth: 0, backgroundColor: color.bg },
   td: { flex: 1, fontSize: 12, color: color.body, textAlign: 'center' },
   tdLabel: { flex: 1.6, textAlign: 'left', fontWeight: '600', color: color.text },
-  tdPlus: { fontWeight: '700', color: color.primaryDark },
+  // 列の地が行の上下の余白まで届くようにして、縦につなげる（区切り線は行の側に残る）
+  colPlus: { flex: 1, alignSelf: 'stretch', justifyContent: 'center', marginVertical: -10, paddingVertical: 10, backgroundColor: color.proSoft },
+  // 列の箱の中の字。`td` の `flex` は縦の並びでは高さを潰すので付けない
+  cell: { fontSize: 12, textAlign: 'center' },
+  tdPlus: { fontWeight: '700', color: color.candidateTextOnSoft },
   th: { fontWeight: '700', color: color.muted },
-  thPlus: { color: color.primaryDark },
+  thPlus: { color: color.candidateTextOnSoft },
   featureCard: { backgroundColor: color.card, borderRadius: radius.card, borderWidth: 1, borderColor: color.line, overflow: 'hidden', ...shadow.card },
-  featureRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14 },
-  featureText: { flex: 1, gap: 2 },
+  // 幅が狭い・字が大きい時は、札を次の行へ送る（四角の分だけ題の幅が狭くなるため）
+  featureRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: 14 },
+  tileSpace: { width: 32 },
+  featureText: { flexGrow: 1, flexShrink: 1, flexBasis: 100, gap: 2 },
   featureTitle: { fontSize: 15, fontWeight: '700', color: color.text },
   featureSub: { fontSize: 12.5, color: color.muted, lineHeight: 18 },
-  badge: { fontSize: 11, fontWeight: '700', color: color.primaryDark, backgroundColor: color.primarySoft, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
+  badge: { marginLeft: 'auto', fontSize: 11, fontWeight: '700', color: color.primaryDark, backgroundColor: color.primarySoft, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
   badgePreparing: { color: color.muted, backgroundColor: color.bg },
   sep: { height: StyleSheet.hairlineWidth, backgroundColor: color.line2, marginLeft: 14 },
   callout: { gap: 10, marginTop: 4 },

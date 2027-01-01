@@ -616,7 +616,8 @@ function screen(o = {}) {
     guarding: () => { m.render(); return guard.calls.at(-1).active; },
     tree: () => m.render(),
     one: (type, key, value) => findAll(m.render(), type).find((n) => n.props[key] === value),
-    input: (key) => view.one('FormInput', 'label', t(key)),
+    // 最初の欄は、欄の名前がカードの題へ移り、`accessibilityLabel` だけを持つ
+    input: (key) => findAll(m.render(), 'FormInput').find((n) => (n.props.label ?? n.props.accessibilityLabel) === t(key)),
     chip: (label) => view.one('Chip', 'label', label),
     addButton: () => view.one('PrimaryButton', 'title', t('proplus.ui.add')),
     // 引き継ぐ前の予定が無い時の、時刻帯の確かめ（H-X87）に「このまま保存」
@@ -630,6 +631,7 @@ function screen(o = {}) {
 test('画面：開いただけでは確認の欄も追加も出ない。閲覧のみ・旅行なし・見つからない旅行には、貼る欄も追加も出ない', () => {
   const s = screen();
   assert.ok(s.input('proplus.import.input.label'));
+  assert.equal(findAll(s.tree(), 'FeatureCard')[0].props.title, t('proplus.import.input.label'));
   assert.equal(s.addButton(), undefined);
   assert.equal(s.runs.length, 0);
   for (const o of [{ access: 'read_only' }, { access: 'upsell' }, { activeTrip: null }, { params: { tripId: 'abc' } }]) {
@@ -670,7 +672,9 @@ test('画面：入力欄には読み上げの名前がある。打っている�
   s.paste(G);
   const inputs = findAll(s.tree(), 'FormInput');
   assert.ok(inputs.length >= 6);
-  for (const i of inputs) assert.equal(i.props.accessibilityLabel, i.props.label);
+  // 見える欄の名前を持たないのは、カードの題が欄の名前になる最初の欄だけ
+  assert.equal(inputs.filter((i) => i.props.label === undefined).length, 1);
+  for (const i of inputs) assert.equal(i.props.accessibilityLabel, i.props.label ?? t('proplus.import.input.label'));
 });
 
 test('画面：確認の欄が隠れても、保存に失敗した理由は残る', () => {

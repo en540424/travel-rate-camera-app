@@ -76,7 +76,7 @@ async function mount({ readOnly = true, archived = true, counts = [1, 2], moves 
     useFocusEffect: (run) => React.useEffect(() => run(), [run]),
     useLocalSearchParams: () => ({ id: '2' }),
   };
-  const theme = { color: {}, radius: {}, shadow: { card: {} }, spacing: {}, typography: { bodyLg: {} }, statusColor: { purchased: {}, candidate: {} } };
+  const theme = { tripPalette: load('theme/tokens.ts').tripPalette, color: {}, radius: {}, shadow: { card: {} }, spacing: {}, typography: { bodyLg: {} }, statusColor: { purchased: {}, candidate: {} } };
   const tripDelete = load('components/trip-delete.tsx', {
     'expo-router': expoRouter,
     'react-native': rn,
@@ -116,6 +116,8 @@ async function mount({ readOnly = true, archived = true, counts = [1, 2], moves 
     'expo-sqlite': { useSQLiteContext: () => DB },
     'react-native': rn,
     '@/components/domain': { CurrencyFlagImage: nothing },
+    '@/components/domain/CategoryTile': { CategoryTile: nothing },
+    '@/config/trip-colors': load('config/trip-colors.ts'),
     '@/components/photo-modal': { PhotoModal: nothing },
     '@/components/resilient-photo': { ResilientPhoto: nothing },
     '@/components/themed-text': { ThemedText: host('text') },

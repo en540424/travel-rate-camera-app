@@ -21,7 +21,7 @@ import {
 import type { Place } from '@/lib/proplus/places-core';
 import { EVENT_KIND_KEYS, EVENT_KINDS, eventZoneNote, parseLocal } from '@/lib/proplus/trip-events-core';
 import { formatEventTimeLocal } from '@/utils/locale-date-core';
-import { color, spacing } from '@/theme/tokens';
+import { color, featureColor, spacing } from '@/theme/tokens';
 
 export type ItineraryChange = (next: (s: ItineraryScreen, c: ItineraryContext) => ItineraryScreen) => void;
 
@@ -164,7 +164,7 @@ function Editor({ buffer, row, places, tripId, deviceTz, previousZones, editable
       )}
       {length !== null && <ThemedText style={pp.muted}>{length}</ThemedText>}
       <FormInput label={t('proplus.place.memo.label')} accessibilityLabel={t('proplus.place.memo.label')} value={buffer.memo} onChangeText={(v) => set({ memo: v })} multiline {...input} />
-      <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.event.place.heading')}</ThemedText>
+      <ThemedText style={[pp.h2, { color: featureColor.schedule.onSoft }]} accessibilityRole="header">{t('proplus.event.place.heading')}</ThemedText>
       <View style={pp.chips}>
         <Chip label={t('proplus.event.place.none')} selected={buffer.place.mode === 'none'} onPress={() => choose({ mode: 'none' })} />
         <Chip label={t('proplus.itinerary.place.new')} selected={buffer.place.mode === 'new'} onPress={() => choose({ mode: 'new' })} />

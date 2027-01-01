@@ -10,6 +10,7 @@ import { PhotoModal } from '@/components/photo-modal';
 import { PhotoChangeSheet } from '@/components/domain/PhotoChangeSheet';
 import { ThemedText } from '@/components/themed-text';
 import { CategorySelector } from '@/components/domain';
+import { CategoryTile } from '@/components/domain/CategoryTile';
 import { normalizeCategoryId, type CategoryId } from '@/config/categories';
 import { CURRENCIES } from '@/constants/currencies';
 import type { HistoryRow } from '@/db/queries/history';
@@ -20,7 +21,7 @@ import { recountUnsaved, useUnsavedScreen } from '@/hooks/use-unsaved-screen';
 import { useDeletedTripsStore } from '@/stores/deleted-trips-store';
 import { showCameraDeniedAlert } from '@/lib/camera-denied-alert';
 import { confirmDiscard } from '@/lib/discard-confirm';
-import { color, radius, shadow } from '@/theme/tokens';
+import { categoryColor, color, radius, shadow } from '@/theme/tokens';
 import { initialAmountText, previewHomeAmount, resolveEditedAmount } from '@/utils/edit-amount-core';
 import { editHomeContextFor, isDomesticRecord, normalizeHomeCurrency } from '@/utils/home-currency-core';
 import { itemExitPathFor } from '@/utils/item-route-core';
@@ -621,10 +622,9 @@ export default function ItemEditScreen() {
                   accessibilityLabel={t('photoTranslation.zoom.a11y')}
                 />
               ) : (
-                <View style={styles.thumb}>
-                  <View style={styles.thumbPlaceholder}>
-                    <ThemedText style={styles.thumbPlaceholderText}>{t('itemEdit.photo.none')}</ThemedText>
-                  </View>
+                <View style={[styles.thumb, { backgroundColor: categoryColor[category ?? 'none'].soft }]}>
+                  <CategoryTile category={category} size={36} />
+                  <ThemedText style={[styles.thumbPlaceholderText, { color: categoryColor[category ?? 'none'].onSoft }]}>{t('itemEdit.photo.none')}</ThemedText>
                 </View>
               )}
             </View>
@@ -711,7 +711,7 @@ export default function ItemEditScreen() {
           {/* カテゴリー（無料版でも選択できる。カメラ画面の保存フローと同じ共通部品を使う） */}
           <View style={styles.field}>
             <ThemedText style={styles.label}>{t('itemEdit.category.label')}</ThemedText>
-            <CategorySelector value={category} onChange={setCategory} />
+            <CategorySelector value={category} onChange={setCategory} tinted />
           </View>
 
           {/* ステータス */}
@@ -805,11 +805,11 @@ const styles = StyleSheet.create({
     padding: 14,
     ...shadow.card,
   },
-  thumb: { width: 72, height: 72, borderRadius: radius.chip, overflow: 'hidden', backgroundColor: color.line2 },
+  // 文字が大きい時はアイコンと文字が 72 を超えるので、下へ伸ばす
+  thumb: { width: 72, minHeight: 72, borderRadius: radius.chip, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   // サムネの置き場（72×72）。写真は写真の形の枠（FitPhoto）で中央に置き、右の説明文の位置を揃える
-  thumbSlot: { width: 72, height: 72, alignItems: 'center', justifyContent: 'center' },
-  thumbPlaceholder: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  thumbPlaceholderText: { fontSize: 11, fontWeight: '600', color: color.faint2 },
+  thumbSlot: { width: 72, minHeight: 72, alignItems: 'center', justifyContent: 'center' },
+  thumbPlaceholderText: { fontSize: 11, fontWeight: '600', textAlign: 'center' },
   photoTextWrap: { flex: 1, gap: 2 },
   photoTitle: { fontSize: 14, fontWeight: '700', color: color.text },
   photoSub: { fontSize: 11.5, fontWeight: '500', color: color.muted },
@@ -877,10 +877,9 @@ const styles = StyleSheet.create({
   },
   toggleBtn: { flex: 1, paddingVertical: 12, alignItems: 'center' },
   toggleBtnCandidate: { backgroundColor: color.candidateSoft },
-  // 候補（クリーム系）との区別を分かりやすくするため、purchasedSoftより少し濃いミント(primaryBorder)を使う。
-  toggleBtnPurchased: { backgroundColor: color.primaryBorder },
+  toggleBtnPurchased: { backgroundColor: color.primarySoft },
   toggleText: { fontSize: 14, fontWeight: '700', color: color.muted },
-  toggleTextCandidate: { color: color.candidateText },
+  toggleTextCandidate: { color: color.candidateTextOnSoft },
   toggleTextPurchased: { color: color.purchasedText, fontWeight: '800' },
   saveBtn: {
     minHeight: 52,

@@ -19,6 +19,7 @@ import ts from 'typescript';
 
 register('./ts-resolve-hook.mjs', import.meta.url);
 
+const tripColors = await import('../../config/trip-colors.ts');
 const real = {
   nav: await import('./schedule-nav-core.ts'),
   eventsCore: await import('./events-screen-core.ts'),
@@ -59,6 +60,16 @@ export const ProPlusErrorStub = Object.assign(
   ({ children }) => h('Fragment', null, [children].flat().map((line) => h('ThemedText', { style: 'error' }, line))),
   { expands: true },
 );
+
+/**
+ * `FeatureCard` の代役。アイコンの無い見出しのカード（予定の日ごとのカード）は、`SectionCard` と見出しの `ThemedText` に開く
+ * （直す前の画面の木と比べられる形。本体を 1 つの `View` で包んだ分は外す）。ほかは型名のまま
+ */
+const FeatureCardStub = Object.assign(({ children, ...props }) => {
+  if (!(props.heading && props.icon === false)) return { type: 'FeatureCard', props, children };
+  const body = children.length === 1 && children[0].type === 'View' && Object.keys(children[0].props).length === 0 ? children[0].children : children;
+  return h('SectionCard', props.key === undefined ? null : { key: props.key }, h('ThemedText', { style: 'h2', accessibilityRole: 'header' }, props.title), body);
+}, { expands: true });
 
 /** 木の中の、型名が `type` の要素を全部（深さ優先・出てくる順） */
 export function findAll(node, type) {
@@ -197,6 +208,8 @@ export function mountScreen(source, state) {
       pp: { screen: 'screen', content: 'content', muted: 'muted', h2: 'h2' },
       joinSubParts: (parts, tt) => { const items = parts.filter(Boolean); return items.length === 0 ? '' : items.reduce((acc, part) => tt('proplus.ui.listJoin', { a: acc, b: part })); },
     },
+    '@/components/domain/FeatureHead': { FeatureBand: 'FeatureBand', FeatureCard: FeatureCardStub, FeatureTile: 'FeatureTile' },
+    '@/config/trip-colors': tripColors,
     '@/components/themed-text': { ThemedText: 'ThemedText' },
     '@/components/ui/EmptyState': { EmptyState: 'EmptyState' },
     '@/components/ui/PrimaryButton': { PrimaryButton: 'PrimaryButton' },

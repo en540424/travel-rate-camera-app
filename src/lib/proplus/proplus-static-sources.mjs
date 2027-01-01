@@ -440,6 +440,10 @@ export function listPinViolations(code, opts = {}) {
     .replace(/\bopenedTripView\(\s*\{\s*route\s*,\s*activeTrip\s*,\s*loaded:\s*loadedTrip\s*\}\s*\)/, '');
   // 予定と、リストの一覧の「AI で提案」の旅行の日付：経路の旅行を見る `scheduleTripSpan` へ渡す所だけ
   if (nav === 'schedule' || opts.listsActions) rest = rest.replace(SPAN, '');
+  // 予定：帯の点と選んだ日の札の色。名前を出している旅行の色だけを返す `openedTripTint` へ渡す、この 1 行だけ
+  if (nav === 'schedule') rest = rest.replace(/\bconst\s+tint\s*=\s*openedTripTint\(\s*\{\s*route\s*,\s*activeTrip\s*,\s*loaded:\s*loadedTrip\s*\}\s*\)\s*;/, '');
+  // 帯の旅行の色の点（画面に名前を出している旅行と同じ旅行の色だけを返す `openedTripTint`）。帯の `trip` へ渡す形だけ
+  rest = rest.replace(/\btrip=\{(?:screen\.scope === 'daily' \? null : )?openedTripTint\(\s*\{\s*route\s*,\s*activeTrip\s*,\s*loaded:\s*loadedTrip\s*\}\s*\)\}/g, '');
   for (const m of rest.matchAll(/\bactiveTrip(?:Id)?\b/g)) add(rest.slice(Math.max(0, m.index - 20), m.index + 30));
 
   // 案内
@@ -844,6 +848,8 @@ export const OPENED_TRIP_ALLOW_PATHS = [
  */
 export const SEARCH_IMPORT_ALLOW = {
   'src/components/proplus/attachment-entry.tsx': {
+    '@/theme/tokens': ['featureColor'],
+    '@/components/domain/feature-icons': ['FEATURE_ICONS'],
     'expo-router': ['router'],
     react: ['useRef'],
     '@/components/proplus/proplus-ui': ['pp'],
@@ -859,6 +865,8 @@ export const SEARCH_IMPORT_ALLOW = {
   },
   // PP-04：メモと予定の相互の移動（相手の画面を開くだけ）
   'src/components/proplus/trip-links.tsx': {
+    '@/theme/tokens': ['featureColor'],
+    '@/components/domain/FeatureHead': ['FeatureTile'],
     'expo-router': ['router', 'useLocalSearchParams'],
     react: ['useRef'],
     '@/components/proplus/proplus-ui': ['pp', 'Row'],
@@ -873,6 +881,8 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/stores/proplus-store': ['useProPlusStore'],
   },
   'src/app/proplus/search.tsx': {
+    '@/components/domain/FeatureHead': ['FeatureCard', 'FeatureCardProps'],
+    '@/components/domain/feature-icons': ['RECORDS_ICON'],
     'expo-router': ['router'],
     react: ['useRef', 'useState'],
     'react-native': ['ScrollView', 'View'],
@@ -923,6 +933,8 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/lib/proplus/screen-flow-core': ['createBusyGate'],
   },
   'src/app/proplus/attachments.tsx': {
+    '@/lib/proplus/proplus-v2-core': ['AttachmentKind'],
+    '@/components/domain/FeatureHead': ['FeatureBand', 'FeatureTile'],
     'expo-router': ['router', 'useLocalSearchParams'],
     react: ['useRef'],
     '@/hooks/use-attachment-document-add': ['documentAddAvailable'],
@@ -941,12 +953,13 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/lib/proplus/attachments-screen-core': [
       'ATTACHMENT_WRITE_NOTICE_KEYS', 'attachmentBlockParams', 'attachmentsNoTripMessageKey', 'buildAttachmentsListView', 'resolveAttachmentsScreen',
     ],
-    '@/lib/proplus/opened-trip-core': ['openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'screenTripId'],
+    '@/lib/proplus/opened-trip-core': ['openedTripTint', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'screenTripId'],
     '@/lib/proplus/screen-flow-core': ['createTapGate'],
     '@/stores/trip-store': ['useTripStore'],
     '@/utils/format': ['formatDisplayNumberText'],
   },
   'src/app/proplus/attachments-add.tsx': {
+    '@/components/domain/FeatureHead': ['FeatureCard'],
     'expo-router': ['useLocalSearchParams'],
     react: ['useEffect', 'useRef', 'useState'],
     '@/components/ui/GhostButton': ['GhostButton'],
@@ -979,6 +992,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/stores/trip-store': ['useTripStore'],
   },
   'src/app/proplus/attachments-detail.tsx': {
+    '@/theme/tokens': ['featureColor'],
     'expo-image': ['Image'],
     'expo-router': ['useLocalSearchParams'],
     react: ['useState'],
@@ -1055,6 +1069,9 @@ export const SEARCH_IMPORT_ALLOW = {
   },
   // 予定・場所の編集（単位3）：画面と、端末の機能へ出る2つの hook（`EDIT_ALLOW_PATHS`）
   'src/app/proplus/event-edit.tsx': {
+    // 配色（機能の頭のカードと見出しの色。描くだけ）
+    '@/components/domain/FeatureHead': ['FeatureCard'],
+    '@/theme/tokens': ['featureColor'],
     // PP-04：メモと予定の相互の移動
     '@/components/proplus/trip-links': ['EventNotes'],
     '@/lib/proplus/draft-notice-core': ['notAddedShown'],
@@ -1098,6 +1115,8 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/lib/discard-confirm': ['confirmDiscard'],
   },
   'src/app/proplus/import.tsx': {
+    '@/components/domain/FeatureHead': ['FeatureCard'],
+    '@/theme/tokens': ['featureColor'],
     '@/components/proplus/itinerary-read-panel': ['ItineraryReadPanel'],
     '@/components/proplus/itinerary-review': ['ItineraryReview'],
     '@/components/proplus/map-link-paste-button': ['MapLinkPasteButton'],
@@ -1136,6 +1155,9 @@ export const SEARCH_IMPORT_ALLOW = {
   },
   'src/app/proplus/place-edit.tsx': {
     '@/lib/proplus/draft-notice-core': ['notAddedShown'],
+    // 配色（機能の頭のカードと見出しの色。描くだけ）
+    '@/components/domain/FeatureHead': ['FeatureCard'],
+    '@/theme/tokens': ['featureColor'],
     '@/components/proplus/map-canvas': ['MapCanvas'],
     '@/components/proplus/map-link-paste-button': ['MapLinkPasteButton'],
     '@/components/proplus/proplus-ui': ['AccessNotice', 'Chip', 'Notice', 'pp', 'ProPlusError', 'Row'],
@@ -1171,6 +1193,7 @@ export const SEARCH_IMPORT_ALLOW = {
   // H-X25 5-B：経路の引数 tripId で旅行を開く画面（メモの一覧・追加）と、旅行の行を読むだけの hook（`OPENED_TRIP_ALLOW_PATHS`）。
   // hook が取り出せるのは、旅行を1件読む `getTripById`（書く関数・store・設定・`useTrips` は取り出せない）
   'src/app/proplus/notes.tsx': {
+    '@/components/domain/FeatureHead': ['FeatureBand', 'FeatureTile'],
     '@/lib/proplus/attachment-owner-core': ['attachmentRowPart'],
     'expo-router': ['router', 'useLocalSearchParams'],
     'react-native': ['ScrollView', 'View'],
@@ -1187,13 +1210,14 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/i18n': ['useT'],
     '@/lib/proplus/notes-ops-core': ['buildMoveOp', 'buildPinOp'],
     '@/lib/proplus/notes-screen-core': ['buildNotesListView', 'NOTE_ACTION_HIT_SLOP', 'noTripMessageKey', 'resolveNotesScreen', 'WRITE_NOTICE_KEYS', 'NoteFilter', 'NoteListItem', 'NoteMovePlan'],
-    '@/lib/proplus/opened-trip-core': ['openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'screenTripId'],
+    '@/lib/proplus/opened-trip-core': ['openedTripTint', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'screenTripId'],
     '@/lib/proplus/screen-flow-core': ['createTapGate'],
     '@/stores/trip-store': ['useTripStore'],
     '@/theme/tokens': ['spacing'],
   },
   // B3a：リマインダー・リストの一覧と、リストを写す画面（`attachments.tsx` は添付の表〈上〉）
   'src/app/proplus/reminders.tsx': {
+    '@/components/domain/FeatureHead': ['FeatureBand', 'FeatureTile'],
     'expo-router': ['router', 'useLocalSearchParams'],
     react: ['useRef', 'useState'],
     'react-native': ['ScrollView', 'View'],
@@ -1212,7 +1236,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/hooks/use-opened-trip': ['useOpenedTrip'],
     '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
     '@/i18n': ['useT'],
-    '@/lib/proplus/opened-trip-core': ['openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'screenTripId'],
+    '@/lib/proplus/opened-trip-core': ['openedTripTint', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'screenTripId'],
     '@/lib/proplus/reminders-ops-core': ['buildDoneReminderOp'],
     // 読めた許可の型だけ（上限の文と行の印の出し分け）
     '@/lib/proplus/notification-scheduler': ['NotificationPermission'],
@@ -1224,6 +1248,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/stores/trip-store': ['useTripStore'],
   },
   'src/app/proplus/lists.tsx': {
+    '@/components/domain/FeatureHead': ['FeatureBand', 'FeatureCard'],
     'expo-router': ['router', 'useLocalSearchParams'],
     react: ['useRef', 'useState'],
     // 検索の画面の許可リストの変異（scripts/proplus-mutation-check.mjs の F-4a）は、`react` と `react-native` の2行の並びを1か所だけ探す。この画面でも同じ並びにすると2か所になるので、間にこの行を置く
@@ -1235,7 +1260,6 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/components/ui/EmptyState': ['EmptyState'],
     '@/components/ui/PrimaryButton': ['PrimaryButton'],
     '@/components/ui/SecondaryButton': ['SecondaryButton'],
-    '@/components/ui/SectionCard': ['SectionCard'],
     '@/hooks/use-apply-flow': ['useApplyFlow'],
     '@/hooks/use-opened-trip': ['useOpenedTrip'],
     '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
@@ -1245,16 +1269,17 @@ export const SEARCH_IMPORT_ALLOW = {
       'buildListsView', 'LIST_ACTION_HIT_SLOP', 'LIST_KIND_LABELS', 'LIST_KINDS', 'LIST_SCOPE_LABELS', 'LIST_SCOPES', 'LISTS_WRITE_NOTICE_KEYS', 'listsEmptyBodyKey', 'listsOpenedBanner',
       'listsSubtitleKey', 'noTripMessageKey', 'parseListKind', 'parseListScope', 'resolveListsScreen', 'rowPartTexts', 'ListItemView', 'ListMovePlan', 'ListScope', 'RecordSaveHandoff',
     ],
-    '@/lib/proplus/opened-trip-core': ['openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeAddParams', 'routeTripParams', 'screenTripId'],
+    '@/lib/proplus/opened-trip-core': ['openedTripTint', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeAddParams', 'routeTripParams', 'screenTripId'],
     '@/lib/proplus/proplus-v2-core': ['ListKind'],
     '@/lib/proplus/schedule-nav-core': ['scheduleTripSpan'],
     '@/lib/proplus/screen-flow-core': ['createTapGate', 'internalHref'],
     '@/stores/record-name-handoff': ['putRecordName'],
     '@/components/navigation/open-tab': ['openTab'],
     '@/stores/trip-store': ['useTripStore'],
-    '@/theme/tokens': ['spacing'],
+    '@/theme/tokens': ['featureColor', 'spacing'],
   },
   'src/app/proplus/lists-copy.tsx': {
+    '@/components/domain/FeatureHead': ['FeatureBand'],
     '@/lib/proplus/attachment-owner-core': ['copySourcesHaveAttachments'],
     'expo-router': ['useLocalSearchParams'],
     react: ['useState'],
@@ -1270,12 +1295,13 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/i18n': ['useT'],
     '@/lib/proplus/lists-ops-core': ['buildCopyPackingOp'],
     '@/lib/proplus/lists-screen-core': ['buildCopyView', 'canPickCopySource', 'copyConfirmMessage', 'copyDestName', 'copyIntroMessage', 'LISTS_WRITE_NOTICE_KEYS', 'noTripMessageKey', 'resolveListCopy', 'CopySource', 'ListsWriteNotice'],
-    '@/lib/proplus/opened-trip-core': [
+    '@/lib/proplus/opened-trip-core': ['openedTripTint',
       'initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner', 'RouteTripId',
     ],
     '@/stores/trip-store': ['useTripStore'],
   },
   'src/app/proplus/notes-edit.tsx': {
+    '@/components/domain/FeatureHead': ['FeatureCard'],
     // PP-04：メモと予定の相互の移動
     '@/components/proplus/trip-links': ['NoteEventLink'],
     '@/lib/proplus/draft-notice-core': ['notAddedShown'],
@@ -1304,10 +1330,11 @@ export const SEARCH_IMPORT_ALLOW = {
     ],
     '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner', 'RouteTripId'],
     '@/stores/trip-store': ['useTripStore'],
-    '@/theme/tokens': ['spacing'],
+    '@/theme/tokens': ['color', 'featureColor', 'spacing'],
   },
   // H-X25 5-B（B2a）：リマインダー・リストの追加・編集（経路の引数 tripId で追加先の旅行を開く）。添付の追加・詳細の表は上（`ATTACHMENT_ALLOW_PATHS` の画面）
   'src/app/proplus/reminders-edit.tsx': {
+    '@/components/domain/FeatureHead': ['FeatureCard'],
     'expo-router': ['useLocalSearchParams'],
     react: ['useRef', 'useState'],
     'react-native': ['Alert', 'ScrollView', 'Switch', 'View'],
@@ -1339,9 +1366,10 @@ export const SEARCH_IMPORT_ALLOW = {
       'sameReminderDraft',
     ],
     '@/stores/trip-store': ['useTripStore'],
-    '@/theme/tokens': ['spacing'],
+    '@/theme/tokens': ['color', 'featureColor'],
   },
   'src/app/proplus/lists-edit.tsx': {
+    '@/components/domain/FeatureHead': ['FeatureCard'],
     '@/lib/proplus/draft-notice-core': ['notAddedShown'],
     '@/lib/proplus/edit-screen-common-core': ['applyReloadPatch', 'reloadedDraft'],
     '@/components/proplus/attachment-entry': ['AttachmentEntry'],
@@ -1371,7 +1399,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/lib/proplus/opened-trip-core': ['initialOpenedPin', 'openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'settleOpenedPin', 'OpenedPin', 'OpenedTripBanner'],
     '@/lib/proplus/proplus-v2-core': ['ListKind', 'PackingPhase'],
     '@/stores/trip-store': ['useTripStore'],
-    '@/theme/tokens': ['spacing'],
+    '@/theme/tokens': ['color', 'featureColor', 'spacing'],
   },
   'src/hooks/use-opened-trip.native.ts': {
     'expo-sqlite': ['useSQLiteContext'],
@@ -1422,7 +1450,9 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/components/ui/EmptyState': ['EmptyState'],
     '@/components/ui/PrimaryButton': ['PrimaryButton'],
     '@/components/ui/SecondaryButton': ['SecondaryButton'],
-    '@/components/ui/SectionCard': ['SectionCard'],
+    // 配色（案内の帯・日ごとのカード・選んだ日の旅行の色）
+    '@/components/domain/FeatureHead': ['FeatureBand', 'FeatureCard'],
+    '@/config/trip-colors': ['tripColorOf'],
     '@/hooks/use-open-map-link': ['useOpenMapLink'],
     '@/hooks/use-opened-trip': ['useOpenedTrip'],
     '@/hooks/use-proplus': ['useProPlusAccess', 'useProPlusData'],
@@ -1432,7 +1462,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/i18n/region-format': ['REGION_FORMAT'],
     '@/lib/proplus/schedule-day-flow-core': ['buildScheduleDayFlow', 'dayFlowNow', 'dayFlowTrip', 'DayFlowItem'],
     '@/lib/proplus/device-services': ['deviceTimeZone'],
-    '@/lib/proplus/opened-trip-core': ['openedTripBannerMessage', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'screenTripId'],
+    '@/lib/proplus/opened-trip-core': ['openedTripBannerMessage', 'openedTripTint', 'openedTripView', 'parseRouteTripId', 'routeTripParams', 'screenTripId'],
     '@/lib/proplus/proplus-access-core': ['canEditProPlusData'],
     '@/lib/proplus/schedule-nav-core': [
       'buildScheduleView', 'formatDayLabel', 'navGate', 'navUpsellOnly', 'paramKey', 'resolveScheduleScreen', 'routeMapHref', 'scheduleAutoKey', 'scheduleOverlaps', 'scheduleRevealKey', 'scheduleRowExtras', 'scheduleTripSpan',
@@ -1441,7 +1471,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/lib/proplus/screen-flow-core': ['internalHref'],
     '@/lib/proplus/trip-events-core': ['eventKindLabel', 'eventZoneNote', 'groupEventsByDay', 'timeZoneNote', 'TripEvent'],
     '@/stores/trip-store': ['useTripStore'],
-    '@/theme/tokens': ['spacing'],
+    '@/theme/tokens': ['onTripBase', 'spacing', 'tripPalette'],
     '@/utils/locale-date-core': ['continuingUntil', 'formatEventTimeLocal'],
   },
   // H-X25 5-B B3b：買い物マップ。外のアプリ（経路案内）と現在地へ出る入口は、`device-services` の `openExternalUrl`・`getCurrentLocation` だけ（今まで通り。利用者が押した時だけ）
@@ -1478,7 +1508,7 @@ export const SEARCH_IMPORT_ALLOW = {
     '@/lib/proplus/proplus-nav-core': ['coordText'],
     '@/lib/proplus/schedule-nav-core': ['navGate', 'navUpsellOnly', 'parsePlaceParam', 'resolveMapScreen'],
     '@/stores/trip-store': ['useTripStore'],
-    '@/theme/tokens': ['color', 'radius', 'spacing'],
+    '@/theme/tokens': ['color', 'featureColor', 'radius', 'spacing'],
     '@/utils/format': ['formatDisplayNumberText', 'formatHomeAmount'],
   },
 };

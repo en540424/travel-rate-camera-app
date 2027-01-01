@@ -78,6 +78,7 @@ function world(build, gateway, old = false, lang = 'ja', extraFlags = {}, rights
     'expo-router': { router },
     'react-native': rn,
     '@/components/themed-text': ui,
+    '@/components/domain/FeatureHead': { FeatureTile: () => null },
     '@/components/ui': { GhostButton: ({ title }) => h('button', null, title) },
     '@/config/feature-flags': flags,
     '@/hooks/use-proplus': hook,
@@ -113,6 +114,7 @@ function world(build, gateway, old = false, lang = 'ja', extraFlags = {}, rights
     '@/config/external-links': { EXTERNAL_LINKS: {} },
     '@/config/feature-flags': flags,
     '@/components/domain/DevPlanSection': { DevPlanNotice: () => null },
+    '@/components/domain/ColorIcon': { ColorIcon: () => null },
     '@/components/proplus/plan-compare': compare,
     '@/hooks/use-proplus': hook,
     '@/hooks/use-purchases': {
@@ -126,7 +128,7 @@ function world(build, gateway, old = false, lang = 'ja', extraFlags = {}, rights
     '@/lib/plan-change-core': { classifyPlanChange: () => ({ kind: 'new', timing: 'immediate' }) },
     '@/lib/plan-tier': { getPlanTier: () => 'free' },
     '@/lib/proplus/proplus-purchase-core': core,
-    '@/theme/tokens': { color: {}, radius: {}, shadow: {} },
+    '@/theme/tokens': { color: {}, radius: {}, settingIconColor: {}, shadow: {} },
     '@/utils/history-date-core': {},
   }, source('app/proplus/plans.tsx')).default;
   return { hook, compare, AiTranslateEntry, plans, presses, pushed, texts, t, lang };
@@ -266,13 +268,14 @@ async function aiScreen(build, gateway, { access = 'full', device = true, rights
     '@/hooks/use-announce': { Announce: () => null },
     '@/lib/open-app-settings': { openAppSettings: async () => {} },
   };
-  const panel = load('components/proplus/conversation-panel.tsx', { ...common, '@/theme/tokens': { button: new Proxy({}, { get: () => ({}) }), spacing: {}, typography: {}, color: {}, radius: {} } });
+  const panel = load('components/proplus/conversation-panel.tsx', { ...common, '@/theme/tokens': { button: new Proxy({}, { get: () => ({}) }), spacing: {}, typography: {}, color: {}, radius: {}, featureColor: { translation: {} }, translationColor: {} } });
   const relay = {
     kind: gateway === 'none' ? 'unconfigured' : 'relay',
     getQuota: async () => ({ ok: true, quota: { textRemaining: 9, voiceRemainingMs: 600_000 }, services: { text: true, voice: true } }),
   };
   const Screen = load('app/proplus/ai-translate.tsx', {
     ...common,
+    '@/theme/tokens': await import('../theme/tokens.ts'),
     ...cores,
     'expo-router': { router: {}, useFocusEffect: (run) => React.useEffect(run, [run]), Redirect: ({ href }) => h('redirect', null, `戻る:${href}`) },
     '@/components/proplus/conversation-panel': panel,

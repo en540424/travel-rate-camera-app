@@ -517,7 +517,7 @@ test('B3a-17 リストを写す画面：経路の旅行へ写す・終了した�
   const endedBranch = /case 'ended': \{([\s\S]*?)\n    \}/.exec(code)?.[1] ?? '';
   assert.ok(endedBranch.length > 0, 'ended の枝がある');
   assert.equal(/ListCopyForm|flow\.run|buildCopyPackingOp/.test(endedBranch), false);
-  assert.match(code, /<ListCopyForm key=\{`copy:\$\{settledPin\.key\}`\} tripId=\{state\.tripId\} editable=\{state\.editable\} notice=\{state\.notice\} banner=\{opened\.banner\} route=\{route\} \/>/);
+  assert.match(code, /<ListCopyForm key=\{`copy:\$\{settledPin\.key\}`\} tripId=\{state\.tripId\} editable=\{state\.editable\} notice=\{state\.notice\} banner=\{opened\.banner\} tint=\{openedTripTint\(\{ route, activeTrip, loaded: loadedTrip \}\)\} route=\{route\} \/>/);
   assert.match(code, /useApplyFlow\(\{ fallback: \{ pathname: '\/proplus\/lists', params: routeTripParams\(route\) \} \}\)/, '戻り先は開いている旅行の一覧');
   assert.match(code, /flow\.run\(buildCopyPackingOp\(\{ fromTripId: source\.tripId, toTripId: tripId \}\), \{ leaveOnSuccess: true, requireTripId: tripId \}\)/, '写す先は開いた旅行（保存の時にまだあるかも確かめる）');
   assert.match(code, /openedTripBannerMessage\(banner\)/);

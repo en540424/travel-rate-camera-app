@@ -14,6 +14,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 
+import { FeatureBand } from '@/components/domain/FeatureHead';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Notice, pp, ProPlusError, Row } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
@@ -27,7 +28,7 @@ import { copySourcesHaveAttachments } from '@/lib/proplus/attachment-owner-core'
 import { buildCopyPackingOp } from '@/lib/proplus/lists-ops-core';
 import { buildCopyView, canPickCopySource, copyConfirmMessage, copyDestName, copyIntroMessage, LISTS_WRITE_NOTICE_KEYS, noTripMessageKey, resolveListCopy, type CopySource, type ListsWriteNotice } from '@/lib/proplus/lists-screen-core';
 import {
-  initialOpenedPin, openedTripBannerMessage, openedTripView, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin, type OpenedTripBanner, type RouteTripId,
+  initialOpenedPin, openedTripBannerMessage, openedTripTint, openedTripView, parseRouteTripId, routeTripParams, settleOpenedPin, type OpenedPin, type OpenedTripBanner, type RouteTripId,
 } from '@/lib/proplus/opened-trip-core';
 import { useTripStore } from '@/stores/trip-store';
 
@@ -93,7 +94,7 @@ export default function ListCopyScreen() {
         </View>
       );
     case 'form':
-      return <ListCopyForm key={`copy:${settledPin.key}`} tripId={state.tripId} editable={state.editable} notice={state.notice} banner={opened.banner} route={route} />;
+      return <ListCopyForm key={`copy:${settledPin.key}`} tripId={state.tripId} editable={state.editable} notice={state.notice} banner={opened.banner} tint={openedTripTint({ route, activeTrip, loaded: loadedTrip })} route={route} />;
   }
 }
 
@@ -103,11 +104,13 @@ type CopyFormProps = {
   notice: ListsWriteNotice | null;
   /** 開いた旅行の案内（使用中と違う〈終了していない〉旅行へ写す時に、どの旅行へ写すかを上に出す。終了した旅行はフォームを出さない） */
   banner: OpenedTripBanner;
+  /** 開いた旅行の色を引く行（説明の文に旅行名が入る時だけ使う） */
+  tint: ReturnType<typeof openedTripTint>;
   /** 経路の引数の読み結果（戻り先に、開いている旅行を持たせる） */
   route: RouteTripId;
 };
 
-function ListCopyForm({ tripId, editable, notice, banner, route }: CopyFormProps) {
+function ListCopyForm({ tripId, editable, notice, banner, tint, route }: CopyFormProps) {
   const t = useT();
   const access = useProPlusAccess();
   const { data } = useProPlusData();
@@ -144,7 +147,7 @@ function ListCopyForm({ tripId, editable, notice, banner, route }: CopyFormProps
       <AccessNotice access={access} />
       {notice !== null && <Notice tone="danger">{t(LISTS_WRITE_NOTICE_KEYS[notice])}</Notice>}
       {openedBanner !== null && <Notice>{t(openedBanner.key, openedBanner.params)}</Notice>}
-      <ThemedText style={pp.muted}>{t(intro.key, intro.params)}</ThemedText>
+      <FeatureBand feature="packing" text={t(intro.key, intro.params)} trip={destName === null ? null : tint} />
       {copySourcesHaveAttachments({ state: data, sources: view.sources }) && <ThemedText style={pp.muted}>{t('proplus.lists.copy.noAttachments')}</ThemedText>}
       <ProPlusError quiet={notice !== null} token={flow.errors}>{flow.errors}</ProPlusError>
       {!view.loaded && !view.failed && <ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText>}

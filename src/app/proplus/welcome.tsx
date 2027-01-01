@@ -3,9 +3,10 @@
  * 何も保存しない。
  */
 import { router } from 'expo-router';
-import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
+import { ColorIcon } from '@/components/domain/ColorIcon';
+import { FEATURE_ICONS } from '@/components/domain/feature-icons';
 import { openTab } from '@/components/navigation/open-tab';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, pp } from '@/components/proplus/proplus-ui';
@@ -15,16 +16,10 @@ import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ITINERARY_GATE_OPEN } from '@/config/itinerary-gate';
 import { useProPlusAccess } from '@/hooks/use-proplus';
 import { useT } from '@/i18n';
-import { buildPlusWelcome, type PlusWelcomeHref, type PlusWelcomeRow } from '@/lib/proplus/plus-welcome-core';
+import { buildPlusWelcome, type PlusWelcomeHref } from '@/lib/proplus/plus-welcome-core';
 import { internalHref } from '@/lib/proplus/screen-flow-core';
 import { useTripStore } from '@/stores/trip-store';
-import { color, radius, spacing } from '@/theme/tokens';
-
-const ICONS: Record<PlusWelcomeRow['key'], { name: SymbolViewProps['name']; tint: string; bg: string }> = {
-  schedule: { name: { ios: 'calendar', android: 'calendar_month', web: 'calendar_month' }, tint: color.primaryDark, bg: color.primarySoft },
-  packing: { name: { ios: 'briefcase', android: 'luggage', web: 'luggage' }, tint: color.primaryDark, bg: color.primarySoft },
-  shopping: { name: { ios: 'cart', android: 'shopping_cart', web: 'shopping_cart' }, tint: color.candidateStrong, bg: color.candidateSoft },
-};
+import { color, featureColor, radius, spacing } from '@/theme/tokens';
 
 // `navigate`：続けて速く押しても、同じ画面は 2 枚にならない
 const open = (href: PlusWelcomeHref) => router.navigate(internalHref(href));
@@ -60,9 +55,7 @@ export default function PlusWelcomeScreen() {
           accessibilityRole="button"
           accessibilityLabel={row.a11y}
           style={({ pressed }) => [styles.card, styles.row, pressed && styles.pressed]}>
-          <View style={[styles.icon, { backgroundColor: ICONS[row.key].bg }]}>
-            <SymbolView name={ICONS[row.key].name} tintColor={ICONS[row.key].tint} size={24} />
-          </View>
+          <ColorIcon name={FEATURE_ICONS[row.key]} background={featureColor[row.key].strong} size={44} />
           <View style={styles.rowText}>
             <ThemedText style={styles.rowTitle}>{row.title}</ThemedText>
             <ThemedText style={styles.rowSub}>{row.sub}</ThemedText>
@@ -88,7 +81,6 @@ const styles = StyleSheet.create({
   card: { backgroundColor: color.card, borderWidth: 1, borderColor: color.line, borderRadius: radius.cardLg, padding: spacing.lg },
   row: { minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   pressed: { opacity: 0.6 },
-  icon: { width: 44, height: 44, borderRadius: radius.chip, alignItems: 'center', justifyContent: 'center' },
   rowText: { flex: 1, gap: 2 },
   rowTitle: { fontSize: 16, lineHeight: 22, fontWeight: '700' },
   rowSub: { color: color.body, fontSize: 13, lineHeight: 19 },

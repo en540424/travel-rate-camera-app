@@ -14,12 +14,15 @@ globalThis.__DEV__ = false;
 register('./ts-resolve-hook.mjs', import.meta.url);
 
 const REAL = {};
-for (const spec of ['@/lib/proplus/trip-hub-core', '@/lib/proplus/trip-hub-screen-core', '@/lib/proplus/opened-trip-core', '@/lib/proplus/screen-flow-core', '@/lib/proplus/schedule-nav-core', '@/lib/proplus/schedule-day-flow-core', '@/lib/proplus/today-flow-core', '@/lib/proplus/plus-home-core', '@/utils/locale-date-core']) {
+for (const spec of ['@/lib/proplus/trip-hub-core', '@/lib/proplus/trip-hub-screen-core', '@/lib/proplus/opened-trip-core', '@/lib/proplus/screen-flow-core', '@/lib/proplus/schedule-nav-core', '@/lib/proplus/schedule-day-flow-core', '@/lib/proplus/today-flow-core', '@/lib/proplus/plus-home-core', '@/utils/locale-date-core', '@/components/domain/feature-icons', '@/config/trip-colors']) {
   REAL[spec] = await import(new URL(`../../${spec.slice(2)}.ts`, import.meta.url));
 }
 const { EMPTY_PROPLUS_STATE_V2 } = await import('./proplus-v2-core.ts');
 const { DICTIONARIES } = await import('../../i18n/dict/index.ts');
 const { createTranslator } = await import('../../i18n/i18n-core.ts');
+// 配色の値は本物（色の試験が、どの旅行・どの機能の色が出たかを見る）
+const { featureColor, onTripBase, tripPalette } = await import('../../theme/tokens.ts');
+const TONES = { featureColor, onTripBase, tripPalette };
 const t = createTranslator(DICTIONARIES, 'ja');
 
 const flush = () => React.act(() => new Promise((r) => setTimeout(r, 5)));
@@ -30,10 +33,11 @@ const tripRow = (id, over = {}) => ({
   auto_rate_date: null, auto_rate_provider: null, auto_rate_fetched_at: null, ...over,
 });
 
-async function mount({ gate = null, deviceTz = 'Asia/Tokyo', params = {}, access = 'full', activeTripId = 7, data = EMPTY_PROPLUS_STATE_V2, fail = false, over = {}, loadStatus = { status: 'ok' }, saveUnknown = false, readOnlyTrip = false, settled = true, deep = false, screenText, sectionsText, flowMarker = false, noFlow = false, regions = [], regionsFailed = false } = {}) {
+async function mount({ gate = null, deviceTz = 'Asia/Tokyo', params = {}, access = 'full', activeTripId = 7, data = EMPTY_PROPLUS_STATE_V2, fail = false, over = {}, loadStatus = { status: 'ok' }, saveUnknown = false, readOnlyTrip = false, settled = true, deep = false, screenText, sectionsText, flowMarker = false, noFlow = false, regions = [], regionsFailed = false, colors = {} } = {}) {
   const world = { params, access, activeTripId, data, fail, deleted: new Set() };
   const log = { pushes: [], press: new Map(), reads: [], switches: [], notices: [] };
   const trips = new Map([[7, tripRow(7, over)], [8, tripRow(8, over)], [9, tripRow(9, { archived_at: '2026-01-01' })]]);
+  for (const [id, color] of Object.entries(colors)) trips.get(Number(id)).color = color;
   const readers = {
     readTrip: async (id) => { log.reads.push(id); if (world.fail) throw new Error('x'); return trips.get(id) ?? null; },
     readTotals: async () => ({ purchasedCount: 1, candidateCount: 0, purchasedTotalJpy: 100, candidateTotalJpy: 0 }),
@@ -103,7 +107,8 @@ async function mount({ gate = null, deviceTz = 'Asia/Tokyo', params = {}, access
     '@/i18n/region-format': { REGION_FORMAT: { clock: '24h' } },
     '@/lib/proplus/device-services': { deviceTimeZone: () => deviceTz },
     '@/stores/trip-store': { useTripStore: (sel) => sel({ activeTrip: activeTrip() }) },
-    '@/theme/tokens': { color: {}, radius: {}, spacing: {} },
+    '@/theme/tokens': { color: {}, radius: {}, spacing: {}, ...TONES },
+    '@/components/domain/ColorIcon': { ColorIcon: () => null },
   };
   if (noFlow) stubs['@/lib/proplus/today-flow-core'] = { ...REAL['@/lib/proplus/today-flow-core'], buildTodayFlow: () => null };
   if (deep) Object.assign(stubs, recordingStubs(press));
@@ -138,7 +143,8 @@ function recordingStubs(press) {
     '@/components/ui/PrimaryButton': { PrimaryButton: pressed('PrimaryButton', 'title', 'onPress') },
     '@/components/ui/SectionCard': { SectionCard: rec('SectionCard') },
     '@/components/ui/SettingRow': { SettingRow: pressed('SettingRow', 'label', 'onPress') },
-    '@/theme/tokens': { color: names('color'), radius: names('radius'), spacing: names('spacing') },
+    '@/theme/tokens': { color: names('color'), radius: names('radius'), spacing: names('spacing'), ...TONES },
+    '@/components/domain/ColorIcon': { ColorIcon: rec('ColorIcon') },
   };
 }
 const NOW = new Date('2026-12-08T00:00:00.000Z');
@@ -369,11 +375,18 @@ test('節ごとの描画を部品にしても、直す前（8cc0017a）と同じ
   // 直す前の画面は節を画面の中で描くので、その「今日」の節を描かない形にして比べる
   const noToday = BASE_SCREEN.replace(/case 'today':\r?\n/, "case 'today':\n        return null;\n");
   assert.notEqual(noToday, BASE_SCREEN);
+  // 配色を渡さない描き方（旅行タブと同じ呼び方）が、直す前と同じ
+  const current = source('app/proplus/trip-hub.tsx');
+  const plain = current.replace('onSwitch, tint });', 'onSwitch });');
+  assert.notEqual(plain, current);
   const seen = new Set();
   for (const [name, options] of Object.entries(cases)) {
     const flow = withFlow.includes(name);
     const before = await mount({ ...options, deep: true, screenText: flow ? noToday : BASE_SCREEN });
-    const after = await mount({ ...options, deep: true, flowMarker: true });
+    const after = await mount({ ...options, deep: true, flowMarker: true, screenText: plain });
+    // 配色を付けても、押せる物と並びは変わらない
+    const painted = await mount({ ...options, deep: true, flowMarker: true });
+    assert.deepEqual([...painted.log.press.keys()], [...after.log.press.keys()], name);
     assert.equal(after.text().includes(FLOW_MARK), flow, name);
     assert.equal(after.text().replace(`${FLOW_MARK}|`, ''), before.text(), name);
     assert.deepEqual([...after.log.press.keys()], [...before.log.press.keys()], name);
@@ -578,4 +591,35 @@ test('行く国の読み取りが失敗した時だけ、旅のしおりに読�
   assert.ok(failed.text().includes(t('tripRegions.loadFailed')));
   const ok = await mount({});
   assert.ok(!ok.text().includes(t('tripRegions.loadFailed')));
+});
+
+// ─── 配色（設計書 app-colors §5-2） ──────────────────────────────────────────────
+
+/** 頭の色の段の地の色（段が無ければ空） */
+const headColors = (text) => [...text.matchAll(/"backgroundColor":"(#\w+)"\}\]\}>/g)].map((m) => m[1]);
+
+test('頭の色は表示中の旅行：`tripId` で別の旅行を開いた時に、使用中の旅行の色を出さない。色の無い旅行は id から決まる色', async () => {
+  const colors = { 7: 'sakura', 9: 'night' };
+  const own = (await mount({ deep: true, colors })).text();
+  assert.deepEqual(headColors(own), [tripPalette.sakura.base]);
+  const other = (await mount({ deep: true, colors, params: { tripId: '9' } })).text();
+  assert.deepEqual(headColors(other), [tripPalette.night.base]);
+  assert.ok(!other.includes(tripPalette.sakura.base));
+  const none = (await mount({ deep: true, colors: { 7: 'sakura' }, params: { tripId: '9' } })).text();
+  assert.deepEqual(headColors(none), [tripPalette.forest.base]);
+  assert.ok(!none.includes(tripPalette.sakura.base));
+});
+
+test('頭の上の文字は純白・行の四角と見出しと持ち物の進みは機能の色・リマインダーは押せる時だけ色。旅行が無い時の「日常」の行にも四角', async () => {
+  const reminder = { id: 'r', tripId: 7, target: { type: 'none' }, title: '集合', trigger: { kind: 'absolute', atLocal: '2026-12-21T12:00', tz: 'Asia/Tokyo' }, enabled: true, doneAt: null, ...meta };
+  const data = { ...EMPTY_PROPLUS_STATE_V2, reminders: [reminder], listItems: [listItem('p', 'packing', { phase: 'before_departure' })] };
+  const text = (await mount({ deep: true, colors: { 7: 'sunset' }, data, over: { started_at: '2026-12-20', ended_at: '2026-12-22' } })).text();
+  assert.ok(text.includes(`"color":"${onTripBase.text}"`));
+  for (const feature of ['schedule', 'reminder', 'packing', 'shopping', 'note', 'attachment', 'map']) assert.ok(text.includes(`"background":"${featureColor[feature].strong}"`), feature);
+  assert.ok(text.includes(`"color":"${featureColor.schedule.onSoft}"`));
+  assert.ok(text.includes(`"backgroundColor":"${featureColor.packing.strong}"`));
+  assert.ok(text.includes(`"color":"${featureColor.reminder.onSoft}"`));
+  assert.ok(text.includes('"color":"color.candidateTextOnSoft"'));
+  const none = (await mount({ deep: true, activeTripId: null, data: { ...EMPTY_PROPLUS_STATE_V2, listItems: [listItem('d', 'shopping', { tripId: null })] } })).text();
+  assert.ok(none.includes(`"background":"${featureColor.shopping.strong}"`));
 });

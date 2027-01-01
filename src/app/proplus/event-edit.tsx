@@ -19,6 +19,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Alert, ScrollView, Switch, View } from 'react-native';
 
+import { FeatureCard } from '@/components/domain/FeatureHead';
 import { AttachmentEntry } from '@/components/proplus/attachment-entry';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Chip, joinSubParts, Notice, pp, ProPlusError } from '@/components/proplus/proplus-ui';
@@ -55,6 +56,7 @@ import { openableLinkPlace, placeMapHref } from '@/lib/proplus/schedule-nav-core
 import { createTapGate, internalHref } from '@/lib/proplus/screen-flow-core';
 import { EVENT_KIND_KEYS, EVENT_KINDS } from '@/lib/proplus/trip-events-core';
 import { useTripStore } from '@/stores/trip-store';
+import { featureColor } from '@/theme/tokens';
 
 const KEYBOARD_BAR_ID = 'proplus-event-edit';
 
@@ -320,7 +322,9 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
         <Notice>{otherTrip.name !== null ? t('proplus.event.edit.otherTrip', { name: otherTrip.name }) : t('proplus.event.edit.otherTripUnknown')}</Notice>
       )}
       {mode === 'create' && notAddedShown({ plain, busy: flow.busy, saveUnknown }) && <Notice>{t('proplus.edit.notAdded')}</Notice>}
-      <FormInput plain={plain} label={t('proplus.event.title.label')} value={draft.title} onChangeText={(v) => set({ title: v })} editable={controls.fieldsEditable} placeholder={t('proplus.event.title.placeholder')} maxLength={80} returnKeyType="done" inputAccessoryViewID={KEYBOARD_BAR_ID} />
+      <FeatureCard feature="schedule" title={t('proplus.event.title.label')}>
+        <FormInput plain={plain} accessibilityLabel={t('proplus.event.title.label')} value={draft.title} onChangeText={(v) => set({ title: v })} editable={controls.fieldsEditable} placeholder={t('proplus.event.title.placeholder')} maxLength={80} returnKeyType="done" inputAccessoryViewID={KEYBOARD_BAR_ID} />
+      </FeatureCard>
       {plain ? (
         <>
           <ThemedText>{t(EVENT_KIND_KEYS[draft.kind])}</ThemedText>
@@ -367,7 +371,7 @@ function EventEditForm({ eventId, mode, tripId, activeTripId, dateParam, editabl
       {/* 結んだ場所がほかで消えて候補が 0 件になっても、「なし」を選べるように出す（勝手には外さない）。文字だけの形は、候補が無ければ出さない */}
       {(places.length > 0 || (!plain && draft.placeId !== null)) && (
         <>
-          <ThemedText style={pp.h2} accessibilityRole="header">{t(plain ? 'proplus.event.place.name' : 'proplus.event.place.heading')}</ThemedText>
+          <ThemedText style={[pp.h2, { color: featureColor.schedule.onSoft }]} accessibilityRole="header">{t(plain ? 'proplus.event.place.name' : 'proplus.event.place.heading')}</ThemedText>
           {plain ? (
             <ThemedText>{chosenPlace ? chosenPlace.name.trim() || t('proplus.place.record.move.unnamed') : t('proplus.event.place.none')}</ThemedText>
           ) : (

@@ -11,6 +11,8 @@ import { router } from 'expo-router';
 import { useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
+import { FeatureCard, type FeatureCardProps } from '@/components/domain/FeatureHead';
+import { RECORDS_ICON } from '@/components/domain/feature-icons';
 import { AccessNotice, joinSubParts, Notice, pp, Row } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -35,6 +37,17 @@ import { formatDisplayNumberText } from '@/utils/format';
 import { formatEventTimeLocal } from '@/utils/locale-date-core';
 
 const KEYBOARD_BAR_ID = 'proplus-search';
+
+// 持ち物・買い物は 2 つの機能が混ざるので色を決めない。記録は旅行ホームの行と同じ（買い物の色と記録のアイコン）
+const GROUP_LOOKS: Record<SearchRow['kind'], Pick<FeatureCardProps, 'feature' | 'icon'> | null> = {
+  events: { feature: 'schedule' },
+  places: { feature: 'map' },
+  notes: { feature: 'note' },
+  listItems: null,
+  reminders: { feature: 'reminder' },
+  attachments: { feature: 'attachment' },
+  history: { feature: 'shopping', icon: RECORDS_ICON },
+};
 
 export default function SearchScreen() {
   const t = useT();
@@ -100,23 +113,35 @@ export default function SearchScreen() {
             {view.history.status === 'loading' && <ThemedText style={pp.muted}>{t('proplus.search.searching')}</ThemedText>}
             {view.history.status === 'failed' && <Notice tone="danger">{t('proplus.search.history.failed')}</Notice>}
             {view.history.scanCapped && <Notice>{t('proplus.search.history.scanCapped')}</Notice>}
-            {view.groups.map((g) => (
-              <View key={g.kind}>
-                <ThemedText style={pp.h2} accessibilityRole="header">{t(groupHeadingCountKey(g), { label: t(SEARCH_GROUP_HEADINGS[g.kind]), count: g.count })}</ThemedText>
-                <SectionCard>
-                  {g.rows.map((row) => (
-                    <Row
-                      key={row.key}
-                      title={row.title}
-                      sub={joinSubParts([factText(row.fact, t, { deviceTz, timeOf, numberText: formatDisplayNumberText }), scopeText(row.scope, t), row.excerpt], t)}
-                      onPress={row.target.kind === 'route' ? () => open(row) : undefined}
-                    />
-                  ))}
-                </SectionCard>
-                {g.more.kind === 'count' && <ThemedText style={pp.muted}>{t('proplus.search.more', { count: g.more.count })}</ThemedText>}
-                {g.more.kind === 'unknown' && <ThemedText style={pp.muted}>{t('proplus.search.more.unknown')}</ThemedText>}
-              </View>
-            ))}
+            {view.groups.map((g) => {
+              const look = GROUP_LOOKS[g.kind];
+              const heading = t(groupHeadingCountKey(g), { label: t(SEARCH_GROUP_HEADINGS[g.kind]), count: g.count });
+              const rows = g.rows.map((row) => (
+                <Row
+                  key={row.key}
+                  title={row.title}
+                  sub={joinSubParts([factText(row.fact, t, { deviceTz, timeOf, numberText: formatDisplayNumberText }), scopeText(row.scope, t), row.excerpt], t)}
+                  onPress={row.target.kind === 'route' ? () => open(row) : undefined}
+                />
+              ));
+              return (
+                <View key={g.kind}>
+                  {look ? (
+                    <FeatureCard feature={look.feature} icon={look.icon} title={heading} heading>
+                      {/* 行どうしは詰める（カードの中身の間を行に入れない） */}
+                      <View>{rows}</View>
+                    </FeatureCard>
+                  ) : (
+                    <>
+                      <ThemedText style={pp.h2} accessibilityRole="header">{heading}</ThemedText>
+                      <SectionCard>{rows}</SectionCard>
+                    </>
+                  )}
+                  {g.more.kind === 'count' && <ThemedText style={pp.muted}>{t('proplus.search.more', { count: g.more.count })}</ThemedText>}
+                  {g.more.kind === 'unknown' && <ThemedText style={pp.muted}>{t('proplus.search.more.unknown')}</ThemedText>}
+                </View>
+              );
+            })}
             {view.empty && <EmptyState title={t('proplus.search.empty.title')} body={t('proplus.search.empty.body')} />}
           </>
         )}

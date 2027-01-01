@@ -318,6 +318,8 @@ function openForm(path, { data, params, access = 'full' }) {
   const ops = [];
   const opens = [];
   const requireMap = {
+    '@/components/domain/FeatureHead': { FeatureCard: 'FeatureCard' },
+    '@/theme/tokens': Tokens,
     react: r.react,
     'react-native': names('Alert', 'ScrollView', 'Switch', 'View'),
     'expo-router': { router: { push() {} }, useLocalSearchParams: () => params },

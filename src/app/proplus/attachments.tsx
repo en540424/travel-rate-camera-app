@@ -13,6 +13,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useRef } from 'react';
 import { ScrollView, View } from 'react-native';
 
+import { FeatureBand, FeatureTile } from '@/components/domain/FeatureHead';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, joinSubParts, Notice, pp, Row } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
@@ -28,10 +29,20 @@ import { ownerAddParams, parseRouteOwner, resolveAttachmentTarget } from '@/lib/
 import {
   ATTACHMENT_WRITE_NOTICE_KEYS, attachmentBlockParams, attachmentsNoTripMessageKey, buildAttachmentsListView, resolveAttachmentsScreen,
 } from '@/lib/proplus/attachments-screen-core';
-import { openedTripBannerMessage, openedTripView, parseRouteTripId, screenTripId } from '@/lib/proplus/opened-trip-core';
+import { openedTripBannerMessage, openedTripTint, openedTripView, parseRouteTripId, screenTripId } from '@/lib/proplus/opened-trip-core';
+import type { AttachmentKind } from '@/lib/proplus/proplus-v2-core';
 import { createTapGate } from '@/lib/proplus/screen-flow-core';
 import { useTripStore } from '@/stores/trip-store';
 import { formatDisplayNumberText } from '@/utils/format';
+
+const DOC_ICON = { ios: 'doc', android: 'description', web: 'description' } as const;
+/** 行の頭の四角は、添付の種類のアイコン */
+const KIND_ICONS = {
+  image: { ios: 'photo', android: 'image', web: 'image' },
+  url: { ios: 'link', android: 'link', web: 'link' },
+  pdf: DOC_ICON,
+  file: DOC_ICON,
+} as const satisfies Record<AttachmentKind, unknown>;
 
 export default function AttachmentsScreen() {
   const t = useT();
@@ -122,8 +133,8 @@ export default function AttachmentsScreen() {
       {banner !== null && <Notice>{t(banner.key, banner.params)}</Notice>}
       {/* 本体が無く控え（`.bak`）から読んだ時だけ（H-X82 ①）。`.tmp` は確かめ済みの最新・版 1 は移行なので出さない */}
       {source === 'v2_bak' && <Notice tone="danger">{t('proplus.attachments.restored')}</Notice>}
-      {view.subtitle === null && opened.name !== null && <ThemedText style={pp.muted}>{t('proplus.attachments.subtitle', { name: opened.name })}</ThemedText>}
-      {view.subtitle !== null && <ThemedText style={pp.muted}>{t(view.subtitle.key, view.subtitle.params)}</ThemedText>}
+      {view.subtitle === null && opened.name !== null && <FeatureBand feature="attachment" text={t('proplus.attachments.subtitle', { name: opened.name })} trip={openedTripTint({ route, activeTrip, loaded: loadedTrip })} />}
+      {view.subtitle !== null && <FeatureBand feature="attachment" text={t(view.subtitle.key, view.subtitle.params)} />}
       {view.showAdd && (
         <View style={[pp.rowButtons, addRowStyle]}>
           <PrimaryButton title={t('proplus.attachments.add.image')} onPress={openImageAdd} disabled={view.addBlock !== null} style={addButtonStyle} onTitleLayout={addStack.onTitleLayout} />
@@ -146,6 +157,7 @@ export default function AttachmentsScreen() {
                 row.sizeMb !== null ? t('proplus.attachments.row.size', { mb: formatDisplayNumberText(row.sizeMb) }) : null,
                 row.ownerKey !== null ? t(row.ownerKey, row.ownerParams) : null,
               ], t)}
+              left={<FeatureTile feature="attachment" name={KIND_ICONS[row.attachment.kind]} />}
               onPress={() => openDetail(row.attachment.id)}
             />
           ))}

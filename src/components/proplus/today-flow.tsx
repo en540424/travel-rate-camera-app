@@ -5,12 +5,14 @@
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { ColorIcon } from '@/components/domain/ColorIcon';
+import { FEATURE_ICONS } from '@/components/domain/feature-icons';
 import { ThemedText } from '@/components/themed-text';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { internalHref } from '@/lib/proplus/screen-flow-core';
 import type { TodayFlow, TodayFlowHref, TodayFlowRow } from '@/lib/proplus/today-flow-core';
-import { color, radius, spacing } from '@/theme/tokens';
+import { color, featureColor, radius, spacing } from '@/theme/tokens';
 
 const open = (href: TodayFlowHref) => router.push(internalHref(href));
 
@@ -54,7 +56,10 @@ export function TodayFlowSection({ flow }: { flow: TodayFlow }) {
   return (
     <View style={styles.section}>
       <View style={styles.head}>
-        <ThemedText style={styles.heading} accessibilityRole="header">{flow.heading}</ThemedText>
+        <View style={styles.headTitle}>
+          <ColorIcon name={FEATURE_ICONS.schedule} background={featureColor.schedule.strong} size={28} />
+          <ThemedText style={styles.heading} accessibilityRole="header">{flow.heading}</ThemedText>
+        </View>
         <Pressable accessibilityRole="button" style={styles.byDay} onPress={() => open(flow.byDay.href)}>
           <ThemedText style={styles.byDayText}>{flow.byDay.label} ›</ThemedText>
         </Pressable>
@@ -74,8 +79,12 @@ export function TodayFlowSection({ flow }: { flow: TodayFlow }) {
 
 const styles = StyleSheet.create({
   section: { gap: spacing.sm },
-  head: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: spacing.sm },
-  heading: { fontSize: 16, fontWeight: '700', color: color.text, flexShrink: 1 },
+  head: {
+    flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: spacing.sm,
+    backgroundColor: featureColor.schedule.soft, borderRadius: radius.card, paddingHorizontal: spacing.md,
+  },
+  headTitle: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 1, paddingVertical: spacing.sm },
+  heading: { fontSize: 16, fontWeight: '700', color: featureColor.schedule.onSoft, flexShrink: 1 },
   byDay: { minHeight: 44, minWidth: 44, justifyContent: 'center' },
   byDayText: { fontSize: 13, fontWeight: '700', color: color.primaryDark },
   card: { backgroundColor: color.card, borderWidth: 1, borderColor: color.line, borderRadius: radius.cardLg, overflow: 'hidden' },

@@ -21,6 +21,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 
+import { FeatureCard } from '@/components/domain/FeatureHead';
 import { MapCanvas } from '@/components/proplus/map-canvas';
 import { MapLinkPasteButton } from '@/components/proplus/map-link-paste-button';
 import { AccessNotice, Chip, Notice, pp, ProPlusError, Row } from '@/components/proplus/proplus-ui';
@@ -55,10 +56,12 @@ import { placeForRecord } from '@/lib/proplus/places-core';
 import { placeEventsSection } from '@/lib/proplus/schedule-nav-core';
 import { createTapGate, internalHref } from '@/lib/proplus/screen-flow-core';
 import { useTripStore } from '@/stores/trip-store';
+import { featureColor } from '@/theme/tokens';
 import { formatHomeAmount } from '@/utils/format';
 import { formatEventTimeLocal } from '@/utils/locale-date-core';
 
 const KEYBOARD_BAR_ID = 'proplus-place-edit';
+const HEADING = { color: featureColor.map.onSoft };
 
 /** 貼り付けを受けた時刻（ボタンが項目ごとに続けて呼ぶ分を、1 回の押しとして扱うため） */
 function receivedAt(): number {
@@ -337,7 +340,9 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
         </ThemedText>
       )}
       {mode === 'create' && notAddedShown({ plain, busy: flow.busy, saveUnknown }) && <Notice>{t('proplus.edit.notAdded')}</Notice>}
-      <FormInput plain={plain} label={t('proplus.place.name.label')} value={draft.name} onChangeText={(v) => set({ name: v })} editable={controls.fieldsEditable} placeholder={t('proplus.place.name.placeholder')} maxLength={60} returnKeyType="done" inputAccessoryViewID={KEYBOARD_BAR_ID} />
+      <FeatureCard feature="map" title={t('proplus.place.name.label')}>
+        <FormInput plain={plain} accessibilityLabel={t('proplus.place.name.label')} value={draft.name} onChangeText={(v) => set({ name: v })} editable={controls.fieldsEditable} placeholder={t('proplus.place.name.placeholder')} maxLength={60} returnKeyType="done" inputAccessoryViewID={KEYBOARD_BAR_ID} />
+      </FeatureCard>
       <FormInput plain={plain} label={t('proplus.place.memo.label')} value={draft.memo} onChangeText={(v) => set({ memo: v })} editable={controls.fieldsEditable} placeholder={t('proplus.place.memo.placeholder')} multiline inputAccessoryViewID={KEYBOARD_BAR_ID} />
       {(controls.fieldsEditable || link.app !== null) && (
         <>
@@ -351,7 +356,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
               <MapLinkPasteButton onPaste={(text) => { const at = receivedAt(); latest.current = applyPlaceDraftPatch(latest.current, pastedLinkPatch(latest.current, text, at, storedLink), controls.fieldsEditable); typed(); setDraft((d) => applyPlaceDraftPatch(d, pastedLinkPatch(d, text, at, storedLink), controls.fieldsEditable)); }} />
             </>
           ) : (
-            <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.mapLink.label')}</ThemedText>
+            <ThemedText style={[pp.h2, HEADING]} accessibilityRole="header">{t('proplus.mapLink.label')}</ThemedText>
           )}
           {link.issue !== null && <ProPlusError onAppear>{t(link.issue)}</ProPlusError>}
           {controls.fieldsEditable && draft.linkNotice != null && <ThemedText style={pp.muted}>{t(draft.linkNotice)}</ThemedText>}
@@ -369,7 +374,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
           {controls.fieldsEditable && <ThemedText style={pp.muted}>{t('proplus.mapLink.note.place')}</ThemedText>}
         </>
       )}
-      <ThemedText style={pp.h2} accessibilityRole="header">{t(plain ? 'proplus.place.coord.name' : 'proplus.place.coord.heading')}</ThemedText>
+      <ThemedText style={[pp.h2, HEADING]} accessibilityRole="header">{t(plain ? 'proplus.place.coord.name' : 'proplus.place.coord.heading')}</ThemedText>
       {/* 地図を長押しして位置を選ぶ（選んだ地点は青いピン）。保存は下の「追加」「保存」を押した時だけ */}
       <MapCanvas
         key={mapEpoch}
@@ -402,7 +407,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
 
       {placeEvents.total > 0 && (
         <>
-          <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.place.events.title', { count: placeEvents.total })}</ThemedText>
+          <ThemedText style={[pp.h2, HEADING]} accessibilityRole="header">{t('proplus.place.events.title', { count: placeEvents.total })}</ThemedText>
           <View>
             {placeEvents.rows.map((r) => <Row key={r.id} title={r.title} sub={r.sub} onPress={() => router.push(internalHref(r.href))} />)}
           </View>
@@ -412,7 +417,7 @@ function PlaceEditForm({ placeId, mode, tripId, activeTripId, picked, linkHistor
 
       {controls.showRecords && (
         <>
-          <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.place.records.heading')}</ThemedText>
+          <ThemedText style={[pp.h2, HEADING]} accessibilityRole="header">{t('proplus.place.records.heading')}</ThemedText>
           {controls.toggleLinkEnabled && <ThemedText style={pp.muted}>{t('proplus.place.records.help')}</ThemedText>}
           {records.length === 0 ? (
             <ThemedText style={pp.muted}>{t('proplus.place.records.empty')}</ThemedText>

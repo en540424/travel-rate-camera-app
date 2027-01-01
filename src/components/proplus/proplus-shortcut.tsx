@@ -6,12 +6,14 @@
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { ColorIcon } from '@/components/domain/ColorIcon';
+import { FEATURE_ICONS } from '@/components/domain/feature-icons';
 import { ThemedText } from '@/components/themed-text';
 import { useProPlusAccess, useProPlusData, useRightsState } from '@/hooks/use-proplus';
 import { useStackWhenWrapped } from '@/hooks/use-stack-when-wrapped';
 import { useT } from '@/i18n';
 import { placeForRecord } from '@/lib/proplus/places-core';
-import { color, radius } from '@/theme/tokens';
+import { color, featureColor, radius } from '@/theme/tokens';
 
 export type ShortcutAction = { label: string; onPress: () => void; primary?: boolean };
 
@@ -81,6 +83,7 @@ export function RecordPlaceRow({ historyId, tripId }: { historyId: number; tripI
       accessibilityRole="button"
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
       <View style={styles.rowLabelWrap}>
+        <ColorIcon name={FEATURE_ICONS.map} background={featureColor.map.strong} size={24} />
         <ThemedText style={styles.rowLabel}>{t('itemDetail.place.label')}</ThemedText>
         <View style={styles.badge}>
           <ThemedText style={styles.badgeText}>Pro+</ThemedText>

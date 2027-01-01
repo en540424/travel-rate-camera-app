@@ -15,6 +15,7 @@ import { Announce } from '@/hooks/use-announce';
 import type { ItineraryImport } from '@/hooks/use-itinerary-import';
 import { useT } from '@/i18n';
 import { itineraryNoticeView, type ItineraryMessage } from '@/lib/proplus/itinerary-screen-core';
+import { featureColor } from '@/theme/tokens';
 
 export function ItineraryReadPanel({ itinerary, tripId }: { itinerary: ItineraryImport; tripId: number | null }) {
   const t = useT();
@@ -68,7 +69,7 @@ export function ItineraryReadPanel({ itinerary, tripId }: { itinerary: Itinerary
       )}
       {readView.show && screen.consentOpen && (
         <SectionCard>
-          <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.itinerary.consent.title')}</ThemedText>
+          <ThemedText style={[pp.h2, { color: featureColor.schedule.onSoft }]} accessibilityRole="header">{t('proplus.itinerary.consent.title')}</ThemedText>
           <ThemedText style={pp.muted}>{t('proplus.itinerary.consent.body', { app: t('app.name') })}</ThemedText>
           <PrimaryButton title={t('proplus.itinerary.consent.agree')} onPress={agree} loading={reading} disabled={!readView.enabled} />
           <GhostButton title={t('common.cancel')} tone="primary" onPress={itinerary.closeConsent} />

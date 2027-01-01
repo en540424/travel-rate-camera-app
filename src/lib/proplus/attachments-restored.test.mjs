@@ -25,6 +25,7 @@ async function shown(source, lang = 'ja', given) {
   const t = createTranslator(DICTIONARIES, lang);
   const store = given ?? { data: EMPTY_PROPLUS_STATE_V2, loadStatus: { status: 'ok' }, deleteIncomplete: false, saveUnknown: false, source };
   const screen = load('app/proplus/attachments.tsx', {
+    '@/components/domain/FeatureHead': { FeatureBand: ({ text }) => h('band', null, text), FeatureCard: ({ title, children }) => h('head-card', null, h('text', null, title), children), FeatureTile: () => null },
     'expo-router': { router: { push() {} }, useLocalSearchParams: () => ({}) },
     'react-native': { ScrollView: host('scroll'), View: host('view') },
     '@/components/proplus/no-trip-guide': { NoTripGuide: host('guide') },

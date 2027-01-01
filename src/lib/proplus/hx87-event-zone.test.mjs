@@ -110,8 +110,11 @@ async function open({ events = [], params = {}, access = 'full' } = {}) {
       Chip: ({ label, accessibilityLabel, onPress }) => { w.chips.set(accessibilityLabel ?? label, onPress); return h('chip', null, label); },
     },
     '@/components/themed-text': { ThemedText: host('text') },
+    '@/components/domain/FeatureHead': { FeatureCard: ({ title, children }) => h('head-card', null, h('text', null, title), children) },
     '@/components/ui/FormInput': {
-      FormInput: ({ label, value, onChangeText, inputRef }) => {
+      // 題の欄は、欄の名前がカードの題へ移り、`accessibilityLabel` だけを持つ
+      FormInput: ({ label: shown, accessibilityLabel, value, onChangeText, inputRef }) => {
+        const label = shown ?? accessibilityLabel;
         w.inputs.set(label, onChangeText); w.values.set(label, value);
         if (inputRef) inputRef.current = { focus: () => w.focused.push(label) };
         return h('field', null, value);

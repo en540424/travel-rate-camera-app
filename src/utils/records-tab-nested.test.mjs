@@ -950,6 +950,7 @@ function planRoutes() {
     '@/components/themed-text': { ThemedText: Host },
     '@/components/ui': { GhostButton: Button, PrimaryButton: Button, SecondaryButton: Button, ErrorMessage: empty },
     '@/components/domain/DevPlanSection': { DevPlanNotice: empty },
+    '@/components/domain/ColorIcon': { ColorIcon: empty },
     '@/config/external-links': { EXTERNAL_LINKS: {} },
     '@/config/feature-flags': { SHOW_PRO: true, SHOW_PRO_PLUS: true, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: false },
     '@/config/limits': { FREE_LIMITS: { saves: 10, trips: 1 } },

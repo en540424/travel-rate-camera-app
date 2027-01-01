@@ -158,6 +158,10 @@ async function mount(o = {}) {
   const section = ({ title, children }) => h('group', null, `[${title}]\n`, children);
   const parts = {
     '@/components/themed-text': { ThemedText: Text },
+    // 節の部品が配色のために読む物。旅行タブは配色を渡さないので、四角は描かれない
+    '@/components/domain/ColorIcon': load('components/domain/ColorIcon.tsx', { ...common, 'expo-symbols': { SymbolView: () => null } }),
+    '@/components/domain/feature-icons': load('components/domain/feature-icons.ts'),
+    '@/config/trip-colors': load('config/trip-colors.ts'),
     '@/components/ui': { SettingRow: row, SettingSection: section },
     '@/components/ui/SecondaryButton': { SecondaryButton: ({ title, onPress }) => { press.set(title, { onPress, role: 'button' }); return h('button', null, title, '\n'); } },
     '@/components/ui/SectionCard': { SectionCard: View },

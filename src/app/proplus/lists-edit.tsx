@@ -14,6 +14,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 
+import { FeatureCard } from '@/components/domain/FeatureHead';
 import { AttachmentEntry } from '@/components/proplus/attachment-entry';
 import { NoTripGuide } from '@/components/proplus/no-trip-guide';
 import { AccessNotice, Chip, joinSubParts, Notice, pp, ProPlusError } from '@/components/proplus/proplus-ui';
@@ -43,7 +44,7 @@ import {
 } from '@/lib/proplus/opened-trip-core';
 import type { ListKind, PackingPhase } from '@/lib/proplus/proplus-v2-core';
 import { useTripStore } from '@/stores/trip-store';
-import { spacing } from '@/theme/tokens';
+import { color, featureColor, spacing } from '@/theme/tokens';
 
 const KEYBOARD_BAR_ID = 'proplus-lists-edit';
 const PHASES: readonly PackingPhase[] = ['before_departure', 'before_return'];
@@ -234,18 +235,16 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
         )}
         {notAddedShown({ plain, busy: flow.busy, saveUnknown }) && <Notice>{t('proplus.edit.notAdded')}</Notice>}
         {controls.asText ? (
-          <View style={{ gap: spacing.xs }}>
-            <ThemedText style={pp.muted}>{t('proplus.lists.field.title')}</ThemedText>
-            <ThemedText selectable style={{ fontWeight: '700' }}>{draft.title}</ThemedText>
+          <FeatureCard feature={list} title={t('proplus.lists.field.title')}>
+            <ThemedText selectable style={{ fontWeight: '700', color: color.text }}>{draft.title}</ThemedText>
             {summary !== null && <ThemedText selectable style={pp.muted}>{joinSubParts(rowPartTexts(summary.parts, t), t)}</ThemedText>}
-          </View>
+          </FeatureCard>
         ) : (
-          <>
+          <FeatureCard feature={list} title={t('proplus.lists.field.title')}>
             {/* 文字数は core と同じコードポイントで数える。RN の maxLength は UTF-16 の長さで数えて絵文字を早く止めるので使わない */}
             <FormInput
               plain={plain}
               editable={controls.fieldsEditable}
-              label={t('proplus.lists.field.title')}
               accessibilityLabel={t('proplus.lists.field.title')}
               value={draft.title}
               onChangeText={(v) => set({ title: v })}
@@ -254,7 +253,7 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
               error={check.titleOver ? counter(check.titleRemaining) : undefined}
             />
             {controls.showCounters && !check.titleOver && <ThemedText style={pp.muted}>{counter(check.titleRemaining)}</ThemedText>}
-          </>
+          </FeatureCard>
         )}
         {controls.showQuantity && (
           <FormInput
@@ -271,7 +270,7 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
         )}
         {controls.showPackingFields && (
           <>
-            <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.lists.field.category')}</ThemedText>
+            <ThemedText style={[pp.h2, { color: featureColor[list].onSoft }]} accessibilityRole="header">{t('proplus.lists.field.category')}</ThemedText>
             {plain ? (
               <ThemedText>{packingCategory === undefined ? t('proplus.lists.category.none') : t(PACKING_CATEGORY_KEYS[packingCategory])}</ThemedText>
             ) : (
@@ -282,7 +281,7 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
                 ))}
               </View>
             )}
-            <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.lists.field.phase')}</ThemedText>
+            <ThemedText style={[pp.h2, { color: featureColor[list].onSoft }]} accessibilityRole="header">{t('proplus.lists.field.phase')}</ThemedText>
             {plain ? (
               <ThemedText>{t(draft.phase === null ? 'proplus.lists.phase.none' : PACKING_PHASE_KEYS[draft.phase])}</ThemedText>
             ) : (
@@ -310,7 +309,7 @@ function ListEditForm({ itemId, mode, list, tripId, activeTripId, editable, acti
             />
             {places.length > 0 && (
               <>
-                <ThemedText style={pp.h2} accessibilityRole="header">{t('proplus.lists.field.place')}</ThemedText>
+                <ThemedText style={[pp.h2, { color: featureColor[list].onSoft }]} accessibilityRole="header">{t('proplus.lists.field.place')}</ThemedText>
                 {plain ? (
                   <ThemedText>{places.find((p) => p.id === selectedPlace)?.name ?? t('proplus.lists.place.none')}</ThemedText>
                 ) : (

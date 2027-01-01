@@ -63,6 +63,10 @@ function world(a, lang, { open, old = false } = {}) {
   const styles = [];
   const titles = [];
   const opened = [];
+  const tiles = [];
+  /** 箱の地と、頭の四角の地 */
+  const views = [];
+  const icons = [];
   const press = (label, onPress, more = {}) => presses.push({ label, onPress, ...more });
   const button = (kind) => ({ title, onPress, disabled, loading }) => {
     press(title, onPress, { kind, disabled: !!disabled, loading: !!loading });
@@ -71,7 +75,10 @@ function world(a, lang, { open, old = false } = {}) {
   const rn = {
     Alert: { alert: () => {} },
     Linking: {},
-    View: host('view'),
+    View: ({ style, children }) => {
+      views.push(style);
+      return h('view', null, children);
+    },
     ScrollView: host('scroll'),
     StyleSheet: { create: (s) => s, hairlineWidth: 1 },
     Pressable: ({ onPress, accessibilityLabel, accessibilityRole, disabled, children }) => {
@@ -102,7 +109,7 @@ function world(a, lang, { open, old = false } = {}) {
     useProPlusOffering: () => ({ isConfigured: true, isInitialized: a.initialized, state: a.price ? 'loaded' : 'error', monthly: pkg, annual: pkg, refresh: async () => {} }),
   };
   const i18n = { useT: () => t };
-  const theme = { color: new Proxy({}, { get: (_, key) => key }), radius: {}, settingIconColor: {}, shadow: {} };
+  const theme = { color: new Proxy({}, { get: (_, key) => key }), radius: {}, settingIconColor: { plan: 'gold' }, shadow: {} };
   const rightsState = { isInitialized: a.initialized, isLoading: a.loading, customerInfo: a.info ? {} : null, isConfigured: true };
   const proPlus = load('hooks/use-proplus.ts', {
     'expo-router': {},
@@ -142,6 +149,9 @@ function world(a, lang, { open, old = false } = {}) {
     '@/components/themed-text': ui,
     '@/components/ui': uiButtons,
     '@/components/domain/DevPlanSection': { DevPlanNotice: () => null },
+    '@/components/domain/ColorIcon': { ColorIcon: ({ background }) => (icons.push(background), null) },
+    // 渡った鍵を残す（文で引いていないかを 13 言語で比べる）
+    '@/components/domain/FeatureHead': { FeatureTile: ({ feature }) => (tiles.push(feature), null) },
     // 「戻る」は戻り先が在る形（`canGoBack` が真）なので呼ばれない。無い時の行き先は `utils/tabs-bottom.test.mjs`
     '@/components/navigation/open-tab': { openTab: () => {} },
     '@/config/external-links': { EXTERNAL_LINKS: { terms: 'T', privacyPolicy: 'P' } },
@@ -166,8 +176,9 @@ function world(a, lang, { open, old = false } = {}) {
   };
   const plans = () => load('app/proplus/plans.tsx', stubs, source('app/proplus/plans.tsx'));
   const pro = () => load('app/pro.tsx', old ? stubs : { ...stubs, './proplus/plans': plans() }, source('app/pro.tsx'));
-  const card = () => load('components/domain/CurrentPlanCard.tsx', { ...common, '@/components/domain/ColorIcon': { ColorIcon: () => null }, '@/lib/proplus/proplus-purchase-core': purchaseCore });
-  return { t, presses, pushed, styles, titles, opened, pro, plans, card };
+  const card = () => load('components/domain/CurrentPlanCard.tsx', { ...common, '@/lib/proplus/proplus-purchase-core': purchaseCore });
+  const features = () => load('app/pro-features.tsx', stubs);
+  return { t, presses, pushed, styles, titles, opened, tiles, views, icons, pro, plans, card, compare, features };
 }
 
 /** 描いて、押せる物を順に押した行き先まで。`skip` は押さない物（URL を開く・購入する） */
@@ -194,13 +205,17 @@ const segments = (text) => text.split('|');
 const label = (presses, text) => presses.find((p) => p.label === text);
 const proPath = (out) => label(out.presses, out.t('plans.proCta'));
 
-test('門が閉の /pro は、直前の版と全部同じ（13 言語 × 契約の形）。Pro+ の語・プランの表は出ない', async () => {
+/** 直前の版の様式を、今の金の文字の色（淡い金の地で読める方）に置き換える。ほかの違いは許さない */
+const gold = (style) =>
+  Array.isArray(style) ? style.map(gold) : style?.color === 'pro' ? { ...style, color: 'candidateTextOnSoft' } : style;
+
+test('門が閉の /pro は、直前の版と、文・押せる物・行き先・帯の題が同じ。様式の違いは金の文字の色だけ（13 言語 × 契約の形）。Pro+ の語・プランの表は出ない', async () => {
   for (const lang of LANGS) {
     for (const a of CLOSED_CASES) {
       const where = `${lang} ${JSON.stringify(a)}`;
       const { t, ...now } = await drawPro(a, lang, { open: false });
       const { t: _, ...old } = await drawPro(a, lang, { open: false, old: true });
-      deepEqual(now, old, where);
+      deepEqual(now, { ...old, styles: old.styles.map(gold) }, where);
       ok(now.text.includes(t('plan.restore')), where);
       ok(!now.text.includes(t('proplusPlans.section.compare')), where);
       ok(!now.text.includes(t('plans.proCta')), where);
@@ -295,6 +310,49 @@ test('設定の「現在のプラン」から /pro へ：確認中・確かめ�
   }
 });
 
+// ─── 配色（金の印・機能の四角） ───
+
+test('機能の一覧の四角は鍵で引く：13 言語で同じ並び。決めた色の無い横断検索には付けない', async () => {
+  const expected = ['map', 'schedule', 'note', 'packing', 'shopping', 'reminder', 'attachment', 'translation', 'translation'];
+  for (const lang of LANGS) {
+    const w = world(FORMS.無料, lang, { open: true });
+    const features = purchaseCore.proPlusFeatures({ aiGatewayConfigured: true, voiceReady: true }, w.t);
+    ok(features.some((f) => f.key === 'search'), lang);
+    const r = await render(h(w.compare.ProPlusFeatureList, { features }));
+    deepEqual(w.tiles, expected, lang);
+    await r.unmount();
+  }
+});
+
+const count = (list, test) => list.filter((s) => [s].flat().some((x) => x && test(x))).length;
+const goldText = (x) => x.color === 'candidateTextOnSoft';
+const goldGround = (x) => x.backgroundColor === 'proSoft';
+
+test('表の Pro+（Pro との違いの画面では Pro）の列は、見出しと全部の行が淡い金の地に金の文字', async () => {
+  const w = world(FORMS['Pro+'], 'ja', { open: false });
+  const rows = purchaseCore.planComparison({ saves: 10, trips: 1 }, w.t, 'available');
+  const r = await render(h(w.compare.PlanComparisonTable, { rows }));
+  // 見出し 1 つと、行ごとの値 1 つずつ
+  deepEqual([count(w.views, goldGround), count(w.styles, goldText)], [rows.length + 1, rows.length + 1]);
+  await r.unmount();
+
+  const f = world(FORMS['無料'], 'ja', { open: false });
+  const screen = await render(h(f.features().default));
+  deepEqual([count(f.views, goldGround), count(f.styles, goldText)], [7, 7]);
+  await screen.unmount();
+});
+
+test('現在のプランの帯は、頭に金の四角・淡い金の地に読める金の文字（`color.pro` は使わない）', async () => {
+  for (const a of [FORMS['無料'], FORMS['Pro+'], FORMS['確認中'], FORMS['確かめられない']]) {
+    const w = world(a, 'ja', { open: true });
+    const out = await draw(w, w.plans().default, { pressAll: false });
+    deepEqual(w.icons.slice(0, 1), ['gold']);
+    // 帯の題（14pt）。表の列の字は数えない
+    equal(count(out.styles, (x) => x.fontSize === 14 && goldText(x)), 1);
+    equal(count(out.styles, (x) => x.color === 'pro'), 0);
+  }
+});
+
 // ─── 契約が未確定の間は購入を始めない（本物の store・`use-purchases`・`use-proplus`・`plans.tsx`・`PrimaryButton`）───
 
 const revenuecat = load('config/revenuecat.ts');
@@ -367,7 +425,7 @@ async function liveWorld({ info = null } = {}) {
   });
   const flags = { SHOW_PRO: true, SHOW_PRO_PLUS: false, DEV_PRO_PLUS_PREVIEW: false, PRO_PLUS_QA: true };
   const i18n = { useT: () => t };
-  const theme = { color: new Proxy({}, { get: (_, key) => key }), radius: {}, shadow: {}, button: new Proxy({}, { get: () => ({}) }), spacing: {}, typography: {} };
+  const theme = { color: new Proxy({}, { get: (_, key) => key }), radius: {}, settingIconColor: {}, shadow: {}, button: new Proxy({}, { get: () => ({}) }), spacing: {}, typography: {} };
   const proPlus = load('hooks/use-proplus.ts', {
     'expo-router': {},
     'react-native': rn,
@@ -395,6 +453,7 @@ async function liveWorld({ info = null } = {}) {
     '@/components/themed-text': { ThemedText: host('text') },
     '@/components/ui': { PrimaryButton, GhostButton: plain, SecondaryButton: plain, ErrorMessage: ({ message }) => h('error', null, message) },
     '@/components/domain/DevPlanSection': { DevPlanNotice: () => null },
+    '@/components/domain/ColorIcon': { ColorIcon: () => null },
     '@/components/navigation/open-tab': { openTab() {} },
     '@/components/proplus/plan-compare': { PlanComparisonTable: () => null, ProPlusFeatureList: () => null },
     '@/config/external-links': { EXTERNAL_LINKS: {} },

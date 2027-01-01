@@ -942,3 +942,27 @@ test('H-X87：同意を読んでいる間に契約が切れたら、残量を照
   await act();
   assert.equal(h.gateway.calls, calls);
 });
+
+test('配色：訳文のカードと会話の訳文の行は翻訳の淡い地と濃い藍。読み上げのボタンは翻訳のタブと同じ藍', async () => {
+  const { featureColor, translationColor } = await import('../../theme/tokens.ts');
+  const box = { backgroundColor: featureColor.translation.soft, borderColor: translationColor.border };
+  const s = await mount();
+  await act(() => s.type('こんにちは'));
+  await s.press(translateButton);
+  await eventually(() => assert.ok(s.button(t('translation.speak.label'))));
+  const flat = (style) => (Array.isArray(style) ? Object.assign({}, ...style.map(flat)) : style || {});
+  const props = (name) => {
+    const out = [];
+    const walk = (f) => { for (; f; f = f.sibling) { if (f.type?.displayName === name) out.push(f.memoizedProps); walk(f.child); } };
+    walk(mounted._internalRoot.current.child);
+    return out;
+  };
+  assert.deepEqual(props('SectionCard').map((p) => p.style).filter(Boolean), [box]);
+  const inked = () => props('ThemedText').filter((p) => flat(p.style).color === translationColor.ink).map((p) => p.children);
+  assert.deepEqual(inked(), ['x']);
+  assert.deepEqual(flat(props('PrimaryButton').find((p) => p.title === t('translation.speak.label')).style), { backgroundColor: featureColor.translation.strong });
+  await s.press(START);
+  await s.say('日本語', 'こんにちは');
+  await s.reply();
+  await eventually(() => assert.deepEqual(inked(), ['x', 'hello']));
+});
