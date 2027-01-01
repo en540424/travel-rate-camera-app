@@ -1,6 +1,6 @@
 /** 「表紙」の欄（旅行を作る・編集）。下書きと保存は `hooks/use-trip-cover-draft.ts` */
 import { useState } from 'react';
-import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { CoverPhoto, CoverShade } from '@/components/domain/TripCover';
 import { ThemedText } from '@/components/themed-text';
@@ -94,7 +94,9 @@ export function TripCoverField({ cover, name, color: colorId, currency, home, st
       )}
 
       {draft === null ? (
-        <View style={styles.row}>{button(t('trip.cover.pick'), t('trip.cover.pick'), () => { void cover.pick(preview); }, 'soft')}</View>
+        <View style={large ? styles.column : [styles.row, stack.rowStyle]}>
+          {button(t('trip.cover.pick'), t('trip.cover.pick'), () => { void cover.pick(preview); }, 'soft')}
+        </View>
       ) : (
         <View style={large ? styles.column : [styles.row, stack.rowStyle]}>
           {button(t('trip.cover.replace'), t('trip.cover.replaceA11y'), () => { void cover.pick(preview); }, 'soft')}
@@ -102,6 +104,21 @@ export function TripCoverField({ cover, name, color: colorId, currency, home, st
           {button(t('trip.cover.remove'), t('trip.cover.removeA11y'), cover.remove, 'remove')}
         </View>
       )}
+    </View>
+  );
+}
+
+/** 写真を読み込んでいる間、作る・編集の画面の中身を覆う（保存などを押して、写真が失われないように） */
+export function TripCoverBusy({ cover }: { cover: TripCoverDraftState }) {
+  const t = useT();
+  if (!cover.picking) return null;
+  return (
+    <View style={styles.busy} accessibilityViewIsModal>
+      <View style={styles.busyBack} />
+      <View style={styles.busyBox} accessible accessibilityLabel={t('proplus.ui.loading')}>
+        <ActivityIndicator size="large" color={color.primary} />
+        <ThemedText style={styles.busyText}>{t('proplus.ui.loading')}</ThemedText>
+      </View>
     </View>
   );
 }
@@ -137,6 +154,10 @@ const styles = StyleSheet.create({
   undo: { minHeight: 44, minWidth: 44, justifyContent: 'center', paddingHorizontal: 12, borderRadius: radius.chip, backgroundColor: color.primarySoft },
   // 色の欄との間を詰める（画面の欄どうしの間は 18）
   hint: { marginTop: -10, fontSize: 12, fontWeight: '500', color: color.muted },
+  busy: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
+  busyBack: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: color.bgScreen, opacity: 0.85 },
+  busyBox: { alignItems: 'center', gap: 12, padding: 24 },
+  busyText: { fontSize: 14, fontWeight: '700', color: color.body, textAlign: 'center' },
   pressed: { opacity: 0.85 },
   disabled: { opacity: 0.5 },
 });

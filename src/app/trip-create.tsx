@@ -5,7 +5,7 @@ import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleShee
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
 import { TripColorField } from '@/components/domain/TripColorField';
-import { TripCoverField, TripCoverHint } from '@/components/domain/TripCoverField';
+import { TripCoverBusy, TripCoverField, TripCoverHint } from '@/components/domain/TripCoverField';
 import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
 import { TripRegionsField } from '@/components/domain/TripRegionsField';
 import { nextTripColor, type TripColorId } from '@/config/trip-colors';
@@ -275,9 +275,12 @@ export default function TripCreateScreen() {
       }
     }
 
+    // 写真を読み込んでいる・位置を決めている間は作らない。作る間は選んだ写しを残す
+    const release = cover.hold();
+    if (release === null) return;
     creatingRef.current = true;
     setIsCreating(true);
-    cover.cancelPick();
+    let left = false;
     // 保存失敗時に何も表示されない箇所があったため try/catch + Alert を追加（P0-08）。
     // 保存ロジック本体（createTrip/editTrip）は変更しない。
     try {
@@ -318,6 +321,7 @@ export default function TripCreateScreen() {
       }
 
       router.replace('/trip-created');
+      left = true;
     } catch (err) {
       console.warn('[trip-create save error]', err);
       Alert.alert(
@@ -326,6 +330,7 @@ export default function TripCreateScreen() {
         [{ text: t('common.ok') }],
       );
     } finally {
+      release(left);
       creatingRef.current = false;
       setIsCreating(false);
     }
@@ -573,6 +578,7 @@ export default function TripCreateScreen() {
         endCurrentLabel={t('tripCreate.limit.endCurrent')}
         confirmEndLabel={t('tripCreate.limit.confirmEnd')}
       />
+      <TripCoverBusy cover={cover} />
     </View>
   );
 }

@@ -183,11 +183,16 @@ export function createDbTripOps(db: SQLiteDatabase, store: TripStoreDeps) {
     return changed;
   }
 
-  /** 旅行の表紙（null は外す。列の無い版 7 の DB では false）。L は変わらない。読み直しの失敗の扱いは色と同じ */
+  /**
+   * 旅行の表紙（null は外す。列の無い版 7 の DB では false）。L は変わらない。読み直しの失敗の扱いは色と同じ。
+   * 書けた後に投げる事があるので、投げた時も読み直す（呼び手が前の写真を片付けるので、古い名前を持つと表紙が出ない）
+   */
   async function setTripCover(id: number, cover: TripCover | null): Promise<boolean> {
-    const changed = await setTripCoverInDb(db, id, cover);
-    await reload(id, false).catch(() => reload(id, false)).catch((error) => console.warn('[trip cover reload]', error));
-    return changed;
+    try {
+      return await setTripCoverInDb(db, id, cover);
+    } finally {
+      await reload(id, false).catch(() => reload(id, false)).catch((error) => console.warn('[trip cover reload]', error));
+    }
   }
 
   /** 今の表紙の写真の名前（替えた・外した後に、前のファイルを片付けるため。画面の行は古い事がある） */

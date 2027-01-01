@@ -103,11 +103,11 @@ async function preferSource(port: ImageShrinkPort, source: ShrinkSource, copy: s
 }
 
 /** 作り直した写しを返す。そのまま使う時（要らない・できない・失敗した・写しの方が悪い）は null。投げない */
-export async function shrinkImage(port: ImageShrinkPort, source: ShrinkSource): Promise<ShrunkImage | null> {
+export async function shrinkImage(port: ImageShrinkPort, source: ShrinkSource, planFor: typeof planImageShrink = planImageShrink): Promise<ShrunkImage | null> {
   if (sourceFormat(source.ext) === null) return null;
   // 申告の寸法で、開かずに済むか分かる時は開かない（向きが入れ替わっていても、長辺・短辺・画素数は同じ）
   const reported = dimensions(source.width, source.height);
-  if (reported !== null && planImageShrink(source.ext, source.byteSize, reported) === null) return null;
+  if (reported !== null && planFor(source.ext, source.byteSize, reported) === null) return null;
   let opened: ReturnType<ImageShrinkPort['open']> | null = null;
   const rendered: RenderedImage[] = [];
   try {
@@ -115,7 +115,7 @@ export async function shrinkImage(port: ImageShrinkPort, source: ShrinkSource): 
     const original = await opened.render();
     rendered.push(original);
     // どちらの辺を合わせるかは、向きを直した後の寸法で決める（部品の申告は回す前の事がある）
-    const plan = planImageShrink(source.ext, source.byteSize, original);
+    const plan = planFor(source.ext, source.byteSize, original);
     if (plan === null) return null;
     let result = original;
     if (plan.size !== null) {

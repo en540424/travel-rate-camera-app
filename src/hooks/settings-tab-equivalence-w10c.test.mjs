@@ -38,7 +38,7 @@ function countParts(node, name) {
 async function run(text, scn, ops, options) {
   const { env, extra, counts } = await makeSettingsEnv(scn, options);
   extra['@/components/domain/TripCover'] = NO_COVER;
-  extra['react-native'] = { ...extra['react-native'], useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }) };
+  extra['react-native'] = { ...extra['react-native'], useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }), Animated: { Value: class { setValue() {} } } };
   // 画面の 1 回の描画は `useHistory()` を 1 回呼ぶので、描画の数の目印にする
   const history = extra['@/hooks/use-history'].useHistory;
   let renders = 0;

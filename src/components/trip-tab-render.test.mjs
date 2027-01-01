@@ -36,7 +36,7 @@ function find(node, name, out = []) {
 async function open(scn, { trips, text = TRIP } = {}) {
   const made = await makeSettingsEnv(scn);
   made.extra['@/components/domain/TripCover'] = NO_COVER;
-  made.extra['react-native'] = { ...made.extra['react-native'], useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }) };
+  made.extra['react-native'] = { ...made.extra['react-native'], useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }), Animated: { Value: class { setValue() {} } } };
   const { env, extra } = made;
   extra['@/utils/tab-scroll-reset'] = RESET;
   if (trips) extra['@/hooks/use-trips'] = { useTrips: () => trips };
@@ -181,7 +181,7 @@ async function openWithDb({ noTrip = false, text = TRIP } = {}) {
   };
   const { env, extra } = await makeSettingsEnv({ plan: 'free', trip });
   extra['@/components/domain/TripCover'] = NO_COVER;
-  extra['react-native'] = { ...extra['react-native'], useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }) };
+  extra['react-native'] = { ...extra['react-native'], useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }), Animated: { Value: class { setValue() {} } } };
   extra['@/hooks/use-history'] = loadModuleText(readSrc('hooks/use-history.ts'), 'use-history.ts', {
     ...HISTORY_DEPS,
     react: env.React,

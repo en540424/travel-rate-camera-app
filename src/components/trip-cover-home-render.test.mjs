@@ -43,6 +43,10 @@ async function mount({ trip = trips.photo, width = 390, fontScale = 1, top = 59,
       return h('x-scroll', { native: props }, props.children);
     },
     StyleSheet: { create: (x) => x }, Platform: { OS: 'ios' },
+    Animated: {
+      Value: class { constructor(value) { this.value = value; } setValue(value) { this.value = value; } },
+      View: tag('x-fade'),
+    },
     useWindowDimensions: () => ({ width, height: 800, fontScale }),
   };
   const common = {
@@ -133,7 +137,8 @@ async function mount({ trip = trips.photo, width = 390, fontScale = 1, top = 59,
 
   const box = document.createElement('div');
   const root = createRoot(box);
-  await React.act(async () => root.render(h(screen)));
+  let renders = 0;
+  await React.act(async () => root.render(h(React.Profiler, { id: 'trip', onRender: () => { renders += 1; } }, h(screen))));
 
   /** 木を上から順に並べる（文字の node は除く） */
   const nodes = (node = box, out = []) => {
@@ -155,16 +160,19 @@ async function mount({ trip = trips.photo, width = 390, fontScale = 1, top = 59,
   return {
     nodes, views, photoBand, colorBand, scroll, world, act,
     safe: () => one('x-safe').props,
-    /** 時計の後ろの帯（無ければ undefined） */
-    strip: () => views().find((v) => v.style.position === 'absolute' && v.style.top === 0 && v.style.height !== undefined && v.props.pointerEvents === 'none'),
+    /** 時計の後ろの帯（無ければ undefined）。`opacity` は今の濃さ */
+    strip: () => {
+      const found = one('x-fade');
+      if (found === undefined) return undefined;
+      const style = flat(found.props.style);
+      return { props: found.props, style, opacity: style.opacity.value };
+    },
+    renders: () => renders,
     buttons: () => nodes().filter((n) => n.type === 'x-btn' && ['proplus.search.title', 'settings.title'].includes(n.props.accessibilityLabel)),
     text: (value) => nodes().find((n) => n.type === 'x-text' && n.props.children === value),
     /** 上から順の位置 */
     at: (pred) => nodes().findIndex(pred),
-    layout: (height) => act(() => photoBand().props.onLayout({ nativeEvent: { layout: { height } } })),
     to: (y) => act(() => scroll().onScroll(offset(y))),
-    /** 指を離して止まった（色の帯の時も届く） */
-    settle: (y) => act(() => scroll().onMomentumScrollEnd(offset(y))),
     failPhoto: () => act(() => one('x-image').props.onError()),
     switchTo: (next) => act(() => store.setState({ activeTrip: next })),
     close: () => act(() => root.unmount()),
@@ -247,29 +255,26 @@ test('「次の予定」は写真の時 48pt・色の帯の時 24pt 重ね、知
   }
 });
 
-test('表紙の無い旅行は今の色の帯のまま。安全域も上の端を空け、送りの位置は onScroll で追わない', async () => {
+test('表紙の無い旅行は今の色の帯のまま。安全域も上の端を空け、送っても帯の部品を置かない', async () => {
   const app = await mount({ trip: trips.plain });
   assert.equal(app.photoBand(), undefined);
   assert.deepEqual([app.colorBand().style.backgroundColor, app.colorBand().style.paddingHorizontal], [tripPalette.sea.base, 18]);
   assert.deepEqual(app.safe().edges, ['top']);
   assert.equal(flat(app.safe().style).backgroundColor, tripPalette.sea.base);
-  assert.equal(app.scroll().onScroll, undefined);
-  await app.settle(900);
+  await app.to(900);
   assert.equal(app.strip(), undefined);
   await app.close();
 });
 
 test('写真を読めなかったら色の帯へ戻り、安全域も戻る', async () => {
   const app = await mount();
-  await app.layout(300);
   await app.to(600);
-  assert.ok(app.strip());
+  assert.equal(app.strip().opacity, 1);
   await app.failPhoto();
   assert.equal(app.photoBand(), undefined);
   assert.equal(app.colorBand().style.marginBottom, -38);
   assert.deepEqual(app.safe().edges, ['top']);
   assert.equal(app.strip(), undefined);
-  assert.equal(app.scroll().onScroll, undefined);
   assert.equal(app.buttons().length, 2);
   await app.close();
 });
@@ -287,60 +292,52 @@ test('読み込み中：同じ高さの写真の帯に旅行名。期間の行�
   }
 });
 
-test('時計の後ろの帯：写真の下の端が安全域の下の端まで来たら出る。高さは伸びた後の帯で数える', async () => {
+test('時計の後ろの帯：送り始めたらすぐ濃くする（16pt で旅行の色になりきる）。引っ張った時は 0。読み上げず、触れない', async () => {
   const app = await mount({ top: 59 });
-  assert.equal(app.strip(), undefined);
-  await app.to(2000);
-  assert.equal(app.strip(), undefined, '高さを測る前');
-  await app.to(0);
-  await app.layout(360);
   assert.equal(app.scroll().scrollEventThrottle, 16);
-  await app.to(360 - 59 - 1);
-  assert.equal(app.strip(), undefined);
-  await app.to(360 - 59);
-  assert.deepEqual([app.strip().style.height, app.strip().style.backgroundColor], [59, tripPalette.forest.base]);
+  const strip = app.strip();
+  assert.deepEqual([strip.style.height, strip.style.backgroundColor, strip.style.position, strip.style.top], [59, tripPalette.forest.base, 'absolute', 0]);
+  assert.deepEqual(
+    [strip.props.pointerEvents, strip.props.accessibilityElementsHidden, strip.props.importantForAccessibility],
+    ['none', true, 'no-hide-descendants'],
+  );
+  assert.equal(strip.opacity, 0);
+  const before = app.renders();
+  for (const [y, opacity] of [[0, 0], [8, 0.5], [16, 1], [200, 1], [-30, 0]]) {
+    await app.to(y);
+    assert.equal(app.strip().opacity, opacity, String(y));
+  }
+  assert.equal(app.renders(), before, '送るたびに描き直さない');
   assert.equal(app.nodes().filter((n) => n.type === 'x-statusbar' && n.props.style === 'light').length, 1);
-  await app.to(-40);
-  assert.equal(app.strip(), undefined);
   await app.close();
-  const flatTop = await mount({ top: 0 });
-  await flatTop.layout(300);
-  await flatTop.to(900);
-  assert.equal(flatTop.strip()?.style.height ?? 0, 0);
-  await flatTop.close();
 });
 
-test('旅行を切り替えた時は送った位置で決め直す。表紙の無い旅行では帯も残らない', async () => {
+test('旅行を切り替えても濃さは送った位置のまま。表紙の無い旅行では帯の部品が無く、その間の送りも覚える', async () => {
   const app = await mount();
-  await app.layout(300);
-  await app.to(600);
+  await app.to(8);
   await app.switchTo(trips.photo2);
-  assert.equal(app.strip().style.backgroundColor, tripPalette.night.base);
+  assert.deepEqual([app.strip().opacity, app.strip().style.backgroundColor], [0.5, tripPalette.night.base]);
   await app.switchTo(trips.plain);
   assert.equal(app.strip(), undefined);
   assert.deepEqual(app.safe().edges, ['top']);
-  // 色の帯の間に上へ戻してから、写真の旅行へ
-  await app.settle(0);
+  await app.to(0);
   await app.switchTo(trips.photo);
-  await app.layout(300);
-  assert.equal(app.strip(), undefined);
+  assert.equal(app.strip().opacity, 0);
   assert.deepEqual(app.safe().edges, []);
-  // 色の帯の間に下へ送ってから（切り替えの行は下にある）
+  // 色の帯の旅行で下へ送ってから（切り替えの行は下にある）
   await app.switchTo(trips.plain);
-  await app.settle(700);
+  await app.to(700);
   await app.switchTo(trips.photo2);
-  await app.layout(300);
-  assert.ok(app.strip());
+  assert.equal(app.strip().opacity, 1);
   await app.close();
 });
 
-test('下タブの先頭戻しで帯が消える', async () => {
+test('下タブの先頭戻しで濃さが 0', async () => {
   const app = await mount();
-  await app.layout(300);
   await app.to(600);
   await app.act(() => app.world.reset());
   assert.deepEqual(app.world.scrolledTo, [{ y: 0, animated: false }]);
-  assert.equal(app.strip(), undefined);
+  assert.equal(app.strip().opacity, 0);
   await app.close();
 });
 
@@ -352,18 +349,26 @@ test('今の見せ方（classic）と、Pro+ の契約中でない人は何も�
     assert.equal(app.photoBand(), undefined, label);
     assert.deepEqual(app.safe().edges, ['top'], label);
     assert.equal(flat(app.safe().style).backgroundColor, undefined, label);
-    assert.deepEqual([app.scroll().onScroll, app.scroll().onScrollEndDrag, app.scroll().onMomentumScrollEnd], [undefined, undefined, undefined], label);
+    // 送りを追うのは、写真の帯が出得る Pro+ の契約中だけ
+    assert.deepEqual([typeof app.scroll().onScroll, app.scroll().scrollEventThrottle], o.plan ? ['undefined', undefined] : ['function', 16], label);
+    assert.equal(app.strip(), undefined, label);
     assert.ok(!app.nodes().some((n) => n.type === 'x-statusbar'), label);
     await app.close();
   }
   const app = await mount();
-  await app.layout(300);
   await app.to(600);
   await app.switchTo(trips.ended);
   assert.equal(app.strip(), undefined);
   assert.deepEqual(app.safe().edges, ['top']);
   assert.equal(flat(app.safe().style).backgroundColor, undefined);
-  assert.equal(app.scroll().onScroll, undefined);
+  // 今の見せ方の間に送った分も、写真の旅行へ戻った時に合っている
+  await app.to(0);
+  await app.switchTo(trips.photo);
+  assert.equal(app.strip().opacity, 0);
+  await app.switchTo(trips.ended);
+  await app.to(200);
+  await app.switchTo(trips.photo);
+  assert.equal(app.strip().opacity, 1);
   await app.close();
   const bg = await mount();
   assert.equal(flat(bg.scroll().style).backgroundColor, color.bgScreen);

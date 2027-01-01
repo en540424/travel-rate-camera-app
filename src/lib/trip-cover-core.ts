@@ -6,7 +6,7 @@
 import { PROPLUS_LIMITS } from '@/config/proplus-limits';
 import { tripCoverOf, type CoverPlacement, type TripCover, type TripCoverFields } from '@/config/trip-cover';
 import { BYTES_PER_MIB, imageExtension, type PickImageResult } from '@/lib/proplus/attachments-screen-core';
-import type { ShrinkSource, ShrunkImage } from '@/lib/proplus/attachments-shrink-core';
+import type { planImageShrink, ShrinkSource, ShrunkImage } from '@/lib/proplus/attachments-shrink-core';
 
 /** `saved`：旅行の行にある写真。`picked`：選んだばかりの写し（まだ `photos/` に無い） */
 export type CoverSource = { kind: 'saved'; photo: string } | { kind: 'picked'; uri: string; ext: string };
@@ -25,6 +25,29 @@ export function sameCoverDraft(a: CoverDraft | null, b: CoverDraft | null): bool
   if (a === null || b === null) return a === b;
   return sourceKey(a.source) === sourceKey(b.source) && a.x === b.x && a.y === b.y && a.scale === b.scale;
 }
+
+// ─── 縮め方 ────────────────────────────────────────────────
+
+/** 表紙は枠を埋めて切るので、短い辺にもこれくらいの画素を残す */
+const COVER_SHORT_EDGE = 1200;
+/** それでも長辺はこれまで（とても細長い写真を元の大きさで持たない） */
+const COVER_LONG_EDGE_MAX = 4096;
+
+/** 表紙の写真の縮め方（添付の `planImageShrink` と違い、細長くても必ず縮める）。そのまま使うなら null */
+export const planCoverShrink: typeof planImageShrink = (ext, byteSize, { width, height }) => {
+  const e = ext.toLowerCase();
+  const source = e === 'jpg' || e === 'jpeg' ? 'jpeg' : e === 'heic' || e === 'heif' ? 'heic' : e === 'png' ? 'png' : null;
+  if (source === null || width * height > PROPLUS_LIMITS.imageShrinkMaxInputPixels) return null;
+  const long = Math.max(width, height);
+  const short = Math.min(width, height);
+  const edge = Math.max(PROPLUS_LIMITS.imageShrinkMaxEdge, Math.min(COVER_LONG_EDGE_MAX, Math.round((long * COVER_SHORT_EDGE) / short)));
+  const large = long > edge;
+  const over = byteSize !== null && byteSize > PROPLUS_LIMITS.imageMaxBytes;
+  if (!large && (source === 'png' || (source === 'jpeg' && !over))) return null;
+  const other = Math.max(1, Math.round((short * edge) / long));
+  const size = !large ? null : width >= height ? { width: edge, height: other } : { width: other, height: edge };
+  return { format: source === 'png' ? 'png' : 'jpeg', size };
+};
 
 // ─── 選ぶ ────────────────────────────────────────────────
 
@@ -58,6 +81,8 @@ export async function pickCoverPhoto(deps: CoverPickDeps): Promise<CoverPickOutc
     original = asset.uri;
     const type = imageExtension(asset.mimeType, asset.fileName);
     if (type === null) return { kind: 'failed', error: { key: 'proplus.attachments.error.unsupportedImage' } };
+    // 大きすぎる写真は、縮めるために開くだけでも落ち得る
+    if (Number(asset.width) * Number(asset.height) > PROPLUS_LIMITS.imageShrinkMaxInputPixels) return unreadable;
     const reported = typeof asset.fileSize === 'number' && asset.fileSize > 0 ? asset.fileSize : null;
     const shrunk = await deps.shrink({ uri: asset.uri, ext: type.ext, byteSize: reported, width: asset.width, height: asset.height });
     const photo = shrunk === null ? { uri: asset.uri, ext: type.ext } : { uri: shrunk.sourceUri, ext: shrunk.ext };

@@ -481,7 +481,7 @@ export const fr: Record<MessageKey, DictValue> = {
   'trip.cover.hintPhoto': 'Même avec une photo, la couleur reste utilisée sur les cartes d’enregistrement et de conversion et dans le calendrier.',
   'trip.cover.removed': 'Photo retirée',
   'trip.cover.removedBody': 'Pris en compte à l’enregistrement',
-  'trip.cover.undo': 'Rétablir',
+  'trip.cover.undo': 'Remettre la photo',
   'trip.cover.position.title': 'Régler la position',
   'trip.cover.position.cancel': 'Annuler',
   'trip.cover.position.cardHint': 'La carte « Prochain événement » se superpose ici',

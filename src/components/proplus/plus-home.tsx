@@ -4,7 +4,7 @@
  * 出せない時（終了日の後・旅行や保存が読めない）は `classic`（今の見せ方）をそのまま返す。
  */
 import { router } from 'expo-router';
-import { type ReactNode, useLayoutEffect, useMemo, useState } from 'react';
+import { type ReactNode, useLayoutEffect, useMemo } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -41,9 +41,9 @@ export function PlusHome({ classic, trip, onSwitch, onBand }: {
   classic: ReactNode; trip: TripRow; onSwitch: () => void;
   /**
    * 帯の色を置く側へ知らせる（帯が無い時は null）。帯の外の上の安全域を同じ色にするため。
-   * `photo` は帯が写真の時だけ：写真は安全域（`top`）まで敷くので、置く側は空けない。`height` は帯の高さ
+   * `photoTop` は帯が写真の時だけの上の安全域：写真はそこまで敷くので、置く側は空けない
    */
-  onBand?: (color: string | null, photo?: { height: number; top: number } | null) => void;
+  onBand?: (color: string | null, photoTop?: number | null) => void;
 }) {
   const t = useT();
   const language = useAppLanguage();
@@ -79,13 +79,12 @@ export function PlusHome({ classic, trip, onSwitch, onBand }: {
   const band = useClassic ? null : tripColor;
   const { cover, onError } = useTripCover(trip);
   const { top } = useSafeAreaInsets();
-  const [coverHeight, setCoverHeight] = useState(0);
-  const photoHeight = band !== null && cover !== null ? coverHeight : null;
+  const photoTop = band !== null && cover !== null ? top : null;
   // 描く前に知らせる（安全域と帯の色が、一瞬違って見えない）
   useLayoutEffect(() => {
-    onBand?.(band, photoHeight === null ? null : { height: photoHeight, top });
+    onBand?.(band, photoTop);
     return () => onBand?.(null);
-  }, [band, photoHeight, top, onBand]);
+  }, [band, photoTop, onBand]);
   if (useClassic) return classic;
 
   if (home === null || base.kind !== 'trip' || plus.kind !== 'ready') {
@@ -97,7 +96,7 @@ export function PlusHome({ classic, trip, onSwitch, onBand }: {
           </HomeBand>
         ) : (
           // 期間の行の分を空けておく（読み終わった時に高さが跳ねない）
-          <HomeCoverBand name={trip.name} meta=" " tripColor={tripColor} cover={cover} onError={onError} top={top} onHeight={setCoverHeight} />
+          <HomeCoverBand name={trip.name} meta=" " tripColor={tripColor} cover={cover} onError={onError} top={top} />
         )}
         <ThemedText style={pp.muted}>{t('proplus.ui.loading')}</ThemedText>
       </View>
@@ -122,7 +121,7 @@ export function PlusHome({ classic, trip, onSwitch, onBand }: {
           {notices}
         </HomeBand>
       ) : (
-        <HomeCoverBand {...home.header} tripColor={tripColor} cover={cover} onError={onError} overlap top={top} onHeight={setCoverHeight} />
+        <HomeCoverBand {...home.header} tripColor={tripColor} cover={cover} onError={onError} overlap top={top} />
       )}
       <HeroCard hero={home.hero} open={open} onMap={openMapLink} />
       {cover !== null && notices}

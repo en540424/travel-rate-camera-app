@@ -125,6 +125,19 @@ test('native の入口：書ける・使用中の旅行へ映る（通貨は触�
   deepEqual([await old.tripCoverSupported(), await old.setTripCover(1, COVER), await old.readTripCoverPhoto(1)], [false, false, null]);
 });
 
+test('native の入口：書けた後に投げた時も読み直して、今の表紙の名前を持つ（呼び手へは投げる）', async () => {
+  const db = await open();
+  const store = storeFor(1);
+  const broken = new Proxy(db, {
+    get(target, key) {
+      if (key !== 'runAsync') return typeof target[key] === 'function' ? target[key].bind(target) : target[key];
+      return async (...args) => { await target.runAsync(...args); throw new Error('boom'); };
+    },
+  });
+  await rejects(() => F.createDbTripOps(broken, store.deps).setTripCover(1, COVER), /boom/);
+  deepEqual(tripCoverOf(store.trip), COVER);
+});
+
 test('Web の入口：localStorage の行へ書き、読み直すと同じ・外すと消える', async () => {
   let saved = [{ id: 1, name: 'a', is_active: 1, base_currency: 'USD', color: 'sea', archived_at: null }, { id: 2, name: 'b', is_active: 0, base_currency: 'KRW', color: 'sand', archived_at: null }];
   const io = { load: () => saved.map((t) => ({ ...t })), persist: (rows) => void (saved = JSON.parse(JSON.stringify(rows))), now: () => 'now', readHistoryRaw: () => null };

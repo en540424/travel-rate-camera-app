@@ -46,7 +46,7 @@ function coverWorld(env, { supported = true, photo = null, writeOk = true } = {}
   const hook = loadModuleText(readSrc('hooks/use-trip-cover-draft.ts'), 'use-trip-cover-draft.ts', {
     react: env.React,
     'expo-router': { router: env.modules['expo-router'].router, useFocusEffect: (cb) => { w.focus.push(cb); } },
-    'react-native': env.modules['react-native'],
+    'react-native': { ...env.modules['react-native'], Keyboard: { dismiss() {} } },
     '@/hooks/use-discard-unsaved-photo': { useDiscardUnsavedPhoto: () => discard },
     '@/hooks/use-trips': { useTrips: () => trips },
     '@/i18n': env.modules['@/i18n'],
@@ -58,7 +58,7 @@ function coverWorld(env, { supported = true, photo = null, writeOk = true } = {}
     '@/lib/trip-cover-files': { coverPhotoUri: (name) => `file:///photos/${name}`, storeCoverPhoto: async (uri, name) => { w.stored.push({ uri, name }); return name; } },
     '@/lib/trip-cover-pick': { pickTripCoverPhoto: async () => { w.picked += 1; return w.picks.shift() ?? { kind: 'canceled' }; } },
   }, env.React);
-  return { w, modules: { '@/hooks/use-trip-cover-draft': hook, '@/components/domain/TripCoverField': { TripCoverField: component('TripCoverField'), TripCoverHint: component('TripCoverHint') } } };
+  return { w, modules: { '@/hooks/use-trip-cover-draft': hook, '@/components/domain/TripCoverField': { TripCoverField: component('TripCoverField'), TripCoverHint: component('TripCoverHint'), TripCoverBusy: component('TripCoverBusy') } } };
 }
 
 const photo = (name) => ({ kind: 'picked', uri: `file:///cache/ImagePicker/${name}.jpg`, ext: 'jpg' });
@@ -223,6 +223,7 @@ test('編集：保存の後の段で止まって残った時、もう一度の�
   await a.do((c) => c.adjust(PREVIEW));
   SESSION.deliverCoverPosition({ ...SESSION.currentCoverPosition().draft, x: 0.9 });
   await a.screen.settle();
+  a.w.focus.at(-1)();
   await a.save();
   deepEqual([a.w.stored.length, a.w.written[1].cover.photo, a.w.written[1].cover.x], [1, name, 0.9]);
 
@@ -250,16 +251,111 @@ test('画面を離れたら、選んだ写しを消す', async () => {
   deepEqual(a.w.removed.sort(), [photo('one').uri, photo('two').uri]);
 });
 
-test('小さくしている間に画面を離れた・保存を始めた時は、位置の画面を開かず写しを消す', async () => {
-  for (const leave of [(a) => a.env.rt.unmount(), (a) => a.cover().cancelPick()]) {
-    const a = await edit();
-    a.w.picks.push(photo('late'));
-    const picking = a.cover().pick(PREVIEW);
-    leave(a);
-    await picking;
-    deepEqual(a.env.log.router, []);
-    deepEqual(a.w.removed, [photo('late').uri]);
-  }
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+};
+
+test('写真を読み込んでいる間に画面を離れたら、位置の画面を開かず写しを消す', async () => {
+  const a = await edit();
+  a.w.picks.push(photo('late'));
+  const picking = a.cover().pick(PREVIEW);
+  a.env.rt.unmount();
+  await picking;
+  deepEqual(a.env.log.router, []);
+  deepEqual(a.w.removed, [photo('late').uri]);
+});
+
+test('編集：写真を読み込んでいる間は覆いを出し、保存しない（通貨を変えた後でも）', async () => {
+  const a = await edit();
+  const slow = deferred();
+  a.w.picks.push(slow.promise);
+  await a.screen.press('EUR');
+  await a.screen.type(1, '160');
+  const busy = () => nodes(a.screen.tree, 'TripCoverBusy')[0].props.cover.picking;
+  equal(busy(), false);
+  const picking = a.cover().pick(PREVIEW);
+  await a.screen.settle();
+  equal(busy(), true);
+  await a.save();
+  // 通貨を変えたので確認が出る。確認で進んでも書かない
+  await a.screen.alertPress(1);
+  deepEqual(a.env.log.editTrip, []);
+  equal(a.cover().hold(), null);
+  slow.resolve(photo('slow'));
+  await picking;
+  await a.screen.settle();
+  equal(busy(), false);
+  deepEqual(a.env.log.router, [['push', '/trip-cover-position']]);
+  deepEqual(a.w.removed, []);
+  // 読み込みが無ければ、同じ操作で保存する（上の 0 回が、ほかの理由で止まった物でない事）
+  const b = await edit();
+  await b.screen.press('EUR');
+  await b.screen.type(1, '160');
+  await b.save();
+  await b.screen.alertPress(1);
+  equal(b.env.log.editTrip.length, 1);
+});
+
+test('編集：位置を決めている間は保存しない。保存の間は表紙の操作を受けない', async () => {
+  const a = await edit({ trip: tripRow(COVERED) });
+  await a.do((c) => c.adjust(PREVIEW));
+  equal(a.cover().hold(), null);
+  await a.save();
+  deepEqual(a.env.log.editTrip, []);
+  a.w.focus.at(-1)();
+  const release = a.cover().hold();
+  equal(a.cover().hold(), null);
+  await a.do(async (c) => { c.remove(); c.adjust(PREVIEW); await c.pick(PREVIEW); });
+  deepEqual([a.cover().draft.source.photo, a.w.picked, a.env.log.router.length, a.cover().saving], ['trip-cover-old.jpg', 0, 1, true]);
+  release();
+  await a.screen.settle();
+  equal(a.cover().saving, false);
+});
+
+test('編集：保存の途中で画面を離れても、写し終えるまで写しを残し、終わった後に消す', async () => {
+  const row = deferred();
+  const a = await edit({ scn: { trips: { editOutcome: row.promise } } });
+  await a.choose('new');
+  await a.save();
+  a.env.rt.unmount();
+  deepEqual([a.w.removed, a.w.stored], [[], []]);
+  row.resolve({ ok: true });
+  await a.screen.settle();
+  deepEqual(a.w.stored.map((x) => x.uri), [photo('new').uri]);
+  equal(a.w.written.length, 1);
+  deepEqual(a.w.removed, [photo('new').uri]);
+});
+
+test('編集：保存が失敗して残った後、もう一度の保存で表紙も書く', async () => {
+  const failure = Promise.reject(new Error('write failed'));
+  failure.catch(() => {});
+  const trips = { editOutcome: failure };
+  const a = await edit({ scn: { trips } });
+  await a.choose('new');
+  await a.save();
+  deepEqual([a.w.written, a.cover().saving], [[], false]);
+  trips.editOutcome = { ok: true };
+  await a.save();
+  equal(a.w.written.length, 1);
+  equal(a.env.log.router.at(-1), 'back');
+});
+
+test('作成：写真を読み込んでいる間は作らず、覆いを出す', async () => {
+  const a = await create();
+  const slow = deferred();
+  a.w.picks.push(slow.promise);
+  const picking = a.cover().pick(PREVIEW);
+  await a.screen.settle();
+  equal(nodes(a.screen.tree, 'TripCoverBusy')[0].props.cover.picking, true);
+  await a.submit();
+  deepEqual(a.env.log.router, []);
+  slow.resolve({ kind: 'canceled' });
+  await picking;
+  await a.screen.settle();
+  await a.screen.press(a.env.t('tripCreate.button.create'));
+  deepEqual(a.env.log.router, [['replace', '/trip-created']]);
 });
 
 test('作成：旅行が出来た後に写して書く', async () => {

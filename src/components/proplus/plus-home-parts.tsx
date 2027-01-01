@@ -13,7 +13,7 @@ import { FEATURE_ICONS, RECORDS_ICON } from '@/components/domain/feature-icons';
 import { ProPlusSearchButton } from '@/components/domain/ProPlusSearchButton';
 import { SettingsGearButton } from '@/components/domain/SettingsGearButton';
 import { ThemedText } from '@/components/themed-text';
-import { COVER_ASPECT } from '@/config/trip-cover';
+import { COVER_ASPECT, COVER_HOME } from '@/config/trip-cover';
 import type { HomeIcon, PlusHome, PlusHomeBudget, PlusHomeButton, PlusHomeCard, PlusHomeHero, PlusHomeHref } from '@/lib/proplus/plus-home-core';
 import { color, coverColor, featureColor, onTripBase, radius, shadow } from '@/theme/tokens';
 
@@ -41,11 +41,7 @@ const SCREEN_MAX_WIDTH = 480;
 export const HOME_GAP = 14;
 /** 濃いカードが帯に重なる高さ */
 const BAND_OVERLAP = 24;
-/** 写真の帯に重なる高さと、旅行名の塊を写真の下の端から上げる分（重なり ＋ 14） */
-const COVER_OVERLAP = 48;
-const COVER_TEXT_BOTTOM = COVER_OVERLAP + 14;
 const COVER_PAD_X = 16;
-const COVER_FADE = 66;
 /** 引っ張った時に帯の上へ地が見えないように延ばす高さ */
 const BAND_OVERSCROLL = 1000;
 
@@ -104,9 +100,9 @@ export function HomeHeader(props: HeaderProps) {
   );
 }
 
-/** 写真の帯。上の安全域（`top`）を中に持つので、置く側は上の安全域を空けない。`onHeight` は文字で伸びた後の高さ */
-export function HomeCoverBand({ cover, onError, overlap = false, top, onHeight, ...header }: HeaderProps & {
-  cover: CoverView; onError: () => void; overlap?: boolean; top: number; onHeight: (height: number) => void;
+/** 写真の帯。上の安全域（`top`）を中に持つので、置く側は上の安全域を空けない */
+export function HomeCoverBand({ cover, onError, overlap = false, top, ...header }: HeaderProps & {
+  cover: CoverView; onError: () => void; overlap?: boolean; top: number;
 }) {
   const { width } = useWindowDimensions();
   const outside = Math.max(0, (width - SCREEN_MAX_WIDTH) / 2);
@@ -117,8 +113,7 @@ export function HomeCoverBand({ cover, onError, overlap = false, top, onHeight, 
         styles.coverBand,
         { backgroundColor: header.tripColor, marginHorizontal: -(SCREEN_PAD_X + outside), minHeight: Math.min(width, SCREEN_MAX_WIDTH) / COVER_ASPECT },
         overlap && styles.coverOverlapped,
-      ]}
-      onLayout={({ nativeEvent }) => onHeight(nativeEvent.layout.height)}>
+      ]}>
       <View style={[styles.bandAbove, { backgroundColor: header.tripColor }]} />
       <CoverPhoto {...cover} onError={onError} />
       <CoverTopShade />
@@ -126,7 +121,7 @@ export function HomeCoverBand({ cover, onError, overlap = false, top, onHeight, 
         <ProPlusSearchButton tint={onTripBase.text} boxStyle={styles.coverButton} />
         <SettingsGearButton tint={onTripBase.text} boxStyle={styles.coverButton} />
       </View>
-      <CoverShade fade={COVER_FADE} style={[styles.coverShade, inset]}>
+      <CoverShade fade={COVER_HOME.fade} style={[styles.coverShade, inset]}>
         <HeaderText {...header} cover />
       </CoverShade>
     </View>
@@ -353,13 +348,14 @@ const styles = StyleSheet.create({
 
   // 上にボタン、下に文字を流し込む（文字が伸びたら帯が高くなり、重ならない）
   coverBand: { marginTop: -SCREEN_PAD_TOP, justifyContent: 'space-between' },
-  coverOverlapped: { marginBottom: -(HOME_GAP + COVER_OVERLAP) },
+  coverOverlapped: { marginBottom: -(HOME_GAP + COVER_HOME.overlap) },
   // `zIndex`：帯が低い時は、文字の上の薄い帯がボタンに掛かる
   coverButtons: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, zIndex: 1 },
   coverButton: { marginLeft: 0, borderRadius: 12, borderWidth: 1, borderColor: coverColor.buttonLine, backgroundColor: coverColor.button },
-  coverShade: { paddingBottom: COVER_TEXT_BOTTOM },
+  // 旅行名の塊は、重なるカードより上に離して置く
+  coverShade: { paddingBottom: COVER_HOME.overlap + COVER_HOME.textGap },
   coverText: { gap: 2 },
-  coverName: { fontSize: 26, lineHeight: 33 },
+  coverName: { fontSize: COVER_HOME.nameSize, lineHeight: COVER_HOME.nameLine },
   nameRowBeside: { flexWrap: 'nowrap' },
   // 長い言語の札は、名前をつぶさずに札の中で折り返す
   badgeBeside: { flexShrink: 0, maxWidth: '45%' },

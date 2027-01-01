@@ -5,7 +5,7 @@
 import { router, useFocusEffect, useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { type NativeScrollEvent, type NativeSyntheticEvent, ScrollView, StyleSheet, View } from 'react-native';
+import { Animated, type NativeScrollEvent, type NativeSyntheticEvent, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
@@ -30,18 +30,19 @@ import { isDomesticTrip, tripHomeCurrency } from '@/utils/home-currency-core';
 import { rateFormatSource } from '@/utils/rate-source-core';
 import { registerTabScrollReset } from '@/utils/tab-scroll-reset';
 
+/** これだけ送ると、時計の後ろが旅行の色になりきる */
+const CLOCK_SHADE_FULL = 16;
+
 export default function TripScreen() {
   const scrollRef = useRef<ScrollView>(null);
-  const scrollY = useRef(0);
-  // 写真の帯が時計の後ろから抜けたか（抜けたら、時計の後ろに旅行の色を敷く）
-  const [pastPhoto, setPastPhoto] = useState(false);
+  // 写真の帯の時の、時計の後ろの旅行の色の濃さ。送るたびに画面を描き直さないので state にしない
+  const [clockShade] = useState(() => new Animated.Value(0));
   useEffect(() => {
     return registerTabScrollReset('trip', () => {
       scrollRef.current?.scrollTo({ y: 0, animated: false });
-      scrollY.current = 0;
-      setPastPhoto(false);
+      clockShade.setValue(0);
     });
-  }, []);
+  }, [clockShade]);
 
   // 為替の自動取得の入口（W-10c）：偽の間（無料版・出所が無い Build・Web の本番）は行を出さず、読み書きもしない
   // （`useFxActions()` は中で `useTrips()` を呼ぶので使わない：入口が出ない時の DB の読みを W-10b 以前と同じにする）
@@ -71,25 +72,17 @@ export default function TripScreen() {
 
   // 旅行ホームの帯の色（帯が無い時は null）。上の安全域も同じ色にして、時刻などの字は白くする
   const [band, setBand] = useState<string | null>(null);
-  // 帯が写真の時の高さと上の安全域（色の帯・帯が無い時は null）
-  const [photoHeight, setPhotoHeight] = useState<number | null>(null);
-  const [safeTop, setSafeTop] = useState(0);
-  const onBand = useCallback((next: string | null, photo?: { height: number; top: number } | null) => {
+  // 帯が写真の時だけの上の安全域（色の帯・帯が無い時は null）
+  const [photoTop, setPhotoTop] = useState<number | null>(null);
+  const onBand = useCallback((next: string | null, top?: number | null) => {
     setBand(next);
-    setPhotoHeight(photo?.height ?? null);
-    setSafeTop(photo?.top ?? 0);
+    setPhotoTop(top ?? null);
   }, []);
   const focused = useIsFocused();
-
-  const photo = band !== null && photoHeight !== null;
-  // 写真の下の端が、安全域の下の端まで来る送りの位置（高さを測る前の 0 は、まだ無いとする）
-  const photoEnd = photo && photoHeight > 0 ? photoHeight - safeTop : null;
-  // 旅行を切り替えても送った位置は残り得るので、帯が変わったら見直す
-  useEffect(() => {
-    setPastPhoto(photoEnd !== null && scrollY.current >= photoEnd);
-  }, [photoEnd]);
-  const keepOffset = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
-    scrollY.current = nativeEvent.contentOffset.y;
+  const photo = band !== null && photoTop !== null;
+  // 写真の帯が出ていない間も追う（送ったまま写真のある旅行へ切り替えた時に、濃さが合う）
+  const followScroll = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    clockShade.setValue(Math.min(1, Math.max(0, nativeEvent.contentOffset.y / CLOCK_SHADE_FULL)));
   };
 
   // 今の見せ方。`PlusHome` も、出せない時はこれをそのまま返す
@@ -117,11 +110,8 @@ export default function TripScreen() {
           style={band !== null && styles.scrollOnBand}
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
-          onScroll={photo ? (e) => { keepOffset(e); setPastPhoto(photoEnd !== null && scrollY.current >= photoEnd); } : undefined}
-          scrollEventThrottle={photo ? 16 : undefined}
-          // 色の帯の間に送った位置も覚える（写真のある旅行へ切り替えた時に使う）
-          onScrollEndDrag={band !== null ? keepOffset : undefined}
-          onMomentumScrollEnd={band !== null ? keepOffset : undefined}>
+          onScroll={proPlusAccess === 'full' ? followScroll : undefined}
+          scrollEventThrottle={proPlusAccess === 'full' ? 16 : undefined}>
           {proPlusAccess === 'full' && activeTrip != null && activeTrip.archived_at == null
             ? <PlusHome classic={classic} trip={activeTrip} onSwitch={() => setShowSwitch(true)} onBand={onBand} />
             : classic}
@@ -152,7 +142,14 @@ export default function TripScreen() {
             <SettingRow label={t('nav.tripCreate')} wrapLabel onPress={() => router.push('/trip-create')} icon={{ name: { ios: 'plus', android: 'add', web: 'add' }, background: settingIconColor.trip }} />
           </SettingSection>
         </ScrollView>
-        {photo && pastPhoto && <View pointerEvents="none" style={[styles.clockBand, { height: safeTop, backgroundColor: band }]} />}
+        {photo && (
+          <Animated.View
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={[styles.clockBand, { height: photoTop, backgroundColor: band, opacity: clockShade }]}
+          />
+        )}
       </SafeAreaView>
 
       <ActiveTripSwitchSheets activeTrip={activeTrip} state={tripSwitch} />

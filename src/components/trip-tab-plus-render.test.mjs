@@ -93,6 +93,8 @@ async function mount(o = {}) {
   const View = host('view');
   const rn = {
     ScrollView: host('scroll'), View,
+    // 旅行タブの時計の後ろの濃さ（写真の帯は trip-cover-home-render.test.mjs）
+    Animated: { Value: class { setValue() {} } },
     Pressable: ({ children, onPress, accessibilityLabel }) => { press(accessibilityLabel ?? textOf(children), onPress); return h('btn', null, children); },
     StyleSheet: { create: (x) => x },
   };

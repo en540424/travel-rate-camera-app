@@ -55,7 +55,7 @@ function tree(node) {
 async function open(text, scn, { fileName = 'trip.tsx' } = {}) {
   const { env, extra, counts } = await makeSettingsEnv(scn);
   extra['@/components/domain/TripCover'] = NO_COVER;
-  extra['react-native'] = { ...extra['react-native'], useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }) };
+  extra['react-native'] = { ...extra['react-native'], useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }), Animated: { Value: class { setValue() {} } } };
   withSource(extra);
   // 画面の 1 回の描画は `useHistory()` を 1 回呼ぶので、描画の数の目印にする
   const history = extra['@/hooks/use-history'].useHistory;
@@ -173,7 +173,7 @@ test('U6 無料版：読みは 1 回。Pro → 無料版へ下がったら読み
   {
     const { env, extra } = await makeSettingsEnv({ ...scn });
     extra['@/components/domain/TripCover'] = NO_COVER;
-    extra['react-native'] = { ...extra['react-native'], useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }) };
+    extra['react-native'] = { ...extra['react-native'], useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }), Animated: { Value: class { setValue() {} } } };
     env.storage.readConsentStatus = async () => { env.log.kvReads += 1; throw new Error('boom'); };
     const s = await loadSettingsTab(TRIP, env, extra, 'trip.tsx');
     s.render();

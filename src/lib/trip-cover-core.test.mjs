@@ -233,3 +233,60 @@ test('位置の画面へ渡し、1 回だけ受け取る。呼び手が消えた
   equal(S.currentCoverPosition(), null);
   equal(S.deliverCoverPosition(PICKED), false);
 });
+
+// ─── 縮め方 ────────────────────────────────────────────────
+
+const S = await import('./proplus/attachments-shrink-core.ts');
+const jpegTo = (width, height) => ({ format: 'jpeg', size: { width, height } });
+
+for (const [name, ext, bytes, width, height, want] of [
+  ['4032×3024 は長辺 2048', 'jpg', 100, 4032, 3024, jpegTo(2048, 1536)],
+  ['4032×2268 は短い辺が 1200 残る', 'jpg', 100, 4032, 2268, jpegTo(2133, 1200)],
+  ['縦長も同じ', 'jpg', 100, 2268, 4032, jpegTo(1200, 2133)],
+  ['12000×3600', 'heic', 100, 12000, 3600, jpegTo(4000, 1200)],
+  ['16382×3844 は長辺 4096 まで', 'heic', 100, 16382, 3844, jpegTo(4096, 961)],
+  ['とても細長い物も縮める', 'jpg', 100, 20000, 1000, jpegTo(4096, 205)],
+  ['PNG は PNG のまま', 'png', 100, 1290, 2796, { format: 'png', size: { width: 1200, height: 2601 } }],
+  ['目安の中の JPEG はそのまま', 'jpg', 100, 2048, 1536, null],
+  ['目安の中の PNG はそのまま', 'png', 100, 800, 600, null],
+  ['目安の中でも 1 枚の上限を超える JPEG は作り直す', 'jpg', PROPLUS_LIMITS.imageMaxBytes + 1, 800, 600, { format: 'jpeg', size: null }],
+  ['HEIC は小さくても JPEG', 'HEIC', 100, 800, 600, { format: 'jpeg', size: null }],
+  ['GIF はそのまま', 'gif', 100, 8000, 6000, null],
+  ['WebP はそのまま', 'webp', 100, 8000, 6000, null],
+  ['画素数が上限を超える物は開かない', 'jpg', 100, 9000, 8000, null],
+]) {
+  test(`表紙の縮め方：${name}`, () => deepEqual(C.planCoverShrink(ext, bytes, { width, height }), want));
+}
+
+test('表紙の縮め方：寸法が読めない時は開いて測り、渡した計画で縮める。渡さない添付は今までと同じ', async () => {
+  const run = async (...plan) => {
+    const renders = [];
+    const port = {
+      open: () => ({
+        async render(size) {
+          renders.push(size ?? null);
+          return { width: size?.width ?? 16382, height: size?.height ?? 3844, save: async () => 'file:///cache/out.jpg', release() {} };
+        },
+        release() {},
+      }),
+      discard: async () => {},
+      size: async () => 10,
+    };
+    const made = await S.shrinkImage(port, { uri: 'file:///cache/a.heic', ext: 'heic', byteSize: null, width: undefined, height: undefined }, ...plan);
+    return [renders, made?.ext];
+  };
+  deepEqual(await run(C.planCoverShrink), [[null, { width: 4096, height: 961 }], 'jpg']);
+  // 添付：とても細長いので、開いて測った後もそのまま
+  deepEqual(await run(), [[null], undefined]);
+});
+
+test('選ぶ：画素数が上限を超える写真は、開かずに断って元の写しを消す', async () => {
+  const drops = [];
+  let opened = 0;
+  deepEqual(await pickWith({
+    pick: async () => ({ canceled: false, assets: [{ ...ASSET, width: 9000, height: 8000 }] }),
+    shrink: async () => ((opened += 1), null),
+    dropCopy: async (uri) => void drops.push(uri),
+  }), PICK_FAILED);
+  deepEqual([opened, drops], [0, [ASSET.uri]]);
+});

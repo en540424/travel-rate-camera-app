@@ -3,7 +3,7 @@
  * 置く側は、まず `useTripCover` で「写真を出すか」を決め、出す時だけ高さを写真の形にする（読み込みを待って高さを変えない）。
  */
 import { Image } from 'expo-image';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { tripCoverOf, type CoverPlacement, type TripCoverFields } from '@/config/trip-cover';
@@ -26,15 +26,25 @@ export function useTripCover(trip: TripCoverFields | null | undefined): { cover:
   return { cover: shown, onError: () => setFailed(uri) };
 }
 
+/** 読み込んだ写真を固定する：置く大きさが変わるたびの読み直しを止める（iPhone。Web の部品には無い） */
+export function lockLoadedImage(image: { lockResourceAsync?: () => Promise<void> } | null): void {
+  try {
+    void image?.lockResourceAsync?.()?.catch(() => undefined);
+  } catch {
+    // 固定できなくても、写真は出る
+  }
+}
+
 /** 写真だけ。親の形いっぱいに置く（親は `overflow: 'hidden'` と、読み込むまでの地の色を持つ）。写真は飾りなので読み上げない */
-export function CoverPhoto({ uri, x, y, scale, onError, onSize, allowDownscaling }: CoverView & {
+export function CoverPhoto({ uri, x, y, scale, onError, onSize, live = false }: CoverView & {
   onError?: () => void;
-  /** 指で大きさを変え続ける画面だけ false（iPhone は置く大きさが変わるたびに画像を縮め直す） */
-  allowDownscaling?: boolean;
+  /** 指で動かし続ける画面：置く大きさに合わせて縮めず、読み込んだら固定する */
+  live?: boolean;
   /** 写真の縦横が分かった時（位置を決める画面が、指の動きの計算に使う） */
   onSize?: (size: CoverSize) => void;
 }) {
   const [frame, setFrame] = useState<CoverSize | null>(null);
+  const image = useRef<Image>(null);
   const [measured, setMeasured] = useState<{ uri: string; size: CoverSize } | null>(null);
   const size = measured?.uri === uri ? measured.size : (SIZES.get(uri) ?? null);
   const rect = frame !== null && size !== null ? coverRect(frame, size, { x, y, scale }) : null;
@@ -47,11 +57,14 @@ export function CoverPhoto({ uri, x, y, scale, onError, onSize, allowDownscaling
       onLayout={({ nativeEvent: { layout } }) =>
         setFrame((prev) => (prev?.width === layout.width && prev.height === layout.height ? prev : { width: layout.width, height: layout.height }))}>
       <Image
+        // 写真が替わったら作り直す（固定を外し、前の写真の遅れた知らせを受けない）
+        key={uri}
+        ref={image}
         source={{ uri }}
         // 縦横が分かるまでは見せない（中心がずれた写真を一瞬出さない）
         style={rect === null ? styles.measuring : [styles.photo, rect]}
         contentFit="fill"
-        allowDownscaling={allowDownscaling}
+        allowDownscaling={!live}
         onLoad={({ source }) => {
           const next = { width: source.width, height: source.height };
           if (!(next.width > 0 && next.height > 0)) return;
@@ -59,6 +72,7 @@ export function CoverPhoto({ uri, x, y, scale, onError, onSize, allowDownscaling
           // 置く大きさが変わるたびに届くので、同じ写真なら作り直さない
           setMeasured((prev) => (prev?.uri === uri ? prev : { uri, size: next }));
           onSize?.(next);
+          if (live) lockLoadedImage(image.current);
         }}
         onError={onError}
       />

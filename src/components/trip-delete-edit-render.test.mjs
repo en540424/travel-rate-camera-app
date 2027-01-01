@@ -106,7 +106,7 @@ async function mount({ trips = [A(), B()], id = 2, moves = true, deletedBefore =
     '@/components/domain': { CurrencyFlagImage: () => null },
     '@/components/domain/TripLimitSheet': { TripLimitSheet: () => null },
     '@/components/domain/TripColorField': { TripColorField: () => null },
-    '@/components/domain/TripCoverField': { TripCoverField: () => null, TripCoverHint: () => null },
+    '@/components/domain/TripCoverField': { TripCoverField: () => null, TripCoverHint: () => null, TripCoverBusy: () => null },
     '@/components/number-input-error': { NumberInputError: () => null },
     '@/hooks/use-purchases': { useIsPro: () => true },
     '@/hooks/use-fx-trip-screen': { useFxTripScreen: () => ({ editPlan: { auto: false, summary: null, toRateSetup: null }, refreshStored() {} }) },

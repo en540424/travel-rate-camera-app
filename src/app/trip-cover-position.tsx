@@ -7,9 +7,9 @@ import { Pressable, StyleSheet, useWindowDimensions, View, type AccessibilityAct
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { CoverPhoto, CoverShade, CoverTopShade } from '@/components/domain/TripCover';
+import { CoverPhoto, CoverShade, CoverTopShade, lockLoadedImage } from '@/components/domain/TripCover';
 import { ThemedText } from '@/components/themed-text';
-import { COVER_ASPECT, COVER_SCALE, type CoverPlacement } from '@/config/trip-cover';
+import { COVER_ASPECT, COVER_HOME, COVER_SCALE, type CoverPlacement } from '@/config/trip-cover';
 import { useProPlusAccess } from '@/hooks/use-proplus';
 import { alertCoverPickError, removeCoverCopy } from '@/hooks/use-trip-cover-draft';
 import { useT } from '@/i18n';
@@ -59,6 +59,8 @@ function Position({ request }: { request: CoverPositionRequest }) {
   const uri = draft.source.kind === 'picked' ? draft.source.uri : coverPhotoUri(draft.source.photo);
   const [measured, setMeasured] = useState<{ uri: string; size: CoverSize } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  /** 「別の写真」を選んで、読み込みが終わるまで（前の写真に決めて、選んだ写真を失わない） */
+  const [picking, setPicking] = useState(false);
   const [area, setArea] = useState<CoverSize | null>(null);
   const [track, setTrack] = useState(0);
   const unreadable = uri === null || failed === uri;
@@ -76,6 +78,14 @@ function Position({ request }: { request: CoverPositionRequest }) {
   const leavingRef = useRef(false);
   const pickingRef = useRef(false);
   const aliveRef = useRef(true);
+  const behindRef = useRef<Image>(null);
+  // 「これにする」を押せない理由を、写真ごとに 1 回知らせる
+  const toldRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!unreadable || toldRef.current === (uri ?? '')) return;
+    toldRef.current = uri ?? '';
+    alertCoverPickError(t, { key: 'proplus.attachments.error.pickFailed' });
+  }, [unreadable, uri, t]);
   useEffect(() => {
     aliveRef.current = true;
     const own = ownRef.current;
@@ -131,8 +141,11 @@ function Position({ request }: { request: CoverPositionRequest }) {
 
   async function another() {
     if (leavingRef.current || !tryBeginPick(pickingRef)) return;
-    const picked = await pickTripCoverPhoto();
-    pickingRef.current = false;
+    setPicking(true);
+    const picked = await pickTripCoverPhoto().finally(() => {
+      pickingRef.current = false;
+      if (aliveRef.current) setPicking(false);
+    });
     if (!aliveRef.current || leavingRef.current) {
       if (picked.kind === 'picked') removeCoverCopy(picked.uri);
       return;
@@ -151,7 +164,7 @@ function Position({ request }: { request: CoverPositionRequest }) {
   }
 
   function use() {
-    if (leavingRef.current || size === null) return;
+    if (leavingRef.current || pickingRef.current || size === null) return;
     leavingRef.current = true;
     if (deliverCoverPosition(draft) && draft.source.kind === 'picked') deliveredRef.current = draft.source.uri;
     leave();
@@ -188,7 +201,15 @@ function Position({ request }: { request: CoverPositionRequest }) {
           accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
           onAccessibilityAction={onAccessibilityAction}>
           {behind !== null && uri !== null && (
-            <Image source={{ uri }} contentFit="fill" allowDownscaling={false} style={[styles.behind, behind, { left: origin.left + behind.left, top: origin.top + behind.top }]} />
+            <Image
+              key={uri}
+              ref={behindRef}
+              source={{ uri }}
+              contentFit="fill"
+              allowDownscaling={false}
+              onLoad={() => lockLoadedImage(behindRef.current)}
+              style={[styles.behind, behind, { left: origin.left + behind.left, top: origin.top + behind.top }]}
+            />
           )}
           {width > 0 && (
             <View style={[styles.frame, origin, frame]}>
@@ -198,13 +219,13 @@ function Position({ request }: { request: CoverPositionRequest }) {
                   x={draft.x}
                   y={draft.y}
                   scale={draft.scale}
-                  allowDownscaling={false}
+                  live
                   onSize={(next) => setMeasured((prev) => (prev?.uri === uri ? prev : { uri, size: next }))}
                   onError={() => setFailed(uri)}
                 />
               )}
               <CoverTopShade />
-              <CoverShade fade={66} style={styles.shade}>
+              <CoverShade fade={COVER_HOME.fade} style={styles.shade}>
                 <View style={styles.texts}>
                   {request.name !== '' && (
                     <ThemedText style={styles.name} numberOfLines={2} maxFontSizeMultiplier={FRAME_TEXT_SCALE}>{request.name}</ThemedText>
@@ -212,8 +233,8 @@ function Position({ request }: { request: CoverPositionRequest }) {
                   <ThemedText style={styles.meta} maxFontSizeMultiplier={FRAME_TEXT_SCALE}>{request.meta}</ThemedText>
                 </View>
                 {proPlus && (
-                  // 旅行ホームで「次の予定」が重なる高さ（幅 390 の時に 48）
-                  <View style={{ minHeight: (48 * width) / 390 }}>
+                  // 旅行ホームで「次の予定」が重なる高さ（幅 390 の時の値を枠に合わせる）
+                  <View style={{ minHeight: (COVER_HOME.overlap * width) / 390 }}>
                     <View style={styles.dotted} />
                     <ThemedText style={styles.cardHint} maxFontSizeMultiplier={FRAME_TEXT_SCALE}>{t('trip.cover.position.cardHint')}</ThemedText>
                   </View>
@@ -237,15 +258,20 @@ function Position({ request }: { request: CoverPositionRequest }) {
       </View>
 
       <View style={large ? styles.footerLarge : styles.footer}>
-        <Pressable onPress={() => { void another(); }} accessibilityRole="button" style={({ pressed }) => [styles.btn, !large && styles.btnShare, styles.another, pressed && styles.pressed]}>
-          <ThemedText style={styles.btnText}>{t('trip.cover.position.another')}</ThemedText>
+        <Pressable
+          onPress={() => { void another(); }}
+          disabled={picking}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: picking, busy: picking }}
+          style={({ pressed }) => [styles.btn, !large && styles.btnShare, styles.another, pressed && styles.pressed, picking && styles.disabled]}>
+          <ThemedText style={styles.btnText}>{t(picking ? 'proplus.ui.loading' : 'trip.cover.position.another')}</ThemedText>
         </Pressable>
         <Pressable
           onPress={use}
-          disabled={size === null}
+          disabled={size === null || picking}
           accessibilityRole="button"
-          accessibilityState={{ disabled: size === null }}
-          style={({ pressed }) => [styles.btn, !large && styles.btnShare, styles.use, pressed && styles.pressed, size === null && styles.disabled]}>
+          accessibilityState={{ disabled: size === null || picking }}
+          style={({ pressed }) => [styles.btn, !large && styles.btnShare, styles.use, pressed && styles.pressed, (size === null || picking) && styles.disabled]}>
           <ThemedText style={styles.btnText}>{t('trip.cover.position.use')}</ThemedText>
         </Pressable>
       </View>
@@ -265,8 +291,8 @@ const styles = StyleSheet.create({
   behind: { position: 'absolute', opacity: 0.35 },
   frame: { position: 'absolute', borderRadius: 14, overflow: 'hidden', justifyContent: 'flex-end' },
   shade: { paddingHorizontal: 16 },
-  texts: { paddingBottom: 14, gap: 2 },
-  name: { fontSize: 26, lineHeight: 32, fontWeight: '700', color: onTripBase.text },
+  texts: { paddingBottom: COVER_HOME.textGap, gap: 2 },
+  name: { fontSize: COVER_HOME.nameSize, lineHeight: COVER_HOME.nameLine, fontWeight: '700', color: onTripBase.text },
   meta: { fontSize: 13, lineHeight: 18, fontWeight: '500', color: onTripBase.text },
   dotted: { height: 2, borderWidth: 1, borderStyle: 'dashed', borderColor: onTripBase.text },
   cardHint: { fontSize: 11, lineHeight: 15, fontWeight: '600', color: onTripBase.text, textAlign: 'center', paddingVertical: 4 },

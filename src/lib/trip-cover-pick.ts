@@ -4,7 +4,7 @@ import { launchImageLibraryAsync, type ImagePickerOptions } from 'expo-image-pic
 import { removePickedImageCopy } from '@/lib/proplus/attachment-share';
 import { shrinkImage } from '@/lib/proplus/attachments-shrink-core';
 import { imageShrinkBridge } from '@/lib/proplus/image-shrink-bridge';
-import { pickCoverPhoto, type CoverPickOutcome } from '@/lib/trip-cover-core';
+import { pickCoverPhoto, planCoverShrink, type CoverPickOutcome } from '@/lib/trip-cover-core';
 import { coverSourceSize } from '@/lib/trip-cover-files';
 
 const OPTIONS: ImagePickerOptions = { mediaTypes: ['images'], allowsMultipleSelection: false, allowsEditing: false, quality: 1 };
@@ -13,7 +13,7 @@ export function pickTripCoverPhoto(): Promise<CoverPickOutcome> {
   const bridge = imageShrinkBridge();
   return pickCoverPhoto({
     pick: () => launchImageLibraryAsync(OPTIONS),
-    shrink: async (source) => (bridge === null ? null : shrinkImage(bridge, source)),
+    shrink: async (source) => (bridge === null ? null : shrinkImage(bridge, source, planCoverShrink)),
     size: coverSourceSize,
     dropCopy: removePickedImageCopy,
   });

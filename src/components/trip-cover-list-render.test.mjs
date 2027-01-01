@@ -186,11 +186,11 @@ test('一覧：ほかの旅行の長い名前は等倍で 2 行まで、大き�
   }
 });
 
-test('一覧：「終了」の札は、等倍では名前の行の中、大きい文字では外', async () => {
-  for (const [fontScale, inRow] of [[1, true], [2, false]]) {
+test('一覧：「終了」の札は名前の幅を取らない（名前の行の外）', async () => {
+  for (const fontScale of [1, 2]) {
     const s = await list([trip(1, { is_active: 1 }), trip(2, { archived_at: '2026-12-06' })], { fontScale });
     const nameWrap = parent(s, s.textNode('旅2'));
-    equal(s.words(nameWrap).includes('trip.badge.ended'), inRow);
+    equal(s.words(nameWrap).includes('trip.badge.ended'), false);
     ok(s.has('trip.badge.ended'));
   }
 });

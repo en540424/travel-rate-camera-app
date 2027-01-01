@@ -4,7 +4,7 @@
  */
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, Keyboard } from 'react-native';
 
 import type { TripCoverFields } from '@/config/trip-cover';
 import { useDiscardUnsavedPhoto } from '@/hooks/use-discard-unsaved-photo';
@@ -48,6 +48,8 @@ export function useTripCoverDraft(trip: (TripCoverFields & { id: number }) | nul
   const [supported, setSupported] = useState(false);
   const [checkSupported] = useState(() => tripCoverSupported);
   const [saving, setSaving] = useState(false);
+  /** 選ぶ画面を開いてから、結果を受け終わるまで（写真の読み込みに時間がかかる間、画面を覆う） */
+  const [picking, setPicking] = useState(false);
 
   const aliveRef = useRef(true);
   const savingRef = useRef(false);
@@ -55,8 +57,6 @@ export function useTripCoverDraft(trip: (TripCoverFields & { id: number }) | nul
   const copiesRef = useRef(new Set<string>());
   /** 選ぶ画面か位置の画面を開いている間は、2 つ目を開かない */
   const openRef = useRef(false);
-  /** `cancelPick` の後に届いた選択は捨てる */
-  const pickTurnRef = useRef(0);
   const cancelRequestRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -97,12 +97,20 @@ export function useTripCoverDraft(trip: (TripCoverFields & { id: number }) | nul
   }
 
   async function pick(preview: CoverPreviewText) {
-    if (!tryBeginPick(openRef)) return;
-    const turn = pickTurnRef.current;
-    const picked = await pickTripCoverPhoto();
-    if (!aliveRef.current || turn !== pickTurnRef.current) {
-      if (picked.kind === 'picked') removeCoverCopy(picked.uri);
+    if (savingRef.current || !tryBeginPick(openRef)) return;
+    Keyboard.dismiss();
+    setPicking(true);
+    let picked: Awaited<ReturnType<typeof pickTripCoverPhoto>>;
+    try {
+      picked = await pickTripCoverPhoto();
+    } catch (error) {
       openRef.current = false;
+      throw error;
+    } finally {
+      if (aliveRef.current) setPicking(false);
+    }
+    if (!aliveRef.current) {
+      if (picked.kind === 'picked') removeCoverCopy(picked.uri);
       return;
     }
     if (picked.kind !== 'picked') {
@@ -116,18 +124,30 @@ export function useTripCoverDraft(trip: (TripCoverFields & { id: number }) | nul
   }
 
   function adjust(preview: CoverPreviewText) {
-    if (draft === null || !tryBeginPick(openRef)) return;
+    if (draft === null || savingRef.current || !tryBeginPick(openRef)) return;
     openPosition(draft, preview);
   }
 
-  /** 保存を始める時に呼ぶ：選んでいる途中の写真で、閉じる画面の上に位置の画面を開かない */
-  function cancelPick() {
-    pickTurnRef.current += 1;
+  /**
+   * 画面の保存の始めに呼ぶ。写真か位置の画面を開いている間と、もう止めている間は null（保存を始めない）。
+   * 返す関数を呼ぶまで、表紙の操作を受けず、画面が離れても写しを残す。`leaving`：呼んだ後に画面を閉じる
+   */
+  function hold(): ((leaving?: boolean) => void) | null {
+    if (openRef.current || savingRef.current) return null;
+    savingRef.current = true;
+    setSaving(true);
+    return (leaving = false) => {
+      savingRef.current = false;
+      if (!aliveRef.current) copiesRef.current.forEach(removeCoverCopy);
+      else if (!leaving) setSaving(false);
+    };
   }
 
-  const remove = () => setEdited({ tripId, draft: null, undo: draft });
+  const remove = () => {
+    if (!savingRef.current) setEdited({ tripId, draft: null, undo: draft });
+  };
   const undo = () => {
-    if (current?.undo) setEdited({ tripId, draft: current.undo, undo: null });
+    if (!savingRef.current && current?.undo) setEdited({ tripId, draft: current.undo, undo: null });
   };
 
   /** 旅行 `id` の表紙を保存する。書く物が無ければ何もしないで true。投げない */
@@ -143,8 +163,6 @@ export function useTripCoverDraft(trip: (TripCoverFields & { id: number }) | nul
         next = { ...draft, source: written.result.source };
       }
     }
-    savingRef.current = true;
-    setSaving(true);
     const result = await saveTripCover(
       {
         readPhoto: readTripCoverPhoto,
@@ -157,17 +175,12 @@ export function useTripCoverDraft(trip: (TripCoverFields & { id: number }) | nul
       next,
     );
     writtenRef.current = result.ok ? { tripId: id, input: draft, result: result.draft } : { tripId: id, input: draft };
-    savingRef.current = false;
-    if (!aliveRef.current) copiesRef.current.forEach(removeCoverCopy);
-    else {
-      setSaving(false);
-      // 保存した後は、消えた写真へ戻せないようにする
-      if (result.ok) setEdited((prev) => (prev === null ? null : { ...prev, undo: null }));
-    }
+    // 保存した後は、消えた写真へ戻せないようにする
+    if (aliveRef.current && result.ok) setEdited((prev) => (prev === null ? null : { ...prev, undo: null }));
     return result.ok;
   }
 
-  return { supported, saving, draft, removed: current !== null && current.draft === null && current.undo !== null, pick, adjust, remove, undo, save, cancelPick };
+  return { supported, saving, draft, removed: current !== null && current.draft === null && current.undo !== null, picking, pick, adjust, remove, undo, save, hold };
 }
 
 export type TripCoverDraftState = ReturnType<typeof useTripCoverDraft>;

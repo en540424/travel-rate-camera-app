@@ -81,7 +81,7 @@ async function open(text, scn = {}, { trips, splitTexts } = {}) {
   };
   extra['@/hooks/use-trips'] = { useTrips: () => api };
   // 表紙の無い旅行・等倍の文字（表紙のある形と大きい文字は `trip-cover-list-render.test.mjs`）
-  extra['react-native'] = { ...extra['react-native'], useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }) };
+  extra['react-native'] = { ...extra['react-native'], useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }), Animated: { Value: class { setValue() {} } } };
   extra['@/components/domain/TripCover'] = { useTripCover: () => ({ cover: null, onError() {} }) };
   const s = await loadSettingsTab(text, env, extra, 'screen.tsx', { splitTexts });
   s.render();

@@ -9,6 +9,11 @@
 export const COVER_SCALE = { min: 1, max: 3 } as const;
 /** 写真の形（旅行ホームと、位置を決める枠）。幅 390 の時に高さ 292 */
 export const COVER_ASPECT = 390 / 292;
+/**
+ * 旅行ホームの写真の帯の寸法（pt）。位置を決める画面の枠も同じ値で見せる。
+ * `overlap`：「次の予定」のカードが重なる高さ。`textGap`：カードと文字の間。`fade`：文字の上の薄くなる帯。`nameSize`・`nameLine`：旅行名
+ */
+export const COVER_HOME = { overlap: 48, textGap: 14, fade: 66, nameSize: 26, nameLine: 33 } as const;
 
 export type CoverPlacement = {
   /** 枠の中心に来る所（写真の中の割合。0〜1） */

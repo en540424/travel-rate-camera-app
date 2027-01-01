@@ -486,7 +486,7 @@ export const ko: Record<MessageKey, DictValue> = {
   'trip.cover.position.cancel': '취소',
   'trip.cover.position.cardHint': '여기에 ‘다음 일정’ 카드가 겹칩니다',
   'trip.cover.position.another': '다른 사진',
-  'trip.cover.position.use': '이걸로 하기',
+  'trip.cover.position.use': '이 사진 사용',
   'trip.cover.position.zoom': '사진 크기',
   'trip.form.startDate.placeholder': '시작일 YYYY-MM-DD',
   'trip.form.endDate.placeholder': '종료일 YYYY-MM-DD',

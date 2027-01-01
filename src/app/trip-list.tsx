@@ -250,7 +250,6 @@ export default function TripListScreen() {
               const archived = t.archived_at != null;
               const remaining = computeBudgetStatsFromTotals(s, t.budget_jpy, budgetUnitsForHome(t.target_currency)).remainingBudget;
               const cur = t.base_currency;
-              const endBadge = archived && <View style={styles.endBadge}><ThemedText style={styles.endBadgeText}>{tr('trip.badge.ended')}</ThemedText></View>;
               return (
                 <Pressable
                   key={t.id}
@@ -268,10 +267,9 @@ export default function TripListScreen() {
                           <View style={[styles.colorDot, { backgroundColor: tripPalette[tripColorOf(t)].base }]} />
                           {/* 小さい写真の分だけ幅が狭いので、1 行で切らない */}
                           <ThemedText style={styles.otherName} numberOfLines={fontScale >= 1.35 ? undefined : 2}>{t.name}</ThemedText>
-                          {fontScale < 1.35 && endBadge}
                         </View>
-                        {/* 大きい文字では、札が名前の幅を取らないように行の外へ出す */}
-                        {fontScale >= 1.35 && endBadge}
+                        {/* 札が名前の幅を取らないように、名前の行の外に置く */}
+                        {archived && <View style={styles.endBadge}><ThemedText style={styles.endBadgeText}>{tr('trip.badge.ended')}</ThemedText></View>}
                         <View style={styles.rateFlagRow}>
                           <CurrencyFlagImage currency={cur} size={13} outlined />
                           {!isDomesticTrip(t) && (
@@ -337,12 +335,13 @@ const styles = StyleSheet.create({
     ...shadow.raised,
   },
   activeTop: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 10, rowGap: 4 },
-  rateFlagRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  // 幅が足りない時は、レートの字が札の外へ出ずに折り返す（iPhone の字は、縮めてよいと書かないと縮まない）
+  rateFlagRow: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 },
   nameWrap: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
   activeName: { fontSize: 18, fontWeight: '700', color: onTripBase.text, flexShrink: 1 },
   usingBadge: { backgroundColor: color.card, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2 },
   usingBadgeText: { fontSize: 11, fontWeight: '700' },
-  activeRate: { fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: onTripBase.text, fontVariant: ['tabular-nums'] },
+  activeRate: { flexShrink: 1, fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: onTripBase.text, fontVariant: ['tabular-nums'] },
   budgetRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', rowGap: 6 },
   budgetMain: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
   budgetLabel: { fontSize: 12, fontWeight: '700', color: onTripBase.text, marginBottom: 2 },
@@ -380,7 +379,7 @@ const styles = StyleSheet.create({
   otherName: { fontSize: 15, fontWeight: '700', color: color.text, flexShrink: 1 },
   endBadge: { backgroundColor: color.line2, borderRadius: radius.pill, paddingHorizontal: 7, paddingVertical: 1 },
   endBadgeText: { fontSize: 10.5, fontWeight: '700', color: color.muted },
-  otherRate: { fontSize: 12, lineHeight: 16, fontWeight: '600', color: color.muted, fontVariant: ['tabular-nums'] },
+  otherRate: { flexShrink: 1, fontSize: 12, lineHeight: 16, fontWeight: '600', color: color.muted, fontVariant: ['tabular-nums'] },
   otherBudget: { fontSize: 16, lineHeight: 21, fontWeight: '700', color: color.text, fontVariant: ['tabular-nums'] },
   otherMeta: { fontSize: 12, fontWeight: '500', color: color.muted },
   archivedHint: { fontSize: 11.5, fontWeight: '600', color: color.muted, marginTop: 2 },

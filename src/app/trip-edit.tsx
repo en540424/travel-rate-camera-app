@@ -5,7 +5,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
 import { TripColorField } from '@/components/domain/TripColorField';
-import { TripCoverField, TripCoverHint } from '@/components/domain/TripCoverField';
+import { TripCoverBusy, TripCoverField, TripCoverHint } from '@/components/domain/TripCoverField';
 import { TripLimitSheet } from '@/components/domain/TripLimitSheet';
 import { TripRegionsField } from '@/components/domain/TripRegionsField';
 import { useTripDelete } from '@/components/trip-delete';
@@ -400,8 +400,10 @@ export default function TripEditScreen() {
     // 保存失敗時に何も表示されない箇所があったため try/catch + Alert を追加（P0-08）。
     // 予備のレート表（saveRate）は、旅行の保存が通った後にだけ書く（基準通貨が円の時だけ：GX-06）。
     if (savingRef.current) return;
+    // 写真を読み込んでいる・位置を決めている間は保存しない。保存の間は選んだ写しを残す
+    const release = cover.hold();
+    if (release === null) return;
     savingRef.current = true;
-    cover.cancelPick();
     // 画面を離れた（`router.back()`）後は、押せるようにしない
     let left = false;
     // 基準通貨を書いた後に失敗した時は、「保存できませんでした」と言い切らない
@@ -494,6 +496,7 @@ export default function TripEditScreen() {
           [{ text: t('common.ok') }],
         );
     } finally {
+      release(left);
       if (!left) savingRef.current = false;
     }
   }
@@ -772,6 +775,7 @@ export default function TripEditScreen() {
         onClose={() => setShowTripLimitSheet(false)}
         onUpgrade={() => { setShowTripLimitSheet(false); router.push('/pro'); }}
       />
+      <TripCoverBusy cover={cover} />
       {tripDelete.overlay}
     </View>
   );
