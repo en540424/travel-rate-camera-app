@@ -96,7 +96,10 @@ function measure({ headerTitle, headerBottom, backBottom, wanted, withControls }
   const croppedPicture = (el) => {
     if ((el.innerText ?? '').trim() !== '' || (el.tagName !== 'IMG' && el.querySelector('img') === null)) return false;
     for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
-      if (/^(hidden|clip)$/.test(getComputedStyle(p).overflowX) && !outside(p)) return p.getBoundingClientRect().width > 0;
+      const s = getComputedStyle(p);
+      // 縦に送る画面の入れ物も `overflowX: hidden`：そこまで枠が無ければ、ただのはみ出し
+      if (/^(auto|scroll)$/.test(s.overflowY)) return false;
+      if (/^(hidden|clip)$/.test(s.overflowX) && !outside(p)) return p.getBoundingClientRect().width > 0;
     }
     return false;
   };
@@ -107,7 +110,7 @@ function measure({ headerTitle, headerBottom, backBottom, wanted, withControls }
       const c = getComputedStyle(child);
       if (c.position === 'absolute') return null;
       // 左右の負の余白で親より広く敷いた帯（写真・旅行の色）は、その帯が枠。画面からはみ出せば `overflow` が数える
-      if (child !== el && (parseFloat(c.marginLeft) < 0 || parseFloat(c.marginRight) < 0)) return null;
+      if (child !== el && parseFloat(c.marginLeft) < 0 && parseFloat(c.marginRight) < 0) return null;
       const s = getComputedStyle(p);
       if ((s.overflowX === 'auto' || s.overflowX === 'scroll') && s.overflowY === 'hidden') return null;
       const box = p.getBoundingClientRect();
