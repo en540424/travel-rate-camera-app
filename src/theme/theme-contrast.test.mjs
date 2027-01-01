@@ -46,6 +46,9 @@ test('機能の色：淡い地の文字・白い地の見出し・濃い地の�
     atLeast(4.5, c.onSoft, c.soft, `${id} onSoft/soft`);
     atLeast(4.5, c.strong, WHITE, `${id} strong/白`);
     atLeast(4.5, WHITE, c.strong, `${id} 白/strong`);
+    atLeast(4.5, c.onSoft, color.bgScreen, `${id} 見出し/画面の地`);
+    atLeast(4.5, color.body, c.soft, `${id} 補足/soft`);
+    atLeast(3, c.strong, c.soft, `${id} アイコン/soft`);
   }
 });
 
@@ -72,6 +75,8 @@ test('翻訳・状態の札・下タブ', () => {
   atLeast(4.5, translationColor.ink, featureColor.translation.soft, '訳文');
   atLeast(4.5, color.candidateTextOnSoft, color.candidateSoft, '候補');
   atLeast(4.5, color.purchasedText, color.primarySoft, '購入済み');
+  atLeast(4.5, color.candidateTextOnSoft, color.proSoft, 'Pro の金の札');
+  atLeast(4.5, color.body, color.proSoft, '金の地の補足');
   atLeast(4.5, color.tabInactive, WHITE, '下タブ');
   atLeast(4.5, color.primaryDark, color.tabActivePill, '今いる下タブ');
 });

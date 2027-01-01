@@ -8,6 +8,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { ColorIcon } from '@/components/domain/ColorIcon';
+import { FEATURE_ICONS } from '@/components/domain/feature-icons';
 import { ProPlusSearchButton } from '@/components/domain/ProPlusSearchButton';
 import { SettingsGearButton } from '@/components/domain/SettingsGearButton';
 import { ThemedText } from '@/components/themed-text';
@@ -18,13 +19,7 @@ type Open = (href: PlusHomeHref) => void;
 type SymbolName = ComponentProps<typeof SymbolView>['name'];
 
 const ICONS: Record<HomeIcon, SymbolName> = {
-  schedule: { ios: 'calendar', android: 'calendar_month', web: 'calendar_month' },
-  shopping: { ios: 'cart', android: 'shopping_cart', web: 'shopping_cart' },
-  map: { ios: 'map', android: 'map', web: 'map' },
-  packing: { ios: 'checkmark.square', android: 'check_box', web: 'check_box' },
-  reminder: { ios: 'bell', android: 'notifications', web: 'notifications' },
-  note: { ios: 'note.text', android: 'description', web: 'description' },
-  attachment: { ios: 'paperclip', android: 'attach_file', web: 'attach_file' },
+  ...FEATURE_ICONS,
   records: { ios: 'list.bullet.rectangle', android: 'receipt_long', web: 'receipt_long' },
 };
 

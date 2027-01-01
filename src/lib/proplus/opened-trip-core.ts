@@ -114,20 +114,26 @@ export function routeAddParams<T extends Record<string, string>>(route: RouteTri
  * hook が読む旅行の行（読むだけ）。`ended`＝アーカイブ済み（終了した旅行）。
  * `started_at`・`ended_at`＝旅行の開始日・終了日（DB の列。無ければ null）。予定の画面が、開いている旅行の期間（新しい予定の既定の日・期間の外の警告）を出すのに使う
  * （欄の名前を `TripDates`〈`events-screen-core.ts`〉と同じにして、そのまま渡せる形にした）
+ * `color`＝旅行の色の id（`trips.color`）。読むだけで、色に直す時は `openedTripTint` を通す（列が無い版 7 の DB では付かない）
  */
-export type OpenedTripRow = { id: number; name: string; ended: boolean; started_at: string | null; ended_at: string | null };
+export type OpenedTripRow = { id: number; name: string; ended: boolean; started_at: string | null; ended_at: string | null; color?: string };
 
 /** 旅行の日付の欄（文字なら文字・それ以外〈無い・null・変な型〉は null。DB の列は `string | null`、web の保存の行は何でも入りうる） */
 function tripDateOrNull(v: unknown): string | null {
   return typeof v === 'string' ? v : null;
 }
 
+/** 旅行の色の欄（文字の時だけ付ける） */
+function tripColorField(v: unknown): { color?: string } {
+  return typeof v === 'string' ? { color: v } : {};
+}
+
 /**
  * native：旅行の表の行（`getTripById`）から、開く旅行の行を作る。終了の印と名前は `tripNameRowOfDb`（5-A と共有。1つの決め）・日付は列のまま。
  * hook は判断を持たず、この関数を呼ぶだけ（`hook-frozen-bodies.mjs` が本文を固定している）
  */
-export function openedTripRowOfDb(r: { id: number; name: string; archived_at: string | null; started_at: string | null; ended_at: string | null }): OpenedTripRow {
-  return { ...tripNameRowOfDb(r), started_at: tripDateOrNull(r.started_at), ended_at: tripDateOrNull(r.ended_at) };
+export function openedTripRowOfDb(r: { id: number; name: string; archived_at: string | null; started_at: string | null; ended_at: string | null; color?: string | null }): OpenedTripRow {
+  return { ...tripNameRowOfDb(r), started_at: tripDateOrNull(r.started_at), ended_at: tripDateOrNull(r.ended_at), ...tripColorField(r.color) };
 }
 
 /** hook が返す読み込みの状態。`idle`＝経路で旅行を開いていない（読まない）・`loading`・`ready`（`trip` が null なら行が無い）・`failed` */
@@ -166,12 +172,12 @@ export function openedTripOfStoredRows(raw: string | null, id: number): OpenedTr
   if (!Array.isArray(rows)) return { id, status: 'failed', trip: null };
   for (const r of rows) {
     if (typeof r !== 'object' || r === null) continue;
-    const row = r as { id?: unknown; name?: unknown; archived_at?: unknown; started_at?: unknown; ended_at?: unknown };
+    const row = r as { id?: unknown; name?: unknown; archived_at?: unknown; started_at?: unknown; ended_at?: unknown; color?: unknown };
     if (row.id !== id) continue;
     // 終了の決めは `trip-names-core.ts` の `isEndedTrip` の1つ（`archived_at` が null でも欠けてもいない。native の `tripNameRowOfDb` と同じ）。日付は文字の時だけ（欠けた行は null）
     return {
       id, status: 'ready',
-      trip: { id, name: typeof row.name === 'string' ? row.name : '', ended: isEndedTrip(row.archived_at), started_at: tripDateOrNull(row.started_at), ended_at: tripDateOrNull(row.ended_at) },
+      trip: { id, name: typeof row.name === 'string' ? row.name : '', ended: isEndedTrip(row.archived_at), started_at: tripDateOrNull(row.started_at), ended_at: tripDateOrNull(row.ended_at), ...tripColorField(row.color) },
     };
   }
   return { id, status: 'ready', trip: null };
@@ -238,4 +244,18 @@ export function openedTripView(args: { route: RouteTripId; activeTrip: { id: num
   const trip = loaded.status === 'ready' ? loaded.trip : null;
   if (trip === null || trip.id !== route.id) return { gate: 'missing', name: null, banner: openedTripBanner({ missing: true, sameAsActive: false, ended: false, name: '' }) };
   return { gate: 'ready', name: trip.name, banner: openedTripBanner({ missing: false, sameAsActive: false, ended: trip.ended, name: trip.name }) };
+}
+
+/**
+ * 画面に名前を出している旅行（`openedTripView` の `name` と同じ旅行）の、色を引くための行。名前が出ていない間は null（別の旅行の色を出さない）。
+ * 使用中の旅行は store の行・ほかの旅行は読んだ行から取る
+ */
+export function openedTripTint(args: { route: RouteTripId; activeTrip: { id: number; color?: string | null } | null; loaded: OpenedTripLoad }): { id: number; color?: string | null } | null {
+  const { route, activeTrip, loaded } = args;
+  const of = (trip: { id: number; color?: string | null }) => ({ id: trip.id, color: trip.color ?? null });
+  if (route.kind === 'invalid') return null;
+  if (route.kind === 'none') return activeTrip === null ? null : of(activeTrip);
+  if (activeTrip !== null && activeTrip.id === route.id) return of(activeTrip);
+  const trip = loaded.status === 'ready' ? loaded.trip : null;
+  return trip !== null && trip.id === route.id ? of(trip) : null;
 }

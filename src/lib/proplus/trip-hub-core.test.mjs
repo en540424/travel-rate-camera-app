@@ -108,6 +108,11 @@ test('Base：旅行の値・使用中でない・記録中でない・国は nul
   assert.equal(other.trip.recordable, false);
 });
 
+test('Base：旅行の色の id は行の物をそのまま持つ（無い・null の行では付かない）', () => {
+  assert.equal(hubBase({ trip: ready(row({ color: 'sand' })) }).trip.color, 'sand');
+  for (const color of [null, undefined]) assert.equal('color' in hubBase({ trip: ready(row({ color })) }).trip, false);
+});
+
 test('Base：終了した旅行の時期は after', () => {
   for (const o of [{ ended_at: null }, {}, { started_at: null, ended_at: null }, { started_at: '2027-05-01', ended_at: null }]) {
     assert.equal(hubBase({ trip: ready(row({ archived_at: STAMP, ...o })) }).phase, 'after', JSON.stringify(o));

@@ -21,13 +21,15 @@ const FACES: { face: RecordsFace; labelKey: MessageKey }[] = [
   { face: 'analytics', labelKey: 'analytics.title' },
 ];
 
-/** 文字をこれより大きくすると、幅 320 では題と 2 つのボタンの間に旅行名が入らない */
+/** 題と 2 つのボタンの間に旅行名が入らなくなる境（文字の大きさ・画面の幅）。この時は札を題の下の行へ置く */
 const TAG_BELOW_FONT_SCALE = 1.2;
+const TAG_BELOW_WIDTH = 360;
 
 export function RecordsHeader({ face }: { face: RecordsFace }) {
   const t = useT();
   const navigation = useNavigation();
-  const tagBelow = useWindowDimensions().fontScale >= TAG_BELOW_FONT_SCALE;
+  const { width, fontScale } = useWindowDimensions();
+  const tagBelow = width < TAG_BELOW_WIDTH || fontScale >= TAG_BELOW_FONT_SCALE;
 
   // 同じ面は先頭へ戻すだけ。違う面は、行き先を先頭にしてから替える（別の下タブを押した時と同じ）。
   // `router.navigate` は使わない（引数の `screen` が付いて、行き先で開いていた詳細が崩れる）

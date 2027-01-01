@@ -3,6 +3,7 @@
  * 本物のソースと本物の辞書で描く。
  */
 import { deepEqual, equal, ok } from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { afterEach, test } from 'node:test';
 
@@ -55,8 +56,13 @@ const badge = load('components/domain/CategoryBadge.tsx', { ...stubs, '@/compone
 const { CategoryBadge } = badge;
 const { StatusBadge } = load('components/domain/StatusBadge.tsx', { ...stubs, '@/components/domain/CategoryBadge': badge });
 const { TripColorField } = load('components/domain/TripColorField.tsx', stubs);
+const featureIcons = load('components/domain/feature-icons.ts');
+const { FeatureBand, FeatureCard, FeatureTile } = load('components/domain/FeatureHead.tsx', {
+  ...stubs, '@/components/domain/ColorIcon': { ColorIcon }, '@/components/domain/feature-icons': featureIcons,
+});
+const { CategorySelector } = load('components/domain/CategorySelector.tsx', stubs);
 
-const { tripPalette, categoryColor, color } = tokens;
+const { tripPalette, categoryColor, color, featureColor } = tokens;
 let view;
 afterEach(async () => {
   await view?.unmount();
@@ -185,4 +191,69 @@ test('TripColorField：ふつうは 3 列。文字が大きい時は 2 列で、
   fontScale.current = 1.35;
   await draw(h(TripColorField, { value: 'sea', onChange: () => {} }));
   deepEqual([rows(), all('text')[1].numberOfLines], [[2, 2, 2], undefined]);
+});
+
+test('機能のアイコン：色の在る機能の全部に在り、どれも違う', () => {
+  deepEqual(Object.keys(featureIcons.FEATURE_ICONS), Object.keys(featureColor));
+  equal(new Set(Object.values(featureIcons.FEATURE_ICONS).map((n) => n.ios)).size, Object.keys(featureColor).length);
+});
+
+test('FeatureBand：機能の淡い地・濃い四角・渡した文だけ。旅行の点は渡した時だけで、読み上げる物を増やさない', async () => {
+  for (const [feature, tone] of Object.entries(featureColor)) {
+    await draw(h(FeatureBand, { feature, text: '台北のメモ' }));
+    equal(view.text(), '台北のメモ');
+    const boxes = all('view').map((p) => flat(p.style));
+    equal(boxes[0].backgroundColor, tone.soft, feature);
+    deepEqual([all('symbol')[0].name, all('symbol')[0].tintColor], [featureIcons.FEATURE_ICONS[feature], color.card], feature);
+    ok(boxes.some((b) => b.backgroundColor === tone.strong), feature);
+    equal(flat(all('text')[0].style).color, tone.onSoft, feature);
+    equal(boxes.filter((b) => b.width === 10).length, 0);
+  }
+  await draw(h(FeatureBand, { feature: 'note', text: '台北のメモ', trip: { id: 2, color: 'forest' } }));
+  deepEqual(all('view').map((p) => flat(p.style)).filter((b) => b.width === 10).map((b) => b.backgroundColor), [tripPalette.forest.base]);
+  ok(all('view').every((p) => p.accessibilityLabel === undefined && p.accessible === undefined));
+  await draw(h(FeatureBand, { feature: 'note', text: '台北のメモ', trip: null }));
+  equal(all('view').filter((p) => flat(p.style).width === 10).length, 0);
+});
+
+test('FeatureCard：頭だけが機能の淡い色で、中は白い地。見出しは heading の時だけ、四角は外せる', async () => {
+  await draw(h(FeatureCard, { feature: 'map', title: '場所', heading: true }, h('v', null, '中身')));
+  equal(view.text(), '場所|中身');
+  const [card, head] = all('view').map((p) => flat(p.style));
+  deepEqual([card.backgroundColor, card.overflow, head.backgroundColor], [color.card, undefined, featureColor.map.soft]);
+  deepEqual([all('text')[0].accessibilityRole, flat(all('text')[0].style).color, all('text')[0].numberOfLines], ['header', featureColor.map.onSoft, undefined]);
+  equal(all('symbol').length, 1);
+  await draw(h(FeatureCard, { feature: 'map', title: '場所', icon: false, padding: 0 }, null));
+  deepEqual([all('text')[0].accessibilityRole, all('symbol').length], [undefined, 0]);
+  ok(all('view').some((p) => flat(p.style).padding === 0));
+});
+
+test('FeatureTile：淡い四角に濃いアイコン。アイコンは替えられ、読み上げない', async () => {
+  await draw(h(FeatureTile, { feature: 'attachment' }));
+  ok(hidden(all('view')[0]));
+  deepEqual([flat(all('view')[0].style).backgroundColor, all('symbol')[0].tintColor, all('symbol')[0].name], [featureColor.attachment.soft, featureColor.attachment.strong, featureIcons.FEATURE_ICONS.attachment]);
+  const name = { ios: 'link', android: 'link', web: 'link' };
+  await draw(h(FeatureTile, { feature: 'attachment', name }));
+  deepEqual(all('symbol')[0].name, name);
+});
+
+test('CategorySelector：既定（カメラの画面）は緑のまま。tinted の時だけ、選んだ物がそのカテゴリーの色', async () => {
+  const look = () => all('pressable').map((p, i) => [flat(p.style).backgroundColor, flat(p.style).borderColor, flat(all('text')[i].style).color]);
+  const plain = [color.card, color.inputBorder, color.muted];
+  for (const { id } of categories.CATEGORIES) {
+    const want = (on) => categories.CATEGORIES.map((c) => (c.id === id ? on : plain));
+    await draw(h(CategorySelector, { value: id, onChange: () => {} }));
+    deepEqual(look(), want([color.primaryBorder, color.primary, color.primaryDark]), id);
+    await draw(h(CategorySelector, { value: id, onChange: () => {}, tinted: true }));
+    deepEqual(look(), want([categoryColor[id].soft, categoryColor[id].strong, categoryColor[id].onSoft]), id);
+    deepEqual(all('pressable').map((p) => p.accessibilityState.selected), categories.CATEGORIES.map((c) => c.id === id));
+  }
+  await draw(h(CategorySelector, { value: null, onChange: () => {}, tinted: true }));
+  deepEqual(look(), categories.CATEGORIES.map(() => plain));
+});
+
+test('カメラの画面は CategorySelector に tinted を渡さない（緑のまま）', () => {
+  const camera = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+  const uses = camera.match(/<CategorySelector[^>]*>/g);
+  ok(uses.length > 0 && uses.every((tag) => !tag.includes('tinted')));
 });

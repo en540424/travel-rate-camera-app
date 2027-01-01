@@ -77,6 +77,7 @@ const tag = load('components/domain/TripTag.tsx', {
   '@/theme/tokens': load('theme/tokens.ts'),
 });
 const fontScale = { current: 1 };
+const width = { current: 393 };
 /** 上の段のいちばん外の View */
 const blocks = [];
 function HeaderView(props) {
@@ -89,7 +90,7 @@ const { RecordsHeader } = load('components/domain/RecordsHeader.tsx', {
   '@/components/domain/SettingsGearButton': gear,
   'expo-router': expoRouter,
   'expo-router/react-navigation': reactNavigation,
-  'react-native': { StyleSheet: rn.StyleSheet, TouchableOpacity, useWindowDimensions: () => ({ width: 320, height: 640, fontScale: fontScale.current }), View: HeaderView },
+  'react-native': { StyleSheet: rn.StyleSheet, TouchableOpacity, useWindowDimensions: () => ({ width: width.current, height: 640, fontScale: fontScale.current }), View: HeaderView },
   '@/components/themed-text': { ThemedText },
   '@/i18n': { useT: () => (key) => translate(DICTIONARIES, language.current, key) },
   '@/theme/tokens': load('theme/tokens.ts'),
@@ -115,6 +116,7 @@ afterEach(async () => {
   tags.length = 0;
   blocks.length = 0;
   fontScale.current = 1;
+  width.current = 393;
   texts.clear();
 });
 
@@ -214,21 +216,22 @@ test('見え方と読み上げ：題は header・区切りは tab で高さを�
   }
 });
 
-test('旅行の札：ふつうの大きさでは題と虫眼鏡の間、文字が大きい時は題の下の行（幅を全部使う）。どちらも 1 つだけ', async () => {
+test('旅行の札：ふつうは題と虫眼鏡の間、文字が大きい時と画面が狭い時は題の下の行（幅を全部使う）。どちらも 1 つだけ', async () => {
   trip.current = { id: 1, name: 'バンコク 2027', color: 'sunset' };
-  for (const [scale, maxWidth] of [[1, 160], [1.19, 160], [1.2, '100%'], [2, '100%']]) {
+  for (const [screen, scale, maxWidth] of [[393, 1, 160], [360, 1.19, 160], [393, 1.2, '100%'], [393, 2, '100%'], [359, 1, '100%'], [320, 1, '100%'], [320, 2, '100%']]) {
+    width.current = screen;
     fontScale.current = scale;
     await start();
-    deepEqual([...new Set(tags.map((p) => JSON.stringify([p.accessibilityLabel, p.style[1].maxWidth, p.style[0].alignSelf])))], [JSON.stringify(['現在の旅行 バンコク 2027', maxWidth, 'flex-start'])], `文字 ${scale} 倍`);
-    equal(app.text().split('バンコク 2027').length - 1, 1, `文字 ${scale} 倍`);
+    deepEqual([...new Set(tags.map((p) => JSON.stringify([p.accessibilityLabel, p.style[1].maxWidth, p.style[0].alignSelf])))], [JSON.stringify(['現在の旅行 バンコク 2027', maxWidth, 'flex-start'])], `幅 ${screen}・文字 ${scale} 倍`);
+    equal(app.text().split('バンコク 2027').length - 1, 1, `幅 ${screen}・文字 ${scale} 倍`);
     await app.close();
     app = undefined;
     tags.length = 0;
   }
 });
 
-test('文字が大きい時も、旅行が無ければ題と区切りの間に空の段を残さない（札は包まずに置く）', async () => {
-  fontScale.current = 2;
+for (const [name, set] of [['文字が大きい', () => { fontScale.current = 2; }], ['画面が狭い', () => { width.current = 320; }]]) test(`${name}時も、旅行が無ければ題と区切りの間に空の段を残さない（札は包まずに置く）`, async () => {
+  set();
   await start();
   const rows = React.Children.toArray(blocks.at(-1).children);
   deepEqual(rows.map((row) => row.type), [HeaderView, tag.TripTag, HeaderView]);

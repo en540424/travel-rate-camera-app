@@ -197,6 +197,7 @@ async function mount(o = {}) {
   const homeParts = load('components/proplus/plus-home-parts.tsx', {
     ...common, ...parts,
     '@/components/domain/ColorIcon': { ColorIcon: (p) => { log.icons.push(p.background); return h(icon.ColorIcon, p); } },
+    '@/components/domain/feature-icons': load('components/domain/feature-icons.ts'),
     '@/components/domain/SettingsGearButton': gear,
     '@/components/domain/ProPlusSearchButton': search,
   });

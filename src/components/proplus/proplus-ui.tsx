@@ -8,7 +8,7 @@ import { useAnnounce, useAnnounceTogether } from '@/hooks/use-announce';
 import { useRetryRights, useRightsSettled, useRightsState } from '@/hooks/use-proplus';
 import { useT, type TypedTranslator } from '@/i18n';
 import type { ProPlusAccess } from '@/lib/proplus/proplus-access-core';
-import { color, radius, spacing } from '@/theme/tokens';
+import { color, featureColor, radius, spacing } from '@/theme/tokens';
 
 export function AccessNotice({ access, blocked }: { access: ProPlusAccess; blocked?: string | null }) {
   const t = useT();
@@ -58,15 +58,18 @@ export function joinSubParts(parts: (string | null | undefined)[], t: TypedTrans
  * 注意書き。失敗（`danger`）の文は、出た時と文が替わった時に VoiceOver で 1 回読む（`ErrorMessage` と同じ決まり）。案内（`info`）は読まない。
  * `quiet`：同じ知らせを呼ぶ側が別に読んでいる所（二重に読まない）。前面に無い間の失敗は読まず、戻っても読まない。
  * `contract`：契約の有無を言う案内。権利の確認が済むまで出さない（`AccessNotice` と同じ条件。`info` だけで使う）
+ * `feature`：その機能の中身を言う案内（次に鳴るリマインダーなど）。機能の淡い地にする（`info` だけで使う）
  */
-export function Notice({ children, tone = 'info', quiet = false, contract = false }: { children: ReactNode; tone?: 'info' | 'danger'; quiet?: boolean; contract?: boolean }) {
+export function Notice({ children, tone = 'info', quiet = false, contract = false, feature }: {
+  children: ReactNode; tone?: 'info' | 'danger'; quiet?: boolean; contract?: boolean; feature?: keyof typeof featureColor;
+}) {
   const away = !useIsFocused();
   const settled = useRightsSettled();
   useAnnounce(tone === 'danger' && typeof children === 'string' ? children : null, { quiet: quiet || away });
   if (contract && !settled) return null;
   return (
-    <View style={[styles.notice, tone === 'danger' && styles.noticeDanger]}>
-      <ThemedText style={[styles.noticeText, tone === 'danger' && { color: color.danger }]}>{children}</ThemedText>
+    <View style={[styles.notice, feature && { backgroundColor: featureColor[feature].soft }, tone === 'danger' && styles.noticeDanger]}>
+      <ThemedText style={[styles.noticeText, feature && { color: featureColor[feature].onSoft }, tone === 'danger' && { color: color.danger }]}>{children}</ThemedText>
     </View>
   );
 }
@@ -110,32 +113,37 @@ const CHIP_HIT_SLOP = { top: 4, bottom: 4 };
 
 /**
  * `accessibilityLabel`・`hitSlop` は省略できる（`hitSlop` を省略すると `CHIP_HIT_SLOP`。見た目は変わらない）。同じ文字の小さなボタンが並ぶ一覧（メモの固定・上へ・下へ）で、
- * 読み上げに対象の名前を足し、押せる範囲を広げる時に使う
+ * 読み上げに対象の名前を足し、押せる範囲を広げる時に使う。
+ * `tone`：選んだ時の色。選ぶ物そのものに色が在る時だけ渡す（持ち物・買い物の切り替え、選んだ日）。ほかは緑のまま
  */
-export function Chip({ label, selected, onPress, accessibilityLabel, hitSlop = CHIP_HIT_SLOP, disabled }: {
+export function Chip({ label, selected, onPress, accessibilityLabel, hitSlop = CHIP_HIT_SLOP, disabled, tone }: {
   label: string; selected?: boolean; onPress: () => void; accessibilityLabel?: string; hitSlop?: PressableProps['hitSlop'];
   /** 押せない形（書けない人の入力の札）。札が中身そのものなので字は薄くせず、地と枠の色で示す（選びは色の付いた地と枠・太字）。読み上げにも「使えない」を伝える */
   disabled?: boolean;
+  tone?: { bg: string; border: string; fg: string };
 }) {
+  const on = selected && tone ? tone : null;
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
-      style={[styles.chip, selected && styles.chipOn, disabled && (selected ? styles.chipOnOff : styles.chipOff)]}
+      style={[styles.chip, selected && styles.chipOn, on && { backgroundColor: on.bg, borderColor: on.border }, disabled && (selected ? styles.chipOnOff : styles.chipOff)]}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={disabled ? { selected, disabled } : { selected }}
       hitSlop={hitSlop}>
-      <ThemedText style={[styles.chipText, selected && styles.chipTextOn, disabled && selected && styles.chipTextOnOff]}>{label}</ThemedText>
+      <ThemedText style={[styles.chipText, selected && styles.chipTextOn, on && { color: on.fg }, disabled && selected && styles.chipTextOnOff]}>{label}</ThemedText>
     </Pressable>
   );
 }
 
-export function Row({ title, sub, right, onPress }: { title: string; sub?: string; right?: ReactNode; onPress?: () => void }) {
+/** `left`：行の頭の四角（`FeatureTile`）。題の幅が狭くなる分、題は 2 行まで折り返す */
+export function Row({ title, sub, right, left, onPress }: { title: string; sub?: string; right?: ReactNode; left?: ReactNode; onPress?: () => void }) {
   return (
     <Pressable onPress={onPress} disabled={!onPress} accessibilityRole={onPress ? 'button' : undefined} style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}>
+      {left}
       <View style={{ flex: 1 }}>
-        <ThemedText style={styles.rowTitle} numberOfLines={1}>{title}</ThemedText>
+        <ThemedText style={styles.rowTitle} numberOfLines={left ? 2 : 1}>{title}</ThemedText>
         {sub ? <ThemedText style={styles.rowSub} numberOfLines={2}>{sub}</ThemedText> : null}
       </View>
       {right}

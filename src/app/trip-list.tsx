@@ -294,7 +294,8 @@ const styles = StyleSheet.create({
   sectionLabel: { fontSize: 12, fontWeight: '700', color: color.muted, paddingHorizontal: 4, marginTop: 4 },
   otherCard: { backgroundColor: color.card, borderRadius: radius.card, borderWidth: 1, borderColor: color.line, padding: 14, gap: 6, ...shadow.card },
   otherCardArchived: { opacity: 0.6 },
-  otherTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  // 名前とレートが 1 行に入らない時は、名前を切らずにレートを次の行へ送る
+  otherTop: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 8, rowGap: 4 },
   colorDot: { width: 10, height: 10, borderRadius: 5, flexShrink: 0 },
   otherName: { fontSize: 15, fontWeight: '700', color: color.text, flexShrink: 1 },
   endBadge: { backgroundColor: color.line2, borderRadius: radius.pill, paddingHorizontal: 7, paddingVertical: 1 },

@@ -393,3 +393,32 @@ test('B0-18 画面の描画の通し：経路の引数・使用中の旅行が�
   assert.equal(sequences, 8 + 64 + 512 + 4096);
   assert.equal(renders, 8 * 1 + 64 * 2 + 512 * 3 + 4096 * 4);
 });
+
+test('旅行の色：読んだ行が色の id を持つ（native・Web とも文字の時だけ）。openedTripTint は、画面に名前が出ている旅行の色だけを返す', () => {
+  const db = { id: 9, name: 'ローマ', archived_at: null, started_at: null, ended_at: null };
+  assert.equal(Core.openedTripRowOfDb({ ...db, color: 'sand' }).color, 'sand');
+  assert.equal('color' in Core.openedTripRowOfDb({ ...db, color: null }), false);
+  assert.equal('color' in Core.openedTripRowOfDb(db), false);
+  const stored = JSON.stringify([{ id: 1, name: 'A', color: 'night' }, { id: 2, name: 'B', color: 5 }]);
+  assert.equal(Core.openedTripOfStoredRows(stored, 1).trip.color, 'night');
+  assert.equal('color' in Core.openedTripOfStoredRows(stored, 2).trip, false);
+
+  const active = { id: 5, name: '使用中の旅', color: 'sea' };
+  const loaded = { status: 'ready', trip: { id: 9, name: 'ローマ', ended: true, color: 'sand' } };
+  const loading = { status: 'loading', trip: null };
+  for (const [route, a, l, want, why] of [
+    [NONE, active, IDLE, { id: 5, color: 'sea' }, '引数が無い：使用中の旅行'],
+    [NONE, { id: 5, name: 'x' }, IDLE, { id: 5, color: null }, '色の無い行は null（id の色になる）'],
+    [NONE, null, IDLE, null, '使用中の旅行が無い'],
+    [INVALID, active, IDLE, null, '形が違う引数：使用中の旅行の色を出さない'],
+    [id(5), active, loading, { id: 5, color: 'sea' }, '使用中と同じ旅行は待たない'],
+    [id(9), active, loaded, { id: 9, color: 'sand' }, '別の旅行は読んだ行の色'],
+    [id(9), active, loading, null, '読んでいる間は出さない'],
+    [id(9), active, { status: 'failed', trip: null }, null, '読めない時は出さない'],
+    [id(9), active, { status: 'ready', trip: null }, null, '旅行が無い'],
+    [id(8), active, loaded, null, '別の id の行は使わない'],
+  ]) {
+    assert.deepEqual(Core.openedTripTint({ route, activeTrip: a, loaded: l }), want, why);
+    assert.equal(Core.openedTripTint({ route, activeTrip: a, loaded: l }) === null, view(route, a, l).name === null, `名前と色はいっしょに出る：${why}`);
+  }
+});

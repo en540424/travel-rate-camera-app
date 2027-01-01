@@ -106,7 +106,7 @@ export type TripHubBase =
   | { kind: 'failed' }
   | {
     kind: 'trip';
-    trip: { id: number; name: string; startDate: string | null; endDate: string | null; ended: boolean; inUse: boolean; recordable: boolean };
+    trip: { id: number; name: string; startDate: string | null; endDate: string | null; ended: boolean; inUse: boolean; recordable: boolean; /** 旅行の色の id（`tripColorOf` を通して使う） */ color?: string };
     phase: HubPhase;
     budget: HubPart<HubBudget>;
     records: HubPart<HubRecords>;
@@ -433,7 +433,10 @@ export function buildTripHubBase(i: HubBaseInput): TripHubBase {
     : i.totals.status === 'failed' ? { state: 'failed' } : { state: 'ready', value: i.totals.totals };
   return {
     kind: 'trip',
-    trip: { id: row.id, name: row.name, startDate, endDate, ended, inUse: row.id === i.activeTripId, recordable: i.recordable },
+    trip: {
+      id: row.id, name: row.name, startDate, endDate, ended, inUse: row.id === i.activeTripId, recordable: i.recordable,
+      ...(typeof row.color === 'string' ? { color: row.color } : {}),
+    },
     // 終了した旅行は、日付に依らず終わった後
     phase: ended ? 'after' : phaseOf(startDate, endDate, i.today),
     budget: budgetPart(row, totals),
