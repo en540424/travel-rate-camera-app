@@ -670,7 +670,7 @@ describe('使用中の付け替え（取引の外で確かめる）', () => {
     addTrip(dev, 4, '2026-01-15');
     let h = await launch(dev);
     equal((await h.flow.deleteTrip(1)).kind, 'done');
-    dev.raw.exec("UPDATE trips SET is_active = 1, updated_at = '2027-01-01 00:00:00' WHERE id = 4");
+    dev.raw.exec("UPDATE trips SET is_active = 1, updated_at = '9999-01-01 00:00:00' WHERE id = 4");
     equal(actives(dev).length, 2);
     h = await launch(dev);
     useTripStore.getState().setActiveTrip(null);
@@ -705,7 +705,7 @@ describe('使用中の付け替え（取引の外で確かめる）', () => {
     const h = await launch(dev, undefined, {
       hooks: {
         before: onSql(SWEEP_BARE, (raw) => {
-          raw.exec("UPDATE trips SET is_active = 1, updated_at = '2027-01-01 00:00:00' WHERE id = 4");
+          raw.exec("UPDATE trips SET is_active = 1, updated_at = '9999-01-01 00:00:00' WHERE id = 4");
           raw.exec('UPDATE trips SET is_active = 1 WHERE id = 2');
           useTripStore.getState().setActiveTrip({ ...row(dev, 2) });
         }),
