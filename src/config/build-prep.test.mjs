@@ -66,6 +66,10 @@ test('expo.dev に置く名前：未記入・一覧に無い名前・置いて�
   for (const empty of ['', '\n', ' \r\n']) bad(run('development-isolated', { scope: SCOPE, envNames: empty }), /空です/);
   bad(run('development-isolated', { scope: SCOPE, envNames: 'なし\nTABIRATE_SHARE_EXTENSION\n' }), /TABIRATE_SHARE_EXTENSION/);
   bad(run('development-isolated', { envNames: 'なし\nSENTRY_X\n' }), /一緒に/);
+  // PC の要らない DEV旅レートの印（だれでも Pro+ が開く）は、どの環境にも置かない
+  for (const profile of Object.keys(EAS.build)) {
+    bad(run(profile, { envNames: `${NAMES[FILLED.profiles[profile].expoDev].replace('なし\n', '')}EXPO_PUBLIC_TABIRATE_STANDALONE\n` }), /置いてはいけない変数があります：EXPO_PUBLIC_TABIRATE_STANDALONE/);
+  }
   bad(run('production', { envNames: 'なし\n' }), /EXPO_PUBLIC_REVENUECAT_IOS_KEY/);
   bad(run('development-isolated', { scope: SCOPE, envNames: 'ANY\n' }), /1 行目/);
   bad(run('production', { scope: SCOPE }), /未記入/);
