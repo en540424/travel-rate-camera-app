@@ -85,6 +85,8 @@ test('Mac の検査：PC の要らない DEV旅レートは、その profile の
   assert.match(job, /if \[ "\$TARGET" = iOS \]; then echo "[^"]+"; else bash tools\/native-check\/standalone-launch\.sh "\$APP"; fi$/m);
   const launch = read('tools/native-check/standalone-launch.sh');
   assert.match(launch, /^set -euo pipefail$/m);
+  // 実際に起きた形（2027-01-02）：`（$TARGET）` が「unbound variable」で止まった（組み立ては通っていた）
+  assert.doesNotMatch(flow, /\$[A-Za-z_]\w*[^\x00-\x7f]/);
   assert.doesNotMatch(launch, /\|\| true|set \+e|exit 0|uninstall|erase/);
   // macOS の古い bash は、全角の文字の頭を変数の名前に含める事がある。変数は必ず ${名前} で書く
   assert.doesNotMatch(launch.replace(/^\s*#.*$/gm, ''), /\$[A-Za-z_]/);
