@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { LineIcon } from '@/components/ui/LineIcon';
 import { getSourceT, useAppLanguage, useT } from '@/i18n';
 import { MAX_TRIP_REGIONS, REGION_CODES, regionNameKey, searchRegions, sortRegionsByName, suggestedRegions, type RegionCode } from '@/lib/trip-regions-core';
 import { color, radius } from '@/theme/tokens';
@@ -97,15 +98,20 @@ export function TripRegionsField({ codes, currency, loaded, failed, onChange }: 
             </Pressable>
           </View>
           <View style={styles.searchWrap}>
-            <TextInput
-              style={styles.search}
-              value={query}
-              accessibilityLabel={t('tripRegions.search')}
-              onChangeText={setQuery}
-              placeholder={t('tripRegions.search')}
-              placeholderTextColor={color.faint2}
-              autoCorrect={false}
-            />
+            <View style={styles.searchBox}>
+              <TextInput
+                style={styles.search}
+                value={query}
+                accessibilityLabel={t('tripRegions.search')}
+                onChangeText={setQuery}
+                placeholder={t('tripRegions.search')}
+                placeholderTextColor={color.faint2}
+                autoCorrect={false}
+              />
+              <View style={styles.searchIcon} pointerEvents="none">
+                <LineIcon name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }} color={color.faint2} size={16} />
+              </View>
+            </View>
           </View>
           {/* 約 250 行あるので、見える所から描く */}
           <FlatList
@@ -157,12 +163,15 @@ const styles = StyleSheet.create({
   title: { fontSize: 15, fontWeight: '700', color: color.text, flexShrink: 1 },
   done: { fontSize: 15, fontWeight: '700', color: color.primaryDark },
   searchWrap: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 8 },
+  searchBox: { justifyContent: 'center' },
+  searchIcon: { position: 'absolute', left: 14, top: 0, bottom: 0, justifyContent: 'center' },
   search: {
     backgroundColor: color.card,
     borderRadius: radius.chip,
     borderWidth: 1.5,
     borderColor: color.inputBorder,
-    paddingHorizontal: 14,
+    paddingLeft: 38,
+    paddingRight: 14,
     paddingVertical: 12,
     fontSize: 15,
     color: color.text,

@@ -12,7 +12,7 @@ import { useRef, useState } from 'react';
 import { ThemedText } from '@/components/themed-text';
 import { CurrencyFlagImage } from '@/components/domain';
 import { SaveLimitSheet } from '@/components/domain/SaveLimitSheet';
-import { EmptyState, PrimaryButton } from '@/components/ui';
+import { EmptyState, LineIcon, PrimaryButton } from '@/components/ui';
 import type { ConversionDirection, CurrencyCode } from '@/constants/currencies';
 import { CURRENCIES } from '@/constants/currencies';
 import { FREE_LIMITS, canSaveEntry } from '@/config/limits';
@@ -454,11 +454,13 @@ export default function ConverterScreen() {
                   contentFit="cover"
                 />
                 <Pressable onPress={() => setSelectedImageUri(null)} accessibilityRole="button" hitSlop={8} style={styles.removeImageBtn}>
+                  <LineIcon name={{ ios: 'xmark', android: 'close', web: 'close' }} color={color.danger} size={14} />
                   <ThemedText style={styles.removeImageText}>{t('converter.image.remove')}</ThemedText>
                 </Pressable>
               </View>
             ) : (
               <Pressable style={({ pressed }) => [styles.imagePickerBtn, pressed && styles.pressed]} onPress={pickImage} accessibilityRole="button" hitSlop={{ top: 6, bottom: 6 }}>
+                <LineIcon name={{ ios: 'photo', android: 'image', web: 'image' }} color={color.primary} size={16} />
                 <ThemedText style={styles.imagePickerBtnText}>{t('converter.image.add')}</ThemedText>
               </Pressable>
             )
@@ -628,13 +630,16 @@ const styles = StyleSheet.create({
     borderRadius: radius.chip,
     paddingVertical: 8,
     paddingHorizontal: 16,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
     borderWidth: 1.5,
     borderStyle: 'dashed',
     borderColor: color.inputBorder,
     backgroundColor: color.bgScreen,
   },
-  imagePickerBtnText: { fontSize: 14, fontWeight: '600', color: color.primary },
+  imagePickerBtnText: { fontSize: 14, fontWeight: '600', color: color.primary, flexShrink: 1 },
   imagePreviewRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -649,8 +654,8 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     backgroundColor: color.line,
   },
-  removeImageBtn: { flex: 1 },
-  removeImageText: { fontSize: 14, fontWeight: '500', color: color.danger },
+  removeImageBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  removeImageText: { fontSize: 14, fontWeight: '500', color: color.danger, flexShrink: 1 },
   segmentCaption: { fontSize: 11.5, fontWeight: '500', color: color.muted, marginTop: -3 },
   pressed: { opacity: 0.85 },
 });

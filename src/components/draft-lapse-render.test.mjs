@@ -123,7 +123,7 @@ async function screen(file, params, s = {}) {
     '@/components/domain/FeatureHead': { FeatureBand: ({ text }) => h('band', null, text), FeatureCard: ({ title, children }) => h('head-card', null, h('text', null, title), children), FeatureTile: () => null },
     'expo-router': expoRouter,
     'react-native': rn,
-    '@/components/themed-text': { ThemedText: host('text') },
+    '@/components/themed-text': { ThemedText: host('text') }, '@/components/ui/LineIcon': { LineIcon: () => null },
     '@/components/proplus/attachment-entry': { AttachmentEntry: nothing },
     '@/components/proplus/trip-links': { NoteEventLink: nothing, EventNotes: nothing },
     '@/components/proplus/assist-entry': { AssistEntry: nothing },
@@ -131,7 +131,7 @@ async function screen(file, params, s = {}) {
     '@/components/proplus/proplus-ui': await loadReal('components/proplus/proplus-ui.tsx', {
       'expo-router': expoRouter,
       'react-native': rn,
-      '@/components/themed-text': { ThemedText: host('text') },
+      '@/components/themed-text': { ThemedText: host('text') }, '@/components/ui/LineIcon': { LineIcon: () => null },
       '@/components/ui/SecondaryButton': { SecondaryButton: button },
       '@/hooks/use-announce': { useAnnounce() {}, useAnnounceTogether() {} },
       '@/hooks/use-proplus': { ...proplusHooks, useRetryRights: () => ({ busy: false, retry() {} }), useProPlusRightsRefresh: () => () => {} },

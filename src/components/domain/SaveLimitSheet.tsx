@@ -1,7 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { ActionSheet, GhostButton, PrimaryButton } from '@/components/ui';
+import { ActionSheet, GhostButton, LineIcon, PrimaryButton } from '@/components/ui';
 import { FREE_LIMITS } from '@/config/limits';
 import { useT } from '@/i18n';
 import { color } from '@/theme/tokens';
@@ -27,7 +27,7 @@ export function SaveLimitSheet({ visible, onClose, onUpgrade, saved, limit = FRE
   const ratio = Math.min(1, count / limit);
   return (
     <ActionSheet visible={visible} onClose={onClose} scroll>
-      <View style={styles.iconWrap}><ThemedText style={styles.icon} accessible={false}>🗂</ThemedText></View>
+      <View style={styles.iconWrap}><LineIcon name={{ ios: 'tray.full', android: 'inbox', web: 'inbox' }} color={color.candidateStrong} size={24} /></View>
       <ThemedText style={styles.title}>{t('saveLimit.title')}</ThemedText>
       <ThemedText style={styles.body}>{t('saveLimit.body', { limit })}</ThemedText>
 
@@ -49,7 +49,6 @@ export function SaveLimitSheet({ visible, onClose, onUpgrade, saved, limit = FRE
 
 const styles = StyleSheet.create({
   iconWrap: { alignSelf: 'center', width: 52, height: 52, borderRadius: 26, backgroundColor: color.candidateSoft, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
-  icon: { fontSize: 24 },
   title: { fontSize: 17, fontWeight: '700', color: color.text, textAlign: 'center' },
   body: { fontSize: 13, fontWeight: '500', color: color.muted, textAlign: 'center', lineHeight: 20, marginTop: 6 },
   quota: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 16 },

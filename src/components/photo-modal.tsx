@@ -1,7 +1,9 @@
-import { Dimensions, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Dimensions, Modal, ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
 
 import { ResilientPhoto } from '@/components/resilient-photo';
+import { LineIcon } from '@/components/ui/LineIcon';
 import { useT } from '@/i18n';
+import { color } from '@/theme/tokens';
 
 interface Props {
   uri: string | null;
@@ -36,7 +38,7 @@ export function PhotoModal({ uri, onClose }: Props) {
           activeOpacity={0.75}
           accessibilityRole="button"
           accessibilityLabel={t('common.close')}>
-          <Text style={styles.closeBtnText}>✕</Text>
+          <LineIcon name={{ ios: 'xmark', android: 'close', web: 'close' }} color={color.card} size={18} />
         </TouchableOpacity>
       </View>
     </Modal>
@@ -74,5 +76,4 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     zIndex: 10,
   },
-  closeBtnText: { color: '#fff', fontSize: 18, fontWeight: '600', lineHeight: 22 },
 });

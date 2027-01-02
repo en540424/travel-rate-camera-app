@@ -28,7 +28,7 @@ function kit() {
   const part = (path, extra = {}) => load(path, {
     'react-native': rn,
     '@/hooks/use-announce': announce,
-    '@/components/themed-text': { ThemedText: rec('ThemedText') },
+    '@/components/themed-text': { ThemedText: rec('ThemedText') }, '@/components/ui/LineIcon': { LineIcon: () => null },
     '@/theme/tokens': tokens,
     '@/i18n': { useT: () => t },
     '@/hooks/use-proplus': { useRightsSettled: () => true, useRightsState: () => 'settled' },
@@ -175,7 +175,7 @@ test('比較の表の 1 行は 1 つの要素：項目・列の名前と値。�
   const compare = k.part('components/proplus/plan-compare.tsx', {
     'expo-router': { router: {} },
     '@/components/domain/FeatureHead': { FeatureTile: k.rec('FeatureTile') },
-    '@/components/ui': { GhostButton: k.rec('GhostButton') },
+    '@/components/ui': { LineIcon: () => null, GhostButton: k.rec('GhostButton') },
     '@/config/feature-flags': { SHOW_PRO_PLUS: false },
     '@/hooks/use-proplus': {},
     '@/lib/proplus/screen-flow-core': {},

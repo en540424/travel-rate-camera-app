@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { LineIcon } from '@/components/ui/LineIcon';
 import { CurrencyFlagImage } from '@/components/domain';
 import { TripColorField } from '@/components/domain/TripColorField';
 import { TripCoverBusy, TripCoverField, TripCoverHint } from '@/components/domain/TripCoverField';
@@ -677,6 +678,7 @@ export default function TripEditScreen() {
             </View>
             <NumberInputError result={rateParse} text={rate} />
             <View style={styles.warnBanner}>
+              <LineIcon name={{ ios: 'exclamationmark.triangle', android: 'warning', web: 'warning' }} color={color.candidateText} size={14} style={styles.warnIcon} />
               <ThemedText style={styles.warnText}>
                 {t('tripEdit.rateWarn')}
               </ThemedText>
@@ -764,10 +766,12 @@ export default function TripEditScreen() {
         </Pressable>
         {trip.archived_at == null ? (
           <Pressable onPress={handleArchive} accessibilityRole="button" style={styles.archiveBtn} hitSlop={{ top: 4, bottom: 10 }}>
+            <LineIcon name={{ ios: 'archivebox', android: 'inventory_2', web: 'inventory_2' }} color={color.muted} size={15} />
             <ThemedText style={styles.archiveText}>{t('tripEdit.button.archive')}</ThemedText>
           </Pressable>
         ) : (
           <Pressable onPress={handleRestore} accessibilityRole="button" style={styles.archiveBtn} hitSlop={{ top: 4, bottom: 10 }}>
+            <LineIcon name={{ ios: 'arrow.uturn.backward', android: 'undo', web: 'undo' }} color={color.muted} size={15} />
             <ThemedText style={styles.archiveText}>{t('tripEdit.button.restore')}</ThemedText>
           </Pressable>
         )}
@@ -805,8 +809,9 @@ const styles = StyleSheet.create({
   ratePrefix: { fontSize: 15, fontWeight: '600', color: color.body },
   rateInput: { flex: 1, fontSize: 18, lineHeight: 24, fontWeight: '700', color: color.text, paddingVertical: 12, fontVariant: ['tabular-nums'] },
   rateSuffix: { fontSize: 15, fontWeight: '600', color: color.body },
-  warnBanner: { backgroundColor: color.candidateSoft, borderRadius: radius.chip, padding: 12, borderWidth: 1, borderColor: color.candidateBorder },
-  warnText: { fontSize: 12.5, fontWeight: '600', color: color.candidateText, lineHeight: 19 },
+  warnBanner: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, backgroundColor: color.candidateSoft, borderRadius: radius.chip, padding: 12, borderWidth: 1, borderColor: color.candidateBorder },
+  warnIcon: { marginTop: 2.5 },
+  warnText: { flexShrink: 1, fontSize: 12.5, fontWeight: '600', color: color.candidateText, lineHeight: 19 },
   budgetRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1.5, borderColor: color.inputBorder, borderRadius: radius.chip, paddingHorizontal: 14, backgroundColor: color.card },
   budgetPrefix: { fontSize: 18, fontWeight: '700', color: color.body },
   budgetInput: { flex: 1, fontSize: 16, lineHeight: 22, fontWeight: '600', color: color.text, paddingVertical: 13, fontVariant: ['tabular-nums'] },
@@ -832,7 +837,7 @@ const styles = StyleSheet.create({
   saveBtnDisabled: { backgroundColor: '#EEF1F0', shadowOpacity: 0, elevation: 0 },
   saveBtnText: { fontSize: 16, fontWeight: '700', color: '#FFFFFF' },
   saveBtnTextDisabled: { color: '#A6AEAB' },
-  archiveBtn: { alignItems: 'center', paddingVertical: 6 },
-  archiveText: { fontSize: 13.5, fontWeight: '600', color: color.muted },
+  archiveBtn: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, paddingVertical: 6 },
+  archiveText: { fontSize: 13.5, fontWeight: '600', color: color.muted, flexShrink: 1 },
   pressed: { opacity: 0.85 },
 });

@@ -168,7 +168,7 @@ export async function makeEnv(rawScn) {
     },
     'expo-haptics': { notificationAsync: () => { log.haptics += 1; }, NotificationFeedbackType: { Success: 'Success' } },
     'react-native': { Alert: { alert }, Platform: { OS: scn.web ? 'web' : 'ios' }, StyleSheet: { create: (s) => s, hairlineWidth: 1 }, ...comps('Pressable', 'ScrollView', 'TextInput', 'View', 'KeyboardAvoidingView', 'Switch') },
-    '@/components/themed-text': comps('ThemedText'),
+    '@/components/themed-text': comps('ThemedText'), '@/components/ui/LineIcon': { LineIcon: () => null },
     '@/components/domain': comps('CurrencyFlagImage'),
     '@/components/domain/TripLimitSheet': comps('TripLimitSheet'),
     // 旅行の色の欄（中身は部品の側。画面の試験は渡す値と onChange を見る）
@@ -317,3 +317,19 @@ export const effectsOf = (env) => {
     editTrip: log.editTrip, saveRate: log.saveRate, router: log.router, alerts: log.alerts, switchTrip: log.switchTrip, haptics: log.haptics,
   })));
 };
+
+/**
+ * 2027-01-02：`trip-edit.tsx` のレートの注意とアーカイブ／復元の所は、記号を線のアイコンに替えて横並びにした（Human 決定）。
+ * 旧い版との比べでは、旧い版の style にも同じ 4 行の直しを当てる（ほかの違いは今までどおり見つかる）。
+ */
+export function withLineIconStyles(oldText) {
+  return [
+    ['warnBanner: { ', "warnBanner: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, "],
+    ['warnText: { ', 'warnText: { flexShrink: 1, '],
+    ["archiveBtn: { alignItems: 'center', paddingVertical: 6 },", "archiveBtn: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, paddingVertical: 6 },"],
+    ["archiveText: { fontSize: 13.5, fontWeight: '600', color: color.muted },", "archiveText: { fontSize: 13.5, fontWeight: '600', color: color.muted, flexShrink: 1 },"],
+  ].reduce((text, [from, to]) => {
+    if (text.split(from).length !== 2) throw new Error(`旧い版に当てる style の行が 1 つでない：${from}`);
+    return text.replace(from, () => to);
+  }, oldText);
+}

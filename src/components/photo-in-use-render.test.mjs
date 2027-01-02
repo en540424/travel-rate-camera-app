@@ -242,9 +242,10 @@ function screenStubs(w, ui) {
       },
     },
     '@/components/photo-modal': { PhotoModal: nothing },
-    '@/components/themed-text': { ThemedText: host('text') },
+    '@/components/themed-text': { ThemedText: host('text') }, '@/components/ui/LineIcon': { LineIcon: () => null },
     '@/components/number-input-error': { NumberInputError: nothing, numberInputErrorMessage: () => null },
     '@/components/ui': {
+      LineIcon: () => null,
       PrimaryButton: ({ onPress }) => {
         ui.primary = onPress;
         return null;

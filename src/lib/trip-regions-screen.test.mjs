@@ -154,7 +154,7 @@ function mountField(props) {
   const mod = loadModuleText(readSrc('components/domain/TripRegionsField.tsx'), 'TripRegionsField.tsx', {
     react: React,
     'react-native': { FlatList, ...comps('Modal', 'Pressable', 'TextInput', 'View'), StyleSheet: { create: (s) => s, hairlineWidth: 1 } },
-    '@/components/themed-text': comps('ThemedText'),
+    '@/components/themed-text': comps('ThemedText'), '@/components/ui/LineIcon': { LineIcon: () => null },
     '@/i18n': { useT: () => props.shown ?? t, getSourceT: () => t, useAppLanguage: () => 'ja' },
     '@/lib/trip-regions-core': R,
     '@/theme/tokens': { color: {}, radius: {} },

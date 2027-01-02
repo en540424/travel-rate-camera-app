@@ -17,7 +17,7 @@ import {
 } from '@/components/domain';
 import { SaveLimitSheet } from '@/components/domain/SaveLimitSheet';
 import { isTranslationPlatformSupported, TranslationHost } from '@/components/translation-host';
-import { ActionSheet, SectionCard, SecondaryButton, PrimaryButton, Toast } from '@/components/ui';
+import { ActionSheet, LineIcon, SectionCard, SecondaryButton, PrimaryButton, Toast } from '@/components/ui';
 import type { ConversionDirection, CurrencyCode } from '@/constants/currencies';
 import { CURRENCIES } from '@/constants/currencies';
 import {
@@ -42,7 +42,7 @@ import { useStackWhenWrapped } from '@/hooks/use-stack-when-wrapped';
 import { useTrips } from '@/hooks/use-trips';
 import { takeRecordName } from '@/stores/record-name-handoff';
 import { useSettingsStore } from '@/stores/settings-store';
-import { color, radius, shadow, spacing, statusColor, typography } from '@/theme/tokens';
+import { button, color, radius, shadow, spacing, statusColor, typography } from '@/theme/tokens';
 import { convert } from '@/utils/currency';
 import { extractMemoLines, extractPriceCandidates } from '@/utils/extract-prices';
 import { blankForeignCurrencyLines } from '@/lib/live-text-core';
@@ -218,7 +218,7 @@ export default function CameraScreen() {
     });
   }, []);
   const inputCardYRef = useRef(0);
-  // 「✎ 金額を修正」展開時のスクロール先（編集パネルのSectionCard内オフセット）
+  // 「金額を修正」展開時のスクロール先（編集パネルのSectionCard内オフセット）
   const manualAdjustYRef = useRef(0);
   // メモ欄フォーカス時のスクロール先（保存の設定セクションのSectionCard内オフセット）
   const memoRowYRef = useRef(0);
@@ -734,7 +734,7 @@ export default function CameraScreen() {
     }, 250);
   }
 
-  // 「✎ 金額を修正」展開時に編集パネルまでスクロール。
+  // 「金額を修正」展開時に編集パネルまでスクロール。
   // manualAdjustYRefはSectionCard内オフセット（resultPanelの padding=spacing.lg 分を加算）。
   function scrollToManualAdjust() {
     setTimeout(() => {
@@ -1306,6 +1306,7 @@ export default function CameraScreen() {
                 )}
                 <SecondaryButton
                   title={t('home.product.pickFromLibrary')}
+                  icon={<LineIcon name={{ ios: 'photo', android: 'image', web: 'image' }} color={button.secondary.fg} size={18} />}
                   onPress={handlePickPhotoFromLibrary}
                 />
               </View>
@@ -1315,7 +1316,7 @@ export default function CameraScreen() {
             {showInputCard && (
             <View onLayout={(e) => { inputCardYRef.current = e.nativeEvent.layout.y; }}>
             <SectionCard style={styles.resultPanel}>
-              {/* 円換算ヒーロー（確認画面の主役）。「✎ 金額を修正」はヒーロー右上の自然なアクション
+              {/* 円換算ヒーロー（確認画面の主役）。「金額を修正」はヒーロー右上の自然なアクション
                   （手入力パネルの開閉）。読み取りステータスはヒーロー＝成功 / 下の失敗ブロック＝失敗で表現。 */}
               {(jpyAmount > 0 || (ocrResult != null && ocrResult.prices.length > 0)) && (
                 <View style={styles.heroBlock}>
@@ -1332,6 +1333,7 @@ export default function CameraScreen() {
                       accessibilityState={{ expanded: manualAdjustExpanded }}
                       hitSlop={8}
                       activeOpacity={0.7}>
+                      {!manualOpen && <LineIcon name={{ ios: 'pencil', android: 'edit', web: 'edit' }} color={color.primary} size={14} />}
                       <ThemedText style={styles.heroEditLinkText}>
                         {manualOpen ? t('common.close') : t('home.hero.editAmount')}
                       </ThemedText>
@@ -1431,7 +1433,7 @@ export default function CameraScreen() {
                   {ocrResult.prices.length === 0 ? (
                     <View style={styles.ocrFailBlock}>
                       <View style={styles.ocrFailIconWrap}>
-                        <ThemedText style={styles.ocrFailIcon} accessible={false}>🔍</ThemedText>
+                        <LineIcon name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }} color={color.candidateStrong} size={24} />
                       </View>
                       <ThemedText style={styles.ocrFailTitle}>
                         {ocrFailView(ocrResult.currency).unsupported ? t('camera.ocrUnsupported.title') : t('home.ocrFail.title')}
@@ -1441,6 +1443,7 @@ export default function CameraScreen() {
                       </ThemedText>
                       <PrimaryButton
                         title={t('home.ocrFail.manual')}
+                        icon={<LineIcon name={{ ios: 'pencil', android: 'edit', web: 'edit' }} color={button.primary.fg} size={18} />}
                         onPress={openManualInput}
                         style={styles.ocrFailPrimary}
                       />
@@ -2082,6 +2085,9 @@ export default function CameraScreen() {
                     hitSlop={{ top: 5, bottom: 5 }}
                     accessibilityState={{ expanded: ocrRawExpanded }}
                     activeOpacity={0.7}>
+                    {ocrRawExpanded
+                      ? <LineIcon name={{ ios: 'chevron.down', android: 'expand_more', web: 'expand_more' }} color={color.muted} size={12} />
+                      : <LineIcon name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} color={color.muted} size={12} />}
                     <ThemedText style={styles.ocrRawToggleText}>
                       {ocrRawExpanded ? t('home.ocrRaw.expanded') : t('home.ocrRaw.collapsed')}
                     </ThemedText>
@@ -2177,6 +2183,7 @@ export default function CameraScreen() {
                   )}
                 </View>
                 <TouchableOpacity style={styles.bottomSummaryActionBox} onPress={openManualInput} accessibilityRole="button" hitSlop={8} activeOpacity={0.7}>
+                  <LineIcon name={{ ios: 'pencil', android: 'edit', web: 'edit' }} color={color.primary} size={14} />
                   <ThemedText style={styles.bottomSummaryAction} numberOfLines={1}>
                     {t('home.summary.manualEntry')}
                   </ThemedText>
@@ -2640,7 +2647,7 @@ const styles = StyleSheet.create({
   resultPanel: {
     gap: 10,
   },
-  // ヒーロー右上の「✎ 金額を修正」（手入力パネルの開閉）
+  // ヒーロー右上の「金額を修正」（手入力パネルの開閉）
   heroEditLink: {
     position: 'absolute',
     top: 0,
@@ -2648,8 +2655,12 @@ const styles = StyleSheet.create({
     zIndex: 2,
     paddingVertical: 2,
     paddingLeft: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   heroEditLinkText: {
+    flexShrink: 1,
     fontSize: 13,
     fontWeight: '700',
     color: color.primary,
@@ -2926,9 +2937,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  ocrFailIcon: {
-    fontSize: 24,
-  },
   ocrFailTitle: {
     fontSize: 16,
     fontWeight: '700',
@@ -3032,8 +3040,12 @@ const styles = StyleSheet.create({
   },
   ocrRawToggle: {
     paddingVertical: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   ocrRawToggleText: {
+    flexShrink: 1,
     fontSize: 12,
     color: color.muted,
     fontWeight: '600',
@@ -3304,8 +3316,9 @@ const styles = StyleSheet.create({
   // 残り保存件数は候補色（アンバー系）で軽く注意を引く。赤（danger）は使わず煽らない
   bottomSummaryWarn: { color: color.candidateStrong },
   // 下の行へ回った時も右端
-  bottomSummaryActionBox: { marginLeft: 'auto' },
+  bottomSummaryActionBox: { marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 4 },
   bottomSummaryAction: {
+    flexShrink: 1,
     fontSize: 13,
     fontWeight: '700',
     color: color.primary,

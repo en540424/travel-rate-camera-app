@@ -114,7 +114,7 @@ async function mount(o = {}) {
     '@/stores/purchases-store': { usePurchasesStore: purchases },
   });
   const ui = load('components/proplus/proplus-ui.tsx', {
-    ...common, '@/components/themed-text': { ThemedText: Text }, '@/hooks/use-proplus': useProplus,
+    ...common, '@/components/themed-text': { ThemedText: Text }, '@/components/ui/LineIcon': { LineIcon: () => null }, '@/hooks/use-proplus': useProplus,
     '@/hooks/use-announce': { useAnnounce: () => {}, useAnnounceTogether: () => {} },
   });
   const shared = load('hooks/use-trip-hub-shared.ts', {
@@ -137,7 +137,7 @@ async function mount(o = {}) {
   };
   const row = ({ label, value, onPress }) => { press(label, onPress); see(`${label}=${value ?? ''}`); return h('row', null, `${label}=${value ?? ''}`, '\n'); };
   const parts = {
-    '@/components/themed-text': { ThemedText: Text },
+    '@/components/themed-text': { ThemedText: Text }, '@/components/ui/LineIcon': { LineIcon: () => null },
     // 節の部品が配色のために読む物。旅行タブは配色を渡さないので、四角は描かれない（描かれたら落ちる）
     '@/components/domain/ColorIcon': { ColorIcon: () => { throw new Error('旅行タブに配色の四角は出さない'); } },
     '@/components/domain/feature-icons': load('components/domain/feature-icons.ts'),
@@ -182,8 +182,8 @@ async function mount(o = {}) {
     ...common,
     'react-native-safe-area-context': { SafeAreaView: View },
     'expo-status-bar': { StatusBar: () => null },
-    '@/components/themed-text': { ThemedText: host('heading') },
-    '@/components/ui': { SettingRow: none, SettingSection: ({ title }) => h('group', null, `[${title}]\n`) },
+    '@/components/themed-text': { ThemedText: host('heading') }, '@/components/ui/LineIcon': { LineIcon: () => null },
+    '@/components/ui': { LineIcon: () => null, SettingRow: none, SettingSection: ({ title }) => h('group', null, `[${title}]\n`) },
     '@/components/domain/ActiveTripSwitchSheets': { ActiveTripSwitchSheets: none },
     '@/components/domain/CurrentTripCard': { CurrentTripCard: () => h('view', null, '(カード)\n') },
     '@/components/domain/SettingsGearButton': { SettingsGearButton: none },

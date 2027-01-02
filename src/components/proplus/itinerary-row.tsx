@@ -8,6 +8,7 @@ import { Pressable, StyleSheet, Switch, View } from 'react-native';
 import { Chip, joinSubParts, pp, ProPlusError } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
 import { FormInput } from '@/components/ui/FormInput';
+import { LineIcon } from '@/components/ui/LineIcon';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { useAppLanguage, useT } from '@/i18n';
@@ -78,7 +79,9 @@ function Row({ row, buffer, places, tripId, deviceTz, previousZones, editable, k
           accessibilityState={{ checked: row.selected, disabled: !editable }}
           accessibilityLabel={t('proplus.itinerary.row.select', { title: row.title })}
           style={styles.check}>
-          <ThemedText style={styles.checkMark}>{row.selected ? '☑' : '☐'}</ThemedText>
+          {row.selected
+            ? <LineIcon name={{ ios: 'checkmark.square.fill', android: 'check_box', web: 'check_box' }} color={color.primaryDark} size={22} />
+            : <LineIcon name={{ ios: 'square', android: 'check_box_outline_blank', web: 'check_box_outline_blank' }} color={color.primaryDark} size={22} />}
         </Pressable>
         <Pressable
           onPress={() => onToggle(row.key)}
@@ -92,10 +95,10 @@ function Row({ row, buffer, places, tripId, deviceTz, previousZones, editable, k
           {placeText !== null && <ThemedText style={pp.muted}>{placeText}</ThemedText>}
           {row.place.mode !== 'none' && row.place.addsLink && <ThemedText style={pp.muted}>{t('proplus.itinerary.place.addLink')}</ThemedText>}
           {row.place.mode === 'existing' && row.place.otherLink && <ThemedText style={pp.warn}>{t('proplus.itinerary.place.otherLink')}</ThemedText>}
-          {row.marks.map((m) => <ThemedText key={m} style={pp.warn}>{`⚠ ${t(ITINERARY_MARK_KEYS[m])}`}</ThemedText>)}
+          {row.marks.map((m) => warnLine(m, t(ITINERARY_MARK_KEYS[m])))}
           {row.partners.map((p, i) => <ThemedText key={i} style={pp.muted}>{t('proplus.itinerary.partner', { title: p.title, start: p.start })}</ThemedText>)}
           <ProPlusError quiet>{row.errors}</ProPlusError>
-          {row.warnings.map((w) => <ThemedText key={w} style={pp.warn}>{`⚠ ${w}`}</ThemedText>)}
+          {row.warnings.map((w) => warnLine(w, w))}
           {row.linkConflict && <ProPlusError quiet>{t('proplus.itinerary.linkConflict')}</ProPlusError>}
           {row.editedUnselected && <ThemedText style={pp.muted}>{t('proplus.itinerary.editedUnselected')}</ThemedText>}
           {row.source.map((s) => <ThemedText key={s.line} style={styles.source}>{`${s.line}  ${s.text}`}</ThemedText>)}
@@ -195,12 +198,25 @@ function Editor({ buffer, row, places, tripId, deviceTz, previousZones, editable
   );
 }
 
+/** 注意の 1 行：左に注意のアイコン（読み上げない。意味は文が持つ） */
+function warnLine(key: string, text: string) {
+  return (
+    <View key={key} style={styles.warnLine}>
+      <LineIcon name={{ ios: 'exclamationmark.triangle', android: 'warning', web: 'warning' }} color={color.candidateText} size={14} style={styles.warnIcon} />
+      <ThemedText style={[pp.warn, styles.warnText]}>{text}</ThemedText>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   row: { borderBottomWidth: 1, borderBottomColor: color.line3, paddingVertical: spacing.sm },
   rowOn: { backgroundColor: color.primarySoft2 },
   head: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
   check: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  checkMark: { fontSize: 22, lineHeight: 28, color: color.primaryDark },
+  warnLine: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xs },
+  warnText: { flexShrink: 1 },
+  // 文の行の高さ 24（ThemedText の既定）の中央に 14 のアイコンを置く
+  warnIcon: { marginTop: 5 },
   body: { flex: 1, gap: spacing.xs, minHeight: 44 },
   pressed: { opacity: 0.6 },
   title: { fontSize: 15, fontWeight: '600', color: color.text },

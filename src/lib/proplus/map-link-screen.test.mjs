@@ -243,7 +243,7 @@ test('LinkRow：footer の有無・入れ子なし・押した先・本体の fl
     '@/hooks/use-proplus': { useRightsSettled: () => true, useRightsState: () => 'settled' },
     '@/hooks/use-announce': { useAnnounce: () => {} },
     'react-native': { ...names('Pressable', 'View'), StyleSheet: styleSheet },
-    '@/components/themed-text': names('ThemedText'),
+    '@/components/themed-text': names('ThemedText'), '@/components/ui/LineIcon': { LineIcon: () => null },
     '@/i18n': { useT: () => t },
     '@/theme/tokens': Tokens,
   });
@@ -330,7 +330,7 @@ function openForm(path, { data, params, access = 'full' }) {
     '@/lib/proplus/attachment-owner-core': AttachmentOwner,
     '@/components/proplus/no-trip-guide': names('NoTripGuide'),
     '@/components/proplus/proplus-ui': { ProPlusError: ProPlusErrorStub, ...names('AccessNotice', 'Chip', 'Notice', 'Row'), pp: {} },
-    '@/components/themed-text': names('ThemedText'),
+    '@/components/themed-text': names('ThemedText'), '@/components/ui/LineIcon': { LineIcon: () => null },
     '@/components/ui/FormInput': names('FormInput'),
     '@/components/ui/GhostButton': names('GhostButton'),
     '@/components/ui/KeyboardDoneBar': names('KeyboardDoneBar'),

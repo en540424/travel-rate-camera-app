@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { openTab } from '@/components/navigation/open-tab';
 import { ThemedText } from '@/components/themed-text';
-import { GhostButton, PrimaryButton, SecondaryButton } from '@/components/ui';
+import { GhostButton, LineIcon, PrimaryButton, SecondaryButton } from '@/components/ui';
 import { SHOW_PRO } from '@/config/feature-flags';
 import { type MessageKey, useT } from '@/i18n';
 import { color, radius, settingIconColor, shadow } from '@/theme/tokens';
@@ -32,7 +32,7 @@ export default function PurchaseCompleteScreen() {
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.checkWrap}>
           <View style={styles.check}><ThemedText style={styles.checkMark} accessible={false}>✓</ThemedText></View>
-          <View style={styles.star}><ThemedText style={styles.starMark} accessible={false}>★</ThemedText></View>
+          <View style={styles.star}><LineIcon name={{ ios: 'star.fill', android: 'star', web: 'star' }} color={color.card} size={14} /></View>
         </View>
 
         <ThemedText style={styles.title}>{t('purchaseComplete.title')}</ThemedText>
@@ -45,7 +45,7 @@ export default function PurchaseCompleteScreen() {
             <View key={u.labelKey}>
               {i > 0 && <View style={styles.sep} />}
               <View style={styles.row}>
-                <ThemedText style={styles.rowIcon} accessible={false}>🔓</ThemedText>
+                <LineIcon name={{ ios: 'lock.open', android: 'lock_open', web: 'lock_open' }} color={color.text} size={16} />
                 <ThemedText style={styles.rowLabel}>{t(u.labelKey)}</ThemedText>
                 <ThemedText style={styles.rowValue}>{t(u.valueKey)}</ThemedText>
               </View>
@@ -70,12 +70,10 @@ const styles = StyleSheet.create({
   check: { width: 72, height: 72, borderRadius: 36, backgroundColor: settingIconColor.plan, alignItems: 'center', justifyContent: 'center', ...shadow.card },
   checkMark: { fontSize: 36, fontWeight: '800', color: '#FFFFFF' },
   star: { position: 'absolute', top: -2, right: -2, width: 28, height: 28, borderRadius: 14, backgroundColor: color.proGoldB, borderWidth: 2, borderColor: color.bgScreen, alignItems: 'center', justifyContent: 'center' },
-  starMark: { fontSize: 14, color: '#FFFFFF' },
   title: { fontSize: 21, fontWeight: '700', color: color.text, textAlign: 'center', letterSpacing: -0.3 },
   body: { fontSize: 13.5, fontWeight: '500', color: color.muted, textAlign: 'center', lineHeight: 21, paddingHorizontal: 8 },
   list: { width: '100%', backgroundColor: color.card, borderRadius: radius.card, borderWidth: 1, borderColor: color.line, marginTop: 8, ...shadow.card },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 14, paddingHorizontal: 16 },
-  rowIcon: { fontSize: 16 },
   rowLabel: { flex: 1, fontSize: 15, fontWeight: '600', color: color.text },
   rowValue: { fontSize: 14, fontWeight: '700', color: color.primaryDark },
   sep: { height: StyleSheet.hairlineWidth, backgroundColor: color.line2, marginLeft: 16 },

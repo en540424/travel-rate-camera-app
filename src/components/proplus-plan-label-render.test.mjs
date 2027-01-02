@@ -88,8 +88,8 @@ function world(a, lang, old) {
         styles.push(style);
         return h('text', null, children);
       },
-    },
-    '@/components/ui': { GhostButton: button, PrimaryButton: button },
+    }, '@/components/ui/LineIcon': { LineIcon: () => null },
+    '@/components/ui': { LineIcon: () => null, GhostButton: button, PrimaryButton: button },
     '@/components/domain/DevPlanSection': { DevPlanNotice: () => null }, '@/components/domain/ColorIcon': { ColorIcon: () => null }, '@/components/domain/feature-icons': {},
     '@/components/proplus/plan-compare': { ProPlusPlanCallout: () => h('text', null, 'CALLOUT'), compareRowLabel: (_, label) => label },
     '@/config/external-links': { EXTERNAL_LINKS: {} },
@@ -412,11 +412,11 @@ function realWorld(customerInfo, { restoreTo = null, lang = 'ja' } = {}) {
     '@/lib/dev-plan-override-core': load('lib/dev-plan-override-core.ts'),
   });
   const router = { push: (to) => pushed.push(to), back: () => {}, replace: (to) => pushed.push(to) };
-  const ui = { GhostButton: button, PrimaryButton: button, SecondaryButton: button, ErrorMessage: () => null };
+  const ui = { GhostButton: button, PrimaryButton: button, SecondaryButton: button, LineIcon: () => null, ErrorMessage: () => null };
   const stubs = {
     'expo-router': { router, Redirect: () => null, Stack: { Screen: ({ options }) => (titles.push(options.title), null) } },
     'react-native': rn,
-    '@/components/themed-text': { ThemedText: host('text') },
+    '@/components/themed-text': { ThemedText: host('text') }, '@/components/ui/LineIcon': { LineIcon: () => null },
     '@/components/ui': ui,
     '@/components/domain/DevPlanSection': { DevPlanNotice: () => null }, '@/components/domain/ColorIcon': { ColorIcon: () => null }, '@/components/domain/feature-icons': {},
     '@/components/proplus/plan-compare': { ProPlusPlanCallout: () => null, compareRowLabel: (_, label) => label, PlanComparisonTable: () => null, ProPlusFeatureList: () => null },

@@ -135,7 +135,7 @@ async function mount(o = {}) {
     '@/stores/purchases-store': { usePurchasesStore: purchases },
   });
   const ui = load('components/proplus/proplus-ui.tsx', {
-    ...common, '@/components/themed-text': { ThemedText: Text }, '@/hooks/use-proplus': useProplus,
+    ...common, '@/components/themed-text': { ThemedText: Text }, '@/components/ui/LineIcon': { LineIcon: () => null }, '@/hooks/use-proplus': useProplus,
     '@/hooks/use-announce': { useAnnounce: () => {}, useAnnounceTogether: () => {} },
   });
   const shared = load('hooks/use-trip-hub-shared.ts', {
@@ -159,7 +159,7 @@ async function mount(o = {}) {
   const row = ({ label, value, onPress }) => { press.set(label, { onPress, role: 'button' }); return h('row', null, `${label}=${value ?? ''}`, '\n'); };
   const section = ({ title, children }) => h('group', null, `[${title}]\n`, children);
   const parts = {
-    '@/components/themed-text': { ThemedText: Text },
+    '@/components/themed-text': { ThemedText: Text }, '@/components/ui/LineIcon': { LineIcon: () => null },
     // 表紙の無い旅行（写真の帯は trip-cover-home-render.test.mjs）
     '@/components/domain/TripCover': { useTripCover: () => ({ cover: null, onError: () => {} }), CoverPhoto: () => null, CoverShade: () => null, CoverTopShade: () => null },
     '@/config/trip-cover': load('config/trip-cover.ts'),
@@ -168,7 +168,7 @@ async function mount(o = {}) {
     '@/components/domain/ColorIcon': load('components/domain/ColorIcon.tsx', { ...common, 'expo-symbols': { SymbolView: () => null } }),
     '@/components/domain/feature-icons': load('components/domain/feature-icons.ts'),
     '@/config/trip-colors': load('config/trip-colors.ts'),
-    '@/components/ui': { SettingRow: row, SettingSection: section },
+    '@/components/ui': { LineIcon: () => null, SettingRow: row, SettingSection: section },
     '@/components/ui/SecondaryButton': { SecondaryButton: ({ title, onPress }) => { press.set(title, { onPress, role: 'button' }); return h('button', null, title, '\n'); } },
     '@/components/ui/SectionCard': { SectionCard: View },
     '@/components/ui/SettingRow': { SettingRow: row },
@@ -229,8 +229,8 @@ async function mount(o = {}) {
     // 今出ている白い字の指定の数
     'expo-status-bar': { StatusBar: ({ style }) => { React.useEffect(() => { if (style !== 'light') return undefined; log.lightBars += 1; return () => { log.lightBars -= 1; }; }, [style]); return null; } },
     'react-native-safe-area-context': { SafeAreaView: (p) => { log.safeAreas.push(flat(p.style).backgroundColor); return h(View, p); } },
-    '@/components/themed-text': { ThemedText: host('heading') },
-    '@/components/ui': { SettingRow: row, SettingSection: section },
+    '@/components/themed-text': { ThemedText: host('heading') }, '@/components/ui/LineIcon': { LineIcon: () => null },
+    '@/components/ui': { LineIcon: () => null, SettingRow: row, SettingSection: section },
     '@/components/domain/ActiveTripSwitchSheets': { ActiveTripSwitchSheets: none },
     '@/components/domain/CurrentTripCard': {
       CurrentTripCard: ({ activeTrip, onSwitch }) => {

@@ -2,7 +2,7 @@ import { Redirect, router } from 'expo-router';
 import { Alert, ScrollView, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { PrimaryButton } from '@/components/ui';
+import { LineIcon, PrimaryButton } from '@/components/ui';
 import { DEV_PRO_PLUS_PREVIEW, PRO_PLUS_QA, SHOW_PRO, SHOW_PRO_PLUS } from '@/config/feature-flags';
 import { usePurchases } from '@/hooks/use-purchases';
 import { useT } from '@/i18n';
@@ -48,7 +48,7 @@ export default function PurchaseRestoreScreen() {
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.card}>
           <View style={styles.iconWrap}>
-            <ThemedText style={styles.icon} accessible={false}>↺</ThemedText>
+            <LineIcon name={{ ios: 'arrow.counterclockwise', android: 'restart_alt', web: 'restart_alt' }} color={color.candidateTextOnSoft} size={30} />
           </View>
           <ThemedText style={styles.title}>{t('purchaseRestore.title')}</ThemedText>
           <ThemedText style={styles.body}>
@@ -82,7 +82,6 @@ const styles = StyleSheet.create({
     padding: 24, alignItems: 'center', gap: 10, ...shadow.card,
   },
   iconWrap: { width: 64, height: 64, borderRadius: 32, backgroundColor: color.proSoft, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
-  icon: { fontSize: 30, fontWeight: '700', color: color.candidateTextOnSoft },
   title: { fontSize: 18, fontWeight: '700', color: color.text },
   body: { fontSize: 13.5, fontWeight: '500', color: color.muted, textAlign: 'center', lineHeight: 21 },
   note: { backgroundColor: color.proSoft, borderRadius: radius.card, borderWidth: 1, borderColor: color.candidateBorder, padding: 14, gap: 4 },

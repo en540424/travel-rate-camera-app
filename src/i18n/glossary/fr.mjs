@@ -95,7 +95,7 @@ export default {
       'history.noMatch.title': '「該当する記録がありません」＝Aucune correspondance（空の状態の短い題）',
       'converter.empty.body': '「手入力の記録」＝saisie manuelle（手入力＝saisie manuelle の名詞句に畳んでいる）',
       'converter.title.record': '「手入力で記録」＝Saisie manuelle（見出し。同上）',
-      'home.summary.manualEntry': '同上（✎ 手入力で記録）',
+      'home.summary.manualEntry': '同上（手入力で記録）',
       'proplus.map.card.viewRecord': '「記録を見る」＝Voir détail（地図カードの短いボタン。1件の詳細）',
     },
     '(?<!価格|メモ)候補': {

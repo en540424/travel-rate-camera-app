@@ -89,7 +89,7 @@ const commonStubs = () => ({
   '@/components/domain/PhotoChangeSheet': { PhotoChangeSheet },
   '@/components/fit-photo': { FitPhoto: nothing },
   '@/components/photo-modal': { PhotoModal: nothing },
-  '@/components/themed-text': { ThemedText: Host },
+  '@/components/themed-text': { ThemedText: Host }, '@/components/ui/LineIcon': { LineIcon: () => null },
   '@/components/number-input-error': { NumberInputError: nothing, numberInputErrorMessage: () => null },
   '@/constants/currencies': currencies,
   '@/hooks/use-amount-input-guard': { useAmountInputGuard: () => ({}) },
@@ -463,7 +463,7 @@ const addScreen = (state) =>
       ...commonStubs(),
       'expo-router': expoRouter,
       'react-native': screenNative,
-      '@/components/ui': { PrimaryButton: ({ onPress }) => ((state.save = onPress), null) },
+      '@/components/ui': { LineIcon: () => null, PrimaryButton: ({ onPress }) => ((state.save = onPress), null) },
       '@/hooks/use-trip-record-add': {
         useTripRecordAdd: () => {
           const [saving, setSaving] = React.useState(false);

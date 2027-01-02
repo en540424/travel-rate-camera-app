@@ -70,7 +70,7 @@ function TagView(props) {
 }
 const tag = load('components/domain/TripTag.tsx', {
   'react-native': { StyleSheet: rn.StyleSheet, View: TagView },
-  '@/components/themed-text': { ThemedText },
+  '@/components/themed-text': { ThemedText }, '@/components/ui/LineIcon': { LineIcon: () => null },
   '@/config/trip-colors': load('config/trip-colors.ts'),
   '@/i18n': { useT: () => (key) => translate(DICTIONARIES, language.current, key) },
   '@/stores/trip-store': { useTripStore: (select) => select({ activeTrip: trip.current }) },
@@ -91,7 +91,7 @@ const { RecordsHeader } = load('components/domain/RecordsHeader.tsx', {
   'expo-router': expoRouter,
   'expo-router/react-navigation': reactNavigation,
   'react-native': { StyleSheet: rn.StyleSheet, TouchableOpacity, useWindowDimensions: () => ({ width: width.current, height: 640, fontScale: fontScale.current }), View: HeaderView },
-  '@/components/themed-text': { ThemedText },
+  '@/components/themed-text': { ThemedText }, '@/components/ui/LineIcon': { LineIcon: () => null },
   '@/i18n': { useT: () => (key) => translate(DICTIONARIES, language.current, key) },
   '@/theme/tokens': load('theme/tokens.ts'),
   '@/utils/tab-scroll-reset': scrollReset,

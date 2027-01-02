@@ -4,6 +4,7 @@ export * from './ErrorMessage';
 export * from './FixedFooter';
 export * from './FormInput';
 export * from './GhostButton';
+export * from './LineIcon';
 export * from './PrimaryButton';
 export * from './SecondaryButton';
 export * from './SectionCard';

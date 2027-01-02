@@ -145,7 +145,7 @@ async function screen(file, s) {
     '@/components/domain/FeatureHead': { FeatureBand: ({ text }) => h('band', null, text), FeatureCard: ({ title, children }) => h('head-card', null, h('text', null, title), children), FeatureTile: () => null },
     'expo-router': { router: { push() {} }, useLocalSearchParams: () => (s.create ? (s.params ?? {}) : { id: file === 'event-edit' ? 'e1' : 'p1' }), useIsFocused: () => true },
     'react-native': rn,
-    '@/components/themed-text': { ThemedText: host('text') },
+    '@/components/themed-text': { ThemedText: host('text') }, '@/components/ui/LineIcon': { LineIcon: () => null },
     '@/components/proplus/attachment-entry': { AttachmentEntry: nothing },
     '@/components/proplus/trip-links': { NoteEventLink: nothing, EventNotes: nothing },
     '@/components/proplus/assist-entry': { AssistEntry: nothing },
@@ -155,7 +155,7 @@ async function screen(file, s) {
     '@/components/proplus/proplus-ui': await loadReal('components/proplus/proplus-ui.tsx', {
       'expo-router': { router: { push() {} }, useIsFocused: () => true },
       'react-native': rn,
-      '@/components/themed-text': { ThemedText: host('text') },
+      '@/components/themed-text': { ThemedText: host('text') }, '@/components/ui/LineIcon': { LineIcon: () => null },
       '@/components/ui/SecondaryButton': { SecondaryButton: button },
       '@/hooks/use-announce': { useAnnounce() {}, useAnnounceTogether() {} },
       '@/hooks/use-proplus': { useRightsState: () => s.rights ?? 'settled', useRightsSettled: () => (s.rights ?? 'settled') === 'settled', useRetryRights: () => ({ busy: false, retry() {} }), useProPlusRightsRefresh: () => () => {} },

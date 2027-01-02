@@ -102,7 +102,7 @@ const languageSelect = () =>
   load('app/translation-language-select.tsx', {
     'expo-router': expoRouter,
     'react-native': rn(),
-    '@/components/themed-text': { ThemedText: Host },
+    '@/components/themed-text': { ThemedText: Host }, '@/components/ui/LineIcon': { LineIcon: () => null },
     '@/config/translation-language-names': {
       getLanguageDisplayName: (code) => code,
       matchesLanguageQuery: () => true,

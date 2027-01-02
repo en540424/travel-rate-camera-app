@@ -377,6 +377,7 @@ const part = (file, extra) => loadExports(readSource(new URL(`../../components/p
   '@/components/proplus/proplus-ui': { ProPlusError: ProPlusErrorStub, ...names('Chip', 'Notice', 'ProPlusResultAnnounce'), pp: { h2: 'h2', muted: 'muted', warn: 'warn', error: 'error' }, joinSubParts: (p) => p.filter(Boolean).join('・') },
   '@/components/themed-text': names('ThemedText'),
   '@/components/ui/FormInput': names('FormInput'),
+  '@/components/ui/LineIcon': names('LineIcon'),
   '@/components/ui/GhostButton': names('GhostButton'),
   '@/components/ui/PrimaryButton': names('PrimaryButton'),
   '@/components/ui/SecondaryButton': names('SecondaryButton'),
@@ -681,8 +682,10 @@ test('1 行の部品：印・誤り・相手・直したが選んでいない事
   const { ItineraryRowView } = part('itinerary-row.tsx');
   const row = { ...s.review().view.groups[0].rows[0], marks: ['duplicate'], errors: ['誤りの文'], warnings: ['警告の文'], partners: [{ title: '相手', start: '2026-12-10 10:00' }], editedUnselected: true, linkConflict: true };
   const tree = ItineraryRowView({ row, buffer: null, places: null, tripId: 1, deviceTz: 'Asia/Tokyo', previousZones: [], editable: true, keyboardBarId: 'k', onToggle() {}, onSelect() {}, change() {} });
+  // 注意の行（印・警告）は、左に注意のアイコンが付く
+  assert.deepEqual(findAll(tree, 'LineIcon').filter((i) => i.props.name.ios === 'exclamationmark.triangle').length, 2);
   const texts = findAll(tree, 'ThemedText').map(textOf);
-  for (const v of [`⚠ ${t('proplus.itinerary.flag.duplicate')}`, '誤りの文', '⚠ 警告の文', t('proplus.itinerary.partner', { title: '相手', start: '2026-12-10 10:00' }), t('proplus.itinerary.editedUnselected'), t('proplus.itinerary.linkConflict')]) assert.ok(texts.includes(v), v);
+  for (const v of [t('proplus.itinerary.flag.duplicate'), '誤りの文', '警告の文', t('proplus.itinerary.partner', { title: '相手', start: '2026-12-10 10:00' }), t('proplus.itinerary.editedUnselected'), t('proplus.itinerary.linkConflict')]) assert.ok(texts.includes(v), v);
 });
 
 test('確認の画面の部品：下書きが 1 件も無く続きも無い時は、文を欄へ戻す道を出す', async () => {

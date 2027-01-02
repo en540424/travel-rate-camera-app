@@ -12,11 +12,11 @@ import { register } from 'node:module';
 import { test } from 'node:test';
 
 register('../lib/proplus/ts-resolve-hook.mjs', import.meta.url);
-const { makeEnv, loadScreen, effectsOf, snapshot, tripRow, autoTripRow } = await import('../../tools/test-helpers/screen-env-w10b.mjs');
+const { makeEnv, loadScreen, effectsOf, snapshot, tripRow, autoTripRow, withLineIconStyles } = await import('../../tools/test-helpers/screen-env-w10b.mjs');
 const { real, readSrc } = await import('../../tools/test-helpers/screen-harness-w10b.mjs');
 const PICK = await real('lib/currency-picker-core.ts');
 
-const OLD = execFileSync('git', ['show', '397e00ce:src/app/trip-edit.tsx'], { encoding: 'utf8' }).replace(/\r\n/g, '\n');
+const OLD = withLineIconStyles(execFileSync('git', ['show', '397e00ce:src/app/trip-edit.tsx'], { encoding: 'utf8' }).replace(/\r\n/g, '\n'));
 const NEW = readSrc('app/trip-edit.tsx');
 
 const STORED = { home: 'JPY', source: 'stored' };

@@ -171,7 +171,7 @@ async function mountConverter({ photo = true } = {}) {
     'expo-haptics': haptics,
     'react-native': rn,
     'react-native-safe-area-context': { SafeAreaView: host('safe') },
-    '@/components/themed-text': { ThemedText: host('text') },
+    '@/components/themed-text': { ThemedText: host('text') }, '@/components/ui/LineIcon': { LineIcon: () => null },
     '@/components/domain': { CurrencyFlagImage: () => null },
     '@/components/domain/SaveLimitSheet': {
       SaveLimitSheet: ({ visible }) => {
@@ -180,6 +180,7 @@ async function mountConverter({ photo = true } = {}) {
       },
     },
     '@/components/ui': {
+      LineIcon: () => null,
       EmptyState: () => null,
       PrimaryButton: ({ onPress, disabled, loading }) => {
         Object.assign(ui, { save: onPress, disabled, loading });

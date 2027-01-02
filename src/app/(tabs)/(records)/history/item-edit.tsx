@@ -9,6 +9,7 @@ import { FitPhoto } from '@/components/fit-photo';
 import { PhotoModal } from '@/components/photo-modal';
 import { PhotoChangeSheet } from '@/components/domain/PhotoChangeSheet';
 import { ThemedText } from '@/components/themed-text';
+import { LineIcon } from '@/components/ui/LineIcon';
 import { CategorySelector } from '@/components/domain';
 import { CategoryTile } from '@/components/domain/CategoryTile';
 import { normalizeCategoryId, type CategoryId } from '@/config/categories';
@@ -748,6 +749,7 @@ export default function ItemEditScreen() {
           <ThemedText style={styles.saveBtnText}>{isSaving ? t('itemEdit.save.saving') : t('itemEdit.save.action')}</ThemedText>
         </Pressable>
         <Pressable onPress={handleDelete} accessibilityRole="button" disabled={isSaving} style={styles.deleteLink} hitSlop={{ top: 4, bottom: 15 }}>
+          <LineIcon name={{ ios: 'trash', android: 'delete', web: 'delete' }} color={color.danger} size={15} />
           <ThemedText style={styles.deleteLinkText}>{t('itemEdit.deleteLink')}</ThemedText>
         </Pressable>
       </View>
@@ -890,8 +892,8 @@ const styles = StyleSheet.create({
     ...shadow.cta,
   },
   saveBtnText: { fontSize: 16, fontWeight: '700', color: '#FFFFFF' },
-  deleteLink: { alignItems: 'center', paddingVertical: 4 },
-  deleteLinkText: { fontSize: 14, fontWeight: '600', color: color.danger },
+  deleteLink: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, paddingVertical: 4 },
+  deleteLinkText: { fontSize: 14, fontWeight: '600', color: color.danger, flexShrink: 1 },
   pressed: { opacity: 0.85 },
   disabled: { opacity: 0.5 },
 });

@@ -27,7 +27,7 @@ const NUMBER_ERROR = loadModuleText(
   'number-input-error.tsx',
   {
     'react-native': { StyleSheet: { create: (x) => x } },
-    '@/components/themed-text': { ThemedText: component('ThemedText') },
+    '@/components/themed-text': { ThemedText: component('ThemedText') }, '@/components/ui/LineIcon': { LineIcon: () => null },
     '@/i18n': { useT: () => (key) => key },
     '@/theme/tokens': { color: {} },
     '@/utils/decimal-input': DECIMAL,

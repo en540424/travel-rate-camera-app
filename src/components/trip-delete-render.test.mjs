@@ -54,7 +54,7 @@ async function mount({ pro = true, records = 3, db = { id: 'db' }, os = 'ios', p
   const { useTripDelete } = load('components/trip-delete.tsx', {
     'expo-router': { useNavigation: () => navigation },
     'react-native': rn,
-    '@/components/themed-text': { ThemedText: host('text') },
+    '@/components/themed-text': { ThemedText: host('text') }, '@/components/ui/LineIcon': { LineIcon: () => null },
     '@/hooks/use-hard-delete-db': { useHardDeleteDb: () => db },
     '@/hooks/use-proplus': { useProPlusEntryVisible: () => visible },
     '@/hooks/use-purchases': { useIsPro: () => pro },

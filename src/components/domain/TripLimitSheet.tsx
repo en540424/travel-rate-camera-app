@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { ActionSheet, GhostButton, PrimaryButton, SecondaryButton } from '@/components/ui';
+import { ActionSheet, GhostButton, LineIcon, PrimaryButton, SecondaryButton } from '@/components/ui';
 import { FREE_LIMITS } from '@/config/limits';
 import { useT } from '@/i18n';
 import { color } from '@/theme/tokens';
@@ -64,7 +64,7 @@ export function TripLimitSheet({
   if (confirming && onEndCurrent) {
     return (
       <ActionSheet visible={visible} onClose={close} scroll>
-        <View style={styles.iconWrap}><ThemedText style={styles.icon} accessible={false}>🗄</ThemedText></View>
+        <View style={styles.iconWrap}><LineIcon name={{ ios: 'archivebox', android: 'inventory_2', web: 'inventory_2' }} color={color.candidateStrong} size={24} /></View>
         <ThemedText style={styles.title}>{currentTripName ? t('tripLimit.confirm.title.named', { name: currentTripName }) : t('tripLimit.confirm.title.current')}</ThemedText>
         <ThemedText style={styles.body}>{t('tripLimit.confirm.body')}</ThemedText>
         <View style={styles.actions}>
@@ -77,7 +77,7 @@ export function TripLimitSheet({
 
   return (
     <ActionSheet visible={visible} onClose={close} scroll>
-      <View style={styles.iconWrap}><ThemedText style={styles.icon} accessible={false}>🧳</ThemedText></View>
+      <View style={styles.iconWrap}><LineIcon name={{ ios: 'suitcase', android: 'luggage', web: 'luggage' }} color={color.candidateStrong} size={24} /></View>
       {/* 「累積1件」ではなく「記録中（非アーカイブ）の旅行が1件」。終了した旅行は件数に関係なく残り、閲覧できる */}
       <ThemedText style={styles.title}>{t('tripLimit.title', { limit: FREE_LIMITS.trips })}</ThemedText>
       <ThemedText style={styles.body}>
@@ -110,7 +110,6 @@ export function TripLimitSheet({
 
 const styles = StyleSheet.create({
   iconWrap: { alignSelf: 'center', width: 52, height: 52, borderRadius: 26, backgroundColor: color.candidateSoft, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
-  icon: { fontSize: 24 },
   title: { fontSize: 17, fontWeight: '700', color: color.text, textAlign: 'center' },
   body: { fontSize: 13, fontWeight: '500', color: color.muted, textAlign: 'center', lineHeight: 20, marginTop: 6 },
   quota: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 8, rowGap: 2, marginTop: 16 },

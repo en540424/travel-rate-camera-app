@@ -14,7 +14,7 @@ import { deepEqual, equal, ok } from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 
-const { makeEnv, loadScreen, effectsOf, tripRow, autoTripRow, snapshot } = await import('../../tools/test-helpers/screen-env-w10b.mjs');
+const { makeEnv, loadScreen, effectsOf, tripRow, autoTripRow, snapshot, withLineIconStyles } = await import('../../tools/test-helpers/screen-env-w10b.mjs');
 
 const { DICTIONARIES: DICT_ALL } = await import('../i18n/dict/index.ts');
 const DICT = { ja: DICT_ALL.ja };
@@ -29,6 +29,8 @@ for (const name of Object.keys(OLD)) {
   ok(OLD[name].includes('saveBtn: { height: 52,'), `旧い版の保存のボタンの行が見つからない：${name}`);
   OLD[name] = OLD[name].replace('saveBtn: { height: 52,', 'saveBtn: { minHeight: 52,');
 }
+// 2027-01-02：記号を線のアイコンに替えた所の style も、旅行の編集の旧い版の側へ同じ直しを当てて比べる
+OLD['trip-edit'] = withLineIconStyles(OLD['trip-edit']);
 const readNow = async (name) => (await import('node:fs')).readFileSync(new URL(`../app/${name}.tsx`, import.meta.url), 'utf8');
 const NEW = { 'trip-edit': await readNow('trip-edit'), 'rate-setup': await readNow('rate-setup') };
 

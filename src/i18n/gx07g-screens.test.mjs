@@ -357,7 +357,7 @@ test('アプリについて：ja は従来の表示で、外部ページを開�
 });
 
 test('通貨選択・ボトムシート：ja は従来の表示', () => {
-  equal(ja('currencySelect.search.placeholder'), '🔍  通貨名・コードで検索');
+  equal(ja('currencySelect.search.placeholder'), '通貨名・コードで検索');
   equal(ja('currencySelect.section.popular'), 'よく使う通貨');
   equal(ja('currencySelect.section.results'), '検索結果');
   equal(ja('currencySelect.noResult'), '該当する通貨がありません');

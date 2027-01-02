@@ -50,7 +50,7 @@ async function mount(screen, { row = record(), fromHistory = true } = {}) {
     'react-native': rn,
     '@/components/fit-photo': { FitPhoto: nothing },
     '@/components/photo-modal': { PhotoModal: nothing },
-    '@/components/themed-text': { ThemedText: host('text') },
+    '@/components/themed-text': { ThemedText: host('text') }, '@/components/ui/LineIcon': { LineIcon: () => null },
     '@/components/domain/CategoryTile': { CategoryTile: nothing },
     '@/components/domain': { CategorySelector: nothing, CurrencyFlagImage: nothing },
     '@/config/categories': { categoryLabelKey: () => 'category', normalizeCategoryId: (v) => v },

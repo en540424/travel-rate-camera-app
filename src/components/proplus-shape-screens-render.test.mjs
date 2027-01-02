@@ -493,7 +493,7 @@ async function drawEdit(file, o = {}, old = NOW_OLD) {
         return h('pressable', null, typeof children === 'function' ? children({ pressed: false }) : children);
       },
     },
-    '@/components/themed-text': { ThemedText: host('text') },
+    '@/components/themed-text': { ThemedText: host('text') }, '@/components/ui/LineIcon': { LineIcon: () => null },
     '@/components/proplus/attachment-entry': { AttachmentEntry: nothing },
       '@/components/domain/FeatureHead': { FeatureBand: ({ text }) => h('band', null, text), FeatureCard: ({ title, children }) => h('head-card', null, h('text', null, title), children), FeatureTile: () => null },
     '@/components/proplus/assist-entry': { AssistEntry: nothing },
@@ -528,7 +528,7 @@ async function drawEdit(file, o = {}, old = NOW_OLD) {
     '@/theme/tokens': MAP_OVERRIDES['@/theme/tokens'],
     'expo-router': { router: { push() {} }, useLocalSearchParams: () => ({}) },
     '@/components/proplus/proplus-ui': { pp: {}, Row: ({ title }) => h('row', null, title) },
-    '@/components/themed-text': { ThemedText: host('text') },
+    '@/components/themed-text': { ThemedText: host('text') }, '@/components/ui/LineIcon': { LineIcon: () => null },
     '@/components/ui/GhostButton': { GhostButton: button },
     '@/components/ui/SectionCard': { SectionCard: host('card') },
     '@/hooks/use-proplus': { useProPlusAccess: () => s.access },
@@ -1475,7 +1475,7 @@ test('案内の帯：確認中 → 失敗（再試行・プランへの道なし
   const ui = await loadScreen('components/proplus/proplus-ui.tsx', {
     'expo-router': { router: { push: (p) => pushed.push(p) }, useIsFocused: () => true },
     'react-native': { Pressable: ({ onPress, children }) => { retry = onPress; return h('pressable', null, children); }, View: host('view'), StyleSheet: { create: (x) => x } },
-    '@/components/themed-text': { ThemedText: host('text') },
+    '@/components/themed-text': { ThemedText: host('text') }, '@/components/ui/LineIcon': { LineIcon: () => null },
     '@/hooks/use-announce': { useAnnounce: () => {}, useAnnounceTogether: () => {} },
     '@/hooks/use-proplus': hook,
     '@/i18n': { useT: () => (key) => key },
@@ -1529,7 +1529,7 @@ test('記録の詳細の「場所（Pro+）」の行：確認が済むまで「P
     'expo-router': { router: { push: (p) => pushed.push(p) } },
     'react-native': { Pressable: (props) => { row = props; return h('pressable', null, typeof props.children === 'function' ? props.children({ pressed: false }) : props.children); }, View: host('view'), StyleSheet: { create: (x) => x } },
     '@/components/domain/ColorIcon': { ColorIcon: () => null },
-    '@/components/themed-text': { ThemedText: host('text') },
+    '@/components/themed-text': { ThemedText: host('text') }, '@/components/ui/LineIcon': { LineIcon: () => null },
     '@/hooks/use-proplus': { useProPlusAccess: () => 'upsell', useProPlusData: () => ({ data: { places: [], links: [] }, status: 'ready' }), useRightsState: () => rights },
     // 同じファイルのボタンのカードだけが使う（この行は使わない）
     '@/hooks/use-stack-when-wrapped': {},

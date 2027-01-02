@@ -67,7 +67,7 @@ const button = ({ title }) => h('button', null, title);
 const themed = { ThemedText: record('text') };
 
 const proplusUi = (expoRouter, proplusHooks) => loadReal('components/proplus/proplus-ui.tsx', {
-  'expo-router': expoRouter, 'react-native': reactNative, '@/components/themed-text': themed, '@/hooks/use-proplus': proplusHooks,
+  'expo-router': expoRouter, 'react-native': reactNative, '@/components/themed-text': themed, '@/components/ui/LineIcon': { LineIcon: () => null }, '@/hooks/use-proplus': proplusHooks,
   '@/hooks/use-announce': { useAnnounce() {}, useAnnounceTogether() {} }, '@/i18n': { useT: () => t }, '@/theme/tokens': tokens,
 });
 
@@ -83,7 +83,7 @@ async function draw(file, { params = {}, access = 'full' } = {}) {
   const head = load('components/domain/FeatureHead.tsx', {
     'react-native': reactNative, 'expo-symbols': { SymbolView: record('symbol') }, '@/theme/tokens': tokens, '@/config/trip-colors': tripColors,
     '@/components/domain/ColorIcon': colorIcon, '@/components/domain/feature-icons': load('components/domain/feature-icons.ts'),
-    '@/components/themed-text': themed,
+    '@/components/themed-text': themed, '@/components/ui/LineIcon': { LineIcon: () => null },
   });
   const ui = await proplusUi(expoRouter, proplusHooks);
   const Screen = (await loadReal(`app/proplus/${file}.tsx`, {
@@ -91,7 +91,7 @@ async function draw(file, { params = {}, access = 'full' } = {}) {
     'react-native': reactNative,
     '@/components/domain/FeatureHead': head,
     '@/components/proplus/proplus-ui': ui,
-    '@/components/themed-text': themed,
+    '@/components/themed-text': themed, '@/components/ui/LineIcon': { LineIcon: () => null },
     '@/components/navigation/open-tab': { openTab() {} },
     '@/components/proplus/assist-entry': { AssistEntry: nothing },
     '@/components/proplus/attachment-entry': { AttachmentEntry: nothing },

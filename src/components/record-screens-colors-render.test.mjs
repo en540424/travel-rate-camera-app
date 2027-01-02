@@ -76,7 +76,7 @@ const discard = async () => {};
 function parts(read, activeTrip) {
   const base = {
     'react-native': rn,
-    '@/components/themed-text': { ThemedText: Text },
+    '@/components/themed-text': { ThemedText: Text }, '@/components/ui/LineIcon': { LineIcon: () => null },
     '@/i18n': { useT: () => t, useAppLanguage: () => 'ja' },
     '@/config/categories': categories,
     '@/theme/tokens': tokens,
@@ -281,7 +281,7 @@ test('追加：切り替えとチップの組', async () => {
   const Screen = read(ADD, {
     ...stubs,
     'expo-router': router,
-    '@/components/ui': { PrimaryButton: nothing },
+    '@/components/ui': { LineIcon: () => null, PrimaryButton: nothing },
     '@/constants/currencies': { CURRENCIES: { USD: { symbol: '$' } } },
     '@/hooks/use-trip-record-add': { useTripRecordAdd: () => add },
     '@/i18n/weekday-keys': { WEEKDAY_SHORT_KEYS: [] },
@@ -301,7 +301,7 @@ async function records({ activeTrip = TAIPEI, edits = [] } = {}) {
     'expo-router': router,
     '@/components/resilient-photo': { ResilientPhoto: nothing },
     '@/components/trip-delete': { useTripDelete: () => ({ behind: {}, overlay: null, row: nothing, leaving: false }) },
-    '@/components/ui': { PrimaryButton: nothing, SecondaryButton: nothing, SettingRow: nothing, SettingSection: nothing },
+    '@/components/ui': { LineIcon: () => null, PrimaryButton: nothing, SecondaryButton: nothing, SettingRow: nothing, SettingSection: nothing },
     '@/config/trip-colors': tripColors,
     '@/db/queries/history': {
       getBudgetTotalsForTrip: async () => ({ candidateCount: 1, candidateTotalJpy: 111, purchasedCount: 1, purchasedTotalJpy: 222 }),

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { LineIcon } from '@/components/ui/LineIcon';
 import { CurrencyFlagImage } from '@/components/domain';
 import type { CurrencyCode } from '@/constants/currencies';
 import { CURRENCIES, CURRENCY_CODES, getCurrencyLabel, isCurrencyCode } from '@/constants/currencies';
@@ -107,16 +108,21 @@ export default function CurrencySelectScreen() {
       {homePurpose && <Stack.Screen options={{ title: t('homeCurrency.picker.title') }} />}
       {homePurpose && <ThemedText style={styles.homeHint}>{t(params.scope === 'trip' ? 'homeCurrency.picker.hint.trip' : 'homeCurrency.picker.hint')}</ThemedText>}
       <View style={styles.searchWrap}>
-        <TextInput
-          style={styles.search}
-          value={query}
-          accessibilityLabel={t('currencySelect.search.placeholder')}
-          onChangeText={setQuery}
-          placeholder={t('currencySelect.search.placeholder')}
-          placeholderTextColor={color.faint2}
-          autoCapitalize="characters"
-          autoCorrect={false}
-        />
+        <View style={styles.searchBox}>
+          <TextInput
+            style={styles.search}
+            value={query}
+            accessibilityLabel={t('currencySelect.search.placeholder')}
+            onChangeText={setQuery}
+            placeholder={t('currencySelect.search.placeholder')}
+            placeholderTextColor={color.faint2}
+            autoCapitalize="characters"
+            autoCorrect={false}
+          />
+          <View style={styles.searchIcon} pointerEvents="none">
+            <LineIcon name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }} color={color.faint2} size={16} />
+          </View>
+        </View>
       </View>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         {searching ? (
@@ -150,12 +156,15 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bgScreen },
   homeHint: { fontSize: 12.5, fontWeight: '500', color: color.muted, lineHeight: 19, paddingHorizontal: 22, paddingTop: 14, maxWidth: 480, width: '100%', alignSelf: 'center' },
   searchWrap: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 8 },
+  searchBox: { justifyContent: 'center' },
+  searchIcon: { position: 'absolute', left: 14, top: 0, bottom: 0, justifyContent: 'center' },
   search: {
     backgroundColor: color.card,
     borderRadius: radius.chip,
     borderWidth: 1.5,
     borderColor: color.inputBorder,
-    paddingHorizontal: 14,
+    paddingLeft: 38,
+    paddingRight: 14,
     paddingVertical: 12,
     fontSize: 15,
     color: color.text,

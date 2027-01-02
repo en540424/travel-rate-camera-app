@@ -80,14 +80,14 @@ const tabsLayout = (text) => {
 };
 
 const button = ({ title, onPress }) => (buttons.set(title, onPress), null);
-const ui = { PrimaryButton: button, SecondaryButton: button, GhostButton: button };
+const ui = { PrimaryButton: button, SecondaryButton: button, GhostButton: button, LineIcon: () => null };
 const t = (key) => key;
 const tokens = () => load('theme/tokens.ts');
 const openTabModule = () => load('components/navigation/open-tab.ts', { 'expo-router': expoRouter });
 
 /** 本物の完了・復元・プランの画面（部品と hook は代役） */
 function realScreens(before) {
-  const common = { 'expo-router': expoRouter, 'react-native': rn(), '@/components/themed-text': { ThemedText: () => null }, '@/components/ui': ui, '@/i18n': { useT: () => t }, '@/theme/tokens': tokens() };
+  const common = { 'expo-router': expoRouter, 'react-native': rn(), '@/components/themed-text': { ThemedText: () => null }, '@/components/ui/LineIcon': { LineIcon: () => null }, '@/components/ui': ui, '@/i18n': { useT: () => t }, '@/theme/tokens': tokens() };
   return {
     'trip-created': page(
       'trip-created',

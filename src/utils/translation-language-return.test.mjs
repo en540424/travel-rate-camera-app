@@ -85,7 +85,7 @@ function translationScreen({ text, aiEntry = empty } = {}) {
     },
     'react-native-safe-area-context': require('react-native-safe-area-context'),
     '@/lib/open-app-settings': { openAppSettings: async () => {} },
-    '@/components/themed-text': { ThemedText: Host },
+    '@/components/themed-text': { ThemedText: Host }, '@/components/ui/LineIcon': { LineIcon: () => null },
     '@/components/live-text/LiveTextScanner': { isLiveTextPlatformSupported: true },
     '@/components/live-text/LiveTranslationCamera': {
       LiveTranslationCamera: ({ sourceLanguage, targetLanguage }) => {
@@ -121,7 +121,7 @@ function translationScreen({ text, aiEntry = empty } = {}) {
         return null;
       },
     },
-    '@/components/ui': { EmptyState: ({ title }) => h('v', null, title), ErrorMessage: ({ message }) => h('v', null, message), GhostButton: button, PrimaryButton: button, SectionCard: Host, Toast: empty },
+    '@/components/ui': { LineIcon: () => null, EmptyState: ({ title }) => h('v', null, title), ErrorMessage: ({ message }) => h('v', null, message), GhostButton: button, PrimaryButton: button, SectionCard: Host, Toast: empty },
     '@/components/domain/VoiceSelectSheet': { VoiceSelectSheet: empty },
     '@/components/domain/AiTranslateEntry': { AiTranslateEntry: aiEntry },
     '@/components/domain/ColorIcon': { ColorIcon: empty },

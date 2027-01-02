@@ -20,6 +20,7 @@ import { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { LineIcon } from '@/components/ui/LineIcon';
 import { getLanguageDisplayName, matchesLanguageQuery, sortLanguageCodesByName } from '@/config/translation-language-names';
 import { useSupportedLanguageList } from '@/hooks/use-supported-language-list';
 import { getSourceT, useAppLanguage, useT } from '@/i18n';
@@ -64,16 +65,21 @@ export default function TranslationLanguageSelectScreen() {
   return (
     <View style={styles.screen}>
       <View style={styles.searchWrap}>
-        <TextInput
-          style={styles.search}
-          value={query}
-          accessibilityLabel={t('translationLanguageSelect.search')}
-          onChangeText={setQuery}
-          placeholder={t('translationLanguageSelect.search')}
-          placeholderTextColor={color.faint2}
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
+        <View style={styles.searchBox}>
+          <TextInput
+            style={styles.search}
+            value={query}
+            accessibilityLabel={t('translationLanguageSelect.search')}
+            onChangeText={setQuery}
+            placeholder={t('translationLanguageSelect.search')}
+            placeholderTextColor={color.faint2}
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          <View style={styles.searchIcon} pointerEvents="none">
+            <LineIcon name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }} color={color.faint2} size={16} />
+          </View>
+        </View>
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
@@ -124,12 +130,15 @@ export default function TranslationLanguageSelectScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.bgScreen },
   searchWrap: { paddingHorizontal: 18, paddingTop: 14, paddingBottom: 8 },
+  searchBox: { justifyContent: 'center' },
+  searchIcon: { position: 'absolute', left: 14, top: 0, bottom: 0, justifyContent: 'center' },
   search: {
     backgroundColor: color.card,
     borderRadius: radius.chip,
     borderWidth: 1.5,
     borderColor: color.inputBorder,
-    paddingHorizontal: 14,
+    paddingLeft: 38,
+    paddingRight: 14,
     paddingVertical: 12,
     fontSize: 15,
     color: color.text,

@@ -102,7 +102,7 @@ async function mount({ trips = [A(), B()], id = 2, moves = true, deletedBefore =
     ...env.modules,
     'expo-router': { router, useNavigation: () => navigation, useFocusEffect: (f) => React.useEffect(() => f(), [f]), useLocalSearchParams: () => ({ id: String(id) }) },
     'react-native': rn,
-    '@/components/themed-text': { ThemedText: host('text') },
+    '@/components/themed-text': { ThemedText: host('text') }, '@/components/ui/LineIcon': { LineIcon: () => null },
     '@/components/domain': { CurrencyFlagImage: () => null },
     '@/components/domain/TripLimitSheet': { TripLimitSheet: () => null },
     '@/components/domain/TripColorField': { TripColorField: () => null },

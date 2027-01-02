@@ -230,6 +230,8 @@ const SAME_JA_DIFFERENT_TRANSLATION = {
  * キー＝ja の値。外すキーと理由つき
  */
 const SAME_JA_EXCLUDED_KEYS = {
+  // 2027-01-02：頭の 📷 を外して history.empty.action と ja が同じになった。各言語の文は変えていない
+  'カメラを開く': { keys: ['tripCreated.button.camera'], why: 'tripCreated.button.camera は作成の直後のボタンの短い表記（Open camera／Appareil photo）、history.empty.action は記録が無い時の案内の文（Open the camera）' },
   // PP-09：相談の「やめる」は送るのを止める（Cancel）。map.draft.cancel の「やめる」は下書きを追加しない（Don’t add）
   // H-X99：位置を決める画面の「やめる」も、写真を替えずに戻る（Cancel）
   'やめる': { keys: ['proplus.assist.stop', 'trip.cover.position.cancel'], why: 'proplus.assist.stop は送信を止めるボタン、trip.cover.position.cancel は変えずに戻るボタン。ほかの「やめる」は「追加しない」の意味で、訳が違う' },

@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View, type PressableProps } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { LineIcon } from '@/components/ui/LineIcon';
 import { useAnnounce, useAnnounceTogether } from '@/hooks/use-announce';
 import { useRetryRights, useRightsSettled, useRightsState } from '@/hooks/use-proplus';
 import { useT, type TypedTranslator } from '@/i18n';
@@ -172,7 +173,7 @@ export function StepButton({ label, accessibilityLabel, disabled, onPress }: { l
 /**
  * 行の右に、別に押せる小さなリンクを持つ行（予定の行の「地図で見る」）。`Row` の中にボタンを入れ子にしない（入れ子だと、読み上げで内側のボタンに届かない）ので、
  * 本体とリンクを横に並べた別々の押せる部品にする。`highlighted`：外から開いた予定を目立たせる（色の帯と印。`badge` の文字を出し、読み上げの label は呼び出し側が `accessibilityLabel` で渡す）。
- * `note`：本体に足す 1 行の短いメモ。`footer`：本体の下の、別に押せるリンク（「地図で開く」。外のアプリへ出るので「↗」）
+ * `note`：本体に足す 1 行の短いメモ。`footer`：本体の下の、別に押せるリンク（「地図で開く」。外のアプリへ出るので右上向きの矢印のアイコン）
  */
 export function LinkRow({ title, sub, note, onPress, highlighted, badge, accessibilityLabel, action, footer }: {
   title: string; sub?: string; note?: string; onPress?: () => void; highlighted?: boolean; badge?: string; accessibilityLabel?: string;
@@ -199,7 +200,8 @@ export function LinkRow({ title, sub, note, onPress, highlighted, badge, accessi
         <View style={{ flex: 1 }}>
           {main}
           <Pressable onPress={footer.onPress} accessibilityRole="button" accessibilityLabel={footer.accessibilityLabel} hitSlop={{ left: spacing.sm, right: spacing.sm }} style={({ pressed }) => [styles.rowFooter, pressed && { opacity: 0.6 }]}>
-            <ThemedText style={styles.rowAction}>{footer.label} ↗</ThemedText>
+            <ThemedText style={[styles.rowAction, { flexShrink: 1 }]}>{footer.label}</ThemedText>
+            <LineIcon name={{ ios: 'arrow.up.right', android: 'open_in_new', web: 'open_in_new' }} color={color.primaryDark} size={14} />
           </Pressable>
         </View>
       ) : main}
@@ -244,6 +246,6 @@ const styles = StyleSheet.create({
   rowBadge: { fontSize: 12, fontWeight: '700', color: color.primaryDark, marginTop: 2 },
   rowAction: { fontSize: 13, fontWeight: '700', color: color.primaryDark },
   // 下のリンクの押せる高さは 48（上下の余白 12＋文字の行の高さ 24）。縦の hitSlop は付けない（本体に重なる）。行の下の余白はリンクの余白が兼ねる
-  rowFooter: { alignSelf: 'flex-start', paddingVertical: spacing.md },
+  rowFooter: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.md },
   rowWithFooter: { paddingBottom: 0 },
 });

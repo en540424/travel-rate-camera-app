@@ -368,7 +368,7 @@ test('13 言語：この画面が使うキーが全部在り、差し込みの�
     ok(dict['hardDelete.trip.first.title'].includes('{name}'), lang);
     ok(dict['hardDelete.trip.second.title'].includes('{name}'), lang);
     ok(text(dict['hardDelete.trip.first.body']).includes('{count}'), lang);
-    const archiveLabel = dict['tripEdit.button.archive'].replace('🗄 ', '');
+    const archiveLabel = dict['tripEdit.button.archive'];
     ok(dict['hardDelete.trip.first.archive'].includes(archiveLabel), `${lang} ${archiveLabel}`);
     ok(dict['hardDelete.trip.failed.invalid'].includes(dict['proplus.dataDelete.row']), lang);
     ok(dict['hardDelete.trip.second.body'].includes(dict['common.cancel']), lang);

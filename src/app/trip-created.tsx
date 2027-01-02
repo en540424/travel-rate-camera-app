@@ -2,9 +2,9 @@ import { router } from 'expo-router';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { GhostButton, PrimaryButton, SecondaryButton } from '@/components/ui';
+import { GhostButton, LineIcon, PrimaryButton, SecondaryButton } from '@/components/ui';
 import { useTrips } from '@/hooks/use-trips';
-import { color, radius, shadow } from '@/theme/tokens';
+import { button, color, radius, shadow } from '@/theme/tokens';
 import { useRateLabels } from '@/hooks/use-rate-labels';
 import { useActiveTripRate } from '@/hooks/use-active-trip-rate';
 import { formatHomeAmount, formatManualRate } from '@/utils/format';
@@ -107,7 +107,7 @@ export default function TripCreatedScreen() {
           {rateNeedsSetup ? (
             <SecondaryButton title={t('tripCreated.button.setRate')} onPress={openRateSetup} />
           ) : null}
-          <PrimaryButton title={t('tripCreated.button.camera')} onPress={openCamera} />
+          <PrimaryButton title={t('tripCreated.button.camera')} onPress={openCamera} icon={<LineIcon name={{ ios: 'camera', android: 'photo_camera', web: 'photo_camera' }} color={button.primary.fg} size={18} />} />
           <GhostButton title={t('tripCreated.button.list')} onPress={openList} />
         </View>
       </ScrollView>
