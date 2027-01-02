@@ -30,8 +30,14 @@
  *    （Human 決定 2026-12-25：1 回目は、いつものアプリと並ぶ別のアプリ＝development-isolated だけ）。印の無い時は、設定を読んだ結果が 1 文字も変わらない。
  *    開発専用アプリの印（TABIRATE_APP_VARIANT=dev-isolated）が無い時・EAS の Build で profile が development-isolated でない時は、Build を止める。
  *    公開用に入れる日は、Human の決定のうえで withAppleTargets の守りを直す（手順は design/build-prep-2026-12.md）。
+ *    同じ開発専用アプリを、画面の中身を入れて PC の配信なしで動かす組み立て（standalone-isolated・2027-01-02 Human 決定）でも足す。
  * 6. 通知の部品（expo-notifications・H-X04）は端末の中の通知だけに使う。部品の plugin が自動で足すプッシュ通知の印（aps-environment）は、
  *    全部の Build で外す（modules/local-notifications）。
+ * 7. PC の要らない DEV旅レート（EXPO_PUBLIC_TABIRATE_STANDALONE=1＝eas.json の standalone-isolated だけ）：Release の組み立てで、Pro+ の入口とプランの切り替えを開く印
+ *    （src/config/feature-flags.ts の STANDALONE_DEV）。正式の Bundle ID のアプリに入ると、だれでも Pro+ を使えてしまうので、ほかの profile・開発専用アプリの印の無い
+ *    組み立てに入っていたら Build を止める（assertStandaloneOnlyInDevApp）。
+ * 8. 開発の部品（expo-dev-menu）が画面の右上に浮かべる歯車のボタンは、アプリの検索・歯車のボタンに重なるので、開発の版では出さない
+ *    （withDevMenuButtonHidden。メニューは端末を振るか、3 本の指の長押しで開く）。Release の組み立てには、この部品が入らない。
  */
 const IOS_APP_LANGUAGES = ['ja', 'en', 'ko', 'zh-Hans', 'zh-Hant', 'th', 'es', 'fr', 'de', 'pt', 'id', 'vi', 'it']; // src/i18n/i18n-core.ts の APP_LANGUAGES と同じ並び（src/i18n/gx02-prep.test.mjs が一致を検査）
 
@@ -163,7 +169,35 @@ function assertNoDevelopmentMarkInReleaseProfile(env) {
   }
 }
 
-const APPLE_TARGET_PROFILE = 'development-isolated';
+const STANDALONE_PROFILE = 'standalone-isolated';
+
+/**
+ * PC の要らない DEV旅レートの印（上の 7）の取り違えを止める。純粋関数（env を引数に取る・試験済み）。
+ * - 印が在る：開発専用アプリの印が要る。EAS の Build なら profile は standalone-isolated だけ
+ * - standalone-isolated なのに印が無い：Pro+ の入口もプランの切り替えも無い物になるので止める
+ */
+function assertStandaloneOnlyInDevApp(env) {
+  const value = env.EXPO_PUBLIC_TABIRATE_STANDALONE ?? '';
+  const profile = env.EAS_BUILD_PROFILE ?? '';
+  if (!['', '0', '1'].includes(value)) throw new Error('EXPO_PUBLIC_TABIRATE_STANDALONE の値が分からない（"1" か "0"）（app.config.js）');
+  if (value !== '1') {
+    if (profile === STANDALONE_PROFILE) throw new Error(`${STANDALONE_PROFILE} の Build に、印 EXPO_PUBLIC_TABIRATE_STANDALONE=1 が無い（app.config.js）`);
+    return;
+  }
+  if (env.TABIRATE_APP_VARIANT !== 'dev-isolated' || (profile !== '' && profile !== STANDALONE_PROFILE)) {
+    throw new Error(
+      `PC の要らない DEV旅レートの印（EXPO_PUBLIC_TABIRATE_STANDALONE=1）が、${STANDALONE_PROFILE} 以外の Build に入っている。今の profile は「${profile || 'なし'}」。` +
+        'Build を止める。expo.dev の環境変数からこの印を外す（app.config.js）',
+    );
+  }
+}
+
+/** 開発の部品が画面に浮かべる歯車のボタンを出さない（上の 8）。元の設定は書き換えない */
+function withDevMenuButtonHidden(config) {
+  return { ...config, ios: { ...config.ios, infoPlist: { ...config.ios?.infoPlist, EXDevMenuShowFloatingActionButton: false } } };
+}
+
+const APPLE_TARGET_PROFILES = ['development-isolated', STANDALONE_PROFILE];
 const APP_GROUPS = 'com.apple.security.application-groups';
 
 /**
@@ -181,9 +215,9 @@ function appleTargetDirs(env) {
   const share = on('TABIRATE_SHARE_EXTENSION');
   if (!companion && !share) return [];
   const profile = env.EAS_BUILD_PROFILE;
-  if (env.TABIRATE_APP_VARIANT !== 'dev-isolated' || (profile !== undefined && profile !== '' && profile !== APPLE_TARGET_PROFILE)) {
+  if (env.TABIRATE_APP_VARIANT !== 'dev-isolated' || (profile !== undefined && profile !== '' && !APPLE_TARGET_PROFILES.includes(profile))) {
     throw new Error(
-      `ウィジェット・Watch・共有メニューの印（TABIRATE_APPLE_COMPANION・TABIRATE_SHARE_EXTENSION）は、開発専用アプリ（${APPLE_TARGET_PROFILE}）だけに使える。` +
+      `ウィジェット・Watch・共有メニューの印（TABIRATE_APPLE_COMPANION・TABIRATE_SHARE_EXTENSION）は、開発専用アプリ（${APPLE_TARGET_PROFILES.join('・')}）だけに使える。` +
         `今の profile は「${profile || 'なし'}」。Build を止める（app.config.js）`,
     );
   }
@@ -223,12 +257,14 @@ function withLocalNotificationsOnly(config) {
 module.exports = ({ config }) => {
   assertQaEnvOnlyInQaProfile(process.env);
   assertNoDevelopmentMarkInReleaseProfile(process.env);
+  assertStandaloneOnlyInDevApp(process.env);
   const appleDirs = appleTargetDirs(process.env);
   assertNoStaticLocales(config);
   let out = config;
   if (process.env.TABIRATE_IOS_LANGUAGE_MENU === '1') out = withLanguageMenu(out);
   const variant = process.env.TABIRATE_APP_VARIANT;
   if (variant !== undefined && variant !== '') out = withVariant(out, variant);
+  if (isDevelopmentBuild(process.env)) out = withDevMenuButtonHidden(out);
   out = withLocalNotificationsOnly(out);
   if (appleDirs.length > 0) out = withAppleTargets(out, appleDirs, process.env);
   // 権限の文の locales は最後に足す（前の段が `...config` を取りこぼしても、足した物が消えない）
@@ -238,6 +274,7 @@ module.exports = ({ config }) => {
 };
 module.exports.assertQaEnvOnlyInQaProfile = assertQaEnvOnlyInQaProfile;
 module.exports.assertNoDevelopmentMarkInReleaseProfile = assertNoDevelopmentMarkInReleaseProfile;
+module.exports.assertStandaloneOnlyInDevApp = assertStandaloneOnlyInDevApp;
 module.exports.isDevelopmentBuild = isDevelopmentBuild;
 module.exports.shouldAddPermissionLocales = shouldAddPermissionLocales;
 module.exports.withPermissionLocales = withPermissionLocales;

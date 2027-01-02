@@ -13,7 +13,7 @@ export type FxSourceKind = 'relay' | 'frankfurter_direct' | 'mock';
 declare const __DEV__: boolean | undefined;
 
 /**
- * 出所の決め方（純粋関数。`FX_SOURCE` はこれに `__DEV__` を渡した結果）。
+ * 出所の決め方（純粋関数。`FX_SOURCE` はこれに「開発か」を渡した結果）。
  * - `true`（開発）：`mock`（固定の値を返す。通信しない）
  * - `false`・未定義・`true` 以外のすべて：自社の中継 `relay`（開発かどうかが分からない時に模擬へ倒さない）
  */
@@ -23,11 +23,11 @@ export function fxSourceFor(isDev: boolean | undefined): FxSourceKind {
 
 /**
  * Build で選ぶ出所（§4-6）。実行中に切り替えない・失敗した時に別の出所へ落ちない。
- * - 開発（`__DEV__`）：`mock`（固定の値を返す。通信しない）
+ * - 開発（`__DEV__`）と、PC の要らない DEV旅レート（`feature-flags.ts` の `STANDALONE_DEV` と同じ印。import しないので env を直に読む）：`mock`（固定の値を返す。通信しない）
  * - それ以外：自社の中継。中継の URL が空の間は `unconfigured`（取得の失敗）になり、通信しない（HX-2 の確定まで）
  * `__DEV__` が無い環境（`node --test`）では開発として扱わない。
  */
-export const FX_SOURCE: FxSourceKind = fxSourceFor(typeof __DEV__ !== 'undefined' ? __DEV__ : undefined);
+export const FX_SOURCE: FxSourceKind = fxSourceFor((typeof __DEV__ !== 'undefined' && __DEV__) || process.env.EXPO_PUBLIC_TABIRATE_STANDALONE === '1');
 
 /** 自社の中継の `GET /v1/fx/latest` の URL。**空＝未設定**（値は HX-2 の確定と W-11 の後。ここへ本番の値を推測で書かない） */
 export const FX_RELAY_URL = '';

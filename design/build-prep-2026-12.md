@@ -175,3 +175,28 @@ Apple のチーム ID は書かなくてよい見込み：plugin は「無い」
 - **組み立てがこの部品で落ちた時**（`error:` の行が `modules/pdf-preview/` の時）：直せなければ、**取り込みの merge の commit を 1 つだけ戻す**：`git log --merges --oneline --grep="Merge branch 'feat/pdf-preview' into" -1` で番号を見る。出てきた 1 行が `into feat/next-stage2` で終わる事を見てから、`git revert -m 1 <番号>`（部品・画面・文・試験・文書が一緒に戻り、詳細の画面は今の「ほかのアプリで開く・共有」に戻る。DB と保存した添付は関係しない）。そのために、`feat/pdf-preview` にほかの変更を混ぜない
 - 確かめた：`expo-modules-autolinking search --platform apple` がこのフォルダーを拾う。Swift は読み直しと文字の検査だけ
 - 確かめていない：Swift のコンパイル・署名・実機の動き
+
+## 13. PC の配信が要らない DEV旅レート（2027-01-02 Human 決定）
+
+- **何か**：いつもの DEV旅レートは、画面の中身（JS）を PC の配信から読む。この版は中身をアプリに入れた Release の組み立てで、PC が無くても開く。profile は `standalone-isolated`
+- **データ**：Bundle ID・チーム・App Group がいつもの DEV旅レートと同じ。**消さずに上から入れると、旅行・記録・表紙が残る**（同じアプリの更新になる）。別の Bundle ID で並べて入れる形は、今のデータが入らないので取らなかった
+- **入れ替わりになる**：いつもの DEV旅レート（PC につながる版）と同じアプリなので、両方は入らない。PC につながる版へ戻す時は、`development-isolated` の組み立てを上から入れる（その時もデータは残る）
+- **印**：`EXPO_PUBLIC_TABIRATE_STANDALONE=1`（`src/config/feature-flags.ts` の `STANDALONE_DEV`）。Release では `__DEV__` が false になるので、検証に要る物だけをこの印で開く：Pro+ の入口・プランの切り替え・無料版の上限を外す・13 言語・見本の AI と為替。開発の道具（OCR の比較・翻訳の PoC・ログ・開発用の中継の URL）は出ない
+- **公開用へ漏れない守り**：①ほかの profile か、`TABIRATE_APP_VARIANT` の無い組み立てに印が入っていたら、`app.config.js` が止める ②expo.dev の環境に印が在れば `check-build.mjs` が止める ③プランの切り替えは、埋め込みの Bundle ID の鍵も要る ④公開用の検査（`scripts/release/`）が、フラグの式と、production の env に知らない欄が無い事を見る
+- **DB の守り（HX-1）は外していない**。鍵 2 つ（埋め込みの `extra.appVariant` と Bundle ID）が合うので開く
+- **歯車のボタン**：右上の灰色の丸い歯車は、開発の部品（`expo-dev-menu`）が画面に浮かべる物で、公開用にも、この版にも入らない。PC につながる版では、次の組み立てから `EXDevMenuShowFloatingActionButton: false` で出さない（メニューは端末を振るか、3 本の指の長押し）
+
+**組み立てる前の確かめ**（無料。EAS の枠を使わない）：Mac の検査を `standalone=true` で流す。Release で実機向けとシミュレーター向けに組み、シミュレーターで開いて、動き続ける事・DB が版 8 になる事・上から入れ直しても旅行が残る事を見る
+
+```
+gh workflow run apple-companion-compile.yml --ref <branch> -f full_app=false -f standalone=true
+```
+
+**組み立て**：署名は 4 つの名前とも用意が済んでいるので、対話は要らない
+
+```
+node scripts/build-prep/check-build.mjs --profile standalone-isolated --env-names <names.txt>
+npx eas-cli@28.5.0 build --platform ios --profile standalone-isolated --non-interactive --freeze-credentials
+```
+
+**出来た ipa の確かめ**：zip として開き、`node tools/native-check/standalone-app.mjs "Payload/<名前>.app"`。入れるページの期限は、組み立てから 14 日

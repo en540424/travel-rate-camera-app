@@ -305,7 +305,7 @@ test('静的：アプリが入力欄へ書く数は端末の小数点にそろ�
 test('静的：src/config/feature-flags.ts の値を変えていない（読むだけ）', () => {
   const src = read('config', 'feature-flags.ts');
   ok(/export const SHOW_MULTILINGUAL_UI = false;/.test(src));
-  ok(/export const DEV_MULTILINGUAL_PREVIEW = __DEV__;/.test(src));
+  ok(/export const DEV_MULTILINGUAL_PREVIEW = __DEV__ \|\| STANDALONE_DEV;/.test(src));
   // 地域の書式のフラグは GX-18 G3 で足した（公開まで false。既存の2つの値は変えない）
   ok(/export const SHOW_REGIONAL_FORMATS = false;/.test(src));
 });

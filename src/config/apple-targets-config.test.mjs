@@ -25,6 +25,8 @@ const PLUGIN = '@bacons/apple-targets';
 const LOCAL_ONLY = './modules/local-notifications/with-local-notifications-only.js';
 const withLocalOnly = (config) => ({ ...config, plugins: [...config.plugins, LOCAL_ONLY] });
 const MARKS = ['TABIRATE_APPLE_COMPANION', 'TABIRATE_SHARE_EXTENSION'];
+/** ウィジェット・Watch を入れる profile（同じ DEV旅レート。下は PC の配信なしで動く組み立て） */
+const ISOLATED = ['development-isolated', 'standalone-isolated'];
 const DEV = { TABIRATE_APP_VARIANT: 'dev-isolated', TABIRATE_IOS_LANGUAGE_MENU: '1' };
 
 /** 環境変数を決めた物だけにして、app.json の設定を読む */
@@ -49,16 +51,18 @@ test('印が無い時：設定を読んだ結果が、印の仕組みを入れ�
   const flagOn = JSON.parse(read('src/config/multilingual-ui-flag.json')).SHOW_MULTILINGUAL_UI;
   // `locales` を足す時は、`CFBundleAllowMixedLocalizations` も一緒に立つ
   const mixed = { ...appJson.ios, infoPlist: { ...appJson.ios.infoPlist, CFBundleAllowMixedLocalizations: true } };
+  // 開発の版では、開発の部品が浮かべる歯車のボタンを出さない（app.config.js の 8）
+  const quiet = { ...mixed, infoPlist: { ...appJson.ios.infoPlist, EXDevMenuShowFloatingActionButton: false, CFBundleAllowMixedLocalizations: true } };
   const release = withLocalOnly(flagOn ? { ...appJson, locales, ios: mixed } : appJson);
-  const development = withLocalOnly({ ...appJson, plugins: appJson.plugins.map((p) => (p === 'expo-localization' ? languages : p)), locales, ios: mixed });
+  const development = withLocalOnly({ ...appJson, plugins: appJson.plugins.map((p) => (p === 'expo-localization' ? languages : p)), locales, ios: quiet });
   // 開発専用アプリは、どの言語でも開発の版の名前にする（H-W7・withVariantDisplayName）
   const named = Object.fromEntries(Object.entries(locales).map(([lang, file]) => [lang, { ios: { ...JSON.parse(read(file)).ios, CFBundleDisplayName: 'DEV旅レート' } }]));
   const isolated = {
     ...development, locales: named, scheme: 'travelratecameraappdev', extra: { ...appJson.extra, appVariant: 'dev-isolated' },
-    ios: { ...mixed, bundleIdentifier: 'com.estep.travelratecamera.dev', infoPlist: { ...appJson.ios.infoPlist, CFBundleDisplayName: 'DEV旅レート', CFBundleAllowMixedLocalizations: true } },
+    ios: { ...mixed, bundleIdentifier: 'com.estep.travelratecamera.dev', infoPlist: { ...appJson.ios.infoPlist, CFBundleDisplayName: 'DEV旅レート', EXDevMenuShowFloatingActionButton: false, CFBundleAllowMixedLocalizations: true } },
   };
   const expected = { production: release, preview: release, 'testflight-proplus-qa': release, development };
-  deepEqual(Object.keys(eas).sort(), [...Object.keys(expected), 'development-isolated'].sort(), 'profile が増えたら、ここにも足す');
+  deepEqual(Object.keys(eas).sort(), [...Object.keys(expected), ...ISOLATED].sort(), 'profile が増えたら、ここにも足す');
   for (const [name, want] of Object.entries(expected)) {
     equal(JSON.stringify(resolve(profileEnv(name))), JSON.stringify(want), name);
     for (const mark of MARKS) equal(eas[name].env?.[mark], undefined, `${name} は印を持たない`);
@@ -81,6 +85,8 @@ test('印が在る時：開発専用アプリに、plugin 2 つ・App Group・In
   const { entitlements: _e, buildNumber: _b, ...ios } = out.ios;
   const { TabirateAppGroup: _g, ...infoPlist } = ios.infoPlist;
   deepEqual({ ...out, plugins: out.plugins.slice(0, -2), ios: { ...ios, infoPlist } }, before);
+  // PC の要らない組み立ても、読んだ結果は同じ（違うのは eas.json の組み方と、JS に入る印だけ）
+  equal(JSON.stringify(resolve(profileEnv('standalone-isolated'))), JSON.stringify(out));
   // Build 番号が渡っていない時は足さない（plugin の既定は 1）
   equal('buildNumber' in resolve({ ...DEV, TABIRATE_APPLE_COMPANION: '1' }).ios, false);
 });
@@ -108,10 +114,12 @@ test('取り違え：開発専用アプリでない時・ほかの profile・知
   }
 });
 
-test('eas.json：印は development-isolated だけ・その profile は内部だけに配る', () => {
-  for (const [name, p] of Object.entries(eas)) equal(p.env?.TABIRATE_APPLE_COMPANION, name === 'development-isolated' ? '1' : undefined, name);
-  equal(eas['development-isolated'].distribution, 'internal');
-  equal(eas['development-isolated'].env.TABIRATE_APP_VARIANT, 'dev-isolated');
+test('eas.json：印は DEV旅レートの 2 つの profile だけ・どちらも内部だけに配る', () => {
+  for (const [name, p] of Object.entries(eas)) equal(p.env?.TABIRATE_APPLE_COMPANION, ISOLATED.includes(name) ? '1' : undefined, name);
+  for (const name of ISOLATED) {
+    equal(eas[name].distribution, 'internal');
+    equal(eas[name].env.TABIRATE_APP_VARIANT, 'dev-isolated');
+  }
 });
 
 test('package.json：版を 1 つに固定・plugin が持つ iPhone の部品は、どの Build にも自動で入れない', () => {

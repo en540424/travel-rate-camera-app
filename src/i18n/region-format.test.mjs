@@ -306,16 +306,17 @@ test('静的：公開フラグ SHOW_REGIONAL_FORMATS は false で足しただ�
   ok(/^export const SHOW_REGIONAL_FORMATS = false;$/m.test(flags));
   equal((flags.match(/SHOW_REGIONAL_FORMATS/g) ?? []).length >= 1, true);
   ok(/^export const SHOW_PRO = true;$/m.test(flags));
-  ok(/^export const DEV_BYPASS_FREE_LIMITS = __DEV__;$/m.test(flags));
+  ok(/^export const DEV_BYPASS_FREE_LIMITS = __DEV__ \|\| STANDALONE_DEV;$/m.test(flags));
   ok(/^export const SHOW_PRO_PLUS = false;$/m.test(flags));
-  ok(/^export const DEV_PRO_PLUS_PREVIEW = __DEV__;$/m.test(flags));
+  ok(/^export const DEV_PRO_PLUS_PREVIEW = __DEV__ \|\| STANDALONE_DEV;$/m.test(flags));
   ok(/^export const PRO_PLUS_QA = process\.env\.EXPO_PUBLIC_PRO_PLUS_QA === '1';$/m.test(flags));
   ok(/^export const SHOW_MULTILINGUAL_UI = false;$/m.test(flags));
-  ok(/^export const DEV_MULTILINGUAL_PREVIEW = __DEV__;$/m.test(flags));
-  // フラグの宣言の数（GX-18 で足した 1 つと、後の PP-09-A の SHOW_ITINERARY_IMPORT・PP-09 の SHOW_AI_ASSISTANT で 10）
+  ok(/^export const DEV_MULTILINGUAL_PREVIEW = __DEV__ \|\| STANDALONE_DEV;$/m.test(flags));
+  // フラグの宣言の数（GX-18 で足した 1 つと、後の PP-09-A の SHOW_ITINERARY_IMPORT・PP-09 の SHOW_AI_ASSISTANT、PC の要らない DEV旅レートの STANDALONE_DEV で 11）
+  ok(/^export const STANDALONE_DEV = process\.env\.EXPO_PUBLIC_TABIRATE_STANDALONE === '1';$/m.test(flags));
   ok(/^export const SHOW_ITINERARY_IMPORT = false;$/m.test(flags));
   ok(/^export const SHOW_AI_ASSISTANT = false;$/m.test(flags));
-  equal((flags.match(/^export const /gm) ?? []).length, 10);
+  equal((flags.match(/^export const /gm) ?? []).length, 11);
 });
 
 test('静的：GX-18 の G3 のファイルは DB・保存・課金・OCR を import しない（INV-GX18-01・02）', () => {

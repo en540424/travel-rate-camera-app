@@ -130,7 +130,7 @@ const QA_FLAG_VAR = 'EXPO_PUBLIC_PRO_PLUS_QA';
 const DEV_URL_VAR = 'EXPO_PUBLIC_AI_GATEWAY_DEV_URL';
 /** expo.dev の環境変数が入っても eas.json の env が勝つ（eas-cli は `{...serverEnvVars, ...buildProfile.env}`）ので、QA 以外の profile はこの中立の値で固定する */
 const NEUTRAL = { [QA_FLAG_VAR]: '0', [QA_URL_VAR]: 'off' };
-const NON_QA = ['production', 'preview', 'development', 'development-isolated'];
+const NON_QA = ['production', 'preview', 'development', 'development-isolated', 'standalone-isolated'];
 const eas = JSON.parse(read('eas.json')).build;
 
 /** extends を辿った有効な env（親が先・子が上書き）。存在しない親・循環は失敗にする */
@@ -239,7 +239,7 @@ test('app.config.js：QA の profile では QA の env を許す。EAS の Build
 });
 
 test('app.config.js：エクスポートされた設定の関数が、実際の process.env でこの検査を呼ぶ（検査だけ別にあって使われていない、を防ぐ）', () => {
-  const keys = ['EAS_BUILD_PROFILE', QA_FLAG_VAR, QA_URL_VAR, 'TABIRATE_APP_VARIANT', 'TABIRATE_IOS_LANGUAGE_MENU'];
+  const keys = ['EXPO_PUBLIC_TABIRATE_STANDALONE', 'EAS_BUILD_PROFILE', QA_FLAG_VAR, QA_URL_VAR, 'TABIRATE_APP_VARIANT', 'TABIRATE_IOS_LANGUAGE_MENU'];
   const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
   const appJson = JSON.parse(read('app.json')).expo;
   try {

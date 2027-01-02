@@ -173,7 +173,7 @@ test('静的：3画面の確認は多言語の公開フラグの後ろ（enabled
   // フラグ自体は読むだけ（値を変えない）
   const flags = readCode('config', 'feature-flags.ts');
   ok(/export const SHOW_MULTILINGUAL_UI = false;/.test(flags));
-  ok(/export const DEV_MULTILINGUAL_PREVIEW = __DEV__;/.test(flags));
+  ok(/export const DEV_MULTILINGUAL_PREVIEW = __DEV__ \|\| STANDALONE_DEV;/.test(flags));
 });
 
 test('静的：確認は保存の前（保存の DB の関数より前）にあり、確認の中で値・保存を書き換えない。「このまま保存」は今の保存の処理を呼ぶ', () => {

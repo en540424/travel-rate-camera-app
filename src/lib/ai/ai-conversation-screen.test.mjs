@@ -233,7 +233,7 @@ test('D-1 見本の認識は、開発の Build の模擬の中継だけ', () => 
     assert.equal(out.parts, want ? sample : real);
   }
   const hook = src('hooks/use-conversation-session.ts');
-  assert.match(hook, /selectConversationRecognition\(\{ dev: __DEV__, gatewayKind: gateway\.kind \}, DEVICE_RECOGNITION, createSampleRecognition\)/);
+  assert.match(hook, /selectConversationRecognition\(\{ dev: __DEV__ \|\| STANDALONE_DEV, gatewayKind: gateway\.kind \}, DEVICE_RECOGNITION, createSampleRecognition\)/);
   assert.equal(hook.split('createSampleRecognition').length, 3, 'import と、選ぶ関数への受け渡しだけ');
   const imports = [...src('lib/ai/ai-conversation-dev-recognition.ts').matchAll(/^import (type )?.* from '(.+)';$/gm)].filter((m) => !m[1]).map((m) => m[2]);
   assert.deepEqual(imports, ['./ai-voice-recognition-core'], '端末の部品・通信を読み込まない');

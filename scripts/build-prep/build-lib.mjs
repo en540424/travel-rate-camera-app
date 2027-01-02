@@ -40,7 +40,7 @@ export function checkBuild({ profile, eas, scope, git, shellNames, envNames, loc
     return done();
   }
   notes.push(`${rule.use}：${profile}`);
-  if (rule.use === '検証用' && !rule.marks.includes('TABIRATE_APP_VARIANT')) notes.push('注意：この profile で作った物は、いつものアプリに上書きになります（並べて入れるのは development-isolated）');
+  if (rule.use === '検証用' && !rule.marks.includes('TABIRATE_APP_VARIANT')) notes.push('注意：この profile で作った物は、いつものアプリに上書きになります（並べて入れるのは development-isolated と standalone-isolated）');
 
   if (resolved.distribution !== rule.distribution) problems.push('配り方（distribution）が一覧と違います');
   const known = new Set([...scope.neverOnExpoDev, ...rule.marks]);

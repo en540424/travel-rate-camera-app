@@ -2,7 +2,7 @@
  * PX-04 案B（A5）：AI 音声翻訳の会話の hook。**副作用の配線だけ**（状態遷移は `ai-conversation-core.ts`、実行は `ai-conversation-runner.ts`）。
  * PCM の音声の hook（`use-voice-session.ts`）とは別で、音声の口・音声の取り込みは使わない（中継へ送るのは端末内で認識した文字だけ）。
  *
- * - 公開のフラグ `AI_CONVERSATION_READY` が偽の間は、開発の模擬の中継でだけ始まる（模擬は `getAiGateway` が __DEV__ の時だけ選ぶ）
+ * - 公開のフラグ `AI_CONVERSATION_READY` が偽の間は、開発の模擬の中継でだけ始まる（模擬は `getAiGateway` が開発の版＝`DEV_PRO_PLUS_PREVIEW` の時だけ選ぶ）
  * - 始める前に、両方の言語の端末内の認識を確かめて返す（`availability`。認識は始めない・許可を求めない）。画面を離れた後・言語を替えた後の答えは使わない
  * - 開発の Build の模擬の中継では、見本の認識（`ai-conversation-dev-recognition.ts`）を使う
  * - 端末内の認識の native（`modules/on-device-speech`・A2）が無い Build では、認識はどの言語も始まらない（`on_device_unverified`）
@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import { AppState } from 'react-native';
 
 import { AI_CONVERSATION_READY } from '@/config/ai-gateway';
+import { STANDALONE_DEV } from '@/config/feature-flags';
 import { resolveTtsRate, resolveVoiceSelection } from '@/config/speech-locales';
 import { hasAiConsent } from '@/lib/ai/ai-consent';
 import { createSampleRecognition, selectConversationRecognition, type ConversationRecognitionParts } from '@/lib/ai/ai-conversation-dev-recognition';
@@ -90,7 +91,7 @@ export function useConversationSession({ gateway, onQuota, self, partner }: {
   partner: string;
 }) {
   const ready = AI_CONVERSATION_READY || gateway.kind === 'mock';
-  const recognizer = useMemo(() => selectConversationRecognition({ dev: __DEV__, gatewayKind: gateway.kind }, DEVICE_RECOGNITION, createSampleRecognition), [gateway]);
+  const recognizer = useMemo(() => selectConversationRecognition({ dev: __DEV__ || STANDALONE_DEV, gatewayKind: gateway.kind }, DEVICE_RECOGNITION, createSampleRecognition), [gateway]);
   const runner = useMemo(() => createDefaultRunner(gateway, ready, recognizer.parts), [gateway, ready, recognizer]);
   useEffect(() => (onQuota ? runner.subscribeQuota(onQuota) : undefined), [runner, onQuota]);
 

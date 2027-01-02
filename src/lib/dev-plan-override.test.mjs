@@ -135,7 +135,9 @@ test('本物の契約を変えない：切り替えを読むのは useIsPro・us
   }
   // 切り替えの層は、有効でない Build では埋め込まれた設定を読まない・保存領域を読み書きしない
   const runtime = read('src/lib/dev-plan-override.ts');
-  ok(/function readEmbeddedBundleId\(\)[\s\S]*?if \(!__DEV__\) return null;/.test(runtime));
+  ok(/^const IS_DEV_BUILD: boolean = __DEV__ \|\| STANDALONE_DEV;$/m.test(runtime));
+  ok(/function readEmbeddedBundleId\(\)[\s\S]*?if \(!IS_DEV_BUILD\) return null;/.test(runtime));
+  ok(/isDevPlanSwitchAllowed\(\{\s*isDev: IS_DEV_BUILD,/.test(runtime));
   ok(/function readStoredOverrideSync\(\)[\s\S]*?if \(!DEV_PLAN_SWITCH_ALLOWED\) return null;/.test(runtime));
   ok(/if \(DEV_PLAN_SWITCH_ALLOWED\) setDevLimitBypassSuspended/.test(runtime));
   // 切り替えは保存してからアプリを読み直す（React Compiler が覚えた古い判定を開いている画面に残さない・監査 S1）
@@ -143,6 +145,6 @@ test('本物の契約を変えない：切り替えを読むのは useIsPro・us
   ok(/setOverride: async \(override\) => \{\s*if \(!DEV_PLAN_SWITCH_ALLOWED\) return;/.test(runtime));
   // Metro が返す設定（Constants.expoConfig）では判定しない
   ok(!/expoConfig/.test(runtime.replace(/^\s*(\/\/|\*).*$/gm, '')));
-  // 設定の欄は本番（__DEV__ が false）では何も描かない（開発の Build で使えない時は理由だけ）
-  ok(/if \(!DEV_PLAN_SWITCH_ALLOWED\) \{[\s\S]*?if \(!__DEV__\) return null;/.test(read('src/components/domain/DevPlanSection.tsx')));
+  // 設定の欄は本番（__DEV__ も STANDALONE_DEV も false）では何も描かない（開発の版で使えない時は理由だけ）
+  ok(/if \(!DEV_PLAN_SWITCH_ALLOWED\) \{[\s\S]*?if \(!__DEV__ && !STANDALONE_DEV\) return null;/.test(read('src/components/domain/DevPlanSection.tsx')));
 });

@@ -3,10 +3,11 @@
   "profiles": {
     "development": { "use": "検証用", "distribution": "internal", "expoDev": "development", "marks": ["TABIRATE_IOS_LANGUAGE_MENU"] },
     "development-isolated": { "use": "検証用", "distribution": "internal", "expoDev": "development", "marks": ["TABIRATE_IOS_LANGUAGE_MENU", "TABIRATE_APP_VARIANT", "TABIRATE_APPLE_COMPANION"] },
+    "standalone-isolated": { "use": "検証用", "distribution": "internal", "expoDev": "development", "marks": ["TABIRATE_IOS_LANGUAGE_MENU", "TABIRATE_APP_VARIANT", "TABIRATE_APPLE_COMPANION", "EXPO_PUBLIC_TABIRATE_STANDALONE"] },
     "preview": { "use": "検証用", "distribution": "internal", "expoDev": "preview", "marks": [] },
     "testflight-proplus-qa": { "use": "検証用", "distribution": "store", "expoDev": "production", "marks": ["EXPO_PUBLIC_PRO_PLUS_QA", "EXPO_PUBLIC_AI_GATEWAY_QA_URL"] },
     "production": { "use": "公開用", "distribution": "store", "expoDev": "production", "marks": [] }
   },
-  "neverOnExpoDev": ["EXPO_PUBLIC_PRO_PLUS_QA", "EXPO_PUBLIC_AI_GATEWAY_QA_URL", "TABIRATE_IOS_LANGUAGE_MENU", "TABIRATE_APP_VARIANT", "TABIRATE_APPLE_COMPANION", "TABIRATE_SHARE_EXTENSION"],
+  "neverOnExpoDev": ["EXPO_PUBLIC_TABIRATE_STANDALONE", "EXPO_PUBLIC_PRO_PLUS_QA", "EXPO_PUBLIC_AI_GATEWAY_QA_URL", "TABIRATE_IOS_LANGUAGE_MENU", "TABIRATE_APP_VARIANT", "TABIRATE_APPLE_COMPANION", "TABIRATE_SHARE_EXTENSION"],
   "expoDevNames": { "development": [], "preview": null, "production": null }
 }
