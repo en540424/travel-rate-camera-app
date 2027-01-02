@@ -77,7 +77,8 @@ export function TripRegionsField({ codes, currency, loaded, failed, onChange }: 
             onPress={() => toggle(code)}
             accessibilityRole="button"
             accessibilityLabel={t('tripRegions.remove', { name: name(code) })}>
-            <ThemedText style={[styles.chipText, styles.chipTextSelected]}>{`${name(code)} ×`}</ThemedText>
+            <ThemedText style={[styles.chipText, styles.chipTextSelected]}>{name(code)}</ThemedText>
+            <LineIcon name={{ ios: 'xmark', android: 'close', web: 'close' }} color={color.primaryDark} size={11} />
           </Pressable>
         ))}
         {loaded && (
@@ -155,9 +156,9 @@ const styles = StyleSheet.create({
     borderColor: color.inputBorder,
     backgroundColor: color.card,
   },
-  chipSelected: { borderColor: color.primary, backgroundColor: color.primarySoft },
+  chipSelected: { flexDirection: 'row', alignItems: 'center', gap: 6, borderColor: color.primary, backgroundColor: color.primarySoft },
   chipText: { fontSize: 13, fontWeight: '600', color: color.body },
-  chipTextSelected: { color: color.primaryDark, fontWeight: '700' },
+  chipTextSelected: { flexShrink: 1, color: color.primaryDark, fontWeight: '700' },
   screen: { flex: 1, backgroundColor: color.bgScreen },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 22, paddingTop: 18 },
   title: { fontSize: 15, fontWeight: '700', color: color.text, flexShrink: 1 },

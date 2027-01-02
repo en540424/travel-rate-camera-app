@@ -508,6 +508,10 @@ test('1 行の部品：時刻のある行に時刻帯・元の行・選ぶと直
   assert.equal(check.props.accessibilityRole, 'checkbox');
   assert.deepEqual(check.props.accessibilityState, { checked: true, disabled: false });
   assert.equal(findAll(check, 'Pressable').length, 1, '入れ子にしない');
+  // 選んでいるかは、目では四角のアイコンで分かる
+  assert.deepEqual(findAll(check, 'LineIcon').map((i) => [i.props.name.ios, i.props.size]), [['checkmark.square.fill', 22]]);
+  const off = ItineraryRowView({ row: { ...row, selected: false }, buffer: null, places: null, tripId: 1, deviceTz: 'Asia/Tokyo', previousZones: [], editable: true, keyboardBarId: 'k', onToggle: () => {}, onSelect: () => {}, change: () => {} });
+  assert.deepEqual(findAll(findAll(off, 'Pressable')[0], 'LineIcon').map((i) => i.props.name.ios), ['square']);
   check.props.onPress();
   body.props.onPress();
   assert.deepEqual(calls, ['select', 'edit']);

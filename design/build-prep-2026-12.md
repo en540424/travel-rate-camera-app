@@ -184,6 +184,8 @@ Apple のチーム ID は書かなくてよい見込み：plugin は「無い」
 - **印**：`EXPO_PUBLIC_TABIRATE_STANDALONE=1`（`src/config/feature-flags.ts` の `STANDALONE_DEV`）。Release では `__DEV__` が false になるので、検証に要る物だけをこの印で開く：Pro+ の入口・プランの切り替え・無料版の上限を外す・13 言語・見本の AI と為替。開発の道具（OCR の比較・翻訳の PoC・ログ・開発用の中継の URL）は出ない
 - **公開用へ漏れない守り**：①ほかの profile か、`TABIRATE_APP_VARIANT` の無い組み立てに印が入っていたら、`app.config.js` が止める ②expo.dev の環境に印が在れば `check-build.mjs` が止める ③プランの切り替えは、埋め込みの Bundle ID の鍵も要る ④公開用の検査（`scripts/release/`）が、フラグの式と、production の env に知らない欄が無い事を見る
 - **DB の守り（HX-1）は外していない**。鍵 2 つ（埋め込みの `extra.appVariant` と Bundle ID）が合うので開く
+- **組み立て番号**：この profile だけ `autoIncrement` を付ける。今までの DEV旅レートは全部 Build 1 で、同じ番号の物を上から入れる形だった（入りはするが、どちらが入っているかを番号で見分けられない）。この版は 2 から
+- **上から入れて残るかを確かめた範囲**：シミュレーター（Mac の検査）で、旅行・表紙・記録・写真のファイルを入れてから上から入れ直し、残る事まで。**iPhone の実機では、入れて見るまで分からない** → 入れる前に iPhone のバックアップを取る。入らない時に、今の DEV旅レートを消さない（消すとデータも消える）
 - **歯車のボタン**：右上の灰色の丸い歯車は、開発の部品（`expo-dev-menu`）が画面に浮かべる物で、公開用にも、この版にも入らない。PC につながる版では、次の組み立てから `EXDevMenuShowFloatingActionButton: false` で出さない（メニューは端末を振るか、3 本の指の長押し）
 
 **組み立てる前の確かめ**（無料。EAS の枠を使わない）：Mac の検査を `standalone=true` で流す。Release で実機向けとシミュレーター向けに組み、シミュレーターで開いて、動き続ける事・DB が版 8 になる事・上から入れ直しても旅行が残る事を見る

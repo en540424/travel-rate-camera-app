@@ -8,6 +8,7 @@ export interface SecondaryButtonProps {
   onPress: () => void;
   loading?: boolean;
   disabled?: boolean;
+  /** 付けた時は文を 3 行まで出す（`PrimaryButton` と同じ理由） */
   icon?: ReactNode;
   style?: StyleProp<ViewStyle>;
   /** 題の文の大きさを知る（横並びで 2 行になったら縦に積むため） */
@@ -45,7 +46,7 @@ export function SecondaryButton({ title, onPress, loading = false, disabled = fa
           {icon}
           <Text
             style={[styles.label, { color: isDisabled ? color.faint2 : button.secondary.fg }]}
-            numberOfLines={2}
+            numberOfLines={icon ? 3 : 2}
             onLayout={onTitleLayout}>
             {title}
           </Text>

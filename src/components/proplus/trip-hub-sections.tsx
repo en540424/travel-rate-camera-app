@@ -9,6 +9,7 @@ import { ColorIcon } from '@/components/domain/ColorIcon';
 import { FEATURE_ICONS, RECORDS_ICON, type FeatureId } from '@/components/domain/feature-icons';
 import { AccessNotice, LinkRow, Notice, pp } from '@/components/proplus/proplus-ui';
 import { ThemedText } from '@/components/themed-text';
+import { LineIcon } from '@/components/ui/LineIcon';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { SettingRow } from '@/components/ui/SettingRow';
@@ -206,8 +207,8 @@ export function tripHubRenderers({ t, hub, settled, onHideIntro, onSwitch, tint 
               <Pressable accessibilityRole="button" style={styles.introText} onPress={() => open(s.href)}>
                 <ThemedText style={styles.introLabel}>{s.text} ›</ThemedText>
               </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={t('common.close')} hitSlop={12} onPress={onHideIntro}>
-                <ThemedText style={styles.close}>×</ThemedText>
+              <Pressable accessibilityRole="button" accessibilityLabel={t('common.close')} hitSlop={12} style={styles.close} onPress={onHideIntro}>
+                <LineIcon name={{ ios: 'xmark', android: 'close', web: 'close' }} color={color.muted} size={16} />
               </Pressable>
             </View>
           </SectionCard>
@@ -257,5 +258,5 @@ const styles = StyleSheet.create({
   intro: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   introText: { flex: 1 },
   introLabel: { fontSize: 13, color: color.primaryDark, lineHeight: 19 },
-  close: { fontSize: 20, color: color.muted },
+  close: { minWidth: 24, minHeight: 24, alignItems: 'center', justifyContent: 'center' },
 });

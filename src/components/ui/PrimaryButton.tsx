@@ -8,6 +8,7 @@ export interface PrimaryButtonProps {
   onPress: () => void;
   loading?: boolean;
   disabled?: boolean;
+  /** アイコンは全部の行の幅を狭めるので、付けた時は文を 3 行まで出す（2 行だと大きい文字で「…」になる） */
   icon?: ReactNode;
   style?: StyleProp<ViewStyle>;
   /** 題の文の大きさを知る（横並びで 2 行になったら縦に積むため） */
@@ -42,7 +43,7 @@ export function PrimaryButton({ title, onPress, loading = false, disabled = fals
       ) : (
         <View style={styles.content}>
           {icon}
-          <Text style={[styles.label, { color: tokens.fg }]} numberOfLines={2}
+          <Text style={[styles.label, { color: tokens.fg }]} numberOfLines={icon ? 3 : 2}
             onLayout={onTitleLayout}>
             {title}
           </Text>

@@ -63,6 +63,24 @@ test('PrimaryButton・SecondaryButton：待ちの間も名前が残り、busy �
   }
 });
 
+test('アイコンつきのボタンは文を 3 行まで出す（アイコンの分だけ狭いので、2 行だと大きい文字で「…」になる）', async () => {
+  for (const name of ['PrimaryButton', 'SecondaryButton']) for (const [icon, lines] of [[undefined, 2], [h('icon'), 3]]) {
+    const k = kit();
+    await render(h(k.part(`components/ui/${name}.tsx`)[name], { title: '保存する', onPress: noop, icon }));
+    assert.equal(k.of('Text').find((p) => p.children === '保存する').numberOfLines, lines, name);
+  }
+});
+
+test('LineIcon：名前・色・大きさを渡す。読み上げず、押す操作も受けない', async () => {
+  const k = kit();
+  const { LineIcon } = k.part('components/ui/LineIcon.tsx', { 'expo-symbols': { SymbolView: k.rec('SymbolView') } });
+  const name = { ios: 'trash', android: 'delete', web: 'delete' };
+  await render(h(LineIcon, { name, color: '#123456', size: 15, style: { marginTop: 2 } }));
+  assert.deepEqual(k.of('SymbolView').at(-1), { name, tintColor: '#123456', size: 15 });
+  const { children: _, ...box } = k.of('View').at(-1);
+  assert.deepEqual(box, { style: { marginTop: 2 }, accessible: false, 'aria-hidden': true, accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants', pointerEvents: 'none' });
+});
+
 test('SettingRow は押せる時だけボタン・SettingSection の題は見出し', async () => {
   const k = kit();
   const { SettingRow } = k.part('components/ui/SettingRow.tsx', { '@/components/domain/ColorIcon': { ColorIcon: () => null } });

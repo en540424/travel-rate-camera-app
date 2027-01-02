@@ -92,6 +92,7 @@ async function mount({ gate = null, deviceTz = 'Asia/Tokyo', params = {}, access
       TripHubSwitch: ({ visible }) => { log.switches.push(visible); return h('switch', null, visible ? '(切り替え中)' : '(切り替え)'); },
     },
     '@/components/themed-text': { ThemedText: host('text') },
+    '@/components/ui/LineIcon': { LineIcon: () => null },
     '@/components/ui/SecondaryButton': { SecondaryButton: ({ title, onPress }) => { press(title, onPress); return h('button', null, title); } },
     '@/components/ui/SectionCard': { SectionCard: host('card') },
     '@/components/ui/SettingRow': { SettingRow: ({ label, value, onPress }) => { press(label, onPress); return h('row', null, `${label}=${value ?? ''}`); } },
@@ -139,6 +140,7 @@ function recordingStubs(press) {
     '@/components/proplus/no-trip-guide': { NoTripGuide: rec('NoTripGuide') },
     '@/components/proplus/proplus-ui': { pp: names('pp'), AccessNotice: rec('AccessNotice'), Notice: rec('Notice'), LinkRow: pressed('LinkRow', 'title', 'onPress') },
     '@/components/themed-text': { ThemedText: rec('ThemedText') },
+    '@/components/ui/LineIcon': { LineIcon: rec('LineIcon') },
     '@/components/ui/SecondaryButton': { SecondaryButton: pressed('SecondaryButton', 'title', 'onPress') },
     '@/components/ui/PrimaryButton': { PrimaryButton: pressed('PrimaryButton', 'title', 'onPress') },
     '@/components/ui/SectionCard': { SectionCard: rec('SectionCard') },
@@ -346,7 +348,16 @@ test('切り替え：止められたら上限のシート・読めなければ�
 
 // ─── 部品化（UX-02 U8a）：直す前の画面と同じ描画 ────────────────────────────────
 
-const BASE_SCREEN = execFileSync('git', ['show', '8cc0017a:src/app/proplus/trip-hub.tsx'], { encoding: 'utf8' });
+// 2027-01-02：紹介を閉じる「×」は線のアイコンに替えた（Human 決定）。旧い版にも同じ直しだけを当てて比べる
+const BASE_SCREEN = [
+  ["import { ThemedText } from '@/components/themed-text';", "import { ThemedText } from '@/components/themed-text';\nimport { LineIcon } from '@/components/ui/LineIcon';"],
+  [/hitSlop=\{12\} (onPress=\{[^\n]*\})>\n\s*<ThemedText style=\{styles\.close\}>×<\/ThemedText>/, "hitSlop={12} style={styles.close} $1><LineIcon name={{ ios: 'xmark', android: 'close', web: 'close' }} color={color.muted} size={16} />"],
+  ['close: { fontSize: 20, color: color.muted }', "close: { minWidth: 24, minHeight: 24, alignItems: 'center', justifyContent: 'center' }"],
+].reduce((text, [from, to]) => {
+  const next = text.replace(from, to);
+  assert.notEqual(next, text, String(from));
+  return next;
+}, execFileSync('git', ['show', '8cc0017a:src/app/proplus/trip-hub.tsx'], { encoding: 'utf8' }).replaceAll('\r\n', '\n'));
 
 test('節ごとの描画を部品にしても、直す前（8cc0017a）と同じ描画：部品・属性・見た目の値・文・順が全部同じ（今日の流れを出す時は、今日の節だけが替わる）', async () => {
   const reminder = { id: 'r', tripId: 7, target: { type: 'none' }, title: '集合', trigger: { kind: 'absolute', atLocal: '2026-12-08T12:00', tz: 'Asia/Tokyo' }, enabled: true, doneAt: null, ...meta };
@@ -393,7 +404,7 @@ test('節ごとの描画を部品にしても、直す前（8cc0017a）と同じ
     for (const [, kind] of after.text().matchAll(/<(\w+) /g)) seen.add(kind);
   }
   // 空の画面どうしを比べていない
-  assert.deepEqual([...seen].sort(), ['AccessNotice', 'LinkRow', 'NoTripGuide', 'Notice', 'Pressable', 'ScrollView', 'SecondaryButton', 'SectionCard', 'SettingRow', 'ThemedText', 'View'].sort());
+  assert.deepEqual([...seen].sort(), ['AccessNotice', 'LineIcon', 'LinkRow', 'NoTripGuide', 'Notice', 'Pressable', 'ScrollView', 'SecondaryButton', 'SectionCard', 'SettingRow', 'ThemedText', 'View'].sort());
 });
 
 // ─── 入口と登録 ──────────────────────────────────────────────────────────────────
