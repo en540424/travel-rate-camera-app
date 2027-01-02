@@ -12,7 +12,7 @@
  *   - 本番・preview・TestFlight・Pro+ の検証用の Build では無効（下の `isDevPlanSwitchAllowed`）
  *
  * ■ 有効にする条件（すべて満たす時だけ。分からない時は無効）
- *   1. 開発の Build（`__DEV__`。release の JS では常に false）
+ *   1. 開発の版（`__DEV__`、または PC の要らない DEV旅レート＝`feature-flags.ts` の `STANDALONE_DEV`。本番・preview・TestFlight の JS では常に false）
  *   2. **アプリ本体に埋め込まれた**設定（Build の時に作られる `EXConstants.bundle/app.config`）の iOS の Bundle ID が DEV版のもの。
  *      Metro が返す設定（`Constants.expoConfig`）は使わない（`npm run start:dev-isolated` は正式の Bundle ID の開発の Build にも
  *      DEV版の設定を返すため）

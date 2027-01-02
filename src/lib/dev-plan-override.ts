@@ -1,7 +1,7 @@
 /**
  * DEV版だけのプランの切り替え（実行時の層）。判定の中身は `dev-plan-override-core.ts`（純粋関数・単体テスト済み）。
  *
- * - 有効か（`DEV_PLAN_SWITCH_ALLOWED`）は起動時に1回だけ決める。`__DEV__` が false（本番・preview・TestFlight）なら
+ * - 有効か（`DEV_PLAN_SWITCH_ALLOWED`）は起動時に1回だけ決める。開発の版でない（`__DEV__` も `STANDALONE_DEV` も false＝本番・preview・TestFlight）なら
  *   埋め込まれた設定も読まずに false
  * - 選んだプランは `expo-sqlite/kv-store`（アプリ本体の DB `travelrate.db`・schema・migration とは別）に保存する。
  *   iOS はアプリごとに保存領域が分かれるので、正式版（com.estep.travelratecamera）とは共有しない。有効でない Build では読み書きしない
@@ -12,7 +12,7 @@ import { Storage } from 'expo-sqlite/kv-store';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
 
-import { PRO_PLUS_QA } from '@/config/feature-flags';
+import { PRO_PLUS_QA, STANDALONE_DEV } from '@/config/feature-flags';
 import { setDevLimitBypassSuspended } from '@/config/limits';
 import {
   DEV_PLAN_STORAGE_KEY,
@@ -22,9 +22,12 @@ import {
   type DevPlanOverride,
 } from '@/lib/dev-plan-override-core';
 
-/** アプリ本体に埋め込まれた設定の iOS の Bundle ID（開発の Build の時だけ読む。読めなければ null） */
+/** 開発の版か（PC の配信で動く Build と、PC の要らない DEV旅レート） */
+const IS_DEV_BUILD: boolean = __DEV__ || STANDALONE_DEV;
+
+/** アプリ本体に埋め込まれた設定の iOS の Bundle ID（開発の版の時だけ読む。読めなければ null） */
 function readEmbeddedBundleId(): string | null {
-  if (!__DEV__) return null;
+  if (!IS_DEV_BUILD) return null;
   try {
     const constants = requireOptionalNativeModule<{ manifest?: unknown }>('ExponentConstants');
     return embeddedIosBundleId(constants?.manifest, Platform.OS);
@@ -36,9 +39,9 @@ function readEmbeddedBundleId(): string | null {
 /** 埋め込まれた Bundle ID（設定の画面に出して、どの Build で動いているかを見えるようにする） */
 export const DEV_PLAN_EMBEDDED_BUNDLE_ID: string | null = readEmbeddedBundleId();
 
-/** DEV版のプランの切り替えが有効か（DEV旅レートの開発の Build だけ true） */
+/** DEV版のプランの切り替えが有効か（DEV旅レートの開発の版だけ true） */
 export const DEV_PLAN_SWITCH_ALLOWED: boolean = isDevPlanSwitchAllowed({
-  isDev: __DEV__,
+  isDev: IS_DEV_BUILD,
   embeddedBundleId: DEV_PLAN_EMBEDDED_BUNDLE_ID,
   proPlusQa: PRO_PLUS_QA,
 });

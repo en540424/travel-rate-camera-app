@@ -1,6 +1,6 @@
 /**
  * 開発用の模擬の中継（通信しない・有料APIを呼ばない）。development buildの画面確認とテストのためだけに使う。
- * 本番では使わない（`ai-gateway-client.ts` の `getAiGateway` が __DEV__ のときだけ選ぶ）。
+ * 本番では使わない（`ai-gateway-client.ts` の `getAiGateway` が `DEV_PRO_PLUS_PREVIEW` のときだけ選ぶ）。
  *
  * 中継の規則のうち、アプリの表示に関わるものだけを真似る：
  * - 残量はサーバー側（ここ）で数える。同じ Idempotency-Key の再送は二重に数えない。別の本文に同じキーは拒否

@@ -4,7 +4,9 @@
 #   既定の branch（main）に在るこのファイルは、画面に出すための物。中身は、流す時に選んだ branch の物が使われる。
 # 【費用】公開 repo の標準のランナー（macos-26）だけを使う＝無料。larger runner は使わない。repo を private に変えると有料になるので、その時は動かない（下の if）。
 # 【公開】ログは誰でも見られる。secrets を使わない。成果物は残さない。
-# 【形】4 つの仕事を同時に流す。1 つが落ちても、ほかの誤りが同じ回で見える。
+# 【形】仕事を同時に流す。1 つが落ちても、ほかの誤りが同じ回で見える。
+#   standalone を選ぶと、PC の配信が要らない DEV旅レート（eas.json の standalone-isolated・Release）を、実機向けとシミュレーター向けに組む。
+#   シミュレーターでは実際に開き、動き続ける事・DB が版 8 になる事・上から入れ直しても旅行が残る事を見る（EAS の枠を使う前に確かめる）。
 name: apple-companion-compile
 
 on:
@@ -12,6 +14,11 @@ on:
     inputs:
       full_app:
         description: 本体のアプリも一緒にコンパイルする（pod install が要る。長い）
+        required: true
+        default: false
+        type: boolean
+      standalone:
+        description: PC の要らない DEV旅レート（Release）を組み、シミュレーターで開く（長い）
         required: true
         default: false
         type: boolean
@@ -193,3 +200,55 @@ jobs:
             || { grep -E 'error: ' "$LOG" | sort -u | cut -c1-400 | head -n 80 || true; tail -n 40 "$LOG"; exit 1; }
           echo "通った：本体"
           grep -E '/(modules|targets|apple-shared)/.*warning: ' "$LOG" | sort -u | cut -c1-400 | head -n 40 || true
+
+  # PC の配信が要らない DEV旅レート（2027-01-02 Human 決定）。画面の中身が入った Release の形で、EAS へ出す前に確かめる
+  standalone:
+    if: ${{ inputs.standalone && !github.event.repository.fork && !github.event.repository.private }}
+    runs-on: macos-26
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [iOS, iOS Simulator]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.22.2
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: 組み立ての印を、次の段から効かせる
+        run: node -e "for (const [k, v] of Object.entries(require('./eas.json').build['standalone-isolated'].env)) console.log(k + '=' + v)" >> "$GITHUB_ENV"
+
+      - name: 本体のアプリを Release で組む（署名なし）
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          node tools/native-check/expo-prebuilt-abi.mjs --config release
+          npx expo prebuild --platform ios --no-install
+          (cd ios && pod install)
+          for SPEC in $(find modules -name '*.podspec'); do
+            grep -qE "^  - $(basename "$SPEC" .podspec) \(" ios/Podfile.lock || { echo "入っていない部品：$SPEC"; exit 1; }
+          done
+          WS=$(ls -d ios/*.xcworkspace | head -1)
+          LOG="$RUNNER_TEMP/standalone.log"
+          xcodebuild -workspace "$WS" -scheme "$(basename "$WS" .xcworkspace)" -configuration Release -IDEBuildingContinueBuildingAfterErrors=YES \
+            -destination "generic/platform=$TARGET" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build > "$LOG" 2>&1 \
+            || { grep -E 'error: ' "$LOG" | sort -u | cut -c1-400 | head -n 80 || true; tail -n 40 "$LOG"; exit 1; }
+          echo "通った：本体（$TARGET）"
+          case "$TARGET" in iOS) OUT=Release-iphoneos ;; *) OUT=Release-iphonesimulator ;; esac
+          APP=$(ls -d "$RUNNER_TEMP/dd/Build/Products/$OUT/"*.app | head -1)
+          echo "APP=$APP" >> "$GITHUB_ENV"
+          node tools/native-check/standalone-app.mjs "$APP"
+
+      - name: シミュレーターで開き、上から入れ直して、旅行が残る事を確かめる（実機向けの組では、組めた事だけを見る）
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          if [ "$TARGET" = iOS ]; then echo "実機向け：開く確認はしない"; else bash tools/native-check/standalone-launch.sh "$APP"; fi

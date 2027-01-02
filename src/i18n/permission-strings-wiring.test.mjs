@@ -45,7 +45,9 @@ const fileExists = (rel) => fs.existsSync(path.join(ROOT, rel));
 const APP = JSON.parse(read('app.json'));
 const EAS = JSON.parse(read('eas.json')).build;
 const ALL_PROFILES = Object.keys(EAS);
-const DEV_PROFILES = ['development', 'development-isolated'];
+/** Bundle ID とアプリの名前が DEV旅レートの物になる profile（PC の配信で動く物と、PC の要らない物） */
+const ISOLATED_PROFILES = ['development-isolated', 'standalone-isolated'];
+const DEV_PROFILES = ['development', ...ISOLATED_PROFILES];
 const RELEASE_PROFILES = ['production', 'preview', 'testflight-proplus-qa'];
 const EXPECTED_LOCALES = Object.fromEntries(LANGS.map((l) => [l, `./locales/ios/${l}.json`]));
 /** 開発専用のアプリは、言語別の名前を開発の版の名前にするので、ファイルの参照でなく中身を直に持つ（H-W7） */
@@ -68,7 +70,7 @@ function readTsFlag(source) {
 const TS_FLAG = readTsFlag(read(...FEATURE_FLAGS_TS));
 ok(!TS_FLAG.error, TS_FLAG.error);
 
-const CONTROLLED_ENV = ['TABIRATE_APP_VARIANT', 'TABIRATE_IOS_LANGUAGE_MENU', 'EXPO_PUBLIC_PRO_PLUS_QA', 'EXPO_PUBLIC_AI_GATEWAY_QA_URL', 'EAS_BUILD_PROFILE', 'TABIRATE_APPLE_COMPANION', 'TABIRATE_SHARE_EXTENSION'];
+const CONTROLLED_ENV = ['EXPO_PUBLIC_TABIRATE_STANDALONE', 'TABIRATE_APP_VARIANT', 'TABIRATE_IOS_LANGUAGE_MENU', 'EXPO_PUBLIC_PRO_PLUS_QA', 'EXPO_PUBLIC_AI_GATEWAY_QA_URL', 'EAS_BUILD_PROFILE', 'TABIRATE_APPLE_COMPANION', 'TABIRATE_SHARE_EXTENSION'];
 /** 環境変数を指定の物だけにして fn を呼び、終わったら元へ戻す */
 function withEnv(vars, fn) {
   const saved = Object.fromEntries(CONTROLLED_ENV.map((k) => [k, process.env[k]]));
@@ -168,7 +170,7 @@ test('(W3) Expo 自身の読み取り（getConfig）で eas.json の各 profile 
   deepEqual([...ALL_PROFILES].sort(), [...DEV_PROFILES, ...RELEASE_PROFILES].sort());
   for (const name of ALL_PROFILES) {
     const exp = expoResolved(buildEnv(name));
-    if (name === 'development-isolated') {
+    if (ISOLATED_PROFILES.includes(name)) {
       deepEqual(exp.locales, DEV_ISOLATED_LOCALES, name);
     } else if (TS_FLAG.value || DEV_PROFILES.includes(name)) {
       deepEqual(exp.locales, EXPECTED_LOCALES, name);
@@ -197,14 +199,14 @@ test('(W4) 公開フラグが真の時（写しを差し替えて、本物の ap
   for (const name of ALL_PROFILES) {
     const base = clone(APP.expo);
     const out = withEnv(buildEnv(name), () => on({ config: base }));
-    if (name === 'development-isolated') deepEqual(out.locales, DEV_ISOLATED_LOCALES, `フラグが真：${name}`);
+    if (ISOLATED_PROFILES.includes(name)) deepEqual(out.locales, DEV_ISOLATED_LOCALES, `フラグが真：${name}`);
     else {
       deepEqual(out.locales, EXPECTED_LOCALES, `フラグが真：${name}`);
       deepEqual(checkLocalesWiring({ appJson: out, langs: LANGS, fileExists }), [], name);
     }
     deepEqual(base, APP.expo, `${name}：元の設定を書き換えない`);
     const offOut = withEnv(buildEnv(name), () => off({ config: clone(APP.expo) }));
-    if (DEV_PROFILES.includes(name)) deepEqual(offOut.locales, name === 'development-isolated' ? DEV_ISOLATED_LOCALES : EXPECTED_LOCALES, `フラグが偽・開発の版：${name}`);
+    if (DEV_PROFILES.includes(name)) deepEqual(offOut.locales, ISOLATED_PROFILES.includes(name) ? DEV_ISOLATED_LOCALES : EXPECTED_LOCALES, `フラグが偽・開発の版：${name}`);
     else equal(offOut.locales, undefined, `フラグが偽・本番相当：${name}`);
   }
   // 印も profile も無い時も、フラグが真なら入る・偽なら入らない

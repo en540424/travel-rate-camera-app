@@ -7,6 +7,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { SettingRow, SettingSection } from '@/components/ui';
+import { STANDALONE_DEV } from '@/config/feature-flags';
 import { useT } from '@/i18n';
 import { DEV_PLAN_EMBEDDED_BUNDLE_ID, DEV_PLAN_SWITCH_ALLOWED, useDevPlanStore } from '@/lib/dev-plan-override';
 import type { DevPlanOverride } from '@/lib/dev-plan-override-core';
@@ -20,8 +21,8 @@ export function DevPlanSection() {
   const override = useDevPlanStore((s) => s.override);
   const setOverride = useDevPlanStore((s) => s.setOverride);
   if (!DEV_PLAN_SWITCH_ALLOWED) {
-    // 開発の Build で使えない時だけ理由を1行出す（DEV旅レートで出ない時の切り分け用。本番は __DEV__ が false で何も描かない）
-    if (!__DEV__) return null;
+    // 開発の版で使えない時だけ理由を1行出す（DEV旅レートで出ない時の切り分け用。本番は __DEV__ も STANDALONE_DEV も false で何も描かない）
+    if (!__DEV__ && !STANDALONE_DEV) return null;
     return <ThemedText style={styles.caption}>{t('devPlan.unavailable', { id: DEV_PLAN_EMBEDDED_BUNDLE_ID ?? '-' })}</ThemedText>;
   }
   const label = (o: DevPlanOverride) => (o == null ? t('devPlan.option.real') : t('devPlan.option.as', { plan: tierLabel(o, t) }));

@@ -13,22 +13,22 @@ test('Mac の検査：手で押した時だけ動く・秘密を使わない・�
   assert.doesNotMatch(flow, /^\s*(?:push|pull_request(?:_target)?|schedule|workflow_run|repository_dispatch|workflow_call):/m);
   assert.doesNotMatch(flow, /secrets\.|EXPO_TOKEN|github\.token|id-token|: write/);
   assert.match(flow, /^permissions:\n  contents: read\n/m);
-  assert.deepEqual([...flow.matchAll(/^ {4}timeout-minutes: (\d+)$/gm)].map((m) => m[1]), ['10', '25', '25', '75']);
-  assert.deepEqual([...flow.matchAll(/runs-on: (.+)/g)].map((m) => m[1]), ['macos-26', 'macos-26', 'macos-26', 'macos-26']);
+  assert.deepEqual([...flow.matchAll(/^ {4}timeout-minutes: (\d+)$/gm)].map((m) => m[1]), ['10', '25', '25', '75', '75']);
+  assert.deepEqual([...flow.matchAll(/runs-on: (.+)/g)].map((m) => m[1]), Array(5).fill('macos-26'));
   for (const [, ref] of flow.matchAll(/uses: \S+@(\S+)/g)) assert.match(ref, /^[0-9a-f]{40}$/);
   assert.doesNotMatch(flow, /\beas(?:-cli)?\b (?:build|submit|update)|upload-artifact/);
 });
 
-test('Mac の検査：private にした repo（有料になる）と fork では動かない。4 つの job の全部に、その守りが付いている（同時に流すので、1 つが落ちても、ほかの誤りが見える）', () => {
+test('Mac の検査：private にした repo（有料になる）と fork では動かない。5 つの job の全部に、その守りが付いている（同時に流すので、1 つが落ちても、ほかの誤りが見える）', () => {
   const jobs = flow.slice(flow.indexOf('\njobs:\n') + 7);
-  assert.deepEqual([...jobs.matchAll(/^ {2}(\S+):$/gm)].map((m) => m[1]), ['logic', 'targets', 'share', 'app']);
+  assert.deepEqual([...jobs.matchAll(/^ {2}(\S+):$/gm)].map((m) => m[1]), ['logic', 'targets', 'share', 'app', 'standalone']);
   const guard = '!github.event.repository.fork && !github.event.repository.private }}';
-  assert.deepEqual([...jobs.matchAll(/^ {4}if: (.+)$/gm)].map((m) => m[1]), [`\${{ ${guard}`, `\${{ ${guard}`, `\${{ ${guard}`, `\${{ inputs.full_app && ${guard}`]);
+  assert.deepEqual([...jobs.matchAll(/^ {4}if: (.+)$/gm)].map((m) => m[1]), [`\${{ ${guard}`, `\${{ ${guard}`, `\${{ ${guard}`, `\${{ inputs.full_app && ${guard}`, `\${{ inputs.standalone && ${guard}`]);
   assert.doesNotMatch(jobs, /^ {4}needs:/m);
 });
 
 test('Mac の検査：本体の段は `-destination` だけ（`-sdk` を付けると、中の Watch アプリも iPhone の sdk で作ろうとする）。誤りの行を、注意の行より先に出す', () => {
-  const app = flow.slice(flow.indexOf('xcodebuild -workspace'));
+  const app = flow.slice(flow.indexOf('xcodebuild -workspace'), flow.indexOf('\n  standalone:\n'));
   assert.match(app, /-destination 'generic\/platform=iOS' /); // 実機向け（EAS と同じ）
   assert.doesNotMatch(app, /-sdk\b/);
   // 誤りの行が 1 つも無い失敗でも、ログの終わりを出してから止まる
@@ -66,10 +66,26 @@ test('Mac の検査：失敗を合格に見せる道が無い（続ける設定�
   // 失敗を見ない「|| true」は、画面に行を出すだけの所（head の後）だけ
   for (const line of flow.split('\n').filter((l) => l.includes('|| true'))) assert.match(line, /head -n \d+ \|\| true/);
   const scripts = flow.split(/^ {6}- /m).filter((step) => /run: \|\n/.test(step));
-  assert.equal(scripts.length, 6);
+  assert.equal(scripts.length, 8);
   for (const step of scripts) assert.match(step, /run: \|\n {10}set -(?:euo|uo) pipefail\n/);
   assert.equal(scripts.filter((step) => /set -uo pipefail/.test(step)).length, 1); // 3 つとも試してから止める段だけ
   const tight = flow.replace(/\n{2,}/g, '\n');
   assert.match(tight, /swift test [^\n]+\| tee "\$RUNNER_TEMP\/logic\.log"\n {10}grep -qE 'Executed \[1-9\]\[0-9\]\* tests\?, with 0 failures' "\$RUNNER_TEMP\/logic\.log"$/m);
   assert.match(tight, /pod install\)\n {10}for SPEC in \$\(find modules -name '\*\.podspec'\); do\n[^\n]+ios\/Podfile\.lock \|\| \{ [^\n]+exit 1; \}\n {10}done$/m);
+});
+
+test('Mac の検査：PC の要らない DEV旅レートは、その profile の印・Release で、実機とシミュレーターの両方を組み、シミュレーターで開く', () => {
+  const job = flow.slice(flow.indexOf('\n  standalone:\n'));
+  assert.match(job, /^ {6}fail-fast: false\n {6}matrix:\n {8}target: \[iOS, iOS Simulator\]$/m);
+  assert.match(job, /require\('\.\/eas\.json'\)\.build\['standalone-isolated'\]\.env/);
+  assert.match(job, /-configuration Release -IDEBuildingContinueBuildingAfterErrors=YES \\\n {12}-destination "generic\/platform=\$TARGET" /);
+  assert.doesNotMatch(job, /-sdk\b|-configuration Debug/);
+  assert.match(job, /head -n 80 \|\| true; tail -n 40 "\$LOG"; exit 1; \}/);
+  assert.match(job, /^ {10}node tools\/native-check\/standalone-app\.mjs "\$APP"$/m);
+  assert.match(job, /if \[ "\$TARGET" = iOS \]; then echo "[^"]+"; else bash tools\/native-check\/standalone-launch\.sh "\$APP"; fi$/m);
+  const launch = read('tools/native-check/standalone-launch.sh');
+  assert.match(launch, /^set -euo pipefail$/m);
+  assert.doesNotMatch(launch, /\|\| true|set \+e|exit 0|uninstall|erase/);
+  // macOS の古い bash は、全角の文字の頭を変数の名前に含める事がある。変数は必ず ${名前} で書く
+  assert.doesNotMatch(launch.replace(/^\s*#.*$/gm, ''), /\$[A-Za-z_]/);
 });

@@ -234,11 +234,13 @@ const RESOLVED = 'src/config/ai-gateway-resolved.ts';
  * （公開の範囲そのものなら、SETTINGS・release-scope.json・design/t05 の表も）。
  */
 export const FIXED = [
-  ['DEV_BYPASS_FREE_LIMITS', FLAGS, '__DEV__'],
-  ['DEV_PRO_PLUS_PREVIEW', FLAGS, '__DEV__'],
-  ['DEV_MULTILINGUAL_PREVIEW', FLAGS, '__DEV__'],
+  // PC の要らない DEV旅レートの印。公開用の profile に入っていたら app.config.js が Build を止める
+  ['STANDALONE_DEV', FLAGS, "process.env.EXPO_PUBLIC_TABIRATE_STANDALONE === '1'"],
+  ['DEV_BYPASS_FREE_LIMITS', FLAGS, '__DEV__ || STANDALONE_DEV'],
+  ['DEV_PRO_PLUS_PREVIEW', FLAGS, '__DEV__ || STANDALONE_DEV'],
+  ['DEV_MULTILINGUAL_PREVIEW', FLAGS, '__DEV__ || STANDALONE_DEV'],
   ['PRO_PLUS_QA', FLAGS, "process.env.EXPO_PUBLIC_PRO_PLUS_QA === '1'"],
-  ['FX_SOURCE', 'src/config/fx.ts', "fxSourceFor(typeof __DEV__ !== 'undefined' ? __DEV__ : undefined)"],
+  ['FX_SOURCE', 'src/config/fx.ts', "fxSourceFor((typeof __DEV__ !== 'undefined' && __DEV__) || process.env.EXPO_PUBLIC_TABIRATE_STANDALONE === '1')"],
   ['FRANKFURTER_RATES_URL', 'src/config/fx.ts', "'https://api.frankfurter.dev/v2/rates'"],
   ['AI_VOICE_HALF_DUPLEX', GATEWAY, 'true'],
   ['ASSIST_GATE_OPEN', 'src/config/assist-gate.ts', 'SHOW_AI_ASSISTANT || DEV_PRO_PLUS_PREVIEW || PRO_PLUS_QA'],

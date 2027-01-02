@@ -62,7 +62,7 @@ test('U4B-1 SHOW_REGIONAL_FORMATS と SHOW_MULTILINGUAL_UI は、真偽値の直
   ok(!r.error, r.error);
   ok(r.paired, `SHOW_MULTILINGUAL_UI=${r.multilingual} と SHOW_REGIONAL_FORMATS=${r.regional} が食い違っている（入力と表示の小数点がずれる）`);
   // 開発の Build の条件は1つの定数（両方の条件が同じ DEV_MULTILINGUAL_PREVIEW を使う）
-  ok(/export const DEV_MULTILINGUAL_PREVIEW = __DEV__;/.test(read('config', 'feature-flags.ts')));
+  ok(/export const DEV_MULTILINGUAL_PREVIEW = __DEV__ \|\| STANDALONE_DEV;/.test(read('config', 'feature-flags.ts')));
 });
 
 /** 効く条件の式（`NAME = FLAG || DEV_MULTILINGUAL_PREVIEW;`）の FLAG を返す */

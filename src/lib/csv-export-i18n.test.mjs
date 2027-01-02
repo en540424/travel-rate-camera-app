@@ -178,7 +178,7 @@ test('H-GX12：多言語が無効な本番では表示言語は常に ja（日�
   // 本番のフラグと、言語を決める3つの入口（起動時・setLanguage・applyDeviceLanguage）が多言語の無効で ja に留まる書き方
   const flags = readFileSync(new URL('../config/feature-flags.ts', import.meta.url), 'utf8');
   ok(/export const SHOW_MULTILINGUAL_UI = false;/.test(flags), 'SHOW_MULTILINGUAL_UI は false');
-  ok(/export const DEV_MULTILINGUAL_PREVIEW = __DEV__;/.test(flags), 'DEV_MULTILINGUAL_PREVIEW は __DEV__ だけ');
+  ok(/export const DEV_MULTILINGUAL_PREVIEW = __DEV__ \|\| STANDALONE_DEV;/.test(flags), 'DEV_MULTILINGUAL_PREVIEW は開発の版（__DEV__ か、PC の要らない DEV旅レート）だけ');
   const index = readFileSync(new URL('../i18n/index.ts', import.meta.url), 'utf8');
   ok(/const MULTILINGUAL = SHOW_MULTILINGUAL_UI \|\| DEV_MULTILINGUAL_PREVIEW;/.test(index));
   // 起動時の言語（iPhone で効く入口）も MULTILINGUAL で決める・ほかに言語を書き換える入口が無い（Fable 監査 SF3）

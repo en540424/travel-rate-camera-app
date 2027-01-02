@@ -1,7 +1,7 @@
 /**
  * 既存のアプリと並べて入れる開発専用のアプリ（DEV旅レート・2026-12-01 Human 決定）の設定。
  * - 正式の Bundle ID（com.estep.travelratecamera）・表示名・scheme は env が無い時に変わらない（production・preview・development・Pro+ の検証用）
- * - eas.json の development-isolated だけが TABIRATE_APP_VARIANT=dev-isolated を持ち、Bundle ID・ホーム画面の名前（CFBundleDisplayName）・scheme だけを変える
+ * - eas.json の development-isolated と standalone-isolated（同じアプリを PC の配信なしで動かす組み立て。standalone-dev.test.mjs）だけが TABIRATE_APP_VARIANT=dev-isolated を持ち、Bundle ID・ホーム画面の名前（CFBundleDisplayName）・scheme だけを変える
  *   （`name` は変えない＝Xcode のプロジェクト名 `app` を Build で確かめた形のまま）
  * - 知らない値・想定と違う app.json では止める（黙って正式の Bundle ID の Build を作らない）
  */
@@ -18,7 +18,7 @@ const appJson = JSON.parse(read('app.json')).expo;
 const eas = JSON.parse(read('eas.json')).build;
 
 function withEnv(vars, fn) {
-  const keys = ['TABIRATE_APP_VARIANT', 'TABIRATE_IOS_LANGUAGE_MENU', 'EXPO_PUBLIC_PRO_PLUS_QA', 'EXPO_PUBLIC_AI_GATEWAY_QA_URL', 'EAS_BUILD_PROFILE', 'TABIRATE_APPLE_COMPANION', 'TABIRATE_SHARE_EXTENSION', 'EAS_BUILD_IOS_BUILD_NUMBER'];
+  const keys = ['EXPO_PUBLIC_TABIRATE_STANDALONE', 'TABIRATE_APP_VARIANT', 'TABIRATE_IOS_LANGUAGE_MENU', 'EXPO_PUBLIC_PRO_PLUS_QA', 'EXPO_PUBLIC_AI_GATEWAY_QA_URL', 'EAS_BUILD_PROFILE', 'TABIRATE_APPLE_COMPANION', 'TABIRATE_SHARE_EXTENSION', 'EAS_BUILD_IOS_BUILD_NUMBER'];
   const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
   try {
     for (const k of keys) delete process.env[k];
@@ -78,8 +78,8 @@ test('DEV（development-isolated）：Bundle ID・ホーム画面の名前・sch
   equal(out.extra.eas.projectId, appJson.extra.eas.projectId);
   // 元の設定を書き換えない
   equal(base.ios.bundleIdentifier, 'com.estep.travelratecamera');
-  // DEV の印を持つのは development-isolated だけ
-  for (const [name, p] of Object.entries(eas)) if (name !== 'development-isolated') equal(p.env?.TABIRATE_APP_VARIANT, undefined, name);
+  // DEV の印を持つのは、DEV旅レートの 2 つの profile だけ
+  for (const [name, p] of Object.entries(eas)) if (!['development-isolated', 'standalone-isolated'].includes(name)) equal(p.env?.TABIRATE_APP_VARIANT, undefined, name);
 });
 
 test('知らない値・想定と違う Bundle ID では止める', () => {
