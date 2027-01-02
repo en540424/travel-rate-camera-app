@@ -20,10 +20,12 @@ const SECTION = 'src/components/domain/DevPlanSection.tsx';
 const SCOPE = 'scripts/build-prep/build-scope.json';
 const RELEASE = 'scripts/release/release-lib.mjs';
 const CHECK = 'tools/native-check/standalone-app.mjs';
+const LAUNCH = 'tools/native-check/standalone-launch.sh';
+const FLOW = '.github/workflows/apple-companion-compile.yml';
 
 const TESTS = [
   'src/config/standalone-dev.test.mjs', 'src/config/app-variant.test.mjs', 'src/config/apple-targets-config.test.mjs', 'src/config/build-prep.test.mjs',
-  'src/config/release-check.test.mjs', 'src/lib/dev-plan-override.test.mjs', 'src/i18n/region-format.test.mjs', 'tools/native-check/standalone-app.test.mjs',
+  'src/config/release-check.test.mjs', 'src/lib/dev-plan-override.test.mjs', 'src/i18n/region-format.test.mjs', 'src/config/standalone-app.test.mjs', 'src/config/standalone-launch.test.mjs', 'src/config/apple-compile-workflow.test.mjs',
 ];
 
 const MUTANTS = [
@@ -55,6 +57,18 @@ const MUTANTS = [
   { id: 'S-22 版 8 の鍵（appVariant）が無くても合格', file: CHECK, find: 'if (config?.extra?.appVariant !== VARIANT)', replace: 'if (false)' },
   { id: 'S-23 版 8 の鍵（Bundle ID）が違っても合格', file: CHECK, find: 'if (config?.ios?.bundleIdentifier !== BUNDLE_ID)', replace: 'if (false)' },
   { id: 'S-24 開発の部品が入っていても合格', file: CHECK, find: 'EXDevMenu|EXDevLauncher|expo-dev-', replace: 'NoSuchPart' },
+  { id: 'S-25 中の束の Bundle ID が違っても合格', file: CHECK, find: 'if (Object.keys(ids).sort().join() !== wanted.sort().join())', replace: 'if (false)' },
+  { id: 'S-26 Build 番号がそろっていなくても合格', file: CHECK, find: 'if (new Set(Object.values(ids)).size > 1)', replace: 'if (false)' },
+  { id: 'S-27 本体の App Group を見ない', file: CHECK, find: "if (path === 'Info.plist' && plist.TabirateAppGroup !== `group.${BUNDLE_ID}`)", replace: 'if (false)' },
+  { id: 'S-28 組み立て番号が上がらない', file: EAS, find: '"distribution": "internal",\n      "autoIncrement": true,', replace: '"distribution": "internal",' },
+  // シミュレーターで開く台本
+  { id: 'S-29 DB の版を見ない', file: LAUNCH, find: 'same "DB が版 8" "$(sqlite3 "${DB}" \'PRAGMA user_version\')" 8\n', replace: '' },
+  { id: 'S-30 上から入れ直さない', file: LAUNCH, find: 'xcrun simctl install "${DEV}" "${APP}"\nopen_and_wait 上から入れ直した後', replace: 'open_and_wait 上から入れ直した後' },
+  { id: 'S-31 違っても止まらない', file: LAUNCH, find: '[ "${2}" = "${3}" ] || { echo "失敗：${1}（${2}）"; exit 1; }', replace: '[ "${2}" = "${3}" ] || { echo "失敗：${1}（${2}）"; return 0; }' },
+  { id: 'S-32 開いた後に終了しても失敗にしない', file: LAUNCH, find: "| tail -n 60\n      exit 1", replace: '| tail -n 60\n      return 0' },
+  { id: 'S-33 旅行の欄の名前が古い', file: LAUNCH, find: 'INSERT INTO trips (name, budget_jpy, base_currency,', replace: 'INSERT INTO trips (name, budget_jpy, currency,' },
+  { id: 'S-34 シミュレーターでも開かない', file: FLOW, find: 'else bash tools/native-check/standalone-launch.sh "$APP"; fi', replace: 'else echo "開かない"; fi' },
+  { id: 'S-35 出来た物の中身を見ない', file: FLOW, find: '          node tools/native-check/standalone-app.mjs "$APP"\n', replace: '' },
 ];
 
 runMutations({ root: ROOT, tests: TESTS, mutants: MUTANTS });

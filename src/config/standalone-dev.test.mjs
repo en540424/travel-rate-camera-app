@@ -3,7 +3,7 @@
  * 1. いつもの DEV旅レートと同じアプリ（Bundle ID・App Group・名前・中の部品）＝消さずに上から入れると、中の旅行と記録が残る
  * 2. 印（EXPO_PUBLIC_TABIRATE_STANDALONE=1）はこの profile だけ。正式の Bundle ID の組み立てに入ると、だれでも Pro+ を使えるので、Build を止める
  * 3. 公開用の JS（__DEV__ が false・印なし）では、開発のフラグが全部 false のまま
- * 4. DB の版 8 の守り（HX-1-GUARD）が、この組み立てでも開く（閉じると、表紙などの新しい欄に書けない）。公開用では閉じたまま
+ * 4. DB の版 8 の守り（HX-1-GUARD）が、この組み立てでも開く（閉じると、新しく入れた時に表紙などの欄が作られない）。公開用では閉じたまま
  */
 import { deepEqual, equal, ok, throws } from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -53,10 +53,11 @@ async function flagsOf(vars, dev) {
   }
 }
 
-test('eas.json：いつもの DEV旅レートとの違いは、開発用クライアントでない事・expo.dev の環境の名前・印の 3 つだけ', () => {
+test('eas.json：いつもの DEV旅レートとの違いは、開発用クライアントでない事・番号を上げる事・expo.dev の環境の名前・印の 4 つだけ', () => {
   const { developmentClient, ...base } = eas['development-isolated'];
   equal(developmentClient, true);
-  deepEqual(eas[NAME], { ...base, environment: 'development', env: { ...base.env, [MARK]: '1' } });
+  // 番号を上げる：今までの DEV旅レートは全部「1」なので、上から入れる時にはっきり新しい版になるようにする
+  deepEqual(eas[NAME], { ...base, autoIncrement: true, environment: 'development', env: { ...base.env, [MARK]: '1' } });
   equal(eas[NAME].distribution, 'internal');
   for (const [name, p] of Object.entries(eas)) if (name !== NAME) equal(p.env?.[MARK], undefined, name);
 });

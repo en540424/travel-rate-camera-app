@@ -2,18 +2,26 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 
-import { checkStandaloneApp } from './standalone-app.mjs';
+import { checkStandaloneApp } from '../../tools/native-check/standalone-app.mjs';
 
+const ID = 'com.estep.travelratecamera.dev';
+const plist = (id, version = '2', extra = '') => `<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>${id}</string><key>CFBundleVersion</key><string>${version}</string>${extra}</dict></plist>`;
+const GROUP = `<key>TabirateAppGroup</key><string>group.${ID}</string>`;
+const WIDGETS = 'PlugIns/TabirateWidgets.appex/Info.plist';
+const WATCH = 'Watch/TabirateWatch.app/Info.plist';
+const FACE = 'Watch/TabirateWatch.app/PlugIns/TabirateWatchWidgets.appex/Info.plist';
 const CONFIG = { ios: { bundleIdentifier: 'com.estep.travelratecamera.dev' }, extra: { appVariant: 'dev-isolated' } };
 function made(change = () => {}) {
   const app = mkdtempSync(join(tmpdir(), 'trc-app-'));
-  mkdirSync(join(app, 'EXConstants.bundle'));
-  const files = { 'main.jsbundle': 'x'.repeat(1_000_001), 'EXConstants.bundle/app.config': JSON.stringify(CONFIG) };
+  const files = { 'main.jsbundle': 'x'.repeat(1_000_001), 'EXConstants.bundle/app.config': JSON.stringify(CONFIG), 'Info.plist': plist(ID, '2', GROUP), [WIDGETS]: plist(`${ID}.widgets`), [WATCH]: plist(`${ID}.watchkitapp`), [FACE]: plist(`${ID}.watchkitapp.widgets`) };
   change(files);
-  for (const [name, body] of Object.entries(files)) if (body === null) mkdirSync(join(app, name), { recursive: true }); else writeFileSync(join(app, name), body);
+  for (const [name, body] of Object.entries(files)) {
+    mkdirSync(body === null ? join(app, name) : dirname(join(app, name)), { recursive: true });
+    if (body !== null) writeFileSync(join(app, name), body);
+  }
   try {
     return checkStandaloneApp(app);
   } finally {
@@ -31,6 +39,12 @@ test('そろっていれば合格。足りない物・違う物・開発の部�
     [(f) => { f['EXConstants.bundle/app.config'] = '{'; }, /app\.config が読めない/],
     [config({ ios: { bundleIdentifier: 'com.estep.travelratecamera' } }), /Bundle ID/],
     [config({ extra: {} }), /appVariant/],
+    [(f) => { f['Info.plist'] = plist('com.estep.travelratecamera', '2', GROUP); }, /Bundle ID が違う/],
+    [(f) => { f['Info.plist'] = plist(ID); }, /TabirateAppGroup/],
+    [(f) => delete f[WIDGETS], /Bundle ID が違う/],
+    [(f) => { delete f[WATCH]; delete f[FACE]; }, /Bundle ID が違う/],
+    [(f) => { f[FACE] = plist(`${ID}.watchkitapp.widgets`, '1'); }, /Build 番号/],
+    [(f) => { f['PlugIns/Other.appex/Info.plist'] = plist(`${ID}.share`); }, /Bundle ID が違う/],
     [(f) => { f['EXDevMenu.bundle'] = null; }, /開発の部品/],
     [(f) => { f['Frameworks/EXDevLauncher.framework'] = null; }, /開発の部品/],
   ]) {

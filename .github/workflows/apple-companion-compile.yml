@@ -232,6 +232,9 @@ jobs:
           node tools/native-check/expo-prebuilt-abi.mjs --config release
           npx expo prebuild --platform ios --no-install
           (cd ios && pod install)
+          for SPEC in $(find modules -name '*.podspec'); do
+            grep -qE "^  - $(basename "$SPEC" .podspec) \(" ios/Podfile.lock || { echo "入っていない部品：$SPEC"; exit 1; }
+          done
           WS=$(ls -d ios/*.xcworkspace | head -1)
           LOG="$RUNNER_TEMP/standalone.log"
           xcodebuild -workspace "$WS" -scheme "$(basename "$WS" .xcworkspace)" -configuration Release -IDEBuildingContinueBuildingAfterErrors=YES \
