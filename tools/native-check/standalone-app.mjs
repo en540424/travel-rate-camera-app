@@ -62,7 +62,8 @@ export function checkStandaloneApp(app) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const problems = process.argv[2] ? checkStandaloneApp(process.argv[2]) : ['使い方：standalone-app.mjs <アプリ.app>'];
-  for (const p of problems) console.log(`違う：${p}`);
-  if (problems.length === 0) console.log('通った：画面の中身・版 8 の鍵 2 つ・4 つの Bundle ID がそろっている。開発の部品は無い');
+  // 標準エラー出力へ書く（この .mjs は試験のプロセスでも読まれるため。src/lib/test-raw-stdout-ast.test.mjs）
+  for (const p of problems) console.error(`違う：${p}`);
+  if (problems.length === 0) console.error('通った：画面の中身・版 8 の鍵 2 つ・4 つの Bundle ID がそろっている。開発の部品は無い');
   process.exitCode = problems.length === 0 ? 0 : 1;
 }
